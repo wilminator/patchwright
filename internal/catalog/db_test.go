@@ -199,7 +199,11 @@ func TestHTTP(t *testing.T) {
 			}
 			return model.Server{}, store.ErrNotFound
 		},
-		Enqueue: func(_ context.Context, j model.Job) (model.Job, error) { enq = append(enq, j); j.ID = 99; return j, nil },
+		Enqueue: func(_ context.Context, j model.Job) (model.Job, error) {
+			enq = append(enq, j)
+			j.ID = 99
+			return j, nil
+		},
 	}
 	mux := http.NewServeMux()
 	api.Routes(mux)

@@ -50,9 +50,10 @@ func between(out string) (string, bool) {
 	return strings.TrimSpace(rest[:j]), true
 }
 
-// shQuote quotes s for POSIX sh: wrap in single quotes and turn every '
-// into '\'' (close, escaped quote, reopen). Nothing inside single quotes is
-// expanded, so any path or package name is safe.
+// shQuote quotes s for POSIX sh: wrap it in single quotes, and replace each
+// embedded single quote with: close quote, backslash-escaped quote, reopen
+// quote. Nothing inside single quotes is expanded, so any path or package
+// name is safe.
 func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
