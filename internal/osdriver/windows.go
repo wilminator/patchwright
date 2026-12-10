@@ -1,0 +1,338 @@
+package osdriver
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/transport"
+)
+
+// The Windows driver talks to Windows Server 2012 R2 through 2025 with
+// PowerShell scripts (winscripts/*.ps1). Every script prints one JSON
+// document between marker lines; the parsers in windows_parse.go read it.
+
+func init() { Register(newWindowsDriver()) }
+
+const (
+	// winWorkRoot holds one sub-directory per install run. ProgramData is
+	// machine-wide and exists on every supported version.
+	winWorkRoot = `C:\ProgramData\Patchwright`
+	// winRestartAlreadyScheduled is ERROR_SHUTDOWN_IS_SCHEDULED: a restart
+	// is already pending, which is what we asked for anyway.
+	winRestartAlreadyScheduled = 1190
+)
+
+// windowsDriver implements Driver. The fields exist so tests can poll fast
+// and use a predictable run id; production values come from
+// newWindowsDriver.
+type windowsDriver struct {
+	pollInterval time.Duration // how often Install checks progress
+	startTimeout time.Duration // how long the task may take to start the worker
+	maxPollErrs  int           // consecutive failed polls tolerated (network blips)
+	newRunID     func() string
+}
+
+func newWindowsDriver() *windowsDriver {
+	return &windowsDriver{
+		pollInterval: 5 * time.Second,
+		startTimeout: 3 * time.Minute,
+		maxPollErrs:  10,
+		newRunID:     winRandomID,
+	}
+}
+
+func (d *windowsDriver) Name() string { return "windows" }
+
+// winRandomID makes the per-run suffix for the task name and directory, so
+// two runs (or a leftover from a crashed run) never collide.
+func winRandomID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// winRun builds and runs one script and returns its JSON payload's raw
+// stdout. A missing payload is an error that includes stderr, because that
+// is where PowerShell puts the exception text.
+func winRun(ctx context.Context, t transport.Transport, name string, params any) ([]byte, error) {
+	script, err := winBuildScript(name, params)
+	if err != nil {
+		return nil, err
+	}
+	res, err := t.Run(ctx, transport.Command{Shell: transport.PowerShell, Script: script})
+	if err != nil {
+		return nil, fmt.Errorf("windows %s: %w", name, err)
+	}
+	if _, ok := winExtractJSON(res.Stdout); !ok {
+		return nil, fmt.Errorf("windows %s: exit code %d, no result: %s", name, res.ExitCode, winSnippet(res.Stderr, res.Stdout))
+	}
+	return res.Stdout, nil
+}
+
+// winSnippet returns the first useful bit of error output, trimmed for logs.
+func winSnippet(parts ...[]byte) string {
+	for _, p := range parts {
+		s := strings.TrimSpace(string(p))
+		if s == "" {
+			continue
+		}
+		if len(s) > 500 {
+			s = s[:500] + "..."
+		}
+		return s
+	}
+	return "(no output)"
+}
+
+// DetectWindows identifies a Windows server from Win32_OperatingSystem.
+// It is the Windows counterpart of reading /etc/os-release.
+func DetectWindows(ctx context.Context, t transport.Transport) (OSInfo, error) {
+	out, err := winRun(ctx, t, "detect", nil)
+	if err != nil {
+		return OSInfo{}, err
+	}
+	return ParseWindowsOS(out)
+}
+
+// InventoryWindows runs the inventory script and returns the packages plus
+// the configured update source (WSUS or Windows Update). Driver.Inventory
+// only has room for packages; callers that also want the WSUS server (the
+// scan job) call this directly.
+func InventoryWindows(ctx context.Context, t transport.Transport) (WindowsInventory, error) {
+	out, err := winRun(ctx, t, "inventory", nil)
+	if err != nil {
+		return WindowsInventory{}, err
+	}
+	return ParseWindowsInventory(out)
+}
+
+func (d *windowsDriver) Inventory(ctx context.Context, t transport.Transport) ([]model.Package, error) {
+	inv, err := InventoryWindows(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return inv.Packages, nil
+}
+
+func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
+	out, err := winRun(ctx, t, "updates", nil)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWindowsUpdates(out)
+}
+
+func (d *windowsDriver) RebootRequired(ctx context.Context, t transport.Transport) (bool, []string, error) {
+	out, err := winRun(ctx, t, "pendingreboot", nil)
+	if err != nil {
+		return false, nil, err
+	}
+	return ParseWindowsRebootState(out)
+}
+
+func (d *windowsDriver) Reboot(ctx context.Context, t transport.Transport) error {
+	out, err := winRun(ctx, t, "restart", nil)
+	if err != nil {
+		return err
+	}
+	payload, _ := winExtractJSON(out)
+	var v struct {
+		ExitCode int    `json:"exitCode"`
+		Output   string `json:"output"`
+	}
+	if err := json.Unmarshal(payload, &v); err != nil {
+		return fmt.Errorf("windows restart: %w", err)
+	}
+	if v.ExitCode != 0 && v.ExitCode != winRestartAlreadyScheduled {
+		return fmt.Errorf("windows restart: shutdown.exe exit code %d: %s", v.ExitCode, strings.TrimSpace(v.Output))
+	}
+	return nil
+}
+
+// --- Install ---
+
+type winProgressKey struct{}
+
+// WithWindowsProgress returns a context that makes the Windows driver's
+// Install copy the worker's progress lines to w as they appear (for the
+// job log). Driver.Install has no output parameter, so the writer rides on
+// the context. Without it, progress is simply not streamed.
+func WithWindowsProgress(ctx context.Context, w io.Writer) context.Context {
+	return context.WithValue(ctx, winProgressKey{}, w)
+}
+
+func winProgress(ctx context.Context) io.Writer {
+	if w, ok := ctx.Value(winProgressKey{}).(io.Writer); ok && w != nil {
+		return w
+	}
+	return io.Discard
+}
+
+// winInstallParams is params.json for the worker.
+type winInstallParams struct {
+	Packages     []string `json:"packages"`
+	SecurityOnly bool     `json:"securityOnly"`
+}
+
+// Install installs updates through a one-shot scheduled task.
+//
+// Why not just call the Windows Update API like AvailableUpdates does? WUA
+// returns E_ACCESSDENIED for download/install from a remote logon session
+// (WinRM and SSH both count). A scheduled task running as SYSTEM is a local
+// session, so it is allowed (docs/architecture.md §4.1). The steps:
+//
+//  1. install-prepare: create C:\ProgramData\Patchwright\install-<id>,
+//     locking the parent folder down to SYSTEM + Administrators.
+//  2. Put the worker script and params.json into that directory.
+//  3. install-start: register the task with schtasks.exe and run it.
+//  4. install-poll every pollInterval: stream new log lines, stop when
+//     result.json exists (or the worker died, or ctx was cancelled).
+//  5. install-cleanup: delete the task (and the directory on success).
+//
+// On cancellation the task registration is deleted but the running worker
+// is left alone: interrupting Windows servicing mid-install is riskier than
+// letting it finish. Its log and result stay in the directory.
+func (d *windowsDriver) Install(ctx context.Context, t transport.Transport, p model.InstallParams) (InstallResult, error) {
+	start := time.Now()
+	progress := winProgress(ctx)
+	id := d.newRunID()
+	dir := winWorkRoot + `\install-` + id
+	task := "Patchwright-Install-" + id
+	scriptPath := dir + `\worker.ps1`
+
+	if _, err := winRun(ctx, t, "install-prepare", map[string]string{"root": winWorkRoot, "dir": dir}); err != nil {
+		return InstallResult{}, err
+	}
+
+	worker, err := winWorkerScript()
+	if err != nil {
+		return InstallResult{}, err
+	}
+	params, err := json.Marshal(winInstallParams{Packages: p.Packages, SecurityOnly: p.SecurityOnly})
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if err := t.Put(ctx, scriptPath, bytes.NewReader(worker), 0o600); err != nil {
+		return InstallResult{}, fmt.Errorf("windows install: upload worker: %w", err)
+	}
+	if err := t.Put(ctx, dir+`\params.json`, bytes.NewReader(params), 0o600); err != nil {
+		return InstallResult{}, fmt.Errorf("windows install: upload params: %w", err)
+	}
+
+	// From here on a task may exist, so always try to remove it. cleanup
+	// uses a fresh context: the job's ctx may already be cancelled.
+	removeDir := false
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		_, _ = winRun(cctx, t, "install-cleanup", map[string]any{"task": task, "dir": dir, "removeDir": removeDir})
+	}()
+
+	if _, err := winRun(ctx, t, "install-start", map[string]string{"task": task, "script": scriptPath}); err != nil {
+		return InstallResult{}, err
+	}
+	fmt.Fprintf(progress, "Started scheduled task %s\n", task)
+
+	raw, err := d.waitForWorker(ctx, t, dir, progress, start)
+	if err != nil {
+		return InstallResult{Duration: time.Since(start)}, err
+	}
+	res, err := ParseWindowsInstallResult(raw)
+	res.Duration = time.Since(start)
+	if err == nil {
+		removeDir = true
+	}
+	return res, err
+}
+
+// waitForWorker polls until the worker writes result.json and returns it.
+func (d *windowsDriver) waitForWorker(ctx context.Context, t transport.Transport, dir string, progress io.Writer, start time.Time) ([]byte, error) {
+	lw := &winLineWriter{w: progress}
+	defer lw.Flush()
+	var offset int64
+	pollErrs := 0
+	for {
+		out, err := winRun(ctx, t, "install-poll", map[string]any{"dir": dir, "offset": offset})
+		var st winPollJSON
+		if err == nil {
+			st, err = parseWinPoll(out)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, winCancelled(ctx, dir)
+			}
+			pollErrs++
+			if pollErrs > d.maxPollErrs {
+				return nil, fmt.Errorf("windows install: giving up after %d failed polls: %w", pollErrs, err)
+			}
+		} else {
+			pollErrs = 0
+			lw.Write(st.Chunk)
+			offset = st.Offset
+			switch {
+			case st.Done && len(st.Chunk) == 0:
+				return []byte(st.Result), nil
+			case st.Done:
+				continue // more log to drain first; no need to wait
+			case st.Started && !st.Alive:
+				return nil, fmt.Errorf("windows install: worker exited without a result; see %s\\progress.log", dir)
+			case !st.Started && time.Since(start) > d.startTimeout:
+				return nil, fmt.Errorf("windows install: scheduled task did not start within %s", d.startTimeout)
+			}
+		}
+		timer := time.NewTimer(d.pollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, winCancelled(ctx, dir)
+		case <-timer.C:
+		}
+	}
+}
+
+func winCancelled(ctx context.Context, dir string) error {
+	return fmt.Errorf("windows install: %w; updates already running keep going on the server, see %s\\progress.log",
+		ctx.Err(), dir)
+}
+
+// winLineWriter forwards only complete lines, so a log line split across
+// two polls is written once, whole. CRLF from Windows becomes LF.
+type winLineWriter struct {
+	w   io.Writer
+	buf []byte
+}
+
+func (l *winLineWriter) Write(b []byte) {
+	l.buf = append(l.buf, b...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return
+		}
+		line := bytes.TrimRight(l.buf[:i], "\r")
+		fmt.Fprintf(l.w, "%s\n", line)
+		l.buf = l.buf[i+1:]
+	}
+}
+
+// Flush writes a final partial line, if any.
+func (l *winLineWriter) Flush() {
+	if len(l.buf) > 0 {
+		sc := bufio.NewScanner(bytes.NewReader(l.buf))
+		for sc.Scan() {
+			fmt.Fprintf(l.w, "%s\n", strings.TrimRight(sc.Text(), "\r"))
+		}
+		l.buf = nil
+	}
+}
