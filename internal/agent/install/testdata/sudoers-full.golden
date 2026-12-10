@@ -1,0 +1,7 @@
+# Installed by patchwright-agent install. Do not edit; reinstall instead.
+# "patchwright" is a locked system account with no login shell, so only the
+# patchwright-agent service (and root) can act as it. See docs/agent.md.
+Defaults:patchwright !requiretty
+# Full mode: the agent runs arbitrary patch, validation and deploy
+# scripts from the server, so it may run anything as root.
+patchwright ALL=(root) NOPASSWD: ALL

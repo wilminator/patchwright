@@ -1,0 +1,153 @@
+# image.yml - build the Patchwright server container image.
+#
+#   pull request -> build linux/amd64, save it as a workflow artifact
+#                   ("patchwright-image") for e2e.yml to test. Nothing is
+#                   pushed, so PRs (even from forks) cannot publish images.
+#   push to main -> build linux/amd64 and push to GHCR as :main and :sha-xxxxxxx
+#   tag v1.2.3   -> build linux/amd64 + linux/arm64 and push :1.2.3, :1.2,
+#                   :1 and :sha-xxxxxxx
+#
+# Images go to ghcr.io/wilminator/patchwright, authenticated with the
+# built-in GITHUB_TOKEN (no personal token needed).
+name: image
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write   # push to GHCR (unused on pull requests)
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/wilminator/patchwright
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Work out the image tags and OCI labels from the git event.
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=e2e,enable=${{ github.event_name == 'pull_request' }}
+
+      # Version baked into the binary (shown by /healthz and `version`):
+      # the tag on releases, otherwise the short commit.
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # QEMU emulates arm64 on the amd64 runner. It is slow, so only
+      # release tags build arm64.
+      - name: Set up QEMU (release tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pull request: build and write a "docker save" tarball for e2e.yml.
+      - name: Build (pull request)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=docker,dest=${{ runner.temp }}/patchwright-image.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Upload image artifact
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: patchwright-image
+          path: ${{ runner.temp }}/patchwright-image.tar
+          retention-days: 3
+          if-no-files-found: error
+
+      # main, tags, manual runs: build and push.
+      - name: Build and push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ startsWith(github.ref, 'refs/tags/v') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Milestone test for pull requests: run the image just built, inside this
+  # same workflow run. (e2e.yml's workflow_run trigger only fires once
+  # e2e.yml exists on the default branch, and it can't see a PR's image
+  # before that, so PRs get their end-to-end test here.)
+  e2e:
+    if: github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: patchwright-image
+          path: ${{ runner.temp }}
+
+      - name: Load image artifact
+        run: docker load -i "$RUNNER_TEMP/patchwright-image.tar"
+
+      - name: Prepare deployment (scripts/setup.sh)
+        run: scripts/setup.sh --ci --image-tag e2e
+
+      - name: End-to-end test
+        env:
+          PATCHWRIGHT_E2E_IMAGE: ghcr.io/wilminator/patchwright:e2e
+        run: test/e2e/run.sh
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          path: test/e2e/.work/compose.log
+          if-no-files-found: ignore
+          retention-days: 7

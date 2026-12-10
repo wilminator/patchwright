@@ -1,0 +1,8 @@
+run systemctl disable --now patchwright-agent.service
+rm /etc/systemd/system/patchwright-agent.service
+run systemctl daemon-reload
+rm /etc/sudoers.d/patchwright
+rm -r /usr/local/lib/patchwright-agent
+run userdel patchwright
+run groupdel patchwright
+rm -r /var/lib/patchwright-agent

@@ -1,28 +1,98 @@
-# Lab deployment: one Patchwright container running every role, plus Postgres.
-#   docker compose -f deploy/compose.yaml up --build
+# Patchwright lab deployment: Postgres + one Patchwright container running
+# every role (server, worker, gateway).
+#
+# First time (from the repository root):
+#   run the setup script in scripts/ (docs/deployments.md), which creates
+#   deploy/secrets/* as listed below, then:
+#   docker compose -f deploy/compose.yaml up -d
+#   docker compose -f deploy/compose.yaml logs patchwright | grep -i admin
+#
+# Secrets are files in ./secrets/ next to this file, mounted by Docker at
+# /run/secrets/<name> inside the containers. Patchwright reads them from
+# there by default, so no secret ever appears in an environment variable or
+# in `docker inspect`:
+#
+#   patchwright_master_key           vault master key (base64, 32 bytes): `patchwright gen-key`
+#   patchwright_master_key_previous  previous master key during a rotation; EMPTY otherwise
+#   patchwright_cookie_key           OIDC state cookie key (base64, 32 bytes): `patchwright gen-key`
+#   patchwright_admin_password       password of the first "admin" account (used once)
+#   patchwright_db_password          Postgres password, read by both containers
+#
+# File permissions: outside Swarm, Docker bind-mounts these files with their
+# host owner and mode, and the containers run as non-root users (Patchwright
+# as uid 65532, Postgres as 999). Make the files readable (chmod 644) and
+# protect them with the directory instead (chmod 700 secrets/).
+#
+# Back up patchwright_master_key: without it, stored credentials cannot be
+# decrypted.
+
+name: patchwright
+
 services:
   postgres:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_DB: patchwright
       POSTGRES_USER: patchwright
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      # The official image reads the password from this file on first start.
+      POSTGRES_PASSWORD_FILE: /run/secrets/patchwright_db_password
+    secrets:
+      - patchwright_db_password
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U patchwright"]
+      test: ["CMD-SHELL", "pg_isready -U patchwright -d patchwright"]
       interval: 5s
-      retries: 10
+      retries: 20
 
   patchwright:
-    build: ..
+    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_IMAGE_TAG:-latest}
+    build:
+      context: ..
+    restart: unless-stopped
+    command: ["serve", "--roles", "server,worker,gateway"]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      PATCHWRIGHT_DATABASE_URL: postgres://patchwright:${POSTGRES_PASSWORD:-change-me}@postgres:5432/patchwright?sslmode=disable
+      # No PATCHWRIGHT_DATABASE_URL: the URL is built from these parts plus
+      # the password in /run/secrets/patchwright_db_password.
+      PATCHWRIGHT_DATABASE_HOST: postgres
+      PATCHWRIGHT_DATABASE_USER: patchwright
+      PATCHWRIGHT_DATABASE_NAME: patchwright
+      # How users and agents reach this host. Change for anything but a
+      # laptop lab (e.g. https://patch.example.com and patch.example.com:8443).
+      PATCHWRIGHT_PUBLIC_URL: ${PATCHWRIGHT_PUBLIC_URL:-http://localhost:8080}
+      PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: ${PATCHWRIGHT_GATEWAY_PUBLIC_ADDR:-localhost:8443}
+      PATCHWRIGHT_LOG_LEVEL: ${PATCHWRIGHT_LOG_LEVEL:-info}
+    secrets:
+      - patchwright_master_key
+      - patchwright_master_key_previous
+      - patchwright_cookie_key
+      - patchwright_admin_password
+      - patchwright_db_password
     ports:
-      - "8080:8080"
+      - "${PATCHWRIGHT_HTTP_PORT:-8080}:8080" # web UI + REST API
+      - "${PATCHWRIGHT_GATEWAY_PORT:-8443}:8443" # agent gateway (agents dial in)
+    volumes:
+      - data:/var/lib/patchwright
+    # Give running jobs time to finish on `docker compose down`
+    # (Patchwright's own shutdown timeout is 25s).
+    stop_grace_period: 30s
+
+secrets:
+  patchwright_master_key:
+    file: ./secrets/patchwright_master_key
+  patchwright_master_key_previous:
+    file: ./secrets/patchwright_master_key_previous
+  patchwright_cookie_key:
+    file: ./secrets/patchwright_cookie_key
+  patchwright_admin_password:
+    file: ./secrets/patchwright_admin_password
+  patchwright_db_password:
+    file: ./secrets/patchwright_db_password
 
 volumes:
   pgdata:
+  data:

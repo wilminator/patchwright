@@ -1,0 +1,116 @@
+run systemctl stop patchwright-agent.service
+run groupadd -r patchwright
+run useradd -r -g patchwright -M -d /var/lib/patchwright-agent -s /usr/sbin/nologin -c Patchwright agent patchwright
+run usermod -L -s /usr/sbin/nologin patchwright
+mkdir /var/lib/patchwright-agent 0750
+run chown patchwright:patchwright /var/lib/patchwright-agent
+run chmod 0750 /var/lib/patchwright-agent
+rm -r /usr/local/lib/patchwright-agent/sudo-shims
+mkdir /usr/local/lib/patchwright-agent/sudo-shims 0755
+write /usr/local/lib/patchwright-agent/sudo-shims/apt-get 0755
+write /usr/local/lib/patchwright-agent/sudo-shims/dpkg 0755
+write /usr/local/lib/patchwright-agent/sudo-shims/systemctl 0755
+write /usr/local/lib/patchwright-agent/sudo-shims/shutdown 0755
+mkdir /etc/sudoers.d 0750
+write /etc/sudoers.d/.patchwright.tmp 0440
+run /usr/sbin/visudo -cf /etc/sudoers.d/.patchwright.tmp
+rename /etc/sudoers.d/.patchwright.tmp /etc/sudoers.d/patchwright
+warn sudo rules installed in /etc/sudoers.d/patchwright; they take effect only if /etc/sudoers includes /etc/sudoers.d (the default on supported distros)
+write /etc/patchwright-agent/install.json 0600
+run chown -R patchwright:patchwright /etc/patchwright-agent
+run chmod 0750 /etc/patchwright-agent
+run chmod 0600 /etc/patchwright-agent/agent.key
+write /etc/systemd/system/patchwright-agent.service 0644
+run systemctl daemon-reload
+run systemctl enable patchwright-agent.service
+run systemctl restart patchwright-agent.service
+
+# files
+== /etc/patchwright-agent/install.json
+{
+  "os": "linux",
+  "run_as": "service",
+  "account": "patchwright",
+  "created": true,
+  "sudo_mode": "restricted",
+  "shim_dir": "/usr/local/lib/patchwright-agent/sudo-shims",
+  "state_dir": "/var/lib/patchwright-agent"
+}
+== /etc/sudoers.d/patchwright
+# Installed by patchwright-agent install. Do not edit; reinstall instead.
+# "patchwright" is a locked system account with no login shell, so only the
+# patchwright-agent service (and root) can act as it. See docs/agent.md.
+Defaults:patchwright !requiretty
+Defaults:patchwright env_keep += "DEBIAN_FRONTEND NEEDRESTART_MODE LC_ALL"
+# Restricted mode: only package managers and reboot. Note that a
+# package manager running as root can still be made to run arbitrary
+# code (hooks, scriptlets), so this limits mistakes, not a determined attacker.
+patchwright ALL=(root) NOPASSWD: /usr/bin/apt-get, \
+    /usr/bin/dpkg, \
+    /usr/bin/systemctl reboot, \
+    /usr/sbin/shutdown
+== /etc/systemd/system/patchwright-agent.service
+# Installed by patchwright-agent install. Do not edit; reinstall instead.
+# See docs/agent.md for why most systemd sandboxing is deliberately off.
+[Unit]
+Description=Patchwright agent
+Documentation=https://github.com/wilminator/patchwright/blob/main/docs/agent.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=patchwright
+Group=patchwright
+WorkingDirectory=/var/lib/patchwright-agent
+Environment=HOME=/var/lib/patchwright-agent
+ExecStart=/usr/local/bin/patchwright-agent run --config-dir /etc/patchwright-agent
+Restart=always
+RestartSec=5
+# Only the agent process is stopped on restart; an in-flight package upgrade
+# (which may be replacing this very binary) keeps running to completion.
+KillMode=process
+# New files are not world-readable.
+UMask=0027
+# sudo is a setuid program; NoNewPrivileges=yes would disable it.
+NoNewPrivileges=no
+# Package managers write /usr, /boot, /etc and /var, and their scripts use
+# /root, /tmp, kernel modules and sysctl. These protections would apply to
+# the root commands started through sudo too, so they must stay off.
+ProtectSystem=no
+ProtectHome=no
+PrivateTmp=no
+# Safe: nothing a package manager does depends on these.
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target
+== /usr/local/lib/patchwright-agent/sudo-shims/apt-get
+#!/bin/sh
+# Installed by patchwright-agent install (--sudo-mode=restricted).
+if sudo -n -l '/usr/bin/apt-get' "$@" >/dev/null 2>&1; then
+  exec sudo -n '/usr/bin/apt-get' "$@"
+fi
+exec '/usr/bin/apt-get' "$@"
+== /usr/local/lib/patchwright-agent/sudo-shims/dpkg
+#!/bin/sh
+# Installed by patchwright-agent install (--sudo-mode=restricted).
+if sudo -n -l '/usr/bin/dpkg' "$@" >/dev/null 2>&1; then
+  exec sudo -n '/usr/bin/dpkg' "$@"
+fi
+exec '/usr/bin/dpkg' "$@"
+== /usr/local/lib/patchwright-agent/sudo-shims/shutdown
+#!/bin/sh
+# Installed by patchwright-agent install (--sudo-mode=restricted).
+if sudo -n -l '/usr/sbin/shutdown' "$@" >/dev/null 2>&1; then
+  exec sudo -n '/usr/sbin/shutdown' "$@"
+fi
+exec '/usr/sbin/shutdown' "$@"
+== /usr/local/lib/patchwright-agent/sudo-shims/systemctl
+#!/bin/sh
+# Installed by patchwright-agent install (--sudo-mode=restricted).
+if sudo -n -l '/usr/bin/systemctl' "$@" >/dev/null 2>&1; then
+  exec sudo -n '/usr/bin/systemctl' "$@"
+fi
+exec '/usr/bin/systemctl' "$@"

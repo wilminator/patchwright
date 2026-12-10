@@ -1,0 +1,81 @@
+# Configuration reference
+
+Patchwright is configured with environment variables. In the Compose
+setup, non-secret values go in `deploy/.env` (start from
+`deploy/.env.example`) and secrets go in files under `deploy/secrets/`,
+mounted as Docker secrets.
+
+## The `_FILE` rule
+
+**Every** variable `PATCHWRIGHT_X` can instead be given as
+`PATCHWRIGHT_X_FILE=/path/to/file`; Patchwright reads the value from that
+file (a trailing newline is ignored). Use `_FILE` for anything secret:
+environment variables leak into `docker inspect`, process listings and
+crash reports, files under `/run/secrets` do not. If both are set, the
+setting is ambiguous: set only one.
+
+## Secrets
+
+| Docker secret (file in `deploy/secrets/`) | Variable it feeds | Notes |
+|---|---|---|
+| `patchwright_master_key` | `PATCHWRIGHT_MASTER_KEY_FILE` | 32 bytes, base64. Wraps the per-secret data keys of every stored credential and the gateway CA key. Required; Patchwright refuses to start without it. Generate with `patchwright gen-key`. |
+| `patchwright_master_key_previous` | `PATCHWRIGHT_MASTER_KEY_PREVIOUS_FILE` | Optional, normally empty. During rotation it holds the old key, used **only to unwrap**; everything new is wrapped with the current key. |
+| `patchwright_cookie_key` | `PATCHWRIGHT_COOKIE_KEY_FILE` | 32 bytes, base64. Encrypts the short-lived SSO login state cookie. Must be identical on all server replicas. If unset a random key is made at startup (fine for one replica). |
+| `patchwright_admin_password` | `PATCHWRIGHT_ADMIN_PASSWORD_FILE` | Password of the bootstrap `admin` account. Used **only** when the database has no users yet; changing the file later does nothing (use `reset-admin-password`). If unset on first start, a random password is generated and logged once. |
+| `patchwright_db_password` | `PATCHWRIGHT_DATABASE_PASSWORD_FILE` | Postgres password, used together with a `PATCHWRIGHT_DATABASE_URL` that contains no password. The bundled Postgres container reads the same file. |
+
+## Settings
+
+| Variable | Default | Roles | Meaning |
+|---|---|---|---|
+| `PATCHWRIGHT_DATABASE_URL` | (required) | all | Postgres URL, e.g. `postgres://patchwright@postgres:5432/patchwright?sslmode=disable` (lab) or `...?sslmode=verify-full` (production). |
+| `PATCHWRIGHT_LISTEN` | `:8080` | server | Address the UI/API listens on inside the container. |
+| `PATCHWRIGHT_PUBLIC_URL` | | server | The URL users reach, e.g. `https://patchwright.example.com`. Used for the SSO redirect URL (`<public URL>/api/v1/auth/oidc/callback`), for the agent download URL in install commands, and to decide whether cookies are `Secure` (when it starts with `https://`). |
+| `PATCHWRIGHT_TLS_CERT_FILE` | | server | PEM certificate (full chain) to serve HTTPS directly on `PATCHWRIGHT_LISTEN`. Leave unset behind a TLS-terminating proxy. |
+| `PATCHWRIGHT_TLS_KEY_FILE` | | server | Matching PEM private key. |
+| `PATCHWRIGHT_GATEWAY_LISTEN` | `:8443` | gateway | Address the agent gateway listens on. |
+| `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` | | gateway, server | `host:port` agents dial, e.g. `patchwright.example.com:8443`. Put into install commands and into the gateway's TLS certificate, so it must be the name agents really use. |
+| `PATCHWRIGHT_WORKERS` | (see `serve --help`) | worker | Jobs one worker process runs concurrently. |
+| `PATCHWRIGHT_ARTIFACT_DIR` | `/var/lib/patchwright/artifacts` | server, worker | Storage for uploaded packages ([third-party apps](../third-party-apps.md)). Mount a persistent volume; with several replicas it must be shared storage. |
+| `PATCHWRIGHT_AGENT_DOWNLOAD_DIR` | (bundled in the image) | server, gateway | Directory with `patchwright-agent-linux-amd64`, `patchwright-agent-linux-arm64`, `patchwright-agent-windows-amd64.exe`, each with a `.sha256` file. Served at `/agent/v1/download/{os}/{arch}`. |
+| `PATCHWRIGHT_OIDC_ISSUER` | | server | OIDC issuer URL. SSO is disabled when empty. See [SSO](sso-oidc.md). |
+| `PATCHWRIGHT_OIDC_CLIENT_ID` | | server | Client (application) ID registered at the IdP. |
+| `PATCHWRIGHT_OIDC_CLIENT_SECRET` | | server | Client secret. Secret: use `PATCHWRIGHT_OIDC_CLIENT_SECRET_FILE`. |
+| `PATCHWRIGHT_OIDC_ROLE_CLAIM` | `groups` | server | ID-token claim whose values are matched against role mappings. Dots walk into nested objects (`realm_access.roles`). |
+| `PATCHWRIGHT_OIDC_DISPLAY_NAME` | `SSO` | server | Text on the login button, e.g. `Okta`. |
+| `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |
+| `GITHUB_TOKEN` | | worker | Optional GitHub token (no scopes needed) for app version checks; raises the GitHub API limit from 60 to 5,000 requests per hour. |
+
+Agent-side: `PATCHWRIGHT_ENROLL_TOKEN` is read by `patchwright-agent
+install` on a managed machine (instead of `--token`), not by the server.
+
+## Subcommands
+
+The container's entrypoint is the `patchwright` binary. With Compose, run
+a subcommand with `docker compose run --rm patchwright <subcommand>`.
+
+| Subcommand | Does |
+|---|---|
+| `serve [--roles server,worker,gateway]` | Default. Runs migrations, then the given roles (all three if omitted). |
+| `migrate` | Applies database migrations and exits. Safe to run repeatedly. |
+| `gen-key` | Prints a new random 32-byte key (base64) for the master or cookie key. |
+| `rewrap-secrets` | Re-wraps every stored data key with the current master key. Run after rotating the master key; see [Keys and rotation](../maintenance/keys-and-rotation.md). |
+| `reset-admin-password --username admin` | Sets a new password for a local user. For lockouts and forgotten passwords; `--help` shows how the new password is supplied. |
+| `version` | Prints the version. |
+| `healthcheck` | Calls the local `/healthz` and exits 0 when healthy. Used by the container health check, since the distroless image has no `curl`. |
+
+## Ports
+
+| Port | Service | Protocol |
+|---|---|---|
+| 8080 | UI and REST API (`PATCHWRIGHT_LISTEN`) | HTTP, or HTTPS with `PATCHWRIGHT_TLS_*` |
+| 8443 | Agent gateway (`PATCHWRIGHT_GATEWAY_LISTEN`) | TLS with client certificates (never terminate at a proxy) |
+
+## Helper scripts
+
+| Script | Does |
+|---|---|
+| `scripts/setup.sh [--force]` | Creates `deploy/secrets/*` and `deploy/.env`. Refuses to overwrite unless `--force`. |
+| `scripts/rotate-keys.sh {master\|cookie\|db-password\|admin-password} [--dry-run]` | Rotates one secret end to end. `--dry-run` prints the steps. |
+| `scripts/backup.sh` | Database dump plus the files you need to restore. |
+| `scripts/restore.sh` | Restores a backup made by `backup.sh`. |

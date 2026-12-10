@@ -1,0 +1,57 @@
+package deploy
+
+import (
+	"context"
+
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/transport"
+)
+
+// The interfaces below are the seams between this package and the rest of
+// Patchwright. Each is as small as the orchestrator needs, so tests can
+// fake it in a few lines and the real implementations (internal/jobs,
+// internal/snapshot, internal/store) only need a thin adapter.
+
+// JobRunner enqueues jobs and waits for them to finish. internal/jobs
+// implements it on top of River.
+//
+// Enqueue receives a Job with Kind, ServerID, Params and RequestedBy set and
+// returns it with its ID. Wait blocks until the job reaches a terminal
+// status (succeeded/failed/cancelled) or ctx ends. Wait must work for a job
+// enqueued by a previous process: that is how resume avoids enqueueing the
+// same install twice.
+type JobRunner interface {
+	Enqueue(ctx context.Context, j model.Job) (model.Job, error)
+	Wait(ctx context.Context, jobID int64) (model.Job, error)
+}
+
+// Snapshotter takes and reverts VM snapshots. internal/snapshot implements
+// it by finding the server's provider (vSphere, Nutanix, AWS, Azure).
+// label is a human-readable name such as "patchwright-deploy-42".
+type Snapshotter interface {
+	Take(ctx context.Context, serverID int64, label string) (snapshotID int64, err error)
+	Revert(ctx context.Context, snapshotID int64) error
+}
+
+// Connector opens a transport to a server so validation scripts and
+// built-in checks can run on it. The returned server tells the validator
+// the OS family (which shell to use) and the address (for TCP/HTTP checks).
+// The caller closes the transport.
+type Connector interface {
+	Connect(ctx context.Context, serverID int64) (transport.Transport, model.Server, error)
+}
+
+// Inventory is the slice of store.Store the orchestrator needs: target
+// resolution (groups → servers), the reboot dependency graph, and the
+// server's "reboot required" flag that a scan job refreshes. *store.PG
+// satisfies it directly.
+type Inventory interface {
+	GetServer(ctx context.Context, id int64) (model.Server, error)
+	GetGroup(ctx context.Context, id int64) (model.Group, error)
+	ListRebootDependencies(ctx context.Context, serverID *int64) ([]model.RebootDependency, error)
+}
+
+// Auditor records admin and operator actions. store.Store satisfies it.
+type Auditor interface {
+	Audit(ctx context.Context, e model.AuditEntry) error
+}

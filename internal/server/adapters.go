@@ -1,0 +1,231 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/agentmgmt"
+	"github.com/wilminator/patchwright/internal/artifacts"
+	"github.com/wilminator/patchwright/internal/catalog"
+	"github.com/wilminator/patchwright/internal/gateway"
+	"github.com/wilminator/patchwright/internal/jobs"
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
+	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport"
+	"github.com/wilminator/patchwright/internal/transport/connect"
+	"github.com/wilminator/patchwright/internal/vault"
+)
+
+// This file holds the small adapters that let packages which were written
+// independently (and deliberately do not import each other) work together.
+// Each one is a few lines; keeping them here, in the one package that sees
+// everything, avoids import cycles between the subsystems.
+
+// dialer opens transports to servers. It implements jobs.DialFunc with
+// agent support layered on top of connect.Dial:
+//
+//   - connect.Dial walks the server's transport list (e.g. ["agent","ssh"]).
+//     When it reaches "agent" it stops with connect.ErrAgentTransport,
+//     because only the gateway holds agent tunnels.
+//   - We then look up the server's active agent (agentmgmt registry) and ask
+//     the in-process gateway for a transport over its tunnel.
+//   - If there is no gateway in this process, no active agent, or the agent
+//     is not connected right now, we fall back to the remaining direct
+//     transports with connect.DialDirect, so an agent outage degrades to
+//     SSH/WinRM instead of failing the job.
+//
+// Agent tunnels terminate in the process running the gateway role, so a
+// worker can only use them when it runs in the same process as the gateway
+// (the default all-in-one deployment).
+type dialer struct {
+	gw     *gateway.Gateway // nil unless the gateway role runs here
+	agents *agentmgmt.PG
+}
+
+func (d *dialer) Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp string) error) (transport.Transport, error) {
+	t, err := connect.Dial(ctx, srv, cred, secret, onNewHostKey)
+	if err == nil || !errors.Is(err, connect.ErrAgentTransport) {
+		return t, err
+	}
+	t, agentErr := d.agentTransport(ctx, srv.ID)
+	if agentErr == nil {
+		return t, nil
+	}
+	t, derr := connect.DialDirect(ctx, srv, cred, secret, onNewHostKey)
+	if derr != nil {
+		return nil, errors.Join(fmt.Errorf("agent: %w", agentErr), derr)
+	}
+	return t, nil
+}
+
+func (d *dialer) agentTransport(ctx context.Context, serverID int64) (transport.Transport, error) {
+	if d.gw == nil {
+		return nil, errors.New("the gateway role does not run in this process")
+	}
+	a, err := d.agents.ActiveForServer(ctx, serverID)
+	if err != nil {
+		return nil, fmt.Errorf("no active agent: %w", err)
+	}
+	return d.gw.Transport(a.ID)
+}
+
+// detectOS implements jobs.DetectFunc. WinRM only reaches Windows, so we
+// ask Windows directly. SSH and agent may reach either (OpenSSH runs on
+// Windows too); Linux is far more common there, so try it first and fall
+// back to Windows.
+func detectOS(ctx context.Context, t transport.Transport) (osdriver.OSInfo, error) {
+	if t.Kind() == transport.WinRM {
+		return osdriver.DetectWindows(ctx, t)
+	}
+	info, lerr := osdriver.DetectLinux(ctx, t)
+	if lerr == nil {
+		return info, nil
+	}
+	info, werr := osdriver.DetectWindows(ctx, t)
+	if werr == nil {
+		return info, nil
+	}
+	return osdriver.OSInfo{}, fmt.Errorf("detect OS: linux: %v; windows: %v", lerr, werr)
+}
+
+// connector implements deploy.Connector: open a transport to a server
+// outside of a job (deployment validation scripts and health checks).
+// It does what jobs.Env.Connect does inside a job: decrypt the
+// credential just for this call, and pin a first-seen SSH host key.
+type connector struct {
+	store  store.Store
+	sealer vault.Sealer
+	dial   jobs.DialFunc
+}
+
+func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Transport, model.Server, error) {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return nil, srv, err
+	}
+	var (
+		cred   *model.Credential
+		secret model.Secret
+	)
+	if srv.CredentialID != nil {
+		cr, err := c.store.GetCredential(ctx, *srv.CredentialID)
+		if err != nil {
+			return nil, srv, err
+		}
+		ct, wk, err := c.store.GetCredentialSecret(ctx, cr.ID)
+		if err != nil {
+			return nil, srv, err
+		}
+		if secret, err = vault.OpenSecret(ctx, c.sealer, ct, wk); err != nil {
+			return nil, srv, err
+		}
+		cred = &cr
+	}
+	pin := func(fp string) error {
+		return c.store.SetHostKeyFingerprint(context.WithoutCancel(ctx), srv.ID, fp)
+	}
+	t, err := c.dial(ctx, srv, cred, secret, pin)
+	return t, srv, err
+}
+
+// jobWaiter adds Wait to jobs.Runner so it satisfies deploy.JobRunner.
+//
+// Wait polls our jobs table instead of listening for an in-memory event
+// because the job may run in another worker process, or may have been
+// enqueued by a previous process (the orchestrator resumes deployments
+// after a restart). The database is the only thing every process shares.
+type jobWaiter struct {
+	*jobs.Runner
+	store store.Store
+	every time.Duration
+}
+
+func (w jobWaiter) Wait(ctx context.Context, id int64) (model.Job, error) {
+	every := w.every
+	if every <= 0 {
+		every = 2 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		j, err := w.store.GetJob(ctx, id)
+		if err != nil {
+			return j, err
+		}
+		switch j.Status {
+		case model.JobSucceeded, model.JobFailed, model.JobCancelled:
+			return j, nil
+		}
+		select {
+		case <-ctx.Done():
+			return j, ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+// snapshotter adapts snapshot.Service to deploy.Snapshotter.
+type snapshotter struct{ svc *snapshot.Service }
+
+func (s snapshotter) Take(ctx context.Context, serverID int64, label string) (int64, error) {
+	rec, err := s.svc.TakeSnapshot(ctx, serverID, label)
+	if err != nil {
+		return 0, err
+	}
+	return rec.ID, nil
+}
+
+func (s snapshotter) Revert(ctx context.Context, snapshotID int64) error {
+	return s.svc.RevertSnapshot(ctx, snapshotID)
+}
+
+// appCheckHandler runs model.JobAppCheck: connect and let the catalog
+// detect third-party application versions.
+func appCheckHandler(c *catalog.Checker) jobs.Handler {
+	return func(ctx context.Context, job model.Job, env *jobs.Env) (any, error) {
+		srv, err := env.Store.GetServer(ctx, job.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		t, err := env.Connect(ctx, srv)
+		if err != nil {
+			return nil, err
+		}
+		defer t.Close()
+		return c.RunAppCheck(ctx, t, srv, env.Output)
+	}
+}
+
+// deployArtifactHandler runs model.JobDeployArtifact: copy an uploaded
+// installer to the server and run it.
+func deployArtifactHandler(d *artifacts.Deployer) jobs.Handler {
+	return func(ctx context.Context, job model.Job, env *jobs.Env) (any, error) {
+		var p artifacts.DeployParams
+		if err := json.Unmarshal(job.Params, &p); err != nil || p.ArtifactID == 0 {
+			return nil, fmt.Errorf("bad deploy_artifact params: %v", err)
+		}
+		a, _, err := d.Store.Get(ctx, p.ArtifactID)
+		if err != nil {
+			return nil, fmt.Errorf("artifact %d: %w", p.ArtifactID, err)
+		}
+		srv, err := env.Store.GetServer(ctx, job.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		t, err := env.Connect(ctx, srv)
+		if err != nil {
+			return nil, err
+		}
+		defer t.Close()
+		// Stream: show the installer's output live in the job log.
+		if err := d.RunDeploy(ctx, env.Stream(t), srv, a, env.Output); err != nil {
+			return nil, err
+		}
+		return map[string]any{"artifact_id": a.ID, "name": a.Name, "version": a.Version}, nil
+	}
+}

@@ -1,0 +1,167 @@
+# Troubleshooting
+
+Start with the **job output** (Jobs > the failed job): it contains the
+exact error and the last lines the package manager printed. When a
+server lists several transports, the error lists every attempt, e.g.
+`connect web1: ssh: ...: connection refused` / `winrm: ...: 401`.
+
+## SSH host key mismatch
+
+```
+ssh: host key fingerprint mismatch: pinned SHA256:AAAA..., server presented SHA256:BBBB...
+```
+
+**What it means.** The first time Patchwright connects to a server over
+SSH it stores ("pins") the server's host key fingerprint (trust on first
+use). Every later connection must present the same key. A different key
+means you are talking to a different machine, or the same machine with
+new keys. Patchwright stops right there and **does not fall back** to
+other transports, because the server may be impersonated and the next
+step would be sending it a password or running sudo on it.
+
+**Legitimate causes:** the OS was reinstalled, the VM was rebuilt from an
+image, SSH host keys were regenerated, or the IP address now belongs to a
+different machine (a DHCP or cloud IP that was reused).
+
+**Fix:**
+
+1. Confirm the new key **out of band**, on the machine's console (not
+   over the network you are doubting):
+   ```sh
+   for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$k"; done          # Linux
+   ```
+   ```powershell
+   Get-ChildItem C:\ProgramData\ssh\ssh_host_*_key.pub | % { ssh-keygen -lf $_.FullName }   # Windows OpenSSH
+   ```
+   One of them must equal the "server presented" value.
+2. If it matches and you expected the change, reset the pin by clearing
+   the server's host key fingerprint (server edit page, or the API):
+   ```sh
+   curl -b cookies -H 'X-Requested-With: patchwright' -H 'Content-Type: application/json' \
+     -X PATCH https://patchwright.example.com/api/v1/servers/42 -d '{"host_key_fingerprint": ""}'
+   ```
+3. Scan the server. The new key is pinned on first contact.
+
+If you **cannot** explain the change, do not reset. Find out what answers
+on that address first.
+
+## WinRM authentication and connection failures
+
+Patchwright uses NTLM over HTTPS (5986). Check in this order:
+
+| Error | Likely cause | Fix |
+|---|---|---|
+| `connection refused` on **5985** | The server record has `winrm_https: false` (set explicitly; the default is `true`). | `PATCH /servers/{id}` `{"winrm_https": true}` (and create servers with it set) |
+| timeout / `connection refused` on 5986 | No HTTPS listener, or firewall | On the machine: `winrm enumerate winrm/config/listener`; create one ([Windows Server guide](../clients/windows-server.md#agentless-winrm-over-https)); open TCP 5986 from the workers |
+| `x509: certificate signed by unknown authority` | Listener certificate from an internal CA the container does not trust | Mount your CA certificate (PEM) into the containers, e.g. at `/etc/patchwright/ca/corp-ca.pem`, and set `SSL_CERT_DIR=/etc/patchwright/ca` (Go then trusts it in addition to the public roots). Lab only: `winrm_insecure: true` |
+| `x509: certificate is valid for X, not Y` | Server address in Patchwright does not match the certificate's name | Use the name in the certificate as the address, or reissue the certificate with that name |
+| `401` | Wrong user/password, account locked or expired, or NTLM restricted by policy | Test from another Windows host: `Test-WSMan -ComputerName host -UseSSL -Authentication Negotiate -Credential (Get-Credential)`. Check *Network security: Restrict NTLM* policies. Username formats: `.\user` or `HOST\user` for local, `CORP\user` or `user@corp.example.com` for domain |
+| `Access is denied` after authenticating | Account is not an administrator; or a **local** admin account other than the built-in Administrator, filtered by UAC remote restrictions | Use a domain account in local Administrators, or set `LocalAccountTokenFilterPolicy` ([details](../clients/windows-server.md#local-accounts-and-uac)) |
+| `MaxEnvelopeSize` / `quota` errors | Very large outputs | `winrm set winrm/config '@{MaxEnvelopeSizekb="8192"}'` |
+
+## `sudo -n` failing (Linux)
+
+Patchwright never types a password into sudo; it runs `sudo -n` ("never
+prompt") so a missing rule fails immediately instead of hanging.
+
+| Message | Cause | Fix |
+|---|---|---|
+| `sudo: a password is required` | No `NOPASSWD` rule matches. Agentless: Patchwright runs `sudo -n sh -c '<script>'`, so the rule must allow `/bin/sh` (see your OS guide). | Fix `/etc/sudoers.d/<file>`; check with `sudo -l -U <user>` |
+| `sudo: sorry, you must have a tty to run sudo` | `Defaults requiretty` (old RHEL/CentOS) | Add `Defaults:<user> !requiretty` |
+| `<user> is not in the sudoers file` | Rule file not included, or wrong user name | `/etc/sudoers` must contain `@includedir /etc/sudoers.d` (or `#includedir`); file names containing `.` or ending in `~` are ignored by sudo |
+| `Permission denied`, `are you root?`, `Could not open lock file` | Command ran **without** sudo: the credential's **Sudo** box is off | Edit the credential, enable `sudo` (or connect as root) |
+| `sudo: command not found` | Minimal image without sudo | Install `sudo`, or connect as root (Patchwright skips sudo for root) |
+
+Test exactly what Patchwright does, from a worker-equivalent host:
+
+```sh
+ssh -i key pwremote@host "sudo -n sh -c 'id -u'"      # must print 0
+```
+
+For the **agent**, the same rules live in `/etc/sudoers.d/patchwright`
+(install writes and checks them). `sudo -l -U patchwright` shows them. In
+`--sudo-mode=restricted`, scripts that need root for anything other than
+the package and reboot tools fail by design ([agent.md](../agent.md#--sudo-moderestricted)).
+
+## Windows Update: access denied (`0x80070005`, `E_ACCESSDENIED`)
+
+The Windows Update Agent refuses to **download or install** from a remote
+logon session (WinRM and SSH both count). Patchwright therefore installs
+through a one-shot scheduled task that runs as SYSTEM, so this error
+means the task route itself is blocked:
+
+- The connecting account is not a **full** administrator (see "Access is
+  denied" above): creating a SYSTEM task needs admin rights.
+- The **Task Scheduler** service is disabled, or a policy blocks task
+  creation.
+- Application control (AppLocker, WDAC, EDR) blocks `powershell.exe`
+  running `C:\ProgramData\Patchwright\install-<id>\worker.ps1`. Allow
+  that path, or the scripts by hash.
+- The ACL of `C:\ProgramData\Patchwright` was changed. Delete the folder;
+  Patchwright recreates it.
+
+Look at `C:\ProgramData\Patchwright\install-<id>\progress.log` (kept when a
+run fails) for the last step reached.
+
+Other common Windows Update codes:
+
+| Code | Meaning |
+|---|---|
+| `0x8024401c`, `0x80244022` | WSUS server timed out / unavailable |
+| `0x8024402c` | Proxy or DNS problem reaching the update source |
+| `0x80240438`, `0x8024500c` | Policy blocks access to Windows Update (WSUS-only machine with WSUS unreachable) |
+| `0x800f0922`, `0x800f081f` | Servicing stack / component store problem: run `DISM /Online /Cleanup-Image /RestoreHealth` |
+| `0x80070bc2` | Reboot pending from an earlier install: reboot first |
+
+## Agent not connecting
+
+Work from the machine outward.
+
+1. **Is it running?**
+   Linux: `systemctl status patchwright-agent`, `journalctl -u patchwright-agent -n 50`.
+   Windows: `Get-Service PatchwrightAgent`, `Get-Content C:\ProgramData\Patchwright\agent\agent.log -Tail 50`.
+2. **Can it reach the gateway?**
+   `nc -vz patchwright.example.com 8443` / `Test-NetConnection patchwright.example.com -Port 8443`.
+   Fails: DNS, firewall (outbound 8443 from the machine, inbound on the
+   gateway), or a proxy that only allows 80/443.
+3. **TLS errors in the agent log:**
+   - `gateway CA does not match --ca-fingerprint` / `certificate not signed by pinned CA`:
+     something between agent and gateway terminates TLS (an
+     SSL-inspecting firewall or a TLS load balancer). Exempt the gateway
+     address from inspection and use TCP passthrough. Or the database was
+     reset, creating a new CA: reinstall agents.
+   - certificate name errors: `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` changed
+     after install, or agents use a different name. Agents must dial the
+     name in that setting.
+   - `certificate has expired`: the agent was offline more than 90 days.
+     Reinstall it with a new token.
+   - Clock errors (`not yet valid`): fix NTP on the machine.
+4. **Is it revoked?** In **Agents**, `status` other than `active` means the
+   gateway refuses it. Revocation is permanent: redeploy to get a new
+   identity.
+5. **Enrollment failures** at install:
+   `gateway: ... (HTTP 401/403)` means the token is wrong, used or
+   expired (tokens are single-use; deploy tokens live 30 minutes).
+   `already enrolled ...; use --force` means an identity exists: add
+   `--force`, or uninstall first.
+6. **`deploy_agent` failed with `no agent enrolled within 5m0s`**: the
+   install script ran but enrollment never reached the gateway. See the job
+   output, then steps 2-3 from the machine. `enrolled but did not connect`
+   means enrollment (HTTPS on 8443) worked but the long-lived tunnel did
+   not; look for a proxy or idle-timeout on the path.
+
+When the agent is down, jobs fall back to SSH/WinRM if they are still in
+the server's transport list (`["agent", "ssh"]`).
+
+## Other frequent problems
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Jobs stay `queued` | No worker role running, or all busy | `docker compose logs`, check `--roles`, raise `PATCHWRIGHT_WORKERS` |
+| `409 conflict` when starting a job | Another install/reboot/deploy job is queued or running for that server (one mutating job per server) | Wait or cancel it |
+| `vault: decryption failed (wrong key or tampered data)` | Wrong master key (restored DB with another key, or `setup.sh --force`) | Put the right key back; if lost, re-enter credentials |
+| `image-based (transactional / ostree) systems are not supported yet` | SLE Micro, MicroOS, Fedora CoreOS/Silverblue etc. | Not supported; see [supported-platforms.md](../supported-platforms.md#image-based-systems) |
+| Security-only install changes nothing | The OS publishes no security metadata (CentOS 7, often CentOS Stream) | Install all updates instead |
+| Updates "missing" on Windows 10/11 | Windows Update for Business deferrals, Intune, WSUS approvals | Patchwright installs what WUA offers; check policy |
+| apt: `Could not get lock /var/lib/dpkg/lock-frontend` | unattended-upgrades or a user is running apt | Patchwright waits up to 5 min for the lock; retry later, or schedule unattended-upgrades away from your window |
+| Scan OK, reboot job times out | Machine did not come back within the plan's health check timeout | Check the console; increase `health_check_timeout_sec` for slow hosts |

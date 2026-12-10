@@ -1,0 +1,260 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/transport"
+	"github.com/wilminator/patchwright/internal/transport/fake"
+)
+
+type harness struct {
+	st     *memStore
+	r      *Runner
+	fakeT  *fake.Transport
+	dialed []model.Secret
+	mu     sync.Mutex
+}
+
+func newHarness(t *testing.T, mod func(*Config)) *harness {
+	t.Helper()
+	h := &harness{st: newMemStore(), fakeT: fake.New(transport.SSH)}
+	h.fakeT.On("dpkg-query", fake.Response{Stdout: "bash 5.2\n"}).
+		On("apt-get install", fake.Response{Stdout: "Setting up curl\n"})
+	cred := int64(7)
+	h.st.servers[1] = model.Server{ID: 1, Name: "web1", CredentialID: &cred}
+	h.st.creds[7] = model.Credential{ID: 7, Name: "root", Kind: model.CredSSHPassword, Username: "root"}
+	c, wk := sealSecret(model.Secret{Password: "hunter2"})
+	h.st.secrets[7] = [2][]byte{c, wk}
+
+	cfg := Config{
+		Store: h.st, Sealer: xorSealer{}, Detect: ubuntuDetect,
+		OutputFlush: 10 * time.Millisecond,
+		Dial: func(_ context.Context, _ model.Server, _ *model.Credential, s model.Secret, onKey func(string) error) (transport.Transport, error) {
+			h.mu.Lock()
+			h.dialed = append(h.dialed, s)
+			h.mu.Unlock()
+			if err := onKey("SHA256:abc"); err != nil {
+				return nil, err
+			}
+			return h.fakeT, nil
+		},
+	}
+	if mod != nil {
+		mod(&cfg)
+	}
+	h.r = newRunner(cfg)
+	return h
+}
+
+func (h *harness) run(t *testing.T, ctx context.Context, kind model.JobKind, params any) model.Job {
+	t.Helper()
+	p, _ := json.Marshal(params)
+	j, _ := h.st.CreateJob(ctx, model.Job{Kind: kind, ServerID: 1, Status: model.JobQueued, Params: p, RequestedBy: "alice"})
+	if err := h.r.execute(ctx, j.ID); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	return h.st.job(j.ID)
+}
+
+func TestScanSuccess(t *testing.T) {
+	h := newHarness(t, nil)
+	j := h.run(t, context.Background(), model.JobScan, nil)
+	if j.Status != model.JobSucceeded {
+		t.Fatalf("status %s err %q", j.Status, j.Error)
+	}
+	sc := h.st.scans[1]
+	if sc.Driver != "apt" || len(sc.Packages) != 2 || len(sc.Updates) != 1 || !sc.RebootRequired {
+		t.Fatalf("scan result %+v", sc)
+	}
+	var sum ScanSummary
+	if err := json.Unmarshal(j.Result, &sum); err != nil || sum.SecurityUpdates != 1 {
+		t.Fatalf("result %s %v", j.Result, err)
+	}
+	if !contains(j.Output, "driver apt") {
+		t.Fatalf("output %q", j.Output)
+	}
+	// Credential was decrypted inside the job and its use audited.
+	if len(h.dialed) != 1 || h.dialed[0].Password != "hunter2" {
+		t.Fatalf("dial secret %+v", h.dialed)
+	}
+	if len(h.st.audits) != 1 || h.st.audits[0].Action != "credential.use" || h.st.audits[0].Actor != "alice" {
+		t.Fatalf("audits %+v", h.st.audits)
+	}
+	// TOFU pin stored.
+	if h.st.pinned[1] != "SHA256:abc" {
+		t.Fatalf("pinned %q", h.st.pinned[1])
+	}
+}
+
+func TestScanConnectErrorSavesScanError(t *testing.T) {
+	h := newHarness(t, func(c *Config) {
+		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string) error) (transport.Transport, error) {
+			return nil, errors.New("connection refused")
+		}
+	})
+	j := h.run(t, context.Background(), model.JobScan, nil)
+	if j.Status != model.JobFailed || !contains(j.Error, "connection refused") {
+		t.Fatalf("job %+v", j)
+	}
+	if !contains(h.st.scanErrs[1], "connection refused") {
+		t.Fatalf("scan error %q", h.st.scanErrs[1])
+	}
+}
+
+var errAgent = errors.New("use agent")
+
+func TestAgentFallback(t *testing.T) {
+	agentT := fake.New(transport.Agent).On("dpkg-query", fake.Response{})
+	h := newHarness(t, func(c *Config) {
+		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string) error) (transport.Transport, error) {
+			return nil, errors.Join(errors.New("ssh: no route"), errAgent)
+		}
+		c.IsAgentErr = func(err error) bool { return errors.Is(err, errAgent) }
+		c.AgentTransport = func(int64) (transport.Transport, error) { return agentT, nil }
+	})
+	j := h.run(t, context.Background(), model.JobScan, nil)
+	if j.Status != model.JobSucceeded || len(agentT.Commands) == 0 {
+		t.Fatalf("job %+v, agent cmds %d", j, len(agentT.Commands))
+	}
+}
+
+func TestInstallStreamsAndRescans(t *testing.T) {
+	h := newHarness(t, nil)
+	j := h.run(t, context.Background(), model.JobInstall, model.InstallParams{SecurityOnly: true})
+	if j.Status != model.JobSucceeded {
+		t.Fatalf("status %s err %q", j.Status, j.Error)
+	}
+	if got := testDriver.installed[len(testDriver.installed)-1]; !got.SecurityOnly {
+		t.Fatalf("params not passed: %+v", got)
+	}
+	if !contains(j.Output, "$ apt-get install -y curl") || !contains(j.Output, "Setting up curl") {
+		t.Fatalf("output not streamed: %q", j.Output)
+	}
+	var res InstallJobResult
+	if err := json.Unmarshal(j.Result, &res); err != nil || res.After == nil || len(res.Install.Installed) != 1 {
+		t.Fatalf("result %s", j.Result)
+	}
+	if _, ok := h.st.scans[1]; !ok {
+		t.Fatal("no re-scan saved")
+	}
+}
+
+func TestInstallFailureStillRescans(t *testing.T) {
+	h := newHarness(t, nil)
+	testDriver.installErr = errors.New("dpkg lock")
+	defer func() { testDriver.installErr = nil }()
+	j := h.run(t, context.Background(), model.JobInstall, model.InstallParams{})
+	if j.Status != model.JobFailed || !contains(j.Error, "dpkg lock") {
+		t.Fatalf("job %+v", j)
+	}
+	if _, ok := h.st.scans[1]; !ok {
+		t.Fatal("no re-scan after failed install")
+	}
+}
+
+func TestReboot(t *testing.T) {
+	// Before: up 1000s. First reconnect: unreachable. Second: still the old
+	// boot (shutdown not yet happened). Third: fresh boot, up 3s.
+	calls := 0
+	h := newHarness(t, nil)
+	h.r.cfg.RebootInitialWait = time.Millisecond
+	h.r.cfg.RebootPollMin = time.Millisecond
+	h.r.cfg.RebootPollMax = 2 * time.Millisecond
+	h.r.cfg.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string) error) (transport.Transport, error) {
+		calls++
+		ft := fake.New(transport.SSH).On("dpkg-query", fake.Response{}).On("shutdown", fake.Response{})
+		switch calls {
+		case 1, 3:
+			ft.On("/proc/uptime", fake.Response{Stdout: "1000.5 2000.1\n"})
+		case 2:
+			return nil, errors.New("connection refused")
+		default:
+			ft.On("/proc/uptime", fake.Response{Stdout: "3.01 4.00\n"})
+		}
+		return ft, nil
+	}
+	j := h.run(t, context.Background(), model.JobReboot, nil)
+	if j.Status != model.JobSucceeded {
+		t.Fatalf("status %s err %q output %q", j.Status, j.Error, j.Output)
+	}
+	if calls != 4 {
+		t.Fatalf("dial calls %d", calls)
+	}
+	var res RebootJobResult
+	if err := json.Unmarshal(j.Result, &res); err != nil || !res.BootAfter.After(res.BootBefore) || res.After == nil {
+		t.Fatalf("result %s", j.Result)
+	}
+	if !contains(j.Output, "not reachable yet") || !contains(j.Output, "still up from previous boot") {
+		t.Fatalf("output %q", j.Output)
+	}
+}
+
+func TestRebootTimeout(t *testing.T) {
+	h := newHarness(t, nil)
+	h.r.cfg.RebootTimeout = 20 * time.Millisecond
+	h.r.cfg.RebootInitialWait = time.Millisecond
+	h.r.cfg.RebootPollMin = time.Millisecond
+	h.fakeT.On("/proc/uptime", fake.Response{Stdout: "1000 1\n"}).On("shutdown", fake.Response{})
+	j := h.run(t, context.Background(), model.JobReboot, nil)
+	if j.Status != model.JobFailed || !contains(j.Error, "did not come back") {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+func TestParseBootTimes(t *testing.T) {
+	if d, err := parseUptime("350735.47 234388.90\n"); err != nil || d.Seconds() < 350735 {
+		t.Fatalf("%v %v", d, err)
+	}
+	if _, err := parseUptime(""); err == nil {
+		t.Fatal("want error")
+	}
+	tm, err := parseWindowsBoot("2026-12-10T08:15:30.5000000Z\r\n")
+	if err != nil || tm.Hour() != 8 {
+		t.Fatalf("%v %v", tm, err)
+	}
+}
+
+func TestCancelRecordsCancelled(t *testing.T) {
+	h := newHarness(t, nil)
+	started := make(chan struct{})
+	h.r.Register("slow", func(ctx context.Context, _ model.Job, env *Env) (any, error) {
+		env.Logf("working")
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-started; cancel() }()
+	j := h.run(t, ctx, "slow", nil)
+	if j.Status != model.JobCancelled || !contains(j.Output, "working") {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+func TestUnknownKindAndPanic(t *testing.T) {
+	h := newHarness(t, nil)
+	if j := h.run(t, context.Background(), "nope", nil); j.Status != model.JobFailed {
+		t.Fatalf("unknown kind: %+v", j)
+	}
+	h.r.Register("boom", func(context.Context, model.Job, *Env) (any, error) { panic("kaboom") })
+	if j := h.run(t, context.Background(), "boom", nil); j.Status != model.JobFailed || !contains(j.Error, "kaboom") {
+		t.Fatalf("panic: %+v", j)
+	}
+}
+
+func TestSkipsNonQueued(t *testing.T) {
+	h := newHarness(t, nil)
+	j, _ := h.st.CreateJob(context.Background(), model.Job{Kind: model.JobScan, ServerID: 1, Status: model.JobCancelled})
+	if err := h.r.execute(context.Background(), j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.dialed) != 0 {
+		t.Fatal("cancelled job ran")
+	}
+}

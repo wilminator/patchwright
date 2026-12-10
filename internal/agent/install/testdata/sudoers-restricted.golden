@@ -1,0 +1,12 @@
+# Installed by patchwright-agent install. Do not edit; reinstall instead.
+# "patchwright" is a locked system account with no login shell, so only the
+# patchwright-agent service (and root) can act as it. See docs/agent.md.
+Defaults:patchwright !requiretty
+Defaults:patchwright env_keep += "DEBIAN_FRONTEND NEEDRESTART_MODE LC_ALL"
+# Restricted mode: only package managers and reboot. Note that a
+# package manager running as root can still be made to run arbitrary
+# code (hooks, scriptlets), so this limits mistakes, not a determined attacker.
+patchwright ALL=(root) NOPASSWD: /usr/bin/apt-get, \
+    /usr/bin/dpkg, \
+    /usr/bin/systemctl reboot, \
+    /usr/sbin/shutdown

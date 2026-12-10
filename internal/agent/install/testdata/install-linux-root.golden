@@ -1,0 +1,47 @@
+run systemctl stop patchwright-agent.service
+rm /etc/sudoers.d/patchwright
+rm -r /usr/local/lib/patchwright-agent/sudo-shims
+write /etc/patchwright-agent/install.json 0600
+write /etc/systemd/system/patchwright-agent.service 0644
+run systemctl daemon-reload
+run systemctl enable patchwright-agent.service
+run systemctl restart patchwright-agent.service
+
+# files
+== /etc/patchwright-agent/install.json
+{
+  "os": "linux",
+  "run_as": "root",
+  "account": "root"
+}
+== /etc/systemd/system/patchwright-agent.service
+# Installed by patchwright-agent install. Do not edit; reinstall instead.
+# See docs/agent.md for why most systemd sandboxing is deliberately off.
+[Unit]
+Description=Patchwright agent
+Documentation=https://github.com/wilminator/patchwright/blob/main/docs/agent.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/patchwright-agent run --config-dir /etc/patchwright-agent
+Restart=always
+RestartSec=5
+# Only the agent process is stopped on restart; an in-flight package upgrade
+# (which may be replacing this very binary) keeps running to completion.
+KillMode=process
+# New files are not world-readable.
+UMask=0027
+# Package managers write /usr, /boot, /etc and /var, and their scripts use
+# /root, /tmp, kernel modules and sysctl. These protections would apply to
+# the root commands started through sudo too, so they must stay off.
+ProtectSystem=no
+ProtectHome=no
+PrivateTmp=no
+# Safe: nothing a package manager does depends on these.
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

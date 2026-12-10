@@ -1,0 +1,4 @@
+warn this is a domain controller, which has no local accounts; falling back to LocalSystem. Use --gmsa DOMAIN\name$ to run as a group managed service account instead.
+RemoveService PatchwrightAgent
+SetDirACL C:\ProgramData\Patchwright\agent S-1-5-18,S-1-5-32-544
+CreateService PatchwrightAgent bin=C:\Program Files\Patchwright\patchwright-agent.exe args=["run" "--config-dir" "C:\\ProgramData\\Patchwright\\agent"] start="" pw=""

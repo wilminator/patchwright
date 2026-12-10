@@ -1,0 +1,14 @@
+Upgrades
+curl.x86_64                              8.15.0-4.fc44              updates
+glibc.x86_64                             2.43-9.fc44                updates
+glibc-common.x86_64                      2.43-9.fc44                updates
+kernel.x86_64                            6.17.9-300.fc44            updates
+kernel-core.x86_64                       6.17.9-300.fc44            updates
+libcurl.x86_64                           8.15.0-4.fc44              updates
+python3-dnf-plugin-versionlock.noarch    4.10.1-2.fc44              updates
+vim-minimal.x86_64                       2:9.1.1818-1.fc44          updates
+
+Obsoleting packages
+grub2-tools-efi.x86_64                   1:2.12-40.fc44             updates
+    grub2-tools-efi.x86_64               1:2.12-38.fc44             <unknown>
+

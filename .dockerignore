@@ -1,0 +1,13 @@
+# Keep the build context small and free of secrets. Docker sends
+# everything not listed here to the builder.
+.git
+.github
+**/node_modules
+web/dist/*
+!web/dist/.gitkeep
+bin/
+dist/
+deploy/secrets/
+**/*.exe
+.env
+*.log

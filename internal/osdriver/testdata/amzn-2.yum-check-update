@@ -1,0 +1,4 @@
+
+kernel.x86_64                     5.10.227-219.884.amzn2           amzn2extra-kernel-5.10
+openssl-libs.x86_64               1:1.0.2k-24.amzn2.0.14           amzn2-core
+systemd.x86_64                    219-78.amzn2.0.22                amzn2-core

@@ -1,22 +1,233 @@
 // Command patchwright-agent is the optional agent: a single static binary
 // that dials out to the Patchwright gateway and acts as a remote transport.
-// It carries no patching logic (docs/architecture.md §6). Placeholder until
-// the agent phase.
+// It carries no patching logic (docs/architecture.md §6).
+//
+// Usage:
+//
+//	patchwright-agent install --server host:8443 --token TOKEN --ca-fingerprint SHA256:...
+//	    [--run-as service|root|system] [--sudo-mode full|restricted] [--gmsa DOMAIN\name$]
+//	patchwright-agent run [--config-dir DIR]
+//	patchwright-agent uninstall [--purge] [--keep-account]
+//	patchwright-agent cleanup [--purge] [--keep-account]
+//	patchwright-agent version
+//
+// install enrolls with the gateway, stores the identity in the config
+// directory (/etc/patchwright-agent or C:\ProgramData\Patchwright\agent),
+// copies the binary to its permanent location, creates a dedicated service
+// account (Linux "patchwright", Windows "patchwright-svc") with the rights
+// it needs to elevate, and registers a systemd unit or Windows service that
+// runs `patchwright-agent run` as that account. See docs/agent.md.
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
 
+	"github.com/wilminator/patchwright/internal/agent"
+	"github.com/wilminator/patchwright/internal/agent/deploy"
+	"github.com/wilminator/patchwright/internal/agent/install"
 	"github.com/wilminator/patchwright/internal/version"
 )
 
 func main() {
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Parse()
-	if *showVersion {
-		fmt.Println(version.Version)
-		return
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "patchwright-agent:", err)
+		os.Exit(1)
 	}
-	fmt.Println("patchwright-agent: not implemented yet (see docs/architecture.md §6)")
+}
+
+func usage() {
+	fmt.Fprint(os.Stderr, `usage: patchwright-agent <command> [flags]
+
+commands:
+  install    enroll with the gateway and install the service
+  run        run the agent in the foreground (what the service executes)
+  uninstall  stop and remove the service, account and rights (per install.json)
+  cleanup    remove leftovers of a broken or record-less install (default names)
+  version    print the version
+`)
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		usage()
+		return errors.New("missing command")
+	}
+	switch args[0] {
+	case "install":
+		return cmdInstall(args[1:])
+	case "run":
+		return cmdRun(args[1:])
+	case "uninstall":
+		return cmdUninstall("uninstall", args[1:])
+	case "cleanup":
+		return cmdUninstall("cleanup", args[1:])
+	case "version", "-version", "--version":
+		fmt.Printf("patchwright-agent %s %s/%s\n", version.Version, runtime.GOOS, runtime.GOARCH)
+		return nil
+	case "help", "-h", "--help":
+		usage()
+		return nil
+	}
+	usage()
+	return fmt.Errorf("unknown command %q", args[0])
+}
+
+func cmdInstall(args []string) error {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	server := fs.String("server", "", "gateway address, host:port (required)")
+	token := fs.String("token", "", "one-time enrollment token (or set "+deploy.TokenEnv+")")
+	caFP := fs.String("ca-fingerprint", "", "SHA256 fingerprint of the Patchwright CA (required)")
+	dir := fs.String("config-dir", agent.DefaultDir(), "where to store the agent identity")
+	noService := fs.Bool("no-service", false, "only enroll; do not install the system service")
+	force := fs.Bool("force", false, "re-enroll even if this machine is already enrolled")
+	runAs := fs.String("run-as", "", `service identity: "service" (default, dedicated account), "root" (Linux) or "system" (Windows LocalSystem)`)
+	sudoMode := fs.String("sudo-mode", "", `Linux: "full" (default; sudo for anything) or "restricted" (package managers and reboot only)`)
+	gmsa := fs.String("gmsa", "", `Windows: run as this group managed service account, DOMAIN\name$`)
+	_ = fs.Parse(args)
+	svcOpts := agent.ServiceOptions{
+		ConfigDir: *dir, RunAs: *runAs, SudoMode: *sudoMode, GMSA: *gmsa,
+		Warnf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "warning: "+f+"\n", a...) },
+	}
+
+	if *token == "" {
+		*token = os.Getenv(deploy.TokenEnv)
+	}
+	if *server == "" || *token == "" || *caFP == "" {
+		fs.Usage()
+		return errors.New("--server, --token and --ca-fingerprint are required")
+	}
+	if _, err := os.Stat(filepath.Join(*dir, agent.ConfigFile)); err == nil && !*force {
+		return fmt.Errorf("already enrolled (%s exists); use --force to re-enroll", filepath.Join(*dir, agent.ConfigFile))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg, err := agent.Enroll(ctx, agent.EnrollOptions{Server: *server, Token: *token, CAFingerprint: *caFP, Dir: *dir})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("enrolled as %s\n", cfg.AgentID)
+	if *noService {
+		return nil
+	}
+	if err := agent.InstallService(svcOpts); err != nil {
+		return fmt.Errorf("install service: %w", err)
+	}
+	how := "dedicated service account"
+	if rec, _ := install.LoadRecord(*dir); rec != nil {
+		how = rec.Account
+	}
+	fmt.Printf("service installed and started (%s, running as %s)\n", agent.InstalledBinary, how)
+	return nil
+}
+
+// cmdUninstall implements both "uninstall" (driven by install.json) and
+// "cleanup" (default names, no record needed). Both are idempotent: run
+// them twice and the second run just finds nothing to do.
+//
+// --delay and --self-delete are used when the agent schedules its own
+// removal for the server (agent.ScheduleSelfUninstall): the delay lets the
+// agent's reply reach the server before the service stops, and
+// --self-delete removes the temporary uninstaller copy on Windows.
+func cmdUninstall(name string, args []string) error {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
+	purge := fs.Bool("purge", false, "also delete the agent identity, config and logs")
+	keep := fs.Bool("keep-account", false, "keep the service account (its sudo rules / logon rights are still removed)")
+	delay := fs.Duration("delay", 0, "wait this long before starting (used by server-initiated removal)")
+	selfDelete := fs.Bool("self-delete", false, "delete this executable afterwards (Windows uninstaller copy)")
+	_ = fs.Parse(args)
+	if *delay > 0 {
+		time.Sleep(*delay)
+	}
+	if *selfDelete {
+		defer agent.ScheduleOwnDeletion()
+	}
+	o := agent.UninstallOptions{
+		ConfigDir: *dir, Purge: *purge, KeepAccount: *keep,
+		Warnf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "warning: "+f+"\n", a...) },
+	}
+	var err error
+	if name == "cleanup" {
+		err = agent.CleanupService(o)
+	} else {
+		err = agent.UninstallService(o)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Println(name + " complete")
+	return nil
+}
+
+func cmdRun(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
+	debug := fs.Bool("debug", false, "verbose logging")
+	_ = fs.Parse(args)
+
+	var logOut io.Writer = os.Stderr // journald captures stderr on Linux
+	runFn := func(ctx context.Context) error {
+		cfg, err := agent.LoadConfig(*dir)
+		if err != nil {
+			return err
+		}
+		level := slog.LevelInfo
+		if *debug {
+			level = slog.LevelDebug
+		}
+		log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: level}))
+		elev, err := elevationFor(*dir)
+		if err != nil {
+			return err
+		}
+		log.Info("starting", "version", version.Version, "agent", cfg.AgentID, "server", cfg.Server, "elevation", elev.Mode)
+		onUninstall := func(req agent.UninstallRequest) error {
+			return agent.ScheduleSelfUninstall(*dir, elev, req)
+		}
+		return (&agent.Agent{Config: cfg, Log: log, Elevation: elev, OnUninstall: onUninstall}).Run(ctx)
+	}
+
+	if runtime.GOOS == "windows" {
+		// A Windows service has no console, so stderr goes nowhere; log to a
+		// file in the config directory instead.
+		if f, err := os.OpenFile(filepath.Join(*dir, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			defer f.Close()
+			logOut = f
+		}
+	}
+	if handled, err := agent.RunService(runFn); handled || err != nil {
+		return err
+	}
+	logOut = os.Stderr
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runFn(ctx)
+}
+
+// elevationFor maps the install record to how `run` honours Sudo requests.
+// With no record (enrolled with --no-service, or installed by an older
+// version) the agent decides at run time: sudo if not root, else nothing.
+func elevationFor(dir string) (agent.Elevation, error) {
+	rec, err := install.LoadRecord(dir)
+	if err != nil || rec == nil || rec.OS != "linux" {
+		return agent.Elevation{}, err
+	}
+	switch {
+	case rec.RunAs == install.RunAsRoot:
+		return agent.Elevation{Mode: agent.ElevateNone}, nil
+	case rec.SudoMode == install.SudoRestricted:
+		return agent.Elevation{Mode: agent.ElevateShims, ShimDir: rec.ShimDir}, nil
+	}
+	return agent.Elevation{Mode: agent.ElevateSudo}, nil
 }

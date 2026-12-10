@@ -1,0 +1,8 @@
+Name                     Type        Severity                                     Package              Issued
+FEDORA-2026-3f1a2b9c0d   security    Moderate                curl-8.15.0-4.fc44.x86_64 2026-11-27 01:12:40
+FEDORA-2026-3f1a2b9c0d   security    Moderate             libcurl-8.15.0-4.fc44.x86_64 2026-11-27 01:12:40
+FEDORA-2026-7e44d01a55   security    Important             kernel-6.17.9-300.fc44.x86_64 2026-12-02 02:03:11
+FEDORA-2026-7e44d01a55   security    Important        kernel-core-6.17.9-300.fc44.x86_64 2026-12-02 02:03:11
+FEDORA-2026-91c0de7741   bugfix      None                    glibc-2.43-9.fc44.x86_64 2026-12-01 01:44:02
+FEDORA-2026-91c0de7741   bugfix      None             glibc-common-2.43-9.fc44.x86_64 2026-12-01 01:44:02
+FEDORA-2026-b02c6f9a18   security    None             vim-minimal-2:9.1.1818-1.fc44.x86_64 2026-12-04 01:30:57

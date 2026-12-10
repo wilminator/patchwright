@@ -1,0 +1,497 @@
+// Package server assembles every Patchwright subsystem into one running
+// process. It is the only package that imports (almost) all the others:
+// each subsystem was written against small interfaces, and this is where
+// those interfaces meet their real implementations.
+//
+// Read New from top to bottom to see the start-up order, and Run for which
+// goroutines each role starts and how they stop.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/agentmgmt"
+	"github.com/wilminator/patchwright/internal/agentproto"
+	"github.com/wilminator/patchwright/internal/api"
+	"github.com/wilminator/patchwright/internal/artifacts"
+	"github.com/wilminator/patchwright/internal/auth"
+	"github.com/wilminator/patchwright/internal/catalog"
+	"github.com/wilminator/patchwright/internal/config"
+	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/gateway"
+	"github.com/wilminator/patchwright/internal/importer"
+	"github.com/wilminator/patchwright/internal/jobs"
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/reports"
+	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/vault"
+	"github.com/wilminator/patchwright/internal/version"
+	"github.com/wilminator/patchwright/web"
+
+	// Blank imports register plug-ins with their package's registry:
+	// snapshot providers (vmware, nutanix, aws, azure) and import sources
+	// (ad + clouds). Without them the kinds exist in the API but fail with
+	// "unknown kind" at run time.
+	_ "github.com/wilminator/patchwright/internal/importer/all"
+	_ "github.com/wilminator/patchwright/internal/snapshot/all"
+)
+
+// Roles says which parts of Patchwright this process runs
+// (docs/architecture.md §2). The all-in-one default runs all three.
+type Roles struct {
+	Server  bool // REST API, web UI, authentication
+	Worker  bool // runs jobs, deployments, schedules, snapshot pruning, import syncs
+	Gateway bool // accepts agent tunnels on the gateway port
+}
+
+// ParseRoles parses "server,worker,gateway" (any subset, any order).
+func ParseRoles(s string) (Roles, error) {
+	var r Roles
+	for _, p := range strings.Split(s, ",") {
+		switch strings.TrimSpace(p) {
+		case "server":
+			r.Server = true
+		case "worker":
+			r.Worker = true
+		case "gateway":
+			r.Gateway = true
+		case "":
+		default:
+			return r, fmt.Errorf("unknown role %q (want server, worker, gateway)", p)
+		}
+	}
+	if r == (Roles{}) {
+		return r, errors.New("no roles given")
+	}
+	return r, nil
+}
+
+func (r Roles) String() string {
+	var out []string
+	if r.Server {
+		out = append(out, "server")
+	}
+	if r.Worker {
+		out = append(out, "worker")
+	}
+	if r.Gateway {
+		out = append(out, "gateway")
+	}
+	return strings.Join(out, ",")
+}
+
+// Options are the parts of start-up that tests (and only tests) override.
+type Options struct {
+	Roles  Roles
+	Logger *slog.Logger
+	// Listener / GatewayListener replace listening on cfg.Listen /
+	// cfg.Gateway.Listen (tests pass 127.0.0.1:0 listeners).
+	Listener        net.Listener
+	GatewayListener net.Listener
+	// WebFS replaces the embedded UI (the files of web/dist).
+	WebFS fs.FS
+	// ShutdownTimeout bounds graceful shutdown. Default 25s, a little less
+	// than the 30s stop_grace_period in deploy/compose.yaml.
+	ShutdownTimeout time.Duration
+}
+
+// App is one assembled Patchwright process.
+type App struct {
+	cfg   *config.Config
+	opts  Options
+	log   *slog.Logger
+	roles Roles
+
+	Store  *store.PG
+	Runner *jobs.Runner
+	Auth   *auth.Service
+
+	gw        *gateway.Gateway // nil unless the gateway role runs
+	orch      *deploy.Orchestrator
+	scheduler *deploy.Scheduler
+	snapshots *snapshot.Service
+	importer  *importer.Service
+	handler   http.Handler
+
+	// BootstrapPassword is the generated first-admin password, when this
+	// start created the admin and no password was configured. Empty
+	// otherwise. It is logged once by New.
+	BootstrapPassword string
+}
+
+// New connects to the database, migrates it, and builds every component.
+// It starts nothing; call Run.
+func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err error) {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.ShutdownTimeout <= 0 {
+		opts.ShutdownTimeout = 25 * time.Second
+	}
+	a := &App{cfg: cfg, opts: opts, log: opts.Logger, roles: opts.Roles}
+
+	// 1. Database: connect, then bring every package's schema up to date.
+	// Every replica migrates on start; goose and River lock, so that is safe.
+	dsn, err := cfg.DSN()
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	a.Store = st
+	defer func() {
+		if err != nil {
+			st.Close()
+		}
+	}()
+	if err := Migrate(ctx, st); err != nil {
+		return nil, err
+	}
+	pool := st.Pool()
+
+	// 2. Vault: the key ring decrypts with any configured key and encrypts
+	// with the current one (see vault/keyring.go for rotation).
+	ring, err := cfg.KeyRing()
+	if err != nil {
+		return nil, err
+	}
+	sealer := vault.New(ring)
+	a.log.Info("vault ready", "key_id", ring.CurrentKeyID(), "previous_key", len(cfg.PreviousMasterKey) > 0)
+
+	// 3. Authentication, and the first admin account on an empty database.
+	a.Auth, err = auth.New(st, auth.Config{
+		CookieSecure:           cfg.CookieSecure(),
+		CookieKey:              cfg.CookieKey,
+		BootstrapAdminPassword: cfg.AdminPassword,
+		OIDC: auth.OIDCConfig{
+			Issuer:       cfg.OIDC.Issuer,
+			ClientID:     cfg.OIDC.ClientID,
+			ClientSecret: cfg.OIDC.ClientSecret,
+			RedirectURL:  cfg.PublicURL + "/api/v1/auth/oidc/callback",
+			RoleClaim:    cfg.OIDC.RoleClaim,
+			DisplayName:  cfg.OIDC.DisplayName,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if a.BootstrapPassword, err = a.Auth.Bootstrap(ctx); err != nil {
+		return nil, err
+	}
+	if a.BootstrapPassword != "" {
+		// Shown exactly once. It is the only way in on a fresh install
+		// without PATCHWRIGHT_ADMIN_PASSWORD; `patchwright
+		// reset-admin-password` recovers if it is lost.
+		a.log.Warn("created the first admin account; change this password after logging in",
+			"username", "admin", "password", a.BootstrapPassword)
+	}
+
+	// 4. Agent registry and the gateway CA. The CA is created on the
+	// first start of any role, so install commands (server role) and
+	// deploy_agent (worker role) can show its fingerprint even before a
+	// gateway process has run.
+	agents := agentmgmt.NewPG(pool)
+	ca, err := agents.LoadOrCreateCA(ctx, sealer, "Patchwright agent CA")
+	if err != nil {
+		return nil, fmt.Errorf("gateway CA: %w", err)
+	}
+	if a.roles.Gateway {
+		hosts := []string{"localhost", "127.0.0.1"}
+		if h, _, err := net.SplitHostPort(cfg.Gateway.PublicAddr); err == nil && h != "" {
+			hosts = append([]string{h}, hosts...)
+		}
+		a.gw, err = gateway.New(gateway.Config{
+			Addr:        cfg.Gateway.Listen,
+			CA:          ca,
+			Hostnames:   hosts,
+			Store:       agents,
+			DownloadDir: cfg.AgentDownloadDir,
+			Logger:      a.log.With("component", "gateway"),
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// 5. The job runner. Without the worker role it is insert-only: the
+	// API can enqueue and cancel, and a worker process elsewhere runs them.
+	d := &dialer{gw: a.gw, agents: agents}
+	workers := 0
+	if a.roles.Worker {
+		workers = cfg.Workers
+	}
+	a.Runner, err = jobs.New(jobs.Config{
+		Pool:    pool,
+		Store:   st,
+		Sealer:  sealer,
+		Dial:    d.Dial,
+		Detect:  detectOS,
+		Workers: workers,
+		Logger:  a.log.With("component", "jobs"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. Job kinds from other packages (scan/install/reboot are built in).
+	cat := catalog.NewStore(pool)
+	latest := &catalog.LatestService{Store: cat, Fetcher: &catalog.Fetcher{GitHubToken: cfg.GitHubToken}}
+	a.Runner.Register(model.JobAppCheck, appCheckHandler(&catalog.Checker{Store: cat, Latest: latest}))
+
+	artStore := artifacts.NewStore(pool)
+	artStorage := &artifacts.LocalDir{Dir: cfg.ArtifactDir}
+	a.Runner.Register(model.JobDeployArtifact, deployArtifactHandler(&artifacts.Deployer{Store: artStore, Storage: artStorage}))
+
+	var agentGW agentmgmt.Gateway // stays a nil interface without a gateway
+	if a.gw != nil {
+		agentGW = a.gw
+	}
+	mgr := agentmgmt.New(agentmgmt.Config{
+		Store:           agents,
+		Core:            st,
+		Gateway:         agentGW,
+		GatewayAddr:     cfg.Gateway.PublicAddr,
+		DownloadBaseURL: cfg.PublicURL,
+		Logger:          a.log.With("component", "agentmgmt"),
+	})
+	mgr.RegisterJobs(a.Runner)
+
+	// 7. Snapshots, deployments, imports.
+	a.snapshots = &snapshot.Service{Store: snapshot.NewPG(pool), Servers: st, Sealer: sealer, Auditor: st,
+		Log: a.log.With("component", "snapshot")}
+	repo := deploy.NewPG(pool) // also the advisory Locker
+	a.orch = &deploy.Orchestrator{
+		Repo:      repo,
+		Locker:    repo,
+		Jobs:      jobWaiter{Runner: a.Runner, store: st},
+		Snapshots: snapshotter{a.snapshots},
+		Inventory: st,
+		Validator: &deploy.Validator{Connector: &connector{store: st, sealer: sealer, dial: d.Dial}, Scripts: repo},
+		Log:       a.log.With("component", "deploy"),
+	}
+	a.scheduler = &deploy.Scheduler{Repo: repo, Starter: a.orch, Locker: repo, Log: a.log.With("component", "deploy-scheduler")}
+	a.importer = &importer.Service{Store: importer.NewPG(pool), Core: st, Snapshots: snapshot.NewPG(pool), Sealer: sealer,
+		Log: a.log.With("component", "importer")}
+
+	// Built-in app catalog definitions (idempotent upsert).
+	if err := cat.SeedBuiltins(ctx); err != nil {
+		return nil, fmt.Errorf("seed app catalog: %w", err)
+	}
+
+	// 8. HTTP: one mux with every package's routes.
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"status":"ok","version":%q}`, version.Version)
+	})
+	a.Auth.Routes(mux)
+	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
+	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, Log: a.log.With("component", "deploy-api")}).Routes(mux)
+	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
+	a.snapshots.Routes(mux)
+	a.importer.Routes(mux)
+	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
+	// Agent binaries are also served here, on the publicly trusted HTTPS
+	// port, which is where deploy scripts download them from.
+	mux.Handle("GET "+agentproto.PathDownload+"{os}/{arch}", gateway.DownloadHandler(cfg.AgentDownloadDir))
+	// Anything else under /api/ is a JSON 404, never the SPA's HTML.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		auth.WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
+	})
+	webFS := opts.WebFS
+	if webFS == nil {
+		if webFS, err = fs.Sub(web.Dist, "dist"); err != nil {
+			return nil, err
+		}
+	}
+	mux.Handle("/", spaHandler(webFS))
+	// The auth middleware runs first for every request: it turns the
+	// session cookie into a Principal (or none) and enforces the CSRF
+	// header on state-changing requests; each route decides what role it
+	// needs.
+	a.handler = securityHeaders(a.Auth.Middleware(mux))
+	return a, nil
+}
+
+// securityHeaders adds headers that cost nothing and close common holes:
+// no MIME sniffing, no framing (clickjacking), no full URLs in Referer.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Handler is the complete HTTP handler (for tests and embedding).
+func (a *App) Handler() http.Handler { return a.handler }
+
+// Close releases the database pool. Run does not call it, so a caller can
+// still use Store after Run returns.
+func (a *App) Close() { a.Store.Close() }
+
+// Run starts the goroutines of the enabled roles and blocks until ctx is
+// cancelled (SIGTERM) or a listener fails, then shuts down gracefully.
+//
+//	server:  HTTP listener; expired-session cleanup
+//	worker:  River job workers; deployment orchestrator and scheduler;
+//	         snapshot pruner; import source scheduler
+//	gateway: agent gateway listener
+//
+// The background loops run in the worker role so that scaling the API
+// (server role) never multiplies them; those that must not run twice at
+// once take Postgres locks anyway (deploy scheduler, import claims).
+func (a *App) Run(ctx context.Context) error {
+	a.log.Info("starting patchwright", "version", version.Version, "roles", a.roles.String())
+	errc := make(chan error, 3)
+	var bg sync.WaitGroup
+	// bgCtx is cancelled by shutdown rather than tied directly to ctx, so
+	// the order in which things stop is decided below, not by a race.
+	bgCtx, stopBG := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopBG()
+	goBG := func(f func(context.Context)) {
+		bg.Add(1)
+		go func() { defer bg.Done(); f(bgCtx) }()
+	}
+
+	if a.roles.Worker {
+		if err := a.Runner.Start(bgCtx); err != nil {
+			return fmt.Errorf("start job workers: %w", err)
+		}
+		goBG(a.orch.Run)
+		goBG(a.scheduler.Run)
+		goBG(func(c context.Context) { a.snapshots.RunPruner(c, 15*time.Minute) })
+		goBG(func(c context.Context) { a.importer.RunScheduler(c, time.Minute) })
+	}
+
+	var gwDone chan struct{}
+	gwCtx, stopGW := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopGW()
+	if a.gw != nil {
+		ln := a.opts.GatewayListener
+		if ln == nil {
+			var err error
+			if ln, err = net.Listen("tcp", a.cfg.Gateway.Listen); err != nil {
+				return fmt.Errorf("gateway listen: %w", err)
+			}
+		}
+		a.log.Info("gateway listening", "addr", ln.Addr().String(), "ca_fingerprint", a.gw.CAFingerprint())
+		gwDone = make(chan struct{})
+		go func() {
+			defer close(gwDone)
+			if err := a.gw.Serve(gwCtx, ln); err != nil && gwCtx.Err() == nil {
+				errc <- fmt.Errorf("gateway: %w", err)
+			}
+		}()
+	}
+
+	var srv *http.Server
+	if a.roles.Server {
+		goBG(a.sessionCleanup)
+		ln := a.opts.Listener
+		if ln == nil {
+			var err error
+			if ln, err = net.Listen("tcp", a.cfg.Listen); err != nil {
+				return fmt.Errorf("http listen: %w", err)
+			}
+		}
+		// No WriteTimeout: artifact uploads and CSV exports can
+		// legitimately take minutes. ReadHeaderTimeout stops slow-loris.
+		srv = &http.Server{Handler: a.handler, ReadHeaderTimeout: 10 * time.Second,
+			ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelWarn)}
+		tls := a.cfg.TLSCertFile != "" && a.cfg.TLSKeyFile != ""
+		a.log.Info("http listening", "addr", ln.Addr().String(), "tls", tls)
+		go func() {
+			var err error
+			if tls {
+				err = srv.ServeTLS(ln, a.cfg.TLSCertFile, a.cfg.TLSKeyFile)
+			} else {
+				err = srv.Serve(ln)
+			}
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- fmt.Errorf("http: %w", err)
+			}
+		}()
+	}
+
+	var runErr error
+	select {
+	case <-ctx.Done():
+	case runErr = <-errc:
+		a.log.Error("shutting down after failure", "err", runErr)
+	}
+
+	// Graceful shutdown, roughly the reverse of start-up. HTTP stays up
+	// until last so health checks and job status keep answering while
+	// work drains.
+	a.log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), a.opts.ShutdownTimeout)
+	defer cancel()
+	stopBG() // schedulers stop picking up new work; the orchestrator lets deployments pause
+	if a.roles.Worker {
+		if err := a.Runner.Stop(sctx); err != nil {
+			a.log.Warn("job workers did not stop in time", "err", err)
+		}
+	}
+	waitOrTimeout(sctx, &bg)
+	waitDone(sctx, a.snapshots.Wait) // snapshot/revert operations started over HTTP
+	stopGW()
+	if gwDone != nil {
+		select {
+		case <-gwDone:
+		case <-sctx.Done():
+		}
+	}
+	if srv != nil {
+		if err := srv.Shutdown(sctx); err != nil {
+			a.log.Warn("http shutdown", "err", err)
+		}
+	}
+	a.log.Info("stopped")
+	return runErr
+}
+
+// sessionCleanup deletes expired login sessions once an hour.
+func (a *App) sessionCleanup(ctx context.Context) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if err := a.Store.DeleteExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("delete expired sessions", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func waitOrTimeout(ctx context.Context, wg *sync.WaitGroup) { waitDone(ctx, wg.Wait) }
+
+// waitDone runs wait and returns when it does or when ctx ends, whichever
+// is first (a stuck goroutine must not block shutdown forever).
+func waitDone(ctx context.Context, wait func()) {
+	done := make(chan struct{})
+	go func() { wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}

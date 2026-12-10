@@ -1,0 +1,10 @@
+
+NetworkManager.x86_64                  1:1.18.8-2.el7_9                  updates
+bind-export-libs.x86_64                32:9.11.4-26.P2.el7_9.16          updates
+kernel.x86_64                          3.10.0-1160.119.1.el7             updates
+python-perf.x86_64                     3.10.0-1160.119.1.el7             updates
+selinux-policy-targeted-extra-long-name.noarch
+                                       3.13.1-268.el7_9.2                updates
+Obsoleting Packages
+grub2.x86_64                           1:2.02-0.87.el7.centos.14         updates
+    grub2.x86_64                       1:2.02-0.87.el7.centos.7          @updates
