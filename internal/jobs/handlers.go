@@ -1,0 +1,331 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
+	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport"
+)
+
+// ScanSummary is the result stored on a scan job (and embedded in install
+// and reboot results after their re-scan).
+type ScanSummary struct {
+	OS              string   `json:"os"`
+	Driver          string   `json:"driver"`
+	Packages        int      `json:"packages"`
+	Updates         int      `json:"updates"`
+	SecurityUpdates int      `json:"security_updates"`
+	RebootRequired  bool     `json:"reboot_required"`
+	RebootReasons   []string `json:"reboot_reasons,omitempty"`
+}
+
+// InstallJobResult is the result stored on an install job.
+type InstallJobResult struct {
+	Install osdriver.InstallResult `json:"install"`
+	After   *ScanSummary           `json:"after,omitempty"`
+}
+
+// RebootJobResult is the result stored on a reboot job.
+type RebootJobResult struct {
+	BootBefore time.Time    `json:"boot_before"`
+	BootAfter  time.Time    `json:"boot_after"`
+	Downtime   string       `json:"downtime"`
+	After      *ScanSummary `json:"after,omitempty"`
+}
+
+// pickDriver detects the OS and returns its package-manager driver. We
+// detect on every job instead of trusting Server.Driver because an
+// in-place OS upgrade can change the right driver (e.g. yum -> dnf).
+func pickDriver(ctx context.Context, env *Env, t transport.Transport) (osdriver.OSInfo, osdriver.Driver, error) {
+	if env.runner.cfg.Detect == nil {
+		return osdriver.OSInfo{}, nil, fmt.Errorf("jobs: no Detect configured")
+	}
+	info, err := env.runner.cfg.Detect(ctx, t)
+	if err != nil {
+		return info, nil, fmt.Errorf("detect OS: %w", err)
+	}
+	name := "windows"
+	if info.Family != "windows" {
+		if name, err = osdriver.DriverFor(info); err != nil {
+			return info, nil, err
+		}
+	}
+	d, ok := osdriver.Get(name)
+	if !ok {
+		return info, nil, fmt.Errorf("driver %q is not available in this build", name)
+	}
+	return info, d, nil
+}
+
+// fullScan gathers inventory, updates and reboot state and saves them.
+func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transport) (*ScanSummary, error) {
+	info, d, err := pickDriver(ctx, env, t)
+	if err != nil {
+		return nil, err
+	}
+	env.Logf("detected %s (%s %s), driver %s", info.Name, info.ID, info.Version, d.Name())
+	pkgs, err := d.Inventory(ctx, t)
+	if err != nil {
+		return nil, fmt.Errorf("inventory: %w", err)
+	}
+	ups, err := d.AvailableUpdates(ctx, t)
+	if err != nil {
+		return nil, fmt.Errorf("available updates: %w", err)
+	}
+	reboot, reasons, err := d.RebootRequired(ctx, t)
+	if err != nil {
+		return nil, fmt.Errorf("reboot check: %w", err)
+	}
+	r := store.ScanResult{
+		OSFamily: info.Family, OSID: info.ID, OSVersion: info.Version, OSName: info.Name,
+		Driver: d.Name(), Packages: pkgs, Updates: ups,
+		RebootRequired: reboot, RebootReasons: reasons,
+	}
+	if err := env.Store.SaveScanResult(context.WithoutCancel(ctx), serverID, r); err != nil {
+		return nil, fmt.Errorf("save scan: %w", err)
+	}
+	sum := &ScanSummary{
+		OS: info.Name, Driver: d.Name(), Packages: len(pkgs), Updates: len(ups),
+		RebootRequired: reboot, RebootReasons: reasons,
+	}
+	for _, u := range ups {
+		if u.Security {
+			sum.SecurityUpdates++
+		}
+	}
+	env.Logf("%d packages, %d updates (%d security), reboot required: %v",
+		sum.Packages, sum.Updates, sum.SecurityUpdates, sum.RebootRequired)
+	return sum, nil
+}
+
+// scanHandler: connect, detect, inventory, updates, reboot state. Any
+// failure is also saved on the server (SaveScanError) so the server list
+// shows "last scan failed" without opening the job.
+func scanHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
+	srv, err := env.Store.GetServer(ctx, job.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	sum, err := func() (*ScanSummary, error) {
+		t, err := env.Connect(ctx, srv)
+		if err != nil {
+			return nil, err
+		}
+		defer t.Close()
+		return fullScan(ctx, env, srv.ID, t)
+	}()
+	if err != nil {
+		if serr := env.Store.SaveScanError(context.WithoutCancel(ctx), srv.ID, err.Error()); serr != nil {
+			env.runner.cfg.Logger.Warn("jobs: save scan error", "server", srv.ID, "err", serr)
+		}
+		return nil, err
+	}
+	return sum, nil
+}
+
+// installHandler installs updates per model.InstallParams, then re-scans
+// so the server's update count and reboot flag are current. A full
+// re-scan (not just updates) because installed package versions changed.
+func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
+	var p model.InstallParams
+	if len(job.Params) > 0 {
+		if err := json.Unmarshal(job.Params, &p); err != nil {
+			return nil, fmt.Errorf("bad install params: %w", err)
+		}
+	}
+	srv, err := env.Store.GetServer(ctx, job.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := env.Connect(ctx, srv)
+	if err != nil {
+		return nil, err
+	}
+	defer raw.Close()
+	t := env.Stream(raw)
+
+	_, d, err := pickDriver(ctx, env, raw)
+	if err != nil {
+		return nil, err
+	}
+	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
+	res := InstallJobResult{}
+	res.Install, err = d.Install(ctx, t, p)
+	installErr := err
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
+	// Re-scan even after a failed install: some packages may have changed.
+	env.Logf("re-scanning")
+	after, serr := fullScan(ctx, env, srv.ID, raw)
+	res.After = after
+	if installErr != nil {
+		return res, fmt.Errorf("install: %w", installErr)
+	}
+	if serr != nil {
+		return res, fmt.Errorf("re-scan after install: %w", serr)
+	}
+	return res, nil
+}
+
+// rebootHandler reboots, waits for the server to come back, proves it
+// really rebooted (boot time moved forward), then re-scans: Windows often
+// surfaces new updates and clears its reboot flags only after a restart.
+//
+// Driver.Reboot is expected to return once the reboot is scheduled (e.g.
+// "shutdown -r +0" in the background), so an error from it is a real
+// failure such as a sudo denial, and fails the job immediately.
+func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
+	cfg := r.cfg
+	srv, err := env.Store.GetServer(ctx, job.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	t, err := env.Connect(ctx, srv)
+	if err != nil {
+		return nil, err
+	}
+	info, d, err := pickDriver(ctx, env, t)
+	if err != nil {
+		t.Close()
+		return nil, err
+	}
+	before, err := bootTime(ctx, t, info.Family)
+	if err != nil {
+		t.Close()
+		return nil, fmt.Errorf("read boot time: %w", err)
+	}
+	env.Logf("last boot %s; rebooting", before.Format(time.RFC3339))
+	issued := time.Now()
+	err = d.Reboot(ctx, env.Stream(t))
+	t.Close()
+	if err != nil {
+		return nil, fmt.Errorf("reboot: %w", err)
+	}
+
+	deadline := time.Now().Add(cfg.RebootTimeout)
+	wait := cfg.RebootInitialWait
+	backoff := cfg.RebootPollMin
+	for attempt := 1; ; attempt++ {
+		if !sleepCtx(ctx, min(wait, time.Until(deadline))) {
+			return nil, ctx.Err()
+		}
+		after, t2, err := tryBootTime(ctx, env, srv, info.Family)
+		switch {
+		case err != nil:
+			env.Logf("attempt %d: not reachable yet (%v)", attempt, err)
+		// Small tolerance: Linux boot time is computed from our clock minus
+		// /proc/uptime, which jitters by a second or so between reads.
+		case !after.After(before.Add(5 * time.Second)):
+			env.Logf("attempt %d: still up from previous boot; waiting", attempt)
+			t2.Close()
+		default:
+			defer t2.Close()
+			env.Logf("back up; booted %s", after.Format(time.RFC3339))
+			res := RebootJobResult{BootBefore: before, BootAfter: after, Downtime: time.Since(issued).Round(time.Second).String()}
+			sum, serr := fullScan(ctx, env, srv.ID, t2)
+			res.After = sum
+			if serr != nil {
+				return res, fmt.Errorf("re-scan after reboot: %w", serr)
+			}
+			return res, nil
+		}
+		if !time.Now().Before(deadline) {
+			return nil, fmt.Errorf("server did not come back (with a new boot time) within %s", cfg.RebootTimeout)
+		}
+		wait = backoff
+		backoff = min(backoff*2, cfg.RebootPollMax)
+	}
+}
+
+func tryBootTime(ctx context.Context, env *Env, srv model.Server, family string) (time.Time, transport.Transport, error) {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	t, err := env.Connect(cctx, srv)
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	bt, err := bootTime(cctx, t, family)
+	if err != nil {
+		t.Close()
+		return time.Time{}, nil, err
+	}
+	return bt, t, nil
+}
+
+// Scripts used to read the last boot time.
+const (
+	linuxUptimeScript   = "cat /proc/uptime"
+	windowsBootScript   = "[Console]::Out.Write((Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o'))"
+	bootCommandDeadline = 30 * time.Second
+)
+
+// bootTime returns when the server last booted. Linux reports seconds
+// since boot, so we subtract from our clock; Windows reports the instant.
+func bootTime(ctx context.Context, t transport.Transport, family string) (time.Time, error) {
+	if family == "windows" {
+		res, err := t.Run(ctx, transport.Command{Shell: transport.PowerShell, Script: windowsBootScript, Timeout: bootCommandDeadline})
+		if err != nil {
+			return time.Time{}, err
+		}
+		if res.ExitCode != 0 {
+			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		}
+		return parseWindowsBoot(string(res.Stdout))
+	}
+	res, err := t.Run(ctx, transport.Command{Shell: transport.POSIX, Script: linuxUptimeScript, Timeout: bootCommandDeadline})
+	if err != nil {
+		return time.Time{}, err
+	}
+	if res.ExitCode != 0 {
+		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+	}
+	up, err := parseUptime(string(res.Stdout))
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Now().Add(-up), nil
+}
+
+// parseUptime reads the first field of /proc/uptime ("12345.67 98765.43").
+func parseUptime(s string) (time.Duration, error) {
+	f := strings.Fields(s)
+	if len(f) == 0 {
+		return 0, fmt.Errorf("empty /proc/uptime")
+	}
+	secs, err := strconv.ParseFloat(f[0], 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse /proc/uptime %q: %w", f[0], err)
+	}
+	return time.Duration(secs * float64(time.Second)), nil
+}
+
+func parseWindowsBoot(s string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse LastBootUpTime %q: %w", strings.TrimSpace(s), err)
+	}
+	return t, nil
+}
+
+// sleepCtx sleeps for d or until ctx is done; false means cancelled.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	tm := time.NewTimer(d)
+	defer tm.Stop()
+	select {
+	case <-tm.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
