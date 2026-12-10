@@ -149,8 +149,8 @@ pw -X POST $PW/api/v1/servers -d '{"name": "srv01", "address": "srv01.corp.examp
   "transports": ["winrm"], "winrm_https": true, "credential_id": 4}'
 ```
 
-**Always send `"winrm_https": true`.** The API stores `false` when the
-field is missing, and Patchwright would then use plain HTTP on 5985.
+`winrm_https` defaults to `true` when omitted. Set it to `false` only for
+a lab listener on plain HTTP (5985).
 Active Directory import sets the transports for you
 ([Importing servers](../importing-servers.md#active-directory)).
 

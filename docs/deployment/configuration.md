@@ -22,7 +22,7 @@ setting is ambiguous: set only one.
 | `patchwright_master_key_previous` | `PATCHWRIGHT_MASTER_KEY_PREVIOUS_FILE` | Optional, normally empty. During rotation it holds the old key, used **only to unwrap**; everything new is wrapped with the current key. |
 | `patchwright_cookie_key` | `PATCHWRIGHT_COOKIE_KEY_FILE` | 32 bytes, base64. Encrypts the short-lived SSO login state cookie. Must be identical on all server replicas. If unset a random key is made at startup (fine for one replica). |
 | `patchwright_admin_password` | `PATCHWRIGHT_ADMIN_PASSWORD_FILE` | Password of the bootstrap `admin` account. Used **only** when the database has no users yet; changing the file later does nothing (use `reset-admin-password`). If unset on first start, a random password is generated and logged once. |
-| `patchwright_db_password` | `PATCHWRIGHT_DB_PASSWORD_FILE` | Postgres password, used together with a `PATCHWRIGHT_DATABASE_URL` that contains no password. The bundled Postgres container reads the same file. |
+| `patchwright_db_password` | `PATCHWRIGHT_DATABASE_PASSWORD_FILE` | Postgres password, used together with a `PATCHWRIGHT_DATABASE_URL` that contains no password. The bundled Postgres container reads the same file. |
 
 ## Settings
 

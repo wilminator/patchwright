@@ -488,11 +488,12 @@ func (a *applier) apply(ctx context.Context, it *Item) {
 
 func (a *applier) create(ctx context.Context, c Candidate, groupIDs []int64) (model.Server, error) {
 	srv := model.Server{
-		Name:     firstNonEmpty(c.Name, c.Address),
-		Address:  firstNonEmpty(c.Address, c.Name),
-		Port:     c.Port,
-		Tags:     union(c.Tags, a.opts.Tags),
-		GroupIDs: groupIDs,
+		WinRMHTTPS: true, // decisions.md #11: WinRM over HTTPS by default
+		Name:       firstNonEmpty(c.Name, c.Address),
+		Address:    firstNonEmpty(c.Address, c.Name),
+		Port:       c.Port,
+		Tags:       union(c.Tags, a.opts.Tags),
+		GroupIDs:   groupIDs,
 	}
 	srv.Transports = a.opts.Transports
 	if len(srv.Transports) == 0 {

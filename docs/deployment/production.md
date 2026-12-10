@@ -39,13 +39,13 @@ services:
   patchwright:                     # server role
     command: ["serve", "--roles", "server"]
   patchwright-worker:
-    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_VERSION}
+    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_IMAGE_TAG}
     command: ["serve", "--roles", "worker"]
     env_file: .env
     secrets: [patchwright_master_key, patchwright_master_key_previous, patchwright_db_password]
     deploy: { replicas: 2 }
   patchwright-gateway:
-    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_VERSION}
+    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_IMAGE_TAG}
     command: ["serve", "--roles", "gateway"]
     env_file: .env
     secrets: [patchwright_master_key, patchwright_master_key_previous, patchwright_db_password]

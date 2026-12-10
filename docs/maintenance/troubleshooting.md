@@ -51,7 +51,7 @@ Patchwright uses NTLM over HTTPS (5986). Check in this order:
 
 | Error | Likely cause | Fix |
 |---|---|---|
-| `connection refused` on **5985** | The server record has `winrm_https: false`. **The API defaults to `false` when the field is omitted on create.** | `PATCH /servers/{id}` `{"winrm_https": true}` (and create servers with it set) |
+| `connection refused` on **5985** | The server record has `winrm_https: false` (set explicitly; the default is `true`). | `PATCH /servers/{id}` `{"winrm_https": true}` (and create servers with it set) |
 | timeout / `connection refused` on 5986 | No HTTPS listener, or firewall | On the machine: `winrm enumerate winrm/config/listener`; create one ([Windows Server guide](../clients/windows-server.md#agentless-winrm-over-https)); open TCP 5986 from the workers |
 | `x509: certificate signed by unknown authority` | Listener certificate from an internal CA the container does not trust | Mount your CA certificate (PEM) into the containers, e.g. at `/etc/patchwright/ca/corp-ca.pem`, and set `SSL_CERT_DIR=/etc/patchwright/ca` (Go then trusts it in addition to the public roots). Lab only: `winrm_insecure: true` |
 | `x509: certificate is valid for X, not Y` | Server address in Patchwright does not match the certificate's name | Use the name in the certificate as the address, or reissue the certificate with that name |

@@ -147,7 +147,9 @@ func (a *API) createServer(w http.ResponseWriter, r *http.Request, p auth.Princi
 	if in.HostKeyFingerprint != nil {
 		return BadRequest("host_key_fingerprint can only be changed with PATCH")
 	}
-	var s model.Server
+	// WinRM defaults to HTTPS (docs/decisions.md #11): an omitted
+	// winrm_https must not silently mean plain HTTP.
+	s := model.Server{WinRMHTTPS: true}
 	in.apply(&s)
 	if err := a.validateServer(r.Context(), &s); err != nil {
 		return err

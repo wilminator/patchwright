@@ -87,8 +87,8 @@ management through WinRM*, a firewall rule, certificate autoenrollment
 and a startup script for the HTTPS listener) or Intune.
 
 In Patchwright: a `winrm_password` credential and a server with
-`"transports": ["winrm"], "port": 5986, "winrm_https": true`. **Always
-send `winrm_https: true`**: the API stores `false` when it is omitted.
+`"transports": ["winrm"], "port": 5986` (`winrm_https` defaults to
+`true`).
 If the certificate comes from an internal CA, Patchwright's containers
 must trust it ([how](../maintenance/troubleshooting.md#winrm-authentication-and-connection-failures));
 `winrm_insecure: true` is for labs only.

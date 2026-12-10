@@ -47,7 +47,7 @@ services:
       retries: 20
 
   patchwright:
-    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_VERSION:-latest}
+    image: ghcr.io/wilminator/patchwright:${PATCHWRIGHT_IMAGE_TAG:-latest}
     build:
       context: ..
     restart: unless-stopped
@@ -73,8 +73,8 @@ services:
       - patchwright_admin_password
       - patchwright_db_password
     ports:
-      - "8080:8080" # web UI + REST API
-      - "8443:8443" # agent gateway (agents dial in)
+      - "${PATCHWRIGHT_HTTP_PORT:-8080}:8080" # web UI + REST API
+      - "${PATCHWRIGHT_GATEWAY_PORT:-8443}:8443" # agent gateway (agents dial in)
     volumes:
       - data:/var/lib/patchwright
     # Give running jobs time to finish on `docker compose down`

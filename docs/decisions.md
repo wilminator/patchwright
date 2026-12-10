@@ -21,3 +21,12 @@ chosen so work keeps moving. Anything here can be revisited.
 | 13 | Bootstrap admin | **`PATCHWRIGHT_ADMIN_PASSWORD` if set, otherwise generate one and log it once** when no users exist | Works unattended and interactively |
 | 14 | Password hashing | **argon2id** (`golang.org/x/crypto/argon2`) | Current OWASP recommendation |
 | 15 | Windows install on 2012 R2 | **PowerShell 4.0 compatible scripts, scheduled task as SYSTEM** | WUA blocks installs from remote sessions |
+| 16 | Go dependency versions | **Pinned to releases that still support Go 1.24** (several latest releases require Go 1.25/1.26); build with `GOTOOLCHAIN=local` | Keeps one toolchain for server and agent |
+| 17 | First scan of a server | **One "baseline" history row**, not one "installed" row per package | Keeps update history meaningful |
+| 18 | Agent service account | **Linux: `patchwright` system user + sudoers (full by default, `--sudo-mode=restricted` optional). Windows: local `patchwright-svc` admin with interactive/RDP/network logon denied; LocalSystem fallback on domain controllers, gMSA optional** | Isolated identity that can still elevate for patching (see docs/agent.md) |
+| 19 | Agent gateway | **One TLS 1.3 port (8443) split by ALPN** between enrollment HTTP and the yamux tunnel; agents pin the CA fingerprint, not the hostname | One firewall rule; survives NAT/DNS changes |
+| 20 | Master key rotation | **Key ring**: wrapped keys carry an 8-byte key id; `patchwright_master_key_previous` is unwrap-only; `patchwright rewrap-secrets` moves everything to the current key | Zero-downtime rotation |
+| 21 | Secret file permissions | **0644 files inside a 0700 `deploy/secrets/` directory** | Non-Swarm Docker keeps host ownership; containers run as uid 65532 / 999 |
+| 22 | Imports | **Preview then apply; match by source id, then address, then name; ambiguous = conflict; never auto-delete** | Safe, idempotent re-syncs |
+| 23 | Unsupported image-based OSes | **SLE Micro, Fedora CoreOS/Silverblue etc. return a clear error** until a transactional-update driver exists | Avoids half-working patching |
+| 24 | Background loops | **Run in the worker role**; agent tunnels need worker and gateway in the same process | Simple scaling story; documented in docs/deployment/production.md |

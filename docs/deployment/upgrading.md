@@ -12,7 +12,7 @@ tag, pull, restart. Database migrations run automatically.
    `latest`, so you upgrade when you decide to and every role runs the
    same version. The tag is set in `deploy/.env` or in the `image:` line
    of the compose file, depending on how your compose file is written
-   (the examples below assume a `PATCHWRIGHT_VERSION` variable).
+   (the examples below assume a `PATCHWRIGHT_IMAGE_TAG` variable).
 3. **Back up** the database and secrets: `scripts/backup.sh`
    ([details](../maintenance/backup-restore.md)). Migrations change the
    schema; the only way back from a bad migration is a restore.
@@ -25,7 +25,7 @@ tag, pull, restart. Database migrations run automatically.
 
 ```sh
 cd deploy
-sed -i 's/^PATCHWRIGHT_VERSION=.*/PATCHWRIGHT_VERSION=1.4.2/' .env
+sed -i 's/^PATCHWRIGHT_IMAGE_TAG=.*/PATCHWRIGHT_IMAGE_TAG=1.4.2/' .env
 docker compose pull
 docker compose up -d
 docker compose logs -f patchwright     # watch migrations and startup
