@@ -33,8 +33,29 @@ func winScriptSource(name string) (string, error) {
 	return string(b), nil
 }
 
+// winIncludes lists the helper files each script needs besides common.ps1.
+// Helpers are only included where used, to keep the command line short.
+var winIncludes = map[string][]string{
+	"updates":        {"wuhelpers"},
+	"install-worker": {"wuhelpers"},
+}
+
+// winAssemble concatenates common.ps1, the script's helpers and the script.
+func winAssemble(name string) (string, error) {
+	var sb strings.Builder
+	for _, part := range append(append([]string{"common"}, winIncludes[name]...), name) {
+		src, err := winScriptSource(part)
+		if err != nil {
+			return "", err
+		}
+		sb.WriteString(src)
+		sb.WriteString("\n")
+	}
+	return sb.String(), nil
+}
+
 // winBuildScript assembles a runnable script: an identifying comment, the
-// parameters, common.ps1, then the named script.
+// parameters, then common.ps1, helpers and the named script, compacted.
 //
 // Parameters travel as base64-encoded JSON rather than being spliced into
 // PowerShell string literals. That makes quoting a non-issue: no value (a
@@ -45,11 +66,7 @@ func winScriptSource(name string) (string, error) {
 // The "# pw-script: <name>" first line names the script in logs and lets
 // tests route fake responses by substring.
 func winBuildScript(name string, params any) (string, error) {
-	body, err := winScriptSource(name)
-	if err != nil {
-		return "", err
-	}
-	common, err := winScriptSource("common")
+	src, err := winAssemble(name)
 	if err != nil {
 		return "", err
 	}
@@ -63,25 +80,39 @@ func winBuildScript(name string, params any) (string, error) {
 		fmt.Fprintf(&sb, "$PW = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s')))\n",
 			base64.StdEncoding.EncodeToString(js))
 	}
-	sb.WriteString(common)
-	sb.WriteString("\n")
-	sb.WriteString(body)
+	sb.WriteString(winCompact(src))
 	return sb.String(), nil
 }
 
-// winWorkerScript is the file uploaded for the scheduled task: common.ps1
-// plus the worker. It reads its parameters from params.json next to it.
+// winWorkerScript is the file uploaded for the scheduled task. It is not
+// compacted (it is a file, not a command line), so the comments are there
+// for anyone reading it on the server. It reads its parameters from
+// params.json next to it. The scripts are pure ASCII (a test checks), which
+// matters because Windows PowerShell reads a BOM-less .ps1 as ANSI.
 func winWorkerScript() ([]byte, error) {
-	common, err := winScriptSource("common")
+	src, err := winAssemble("install-worker")
 	if err != nil {
 		return nil, err
 	}
-	body, err := winScriptSource("install-worker")
-	if err != nil {
-		return nil, err
+	return []byte(src), nil
+}
+
+// winCompact drops comment lines, blank lines and indentation before a
+// script is sent. Scripts travel as -EncodedCommand (UTF-16, then base64:
+// about 2.7x the size), and over SSH the command goes through cmd.exe,
+// which caps a command line at 8191 characters. The comments stay in the
+// .ps1 files for humans. This is safe because our scripts use no
+// here-strings or multi-line string literals (a test checks
+// for here-strings).
+func winCompact(src string) string {
+	var sb strings.Builder
+	for _, line := range strings.Split(src, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		sb.WriteString(line)
+		sb.WriteString("\n")
 	}
-	// Windows PowerShell reads a BOM-less .ps1 as the ANSI code page; our
-	// scripts are pure ASCII so that is fine, and we keep CRLF line endings
-	// out of the picture: PowerShell accepts LF.
-	return []byte(common + "\n" + body), nil
+	return sb.String()
 }

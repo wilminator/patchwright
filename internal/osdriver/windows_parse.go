@@ -337,10 +337,10 @@ func ParseWindowsRebootState(stdout []byte) (bool, []string, error) {
 		return false, nil, fmt.Errorf("windows reboot state: no result in output")
 	}
 	var v struct {
-		CBS         bool   `json:"cbsRebootPending"`
-		WU          bool   `json:"wuRebootRequired"`
-		Renames     int    `json:"pendingFileRenames"`
-		SysInfo     bool   `json:"systemInfoRebootRequired"`
+		CBS     bool `json:"cbsRebootPending"`
+		WU      bool `json:"wuRebootRequired"`
+		Renames int  `json:"pendingFileRenames"`
+		SysInfo bool `json:"systemInfoRebootRequired"`
 		// SystemInfo can fail (WUA service disabled); the registry checks
 		// still give an answer, so the error is not fatal.
 		SysInfoErr string `json:"systemInfoError"`
