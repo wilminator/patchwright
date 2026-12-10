@@ -3,7 +3,9 @@
 # AlmaLinux 9 / dnf), then drive the REST API with test/e2e/e2e.sh.
 #
 # When it runs:
-#   - automatically after a successful image.yml run (workflow_run):
+#   - automatically after a successful image.yml push run (workflow_run).
+#     Pull requests are tested by the e2e job inside image.yml itself.
+#   - (historical cases below kept for reference)
 #       * image built for a pull request -> test the "patchwright-image"
 #         artifact that run uploaded
 #       * image pushed from main / a tag -> pull ghcr.io/...:sha-xxxxxxx
@@ -35,6 +37,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
