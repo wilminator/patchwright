@@ -89,7 +89,7 @@ clouds and slow down vSphere VMs (delta disks keep growing).
 | GET | `/snapshot-providers` | admin | `{"items": [ProviderConfig], "kinds": [...]}` |
 | POST | `/snapshot-providers` | admin | `{"name","kind","settings","retention_hours","secret"}` → 201 |
 | GET | `/snapshot-providers/{id}` | admin | |
-| PATCH | `/snapshot-providers/{id}` | admin | any of name/settings/retention_hours/secret; kind is immutable; `"secret": null` clears it |
+| PATCH | `/snapshot-providers/{id}` | admin | any of name/settings/retention_hours/secret; kind is immutable; `"secret": {}` clears it (ambient credentials) |
 | DELETE | `/snapshot-providers/{id}` | admin | 409 while targets or live snapshots use it |
 | POST | `/snapshot-providers/{id}/test` | admin | `{"ok": true}` or `{"ok": false, "error"}` |
 | GET/PUT/DELETE | `/servers/{id}/snapshot-target` | admin | `ServerTarget` |

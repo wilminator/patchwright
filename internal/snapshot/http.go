@@ -166,8 +166,10 @@ func (s *Service) validate(cfg ProviderConfig, secret []byte) error {
 	return nil
 }
 
+// secretBytes treats a missing secret, null and {} as "no secret" so an
+// admin can switch a cloud provider to ambient credentials with "secret": {}.
 func secretBytes(raw *json.RawMessage) []byte {
-	if raw == nil || len(*raw) == 0 || string(*raw) == "null" {
+	if raw == nil || len(*raw) == 0 || string(*raw) == "null" || strings.ReplaceAll(string(*raw), " ", "") == "{}" {
 		return nil
 	}
 	return *raw

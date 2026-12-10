@@ -491,3 +491,12 @@ func TestPollHonoursContext(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClearSecret(t *testing.T) {
+	e := newEnv(t)
+	e.do(t, admin, "POST", "/api/v1/snapshot-providers", map[string]any{"name": "lab", "kind": "fake", "secret": map[string]string{"password": "good"}})
+	code, body := e.do(t, admin, "PATCH", "/api/v1/snapshot-providers/1", map[string]any{"secret": map[string]string{}})
+	if code != 200 || body["has_secret"] != false {
+		t.Fatalf("clear: %d %v", code, body)
+	}
+}
