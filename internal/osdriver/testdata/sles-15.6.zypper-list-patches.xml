@@ -1,0 +1,14 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<message type="info">Reading installed packages...</message>
+<update-status version="0.6">
+<update-list>
+<update kind="patch" name="SUSE-SLE-Module-Basesystem-15-SP6-2024-4100" edition="1" arch="noarch" status="needed" category="security" severity="important" pkgmanager="false" restart="false" interactive="false"><summary>Security update for openssl-3</summary><description>This update for openssl-3 fixes the following issues:
+
+- CVE-2024-9143: Fixed out-of-bounds memory writes with unusual GF(2^m) curve parameters (bsc#1231741).</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-Module-Basesystem/15-SP6/x86_64/update" alias="Basesystem_Module_15_SP6_x86_64:SLE-Module-Basesystem15-SP6-Updates"/><issue-date time="1732540800"/><issue-list><issue type="bugzilla" id="1231741"/><issue type="cve" id="CVE-2024-9143"/></issue-list></update>
+<update kind="patch" name="SUSE-SLE-Module-Basesystem-15-SP6-2024-4180" edition="1" arch="noarch" status="needed" category="security" severity="critical" pkgmanager="false" restart="true" interactive="false"><summary>Security update for the Linux Kernel</summary><description>The SUSE Linux Enterprise 15 SP6 kernel was updated to receive various security bugfixes.</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-Module-Basesystem/15-SP6/x86_64/update" alias="Basesystem_Module_15_SP6_x86_64:SLE-Module-Basesystem15-SP6-Updates"/><issue-date time="1733150000"/><issue-list><issue type="cve" id="CVE-2024-50264"/></issue-list></update>
+<update kind="patch" name="SUSE-SLE-Module-Basesystem-15-SP6-2024-3000" edition="1" arch="noarch" status="applied" category="security" severity="moderate" pkgmanager="false" restart="false" interactive="false"><summary>Security update for curl</summary><description>Already applied.</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-Module-Basesystem/15-SP6/x86_64/update" alias="Basesystem_Module_15_SP6_x86_64:SLE-Module-Basesystem15-SP6-Updates"/></update>
+</update-list>
+</update-status>
+</stream>

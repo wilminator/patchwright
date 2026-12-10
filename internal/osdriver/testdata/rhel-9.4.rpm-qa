@@ -1,0 +1,11 @@
+bash	(none)	5.1.8	9.el9	x86_64
+openssl-libs	1	3.0.7	25.el9_3	x86_64
+openssl	1	3.0.7	25.el9_3	x86_64
+kernel-core	(none)	5.14.0	362.8.1.el9_3	x86_64
+kernel-core	(none)	5.14.0	362.24.1.el9_3	x86_64
+kernel	(none)	5.14.0	362.8.1.el9_3	x86_64
+kernel	(none)	5.14.0	362.24.1.el9_3	x86_64
+glibc	(none)	2.34	83.el9_3.12	x86_64
+glibc	(none)	2.34	83.el9_3.12	i686
+tzdata	(none)	2024a	1.el9	noarch
+gpg-pubkey	(none)	fd431d51	4ae0493b	(none)

@@ -1,0 +1,17 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following packages will be upgraded:
+  curl libcurl4 base-files
+3 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Inst base-files [12.4+deb12u7] (12.4+deb12u8 Debian:12.8/stable [amd64])
+Inst curl [7.88.1-10+deb12u7] (7.88.1-10+deb12u8 Debian-Security:12/stable-security [amd64]) []
+Inst libcurl4 [7.88.1-10+deb12u7] (7.88.1-10+deb12u8 Debian-Security:12/stable-security [amd64])
+Conf base-files (12.4+deb12u8 Debian:12.8/stable [amd64])
+Conf libcurl4 (7.88.1-10+deb12u8 Debian-Security:12/stable-security [amd64])
+Conf curl (7.88.1-10+deb12u8 Debian-Security:12/stable-security [amd64])
