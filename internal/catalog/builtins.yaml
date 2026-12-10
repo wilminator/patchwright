@@ -1,0 +1,140 @@
+# Built-in third-party application definitions, seeded by SeedBuiltins.
+#
+# These are BEST-EFFORT: vendors rename installers and change download
+# pages. Admins can disable any of them, or add their own definitions
+# (see docs/third-party-apps.md). Fixes here reach existing installs on
+# the next start; an admin's enabled/disabled choice is preserved.
+#
+# Fields mirror model.AppDefinition. Regexes are Go (RE2) syntax.
+
+- key: google-chrome
+  name: Google Chrome
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^Google Chrome$'
+  latest_kind: json_path
+  # Google's version history API lists stable versions newest first.
+  latest_source: https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/stable/versions
+  latest_expr: versions.0.version
+
+- key: mozilla-firefox
+  name: Mozilla Firefox
+  os_family: windows
+  # Matches "Mozilla Firefox (x64 en-US)" but not "Mozilla Firefox ESR";
+  # ESR users should add their own definition using FIREFOX_ESR.
+  detect_kind: registry_display_name
+  detect_target: '^Mozilla Firefox( \(|$)'
+  latest_kind: json_path
+  latest_source: https://product-details.mozilla.org/1.0/firefox_versions.json
+  latest_expr: LATEST_FIREFOX_VERSION
+
+- key: 7-zip
+  name: 7-Zip
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^7-Zip '
+  latest_kind: github_release
+  latest_source: ip7z/7zip
+
+- key: notepad-plus-plus
+  name: Notepad++
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^Notepad\+\+'
+  latest_kind: github_release
+  latest_source: notepad-plus-plus/notepad-plus-plus
+
+- key: temurin-jdk-21
+  name: Eclipse Temurin JDK 21
+  os_family: windows
+  # Temurin MSIs register "Eclipse Temurin JDK with Hotspot 21.0.5+11 (x64)"
+  # with DisplayVersion "21.0.5.11"; "jdk-21.0.5+11" compares equal to it.
+  detect_kind: registry_display_name
+  detect_target: '^Eclipse Temurin JDK with Hotspot 21\.'
+  latest_kind: json_path
+  latest_source: https://api.adoptium.net/v3/assets/latest/21/hotspot?os=windows&architecture=x64&image_type=jdk
+  latest_expr: 0.release_name
+
+- key: temurin-jre-21
+  name: Eclipse Temurin JRE 21
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^Eclipse Temurin JRE with Hotspot 21\.'
+  latest_kind: json_path
+  latest_source: https://api.adoptium.net/v3/assets/latest/21/hotspot?os=windows&architecture=x64&image_type=jre
+  latest_expr: 0.release_name
+
+- key: powershell-7
+  name: PowerShell 7
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^PowerShell 7'
+  latest_kind: github_release
+  latest_source: PowerShell/PowerShell
+
+- key: git-for-windows
+  name: Git for Windows
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^Git( version [0-9.]+)?$'
+  latest_kind: github_release
+  latest_source: git-for-windows/git
+  # Tags look like v2.47.1.windows.1; keep only 2.47.1.
+  latest_expr: '^v?(\d+\.\d+\.\d+)'
+
+- key: openssh-windows
+  name: OpenSSH (Win32-OpenSSH MSI)
+  os_family: windows
+  # The MSI from github.com/PowerShell/Win32-OpenSSH. The Windows
+  # "capability" OpenSSH that ships with the OS is serviced by Windows
+  # Update and is not listed in the Uninstall keys.
+  detect_kind: registry_display_name
+  detect_target: '^OpenSSH'
+  latest_kind: github_release
+  latest_source: PowerShell/Win32-OpenSSH
+  # Tags look like v9.8.1.0p1-Preview; keep the numeric part.
+  latest_expr: '^v?([\d.]+)'
+
+- key: vmware-tools
+  name: VMware Tools
+  os_family: windows
+  detect_kind: registry_display_name
+  detect_target: '^VMware Tools$'
+  latest_kind: url_regex
+  # Directory listing of the current Windows x64 build, e.g.
+  # VMware-tools-12.5.0-24276846-x64.exe -> 12.5.0-24276846
+  latest_source: https://packages.vmware.com/tools/releases/latest/windows/x64/
+  latest_expr: 'VMware-tools-(\d+\.\d+\.\d+-\d+)-x64\.exe'
+
+# --- Linux examples -------------------------------------------------------
+
+- key: nodejs
+  name: Node.js
+  os_family: linux
+  detect_kind: command
+  detect_target: 'node --version'
+  latest_kind: json_path
+  # index.json lists every release newest first (includes "Current" lines;
+  # change to an LTS lookup in your own definition if you prefer).
+  latest_source: https://nodejs.org/dist/index.json
+  latest_expr: 0.version
+
+- key: terraform
+  name: HashiCorp Terraform
+  os_family: linux
+  detect_kind: file_version
+  detect_target: /usr/local/bin/terraform
+  version_regex: 'Terraform v(\d+\.\d+\.\d+)'
+  latest_kind: json_path
+  latest_source: https://checkpoint-api.hashicorp.com/v1/check/terraform
+  latest_expr: current_version
+
+- key: nginx
+  name: nginx
+  os_family: linux
+  detect_kind: package_name
+  detect_target: nginx
+  latest_kind: url_regex
+  # Highest version on the download page (the mainline branch).
+  latest_source: https://nginx.org/en/download.html
+  latest_expr: 'nginx-(\d+\.\d+\.\d+)\.tar\.gz'
