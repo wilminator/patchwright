@@ -70,14 +70,20 @@ func linuxTail(res transport.Result) string {
 	return s
 }
 
+// linuxFirstLine names a script in error messages: its first line that is
+// not an "export" preamble, which is usually the command that failed.
 func linuxFirstLine(s string) string {
-	s, _, _ = strings.Cut(s, "\n")
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "export ") {
+			return l
+		}
+	}
 	return s
 }
 
 // linuxQuote wraps s in single quotes for /bin/sh. Inside single quotes
 // nothing is special except the single quote itself, which we close,
-// escape, and reopen ('\'').
+// escape with a backslash, and reopen.
 func linuxQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
