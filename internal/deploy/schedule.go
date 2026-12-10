@@ -15,9 +15,10 @@ import (
 )
 
 // maxCronScan bounds how many cron firings NextRun inspects looking for one
-// inside the maintenance window. A per-minute cron over a year is ~525k
-// firings; 100k keeps the worst case fast while covering any sane schedule.
-const maxCronScan = 100_000
+// inside the maintenance window. Windows repeat weekly, so even a
+// per-minute cron reaches any window within 7*24*60 = 10080 firings; 20k
+// leaves headroom while keeping the "never matches" case fast.
+const maxCronScan = 20_000
 
 // ValidateSchedule checks a schedule's cron spec, TZ and window.
 func ValidateSchedule(s Schedule) error {
