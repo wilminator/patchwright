@@ -1,0 +1,95 @@
+// The signed-in shell: sidebar navigation plus the routed page.
+
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import { useAuth } from "../auth";
+import type { Role } from "../api/types";
+
+interface NavItem {
+  to: string;
+  label: string;
+  min?: Role; // hide links to admin-only pages from everyone else
+}
+
+const SECTIONS: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Patching",
+    items: [
+      { to: "/servers", label: "Servers" },
+      { to: "/jobs", label: "Jobs" },
+      { to: "/deployments", label: "Deployments" },
+      { to: "/schedules", label: "Schedules" },
+    ],
+  },
+  {
+    title: "Software",
+    items: [
+      { to: "/apps", label: "Third-party apps" },
+      { to: "/artifacts", label: "Artifacts" },
+      { to: "/validation-scripts", label: "Validation scripts" },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      { to: "/credentials", label: "Credentials", min: "admin" },
+      { to: "/snapshot-providers", label: "Snapshot providers", min: "admin" },
+      { to: "/groups", label: "Groups" },
+      { to: "/users", label: "Users", min: "admin" },
+      { to: "/role-mappings", label: "Role mappings", min: "admin" },
+      { to: "/audit", label: "Audit log", min: "admin" },
+    ],
+  },
+];
+
+export default function Layout() {
+  const { user, can } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  async function logout() {
+    try {
+      await api.post("/auth/logout");
+    } finally {
+      qc.clear(); // drop cached data from the old session
+      navigate("/login");
+    }
+  }
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">Patchwright</div>
+        <nav>
+          {SECTIONS.map((sec) => {
+            const items = sec.items.filter((i) => !i.min || can(i.min));
+            if (items.length === 0) return null;
+            return (
+              <div key={sec.title} className="nav-section">
+                <div className="nav-title">{sec.title}</div>
+                {items.map((i) => (
+                  <NavLink key={i.to} to={i.to} className="nav-link">
+                    {i.label}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
+        </nav>
+        <div className="sidebar-foot">
+          <div className="who" title={user.email}>
+            {user.display_name || user.username}
+            <div className="muted small">{(user.roles ?? []).join(", ") || "group roles only"}</div>
+          </div>
+          <button className="btn btn-small" onClick={logout}>
+            Sign out
+          </button>
+        </div>
+      </aside>
+      <main className="content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
