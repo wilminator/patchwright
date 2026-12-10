@@ -46,6 +46,7 @@ type Server struct {
 	OSName             string     `json:"os_name"`
 	Driver             string     `json:"driver"` // apt | dnf | yum | zypper | windows
 	Tags               []string   `json:"tags"`
+	GroupIDs           []int64    `json:"group_ids"`
 	LastScanAt         *time.Time `json:"last_scan_at"`
 	LastScanStatus     string     `json:"last_scan_status"` // ok | error | ""
 	LastScanError      string     `json:"last_scan_error"`
@@ -161,16 +162,17 @@ type RebootDependency struct {
 
 // User is a local, OIDC or SAML user.
 type User struct {
-	ID          int64      `json:"id"`
-	Username    string     `json:"username"`
-	DisplayName string     `json:"display_name"`
-	Email       string     `json:"email"`
-	Source      string     `json:"source"` // local | oidc | saml
-	Subject     string     `json:"-"`      // IdP subject for oidc/saml
-	Disabled    bool       `json:"disabled"`
-	Roles       []Role     `json:"roles"`
-	LastLoginAt *time.Time `json:"last_login_at"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID          int64         `json:"id"`
+	Username    string        `json:"username"`
+	DisplayName string        `json:"display_name"`
+	Email       string        `json:"email"`
+	Source      string        `json:"source"` // local | oidc | saml
+	Subject     string        `json:"-"`      // IdP subject for oidc/saml
+	Disabled    bool          `json:"disabled"`
+	Roles       []Role        `json:"roles"`       // global roles
+	GroupRoles  []RoleBinding `json:"group_roles"` // roles scoped to groups
+	LastLoginAt *time.Time    `json:"last_login_at"`
+	CreatedAt   time.Time     `json:"created_at"`
 }
 
 // RoleMapping maps an IdP claim value to a role (docs/architecture.md §7.2).
@@ -191,3 +193,77 @@ type AuditEntry struct {
 	Target  string          `json:"target"` // e.g. "server:12"
 	Details json.RawMessage `json:"details"`
 }
+
+// Group is a named set of servers. Groups drive RBAC scopes now and update
+// groups / scheduling in Phase 2. A server can be in many groups.
+type Group struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	ServerIDs   []int64   `json:"server_ids"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// RoleBinding grants a role to a user, either globally (GroupID nil) or on
+// one group's servers only.
+type RoleBinding struct {
+	Role    Role   `json:"role"`
+	GroupID *int64 `json:"group_id"`
+}
+
+// AppDefinition describes a third-party application to detect and check
+// for updates (stretch goal; docs/decisions.md). Built-in definitions ship
+// with Patchwright; admins can add their own.
+type AppDefinition struct {
+	ID       int64  `json:"id"`
+	Key      string `json:"key"` // stable slug, e.g. "google-chrome"
+	Name     string `json:"name"`
+	BuiltIn  bool   `json:"built_in"`
+	Enabled  bool   `json:"enabled"`
+	OSFamily string `json:"os_family"` // linux | windows
+	// Detect: how to find the installed version on a server.
+	DetectKind   string `json:"detect_kind"`   // registry_display_name | package_name | file_version | command
+	DetectTarget string `json:"detect_target"` // regex / package name / file path / script
+	VersionRegex string `json:"version_regex"` // optional: extract version from command output
+	// Latest: where to learn the newest version.
+	LatestKind   string `json:"latest_kind"`   // github_release | url_regex | json_path | manual
+	LatestSource string `json:"latest_source"` // owner/repo, URL, ...
+	LatestExpr   string `json:"latest_expr"`   // regex or JSON path
+	LatestManual string `json:"latest_manual"` // for latest_kind=manual
+	// Optional link to an uploaded artifact that installs this app.
+	ArtifactName string    `json:"artifact_name"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// AppStatus is one detected third-party app on one server.
+type AppStatus struct {
+	ServerID         int64     `json:"server_id"`
+	AppID            int64     `json:"app_id"`
+	AppKey           string    `json:"app_key"`
+	InstalledVersion string    `json:"installed_version"`
+	LatestVersion    string    `json:"latest_version"`
+	UpdateAvailable  bool      `json:"update_available"`
+	CheckedAt        time.Time `json:"checked_at"`
+}
+
+// Artifact is one version of an uploaded update package (MSI, EXE, MSU,
+// .deb, .rpm, script bundle) that can be deployed to servers.
+type Artifact struct {
+	ID             int64     `json:"id"`
+	Name           string    `json:"name"`    // logical name, e.g. "acme-agent"
+	Version        string    `json:"version"` // semver-ish, unique per name
+	OSFamily       string    `json:"os_family"`
+	FileName       string    `json:"file_name"`
+	SHA256         string    `json:"sha256"`
+	Size           int64     `json:"size"`
+	InstallCommand string    `json:"install_command"` // {file} is replaced with the remote path
+	Notes          string    `json:"notes"`
+	UploadedBy     string    `json:"uploaded_by"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// Extra job kinds for the stretch goals.
+const (
+	JobAppCheck       JobKind = "app_check"       // detect third-party app versions on a server
+	JobDeployArtifact JobKind = "deploy_artifact" // copy + run an uploaded artifact
+)

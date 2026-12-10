@@ -21,6 +21,7 @@ type ServerFilter struct {
 	OSFamily       string
 	RebootRequired *bool
 	HasUpdates     *bool
+	GroupIDs       []int64 // non-nil: only servers in any of these groups (RBAC filtering)
 }
 
 // ScanResult is everything a scan job learned about a server.
@@ -107,6 +108,14 @@ type Store interface {
 	GetSession(ctx context.Context, id string) (Session, error)
 	DeleteSession(ctx context.Context, id string) error
 	DeleteExpiredSessions(ctx context.Context) error
+
+	// Groups (RBAC scopes now, update groups in Phase 2)
+	ListGroups(ctx context.Context) ([]model.Group, error)
+	GetGroup(ctx context.Context, id int64) (model.Group, error)
+	CreateGroup(ctx context.Context, g model.Group) (model.Group, error)
+	UpdateGroup(ctx context.Context, g model.Group) (model.Group, error) // name, description, server_ids (replace)
+	DeleteGroup(ctx context.Context, id int64) error
+	SetUserGroupRoles(ctx context.Context, userID int64, b []model.RoleBinding) error // GetUser* fill User.GroupRoles
 
 	// Audit
 	Audit(ctx context.Context, e model.AuditEntry) error
