@@ -1,0 +1,155 @@
+# Deployments (Phase 2)
+
+A **deployment plan** is a saved recipe ("security updates for the web
+group, reboot Saturday night, check nginx afterwards"). Starting a plan
+creates a **deployment**, which drives every target server through:
+
+```
+pending → snapshot → install → waiting_window → reboot → validate → done
+                                                          └─ fail → revert → failed
+```
+
+Code: [`internal/deploy`](../internal/deploy). Architecture background:
+[architecture.md §2.2](architecture.md).
+
+## How a deployment runs
+
+1. **Start.** Groups are resolved to servers, the reboot dependency graph is
+   planned into waves (a cycle is rejected with 409), "latest" validation
+   scripts are pinned to their current version, and a frozen copy of the plan
+   is stored with the run. Editing the plan later does not change a run in
+   flight.
+2. **Install phase.** Every server is snapshotted (if `snapshot`) and gets
+   an `install` job, at most `max_parallel` at a time. With
+   `reboot: if_required` a `scan` job follows so we know whether the server
+   now needs a reboot. This phase finishes for *all* servers before any
+   reboot, so installs can run during the day and reboots at night
+   (update/reboot decoupling).
+3. **Reboot phase.** Waves run one after another. Before a server reboots
+   the orchestrator waits for the plan's `reboot_window`. After the
+   `reboot` job, the server must answer within `health_check_timeout_sec`
+   (default 10 min), then validation runs. A server whose reboot
+   prerequisite did not end `done` is `skipped`, not rebooted.
+   Servers that need no reboot go straight to validation.
+4. **Failures.** If validation (or the post-reboot health check) fails and
+   `revert_on_failure` is set, the snapshot is reverted, then the server is
+   marked `failed`. Once `max_failures` servers failed (0 = no limit), no
+   new server starts; the rest are `skipped`.
+5. **Finish.** `succeeded` if nothing failed, `failed` otherwise, or
+   `cancelled`.
+
+### Reboot waves
+
+An edge `A → B` (a `RebootDependency`) means "B reboots only after A
+rebooted and passed validation". The planner uses Kahn's algorithm level by
+level, so servers without dependencies go in the first wave. Each level is
+split into chunks of `max_parallel`. Edges through servers that are *not*
+in the deployment still carry order (`A → X → B` keeps A before B).
+
+### Crash safety and multiple replicas
+
+Every stage change is written to `deployment_servers` before the next
+action. Job ids are recorded right after enqueueing, so a restarted
+orchestrator waits for the existing job instead of installing twice.
+
+Each deployment is owned by one replica through a Postgres **session
+advisory lock**. If that replica dies its connection closes, Postgres drops
+the lock, and another replica claims and resumes the run on its next poll.
+
+Cancel lets in-flight jobs finish (an interrupted package install is worse
+than a finished one) and skips everything not started.
+
+## Validation
+
+Two kinds of checks, all of which run even if one fails (output is captured
+per server, capped at 64 KiB):
+
+| Built-in check | `arg` | Runs |
+|---|---|---|
+| `host_reachable` | | `echo` over the server's transport |
+| `service_running` | service name | `systemctl is-active` / `Get-Service` on the server |
+| `tcp_port` | port | TCP connect *from the Patchwright server* |
+| `http_200` | URL; `{host}` = server address | HTTP GET *from the Patchwright server* |
+
+**Validation scripts** are admin-authored POSIX sh or PowerShell scripts;
+exit code 0 = pass. Scripts are **versioned**: `PUT` stores a new version
+instead of editing, so the code a plan runs is always the code that was
+reviewed. A plan references `{"script_id": 3, "version": 2}` to pin, or
+`"version": 0` for "latest when the deployment starts". Deleting a script
+hides it, but pinned versions stay readable for old plans and runs.
+
+## Schedules
+
+```json
+{"plan_id": 1, "name": "weekend", "cron": "0 22 * * 6", "tz": "Europe/Berlin",
+ "maintenance_window": {"weekdays": [6, 0], "start": "21:00", "end": "05:00", "tz": "Europe/Berlin"}}
+```
+
+- `cron` is the standard 5-field syntax, evaluated in `tz` (default UTC).
+- Firings outside the `maintenance_window` are skipped. Windows that end
+  before they start cross midnight; `weekdays` (0 = Sunday) name the day the
+  window opens.
+- Each replica runs the scheduler, but every tick takes a Postgres advisory
+  lock first, so only one replica fires schedules.
+- An overdue schedule fires **once** (no replay of every missed firing).
+  A firing is skipped if the plan already has an active deployment.
+
+## API
+
+Base `/api/v1`; minimum role in brackets. Errors follow
+[api.md](api.md).
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/deployment-plans` [viewer] | | `{"items": [DeploymentPlan]}` |
+| POST | `/deployment-plans` [admin] | `DeploymentPlan` | 201; 409 on dependency cycle or duplicate name |
+| GET | `/deployment-plans/{id}` [viewer] | | `DeploymentPlan` |
+| PATCH | `/deployment-plans/{id}` [admin] | any plan fields | `DeploymentPlan` |
+| DELETE | `/deployment-plans/{id}` [admin] | | 204 (schedules deleted, past runs kept) |
+| GET | `/deployments` [viewer] | `?limit=100` | `{"items": [Deployment]}` (no `servers`) |
+| POST | `/deployments` [operator] | `{"plan_id"}` | `Deployment` 202 |
+| GET | `/deployments/{id}` [viewer] | | `Deployment` with `servers` stages |
+| POST | `/deployments/{id}/cancel` [operator] | | `Deployment`; 409 if finished |
+| GET | `/schedules` [viewer] | | `{"items": [Schedule]}` |
+| POST | `/schedules` [admin] | `{"plan_id","name","cron","tz","enabled","maintenance_window"}` | 201 |
+| GET | `/schedules/{id}` [viewer] | | `Schedule` |
+| PATCH | `/schedules/{id}` [admin] | any of the above, `"clear_maintenance_window": true` | `Schedule` |
+| DELETE | `/schedules/{id}` [admin] | | 204 |
+| GET | `/validation-scripts` [viewer] | | latest version of each |
+| POST | `/validation-scripts` [admin] | `{"name","os_family","shell","script","timeout_sec"}` | version 1, 201 |
+| GET | `/validation-scripts/{id}` [viewer] | | latest + `versions` (newest first) |
+| PUT | `/validation-scripts/{id}` [admin] | same as POST | new version |
+| DELETE | `/validation-scripts/{id}` [admin] | | 204 |
+
+Group-scoped operators may start or cancel a deployment only if **every**
+target server is in one of their groups.
+
+### DeploymentPlan fields
+
+| Field | Meaning |
+|---|---|
+| `target_group_ids`, `target_server_ids` | union of both |
+| `snapshot` | take a VM snapshot before installing |
+| `install` | `InstallParams`: `packages`, `security_only` |
+| `reboot` | `never` \| `if_required` (default) \| `always` |
+| `reboot_window` | `TimeWindow`; reboots wait for it, installs don't |
+| `checks` | built-in checks `[{"kind","arg"}]` |
+| `validations` | `[{"script_id","version"}]`, version 0 = latest |
+| `revert_on_failure` | revert the snapshot when validation fails (requires `snapshot`) |
+| `max_parallel` | servers at once, per phase and per wave (0 = unlimited) |
+| `max_failures` | stop starting servers after N failures (0 = no limit) |
+| `health_check_timeout_sec` | wait for the server after reboot (0 = 600) |
+
+## Wiring (for `cmd/patchwright`)
+
+```go
+repo := deploy.NewPG(pool)               // also the Locker
+orch := &deploy.Orchestrator{Repo: repo, Locker: repo, Jobs: jobsRunner,
+    Snapshots: snapshotAdapter, Inventory: store,
+    Validator: &deploy.Validator{Connector: connector, Scripts: repo}}
+go orch.Run(ctx)
+go (&deploy.Scheduler{Repo: repo, Starter: orch, Locker: repo}).Run(ctx)
+(&deploy.Handler{Repo: repo, Orch: orch, Inventory: store, Audit: store}).Routes(mux)
+```
+
+Migrations: `deploy.Migrations` (`migrations/00200_*.sql`).

@@ -1,0 +1,109 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/transport"
+	"github.com/wilminator/patchwright/internal/transport/fake"
+)
+
+type fakeConnector struct {
+	t   *fake.Transport
+	srv model.Server
+	err error
+}
+
+func (c *fakeConnector) Connect(context.Context, int64) (transport.Transport, model.Server, error) {
+	return c.t, c.srv, c.err
+}
+
+func TestValidatorChecksAndScripts(t *testing.T) {
+	ctx := context.Background()
+	ft := fake.New(transport.SSH).
+		On("echo patchwright-ok", fake.Response{Stdout: "patchwright-ok\n"}).
+		On("systemctl is-active nginx", fake.Response{Stdout: "active\n"}).
+		On("systemctl is-active redis", fake.Response{Stdout: "inactive\n", ExitCode: 3}).
+		On("curl -fsS localhost", fake.Response{Stdout: "hello\n"})
+
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad" {
+			w.WriteHeader(500)
+		}
+	}))
+	defer httpSrv.Close()
+
+	repo := NewMemRepo()
+	s, _ := repo.CreateScript(ctx, ValidationScript{Name: "app", Shell: ShellPOSIX, Script: "curl -fsS localhost", TimeoutSec: 5})
+
+	host := strings.TrimPrefix(httpSrv.URL, "http://")
+	addr, port, _ := net.SplitHostPort(host)
+	v := &Validator{
+		Connector: &fakeConnector{t: ft, srv: model.Server{ID: 1, Address: addr, OSFamily: "linux"}},
+		Scripts:   repo,
+	}
+
+	plan := DeploymentPlan{
+		Checks: []BuiltinCheck{
+			{Kind: CheckHostReachable},
+			{Kind: CheckServiceRunning, Arg: "nginx"},
+			{Kind: CheckTCPPort, Arg: port},
+			{Kind: CheckHTTP200, Arg: "http://{host}:" + port + "/ok"},
+		},
+		Validations: []ValidationRef{{ScriptID: s.ID, Version: 1}},
+	}
+	out, err := v.Validate(ctx, 1, plan)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, `script "app" v1: PASS`) || !strings.Contains(out, "hello") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if ft.Commands[len(ft.Commands)-1].Shell != transport.POSIX {
+		t.Fatal("expected posix shell")
+	}
+
+	plan.Checks = []BuiltinCheck{
+		{Kind: CheckServiceRunning, Arg: "redis"},
+		{Kind: CheckHTTP200, Arg: httpSrv.URL + "/bad"},
+		{Kind: CheckServiceRunning, Arg: "x; rm -rf /"},
+	}
+	plan.Validations = nil
+	out, err = v.Validate(ctx, 1, plan)
+	if !errors.Is(err, ErrValidationFailed) {
+		t.Fatal(err)
+	}
+	if strings.Count(out, "FAIL") != 3 {
+		t.Fatalf("output:\n%s", out)
+	}
+}
+
+func TestValidatorWindowsServiceUsesPowerShell(t *testing.T) {
+	ft := fake.New(transport.WinRM).On("Get-Service -Name 'W3SVC'", fake.Response{Stdout: "Running"})
+	v := &Validator{Connector: &fakeConnector{t: ft, srv: model.Server{OSFamily: "windows"}}}
+	if _, err := v.Validate(context.Background(), 1, DeploymentPlan{Checks: []BuiltinCheck{{Kind: CheckServiceRunning, Arg: "W3SVC"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if ft.Commands[0].Shell != transport.PowerShell {
+		t.Fatal("expected powershell")
+	}
+}
+
+func TestHealthCheckTimesOut(t *testing.T) {
+	v := &Validator{Connector: &fakeConnector{err: errors.New("no route")}, PollInterval: 5 * time.Millisecond}
+	err := v.HealthCheck(context.Background(), 1, 30*time.Millisecond)
+	if !errors.Is(err, ErrValidationFailed) {
+		t.Fatal(err)
+	}
+	ok := &Validator{Connector: &fakeConnector{t: fake.New(transport.SSH).On("echo", fake.Response{})}}
+	if err := ok.HealthCheck(context.Background(), 1, time.Second); err != nil {
+		t.Fatal(err)
+	}
+}
