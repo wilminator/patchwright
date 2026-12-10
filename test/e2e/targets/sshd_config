@@ -1,0 +1,11 @@
+# Minimal sshd configuration for e2e test targets: key login only.
+Port 22
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+# No PAM: containers have no login sessions to set up, and pam_loginuid
+# fails inside them. Key auth does not need PAM.
+UsePAM no
+Subsystem sftp internal-sftp
