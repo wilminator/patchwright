@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth";
 import type { Role } from "../api/types";
+import { SLOGAN } from "../brand";
 
 interface NavItem {
   to: string;
@@ -21,6 +22,10 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
       { to: "/deployments", label: "Deployments" },
       { to: "/schedules", label: "Schedules" },
     ],
+  },
+  {
+    title: "Insight",
+    items: [{ to: "/reports", label: "Reports" }],
   },
   {
     title: "Software",
@@ -60,7 +65,10 @@ export default function Layout() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">Patchwright</div>
+        <div className="brand">
+          Patchwright
+          <div className="brand-slogan">{SLOGAN}</div>
+        </div>
         <nav>
           {SECTIONS.map((sec) => {
             const items = sec.items.filter((i) => !i.min || can(i.min));
@@ -89,6 +97,9 @@ export default function Layout() {
       </aside>
       <main className="content">
         <Outlet />
+        <footer className="app-footer muted small">
+          Patchwright · <em>{SLOGAN}</em>
+        </footer>
       </main>
     </div>
   );
