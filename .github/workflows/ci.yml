@@ -1,29 +1,83 @@
+# ci.yml - full test suite: Go vet + tests (with a real Postgres), the web
+# UI's type check and build, and agent cross-compiles.
+#
+# When it runs: on pull requests into main (i.e. at milestones, when a
+# branch is ready to merge) and by hand from the Actions tab
+# (workflow_dispatch). It deliberately does NOT run on every push to every
+# branch, to save runner minutes while work is in progress.
 name: ci
-on:
-  push:
-    branches: [main]
-  pull_request:
 
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Read-only token: CI only reads the code.
 permissions:
   contents: read
+
+# A newer push to the same PR cancels the older, now pointless, run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   go:
     runs-on: ubuntu-latest
+    # A Postgres "service container" runs next to the job for its whole
+    # duration. Tests that need a database read PATCHWRIGHT_TEST_DATABASE_URL
+    # and skip themselves when it is not set (e.g. on your laptop).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: patchwright
+          POSTGRES_PASSWORD: patchwright
+          POSTGRES_DB: patchwright_test
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U patchwright"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PATCHWRIGHT_TEST_DATABASE_URL: postgres://patchwright:patchwright@localhost:5432/patchwright_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race ./...
+          go-version-file: go.mod   # use the Go version go.mod asks for
+      - name: go vet
+        run: go vet ./...
+      # -race finds data races. -p 1 runs one package at a time, because the
+      # database tests of several packages share (and reset) one database.
+      - name: go test
+        run: go test -race -p 1 ./...
       - name: Cross-compile agent
+        env:
+          CGO_ENABLED: "0"
         run: |
           GOOS=linux   GOARCH=amd64 go build -o /dev/null ./cmd/patchwright-agent
           GOOS=linux   GOARCH=arm64 go build -o /dev/null ./cmd/patchwright-agent
           GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/patchwright-agent
-  docker:
+
+  web:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t patchwright:ci .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # npm ci installs exactly what package-lock.json says (no upgrades).
+      - run: npm ci
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Build
+        run: npm run build

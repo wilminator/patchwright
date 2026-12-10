@@ -1,0 +1,32 @@
+# compose.e2e.yaml - override file for end-to-end tests. Used together with
+# deploy/compose.yaml:
+#   docker compose -f deploy/compose.yaml -f test/e2e/compose.e2e.yaml up -d
+# (test/e2e/run.sh does this for you.)
+#
+# Relative paths below are relative to deploy/ (Compose resolves every
+# path against the directory of the FIRST -f file), hence ../test/e2e.
+#
+# It adds two SSH targets on the same (default) network, so the app reaches
+# them by service name: target-ubuntu and target-alma. They cannot reboot,
+# so reboot jobs are not tested.
+services:
+  patchwright:
+    # Run exactly the image under test (loaded from the CI artifact or
+    # pulled from GHCR), whatever tag deploy/.env names.
+    image: ${PATCHWRIGHT_E2E_IMAGE:-ghcr.io/wilminator/patchwright:e2e}
+    pull_policy: never
+
+  target-ubuntu:
+    build:
+      context: ../test/e2e/targets
+      dockerfile: ubuntu.Dockerfile
+    volumes:
+      # Public half of the throwaway key that run.sh generates.
+      - ../test/e2e/.work/id_ed25519.pub:/e2e/authorized_key:ro
+
+  target-alma:
+    build:
+      context: ../test/e2e/targets
+      dockerfile: alma.Dockerfile
+    volumes:
+      - ../test/e2e/.work/id_ed25519.pub:/e2e/authorized_key:ro
