@@ -1,0 +1,243 @@
+// Package deploy is Patchwright's Phase 2 orchestration layer: it turns a
+// saved DeploymentPlan into a Deployment run that drives every target server
+// through snapshot → install → (reboot window) → reboot → validate → (revert).
+//
+// The package is deliberately built from small pieces that can be tested on
+// their own:
+//
+//   - planner.go: a pure function that orders reboots into waves from the
+//     reboot dependency graph (docs/architecture.md §2.2).
+//   - orchestrator.go: the per-server state machine. It persists after every
+//     transition so a restarted process can pick a run up where it stopped.
+//   - validate.go: validation scripts and built-in health checks.
+//   - schedule.go / scheduler.go: cron schedules with maintenance windows.
+//   - pg.go: Postgres persistence; memrepo.go: an in-memory twin for tests.
+//   - http.go: the REST endpoints under /api/v1.
+//
+// The orchestrator never talks to River, a hypervisor or SSH directly. It
+// codes against the tiny interfaces in interfaces.go so the jobs, snapshot
+// and transport packages can evolve independently.
+package deploy
+
+import (
+	"time"
+
+	"github.com/wilminator/patchwright/internal/model"
+)
+
+// RebootMode says whether servers reboot as part of a deployment.
+type RebootMode string
+
+const (
+	// RebootNever installs only. Useful for "patch now, reboot manually".
+	RebootNever RebootMode = "never"
+	// RebootIfRequired reboots only servers whose post-install scan reports
+	// "reboot required". This is the usual choice: many Linux updates need
+	// no reboot at all.
+	RebootIfRequired RebootMode = "if_required"
+	// RebootAlways reboots every server, e.g. to prove it still boots.
+	RebootAlways RebootMode = "always"
+)
+
+// Valid reports whether m is a known mode.
+func (m RebootMode) Valid() bool {
+	return m == RebootNever || m == RebootIfRequired || m == RebootAlways
+}
+
+// ValidationRef points a plan at a validation script. Version 0 means
+// "latest at the moment the deployment starts"; a positive number pins an
+// exact version so an edit to the script cannot silently change what a
+// scheduled deployment runs.
+type ValidationRef struct {
+	ScriptID int64 `json:"script_id"`
+	Version  int   `json:"version"` // 0 = latest
+}
+
+// CheckKind names a built-in validation check that needs no script.
+type CheckKind string
+
+const (
+	CheckHostReachable  CheckKind = "host_reachable"  // a trivial command succeeds over the transport
+	CheckServiceRunning CheckKind = "service_running" // Arg = service name
+	CheckTCPPort        CheckKind = "tcp_port"        // Arg = port; dialed from the Patchwright server
+	CheckHTTP200        CheckKind = "http_200"        // Arg = URL ({host} = server address); fetched from the Patchwright server
+)
+
+// BuiltinCheck is one built-in validation check.
+type BuiltinCheck struct {
+	Kind CheckKind `json:"kind"`
+	Arg  string    `json:"arg,omitempty"`
+}
+
+// DeploymentPlan is a saved, reusable recipe. Starting it creates a
+// Deployment, which keeps its own copy of the plan so later edits do not
+// change a run that is already in flight.
+type DeploymentPlan struct {
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	Description     string  `json:"description"`
+	TargetGroupIDs  []int64 `json:"target_group_ids"`
+	TargetServerIDs []int64 `json:"target_server_ids"`
+
+	// Snapshot takes a VM snapshot before installing, so a failed
+	// validation can be undone with RevertOnFailure.
+	Snapshot bool                `json:"snapshot"`
+	Install  model.InstallParams `json:"install"`
+	Reboot   RebootMode          `json:"reboot"`
+	// RebootWindow, when set, holds reboots until the window is open.
+	// Installs still run immediately: this is update/reboot decoupling
+	// (install during the day, reboot at night).
+	RebootWindow *TimeWindow `json:"reboot_window"`
+
+	Validations     []ValidationRef `json:"validations"`
+	Checks          []BuiltinCheck  `json:"checks"`
+	RevertOnFailure bool            `json:"revert_on_failure"`
+
+	// MaxParallel bounds how many servers are worked on at once, in the
+	// install phase and within each reboot wave. 0 means unlimited.
+	MaxParallel int `json:"max_parallel"`
+	// MaxFailures stops starting new servers once this many have failed.
+	// 0 means no limit. Servers never started are marked skipped.
+	MaxFailures int `json:"max_failures"`
+	// HealthCheckTimeoutSec is how long to wait for a server to answer
+	// after its reboot job finished. 0 means DefaultHealthCheckTimeout.
+	HealthCheckTimeoutSec int `json:"health_check_timeout_sec"`
+
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DefaultHealthCheckTimeout applies when a plan leaves the timeout at 0.
+const DefaultHealthCheckTimeout = 10 * time.Minute
+
+// HealthCheckTimeout returns the effective post-reboot health check timeout.
+func (p DeploymentPlan) HealthCheckTimeout() time.Duration {
+	if p.HealthCheckTimeoutSec <= 0 {
+		return DefaultHealthCheckTimeout
+	}
+	return time.Duration(p.HealthCheckTimeoutSec) * time.Second
+}
+
+// DeploymentStatus is a run's overall state.
+type DeploymentStatus string
+
+const (
+	// DeployPending: created (by a user or the scheduler) but not yet
+	// claimed by an orchestrator replica.
+	DeployPending DeploymentStatus = "pending"
+	DeployRunning DeploymentStatus = "running"
+	// DeployCancelling: cancel requested; the orchestrator lets in-flight
+	// jobs finish, starts nothing new, then moves to cancelled.
+	DeployCancelling DeploymentStatus = "cancelling"
+	DeploySucceeded  DeploymentStatus = "succeeded"
+	DeployFailed     DeploymentStatus = "failed"
+	DeployCancelled  DeploymentStatus = "cancelled"
+)
+
+// Terminal reports whether the run has finished.
+func (s DeploymentStatus) Terminal() bool {
+	return s == DeploySucceeded || s == DeployFailed || s == DeployCancelled
+}
+
+// Stage is where one server is in its run.
+type Stage string
+
+const (
+	StagePending       Stage = "pending"
+	StageSnapshot      Stage = "snapshot"
+	StageInstall       Stage = "install"
+	StageWaitingWindow Stage = "waiting_window" // installed; waiting for its reboot wave / window
+	StageReboot        Stage = "reboot"
+	StageValidate      Stage = "validate"
+	StageRevert        Stage = "revert"
+	StageDone          Stage = "done"
+	StageFailed        Stage = "failed"
+	StageSkipped       Stage = "skipped"
+)
+
+// Final reports whether a server has nothing left to do.
+func (s Stage) Final() bool { return s == StageDone || s == StageFailed || s == StageSkipped }
+
+// ServerRun is one server's progress inside a Deployment. The job ids are
+// what make resuming safe: when a restarted orchestrator finds a stage with
+// a job id already recorded, it waits for that job instead of enqueueing a
+// second install or reboot.
+type ServerRun struct {
+	ServerID     int64     `json:"server_id"`
+	Stage        Stage     `json:"stage"`
+	Wave         int       `json:"wave"` // reboot wave index from the planner
+	SnapshotID   *int64    `json:"snapshot_id"`
+	InstallJobID *int64    `json:"install_job_id"`
+	ScanJobID    *int64    `json:"scan_job_id"`
+	RebootJobID  *int64    `json:"reboot_job_id"`
+	Rebooted     bool      `json:"rebooted"`
+	Reverted     bool      `json:"reverted"`
+	Error        string    `json:"error"`
+	Output       string    `json:"output"` // validation output, truncated
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// Deployment is one execution of a plan.
+type Deployment struct {
+	ID         int64            `json:"id"`
+	PlanID     *int64           `json:"plan_id"` // nil if the plan was deleted later
+	Plan       DeploymentPlan   `json:"plan"`    // frozen copy taken at start
+	Status     DeploymentStatus `json:"status"`
+	StartedBy  string           `json:"started_by"`
+	ScheduleID *int64           `json:"schedule_id"`
+	Waves      [][]int64        `json:"waves"`
+	// Prereqs maps a server to the servers that must reach "done" before
+	// it may reboot. Frozen at start, like Waves, so editing dependencies
+	// mid-run cannot reorder a deployment in flight.
+	Prereqs    map[int64][]int64 `json:"prereqs"`
+	Error      string            `json:"error"`
+	Servers    []ServerRun       `json:"servers,omitempty"` // only on GET /deployments/{id}
+	CreatedAt  time.Time         `json:"created_at"`
+	StartedAt  *time.Time        `json:"started_at"`
+	FinishedAt *time.Time        `json:"finished_at"`
+}
+
+// ScriptShell is the interpreter a validation script runs with.
+type ScriptShell string
+
+const (
+	ShellPOSIX      ScriptShell = "posix"
+	ShellPowerShell ScriptShell = "powershell"
+)
+
+// ValidationScript is one immutable version of an admin-authored health
+// check. Editing a script inserts a new version rather than overwriting,
+// so history is auditable and pinned plans keep running the code that was
+// reviewed. A script passes when it exits 0.
+type ValidationScript struct {
+	ID         int64       `json:"id"`
+	Name       string      `json:"name"`
+	OSFamily   string      `json:"os_family"` // linux | windows | "" (any)
+	Shell      ScriptShell `json:"shell"`
+	Script     string      `json:"script"`
+	TimeoutSec int         `json:"timeout_sec"`
+	Version    int         `json:"version"`
+	CreatedBy  string      `json:"created_by"`
+	CreatedAt  time.Time   `json:"created_at"`
+	// Versions is filled only on GET /validation-scripts/{id}: every
+	// version newest first.
+	Versions []ValidationScript `json:"versions,omitempty"`
+}
+
+// Schedule starts a plan automatically. Cron uses the standard 5-field
+// syntax (robfig/cron/v3), evaluated in TZ (IANA name, default UTC). When a
+// MaintenanceWindow is set, cron firings outside it are skipped.
+type Schedule struct {
+	ID                int64       `json:"id"`
+	PlanID            int64       `json:"plan_id"`
+	Name              string      `json:"name"`
+	Cron              string      `json:"cron"`
+	TZ                string      `json:"tz"`
+	Enabled           bool        `json:"enabled"`
+	MaintenanceWindow *TimeWindow `json:"maintenance_window"`
+	NextRunAt         *time.Time  `json:"next_run_at"`
+	LastRunAt         *time.Time  `json:"last_run_at"`
+	LastDeploymentID  *int64      `json:"last_deployment_id"`
+	CreatedAt         time.Time   `json:"created_at"`
+	UpdatedAt         time.Time   `json:"updated_at"`
+}
