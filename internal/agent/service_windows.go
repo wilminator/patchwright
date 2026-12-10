@@ -72,21 +72,69 @@ func InstallService(o ServiceOptions) error {
 }
 
 // UninstallService stops and deletes the service, removes the account and
-// its rights (if install created them) and the installed binary.
-func UninstallService(configDir string) error {
-	rec, err := install.LoadRecord(configDir)
+// its rights (if install created them; KeepAccount keeps the account but
+// still removes its rights and admin membership) and the installed binary.
+// Purge also deletes the config directory (identity and agent.log).
+//
+// Idempotent and tolerant of a missing or broken install.json, like the
+// Linux version; see CleanupService for the record-less case.
+func UninstallService(o UninstallOptions) error {
+	rec, err := install.LoadRecord(o.ConfigDir)
 	if err != nil {
-		return err
+		o.warnf("cannot read the install record (%v); removing the service but keeping any service account. Run `patchwright-agent cleanup` to remove leftovers.", err)
+		rec = nil
 	}
-	if err := install.UninstallWindows(install.OSWindowsHost{}, rec); err != nil {
-		return err
+	return windowsRemove(o, rec)
+}
+
+// CleanupService removes a default install without relying on
+// install.json: the PatchwrightAgent service, the local patchwright-svc
+// account and its rights (if the account exists), the binary and, with
+// Purge, the config directory.
+func CleanupService(o UninstallOptions) error {
+	rec := &install.Record{OS: "windows", RunAs: install.RunAsService, Account: install.WindowsAccount, Created: true}
+	return windowsRemove(o, rec)
+}
+
+func windowsRemove(o UninstallOptions, rec *install.Record) error {
+	if rec != nil && o.KeepAccount && rec.RunAs == install.RunAsService {
+		r := *rec
+		r.Created = false // keep the user; UninstallWindows then only drops rights + admin membership
+		rec = &r
 	}
-	if err := os.Remove(InstalledBinary); err != nil && !errors.Is(err, os.ErrNotExist) {
-		// We may be that very binary; schedule deletion at next reboot.
-		p, _ := windows.UTF16PtrFromString(InstalledBinary)
-		_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+	var errs []error
+	if err := install.UninstallWindows(install.OSWindowsHost{Warnf: o.Warnf}, rec); err != nil {
+		errs = append(errs, err)
 	}
-	return nil
+	removeBinary(InstalledBinary)
+	_ = os.Remove(InstalledBinary + ".new")
+	_ = os.Remove(filepath.Dir(InstalledBinary)) // only succeeds when empty
+	if o.Purge {
+		if err := os.RemoveAll(o.ConfigDir); err != nil {
+			errs = append(errs, err)
+		}
+		_ = os.Remove(filepath.Dir(o.ConfigDir)) // C:\ProgramData\Patchwright, if empty
+	}
+	return errors.Join(errs...)
+}
+
+// removeBinary deletes path, waiting up to 30 s for the stopped service's
+// process to exit and release its lock on the file. If it is still locked
+// (or it is our own image), deletion is scheduled for the next reboot.
+func removeBinary(path string) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		err := os.Remove(path)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	p, _ := windows.UTF16PtrFromString(path)
+	_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 }
 
 // RunService runs fn under the Service Control Manager when the process was

@@ -19,7 +19,7 @@ import (
 )
 
 // handleStream serves exactly one request (see package agentproto).
-func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, elev Elevation) {
+func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, elev Elevation, onUninstall func(UninstallRequest) error) {
 	defer st.Close()
 	_ = st.SetReadDeadline(time.Now().Add(30 * time.Second))
 	var h agentproto.Header
@@ -39,6 +39,19 @@ func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, elev Eleva
 			_ = agentproto.WriteError(st, err.Error())
 			return
 		}
+		_ = agentproto.WriteExit(st, 0)
+	case agentproto.OpUninstall:
+		if onUninstall == nil {
+			_ = agentproto.WriteError(st, "uninstall is not supported by this agent process")
+			return
+		}
+		req := UninstallRequest{Purge: h.Purge, KeepAccount: h.KeepAccount}
+		if err := onUninstall(req); err != nil {
+			log.Warn("uninstall request refused", "err", err)
+			_ = agentproto.WriteError(st, err.Error())
+			return
+		}
+		log.Info("uninstall scheduled by the server", "purge", h.Purge, "keep_account", h.KeepAccount)
 		_ = agentproto.WriteExit(st, 0)
 	default:
 		_ = agentproto.WriteError(st, fmt.Sprintf("unknown op %q", h.Op))

@@ -37,7 +37,7 @@ func (g *Gateway) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid csr: "+err.Error())
 		return
 	}
-	tok, err := g.cfg.Store.ConsumeEnrollmentToken(r.Context(), hashToken(req.Token), agentID, time.Now())
+	tok, err := g.cfg.Store.ConsumeEnrollmentToken(r.Context(), HashToken(req.Token), agentID, time.Now())
 	if err != nil {
 		g.log.Warn("enroll refused", "remote", r.RemoteAddr, "err", err)
 		writeErr(w, http.StatusUnauthorized, "invalid, used or expired token")
@@ -75,7 +75,7 @@ func (g *Gateway) handleRenew(w http.ResponseWriter, r *http.Request) {
 	}
 	agentID := r.TLS.PeerCertificates[0].Subject.CommonName
 	rec, err := g.cfg.Store.GetAgent(r.Context(), agentID)
-	if err != nil || rec.Revoked {
+	if err != nil || rec.Revoked || g.certRevoked(r.Context(), r.TLS.PeerCertificates[0].SerialNumber.Text(16)) {
 		writeErr(w, http.StatusForbidden, "agent unknown or revoked")
 		return
 	}

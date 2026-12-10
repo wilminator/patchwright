@@ -22,5 +22,5 @@ type ServiceOptions struct {
 var errUnsupported = errors.New("service install is only supported on Linux and Windows")
 
 func InstallService(o ServiceOptions) error                   { return errUnsupported }
-func UninstallService(configDir string) error                 { return errUnsupported }
+func UninstallService(o UninstallOptions) error               { return errUnsupported }
 func RunService(fn func(context.Context) error) (bool, error) { return false, nil }
