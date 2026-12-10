@@ -462,7 +462,10 @@ func (s *Service) revertSnapshotHTTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.background(r.Context(), "revert", func(ctx context.Context) error { return s.finishRevert(ctx, rec) })
+	// Hand the goroutine its own copy: rec is modified below for the
+	// response, and sharing it would be a data race.
+	job := rec
+	s.background(r.Context(), "revert", func(ctx context.Context) error { return s.finishRevert(ctx, job) })
 	rec.Status = StatusReverting
 	writeJSON(w, http.StatusAccepted, rec)
 }
@@ -477,7 +480,8 @@ func (s *Service) deleteSnapshotHTTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.background(r.Context(), "delete", func(ctx context.Context) error { return s.finishDelete(ctx, rec) })
+	job := rec // copy for the goroutine; see revertSnapshotHTTP
+	s.background(r.Context(), "delete", func(ctx context.Context) error { return s.finishDelete(ctx, job) })
 	rec.Status = StatusDeleting
 	writeJSON(w, http.StatusAccepted, rec)
 }
