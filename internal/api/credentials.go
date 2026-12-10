@@ -1,0 +1,186 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/wilminator/patchwright/internal/auth"
+	"github.com/wilminator/patchwright/internal/model"
+)
+
+// Credentials are global-admin only: they are not tied to a group, and a
+// credential (say, a domain admin account) may be used on many servers.
+//
+// Secrets are write-only (architecture §7.3). They arrive in a request,
+// are sealed by the vault immediately, and only ciphertext reaches the
+// store. No response ever includes a secret, because model.Credential has
+// no secret field at all.
+
+var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPassword, model.CredWinRMPassword}
+
+type credentialInput struct {
+	Name     *string               `json:"name"`
+	Kind     *model.CredentialKind `json:"kind"`
+	Username *string               `json:"username"`
+	Sudo     *bool                 `json:"sudo"`
+	Secret   *model.Secret         `json:"secret"`
+}
+
+func (in credentialInput) apply(c *model.Credential) {
+	if in.Name != nil {
+		c.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Kind != nil {
+		c.Kind = *in.Kind
+	}
+	if in.Username != nil {
+		c.Username = strings.TrimSpace(*in.Username)
+	}
+	if in.Sudo != nil {
+		c.Sudo = *in.Sudo
+	}
+}
+
+func validateCredential(c model.Credential) error {
+	if c.Name == "" {
+		return BadRequest("name is required")
+	}
+	if !slices.Contains(credentialKinds, c.Kind) {
+		return BadRequest("kind must be ssh_key, ssh_password or winrm_password")
+	}
+	if c.Username == "" {
+		return BadRequest("username is required")
+	}
+	return nil
+}
+
+// validateSecret checks the secret has what its kind needs.
+func validateSecret(kind model.CredentialKind, s model.Secret) error {
+	switch kind {
+	case model.CredSSHKey:
+		if strings.TrimSpace(s.PrivateKey) == "" {
+			return BadRequest("secret.private_key is required for ssh_key")
+		}
+	default:
+		if s.Password == "" {
+			return BadRequest("secret.password is required for %s", kind)
+		}
+	}
+	return nil
+}
+
+// seal encrypts a secret. The plaintext is the JSON form of model.Secret;
+// the job runner decodes the same form after vault Open.
+func (a *API) seal(ctx context.Context, s model.Secret) (ct, wk []byte, err error) {
+	plain, err := json.Marshal(s)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer clear(plain)
+	return a.sealer.Seal(ctx, plain)
+}
+
+func (a *API) listCredentials(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+	cs, err := a.st.ListCredentials(r.Context())
+	if err != nil {
+		return err
+	}
+	WriteJSON(w, http.StatusOK, Items(cs))
+	return nil
+}
+
+func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	var in credentialInput
+	if err := DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	c := model.Credential{CreatedBy: p.Username}
+	in.apply(&c)
+	if err := validateCredential(c); err != nil {
+		return err
+	}
+	if in.Secret == nil {
+		return BadRequest("secret is required")
+	}
+	if err := validateSecret(c.Kind, *in.Secret); err != nil {
+		return err
+	}
+	ct, wk, err := a.seal(r.Context(), *in.Secret)
+	if err != nil {
+		return err
+	}
+	created, err := a.st.CreateCredential(r.Context(), c, ct, wk)
+	if err != nil {
+		return err
+	}
+	a.audit(r.Context(), p, "credential.create", credTarget(created.ID), map[string]any{"name": c.Name, "kind": c.Kind, "username": c.Username})
+	WriteJSON(w, http.StatusCreated, created)
+	return nil
+}
+
+func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	id, err := PathID(r, "id")
+	if err != nil {
+		return err
+	}
+	c, err := a.st.GetCredential(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	var in credentialInput
+	if err := DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	oldKind := c.Kind
+	in.apply(&c)
+	if err := validateCredential(c); err != nil {
+		return err
+	}
+	// The old secret was shaped for the old kind (a password is not a key),
+	// so changing kind requires sending a new secret.
+	if c.Kind != oldKind && in.Secret == nil {
+		return BadRequest("changing kind requires a new secret")
+	}
+	if in.Secret != nil {
+		if err := validateSecret(c.Kind, *in.Secret); err != nil {
+			return err
+		}
+	}
+	updated, err := a.st.UpdateCredential(r.Context(), c)
+	if err != nil {
+		return err
+	}
+	if in.Secret != nil {
+		ct, wk, err := a.seal(r.Context(), *in.Secret)
+		if err != nil {
+			return err
+		}
+		if err := a.st.UpdateCredentialSecret(r.Context(), id, ct, wk); err != nil {
+			return err
+		}
+	}
+	a.audit(r.Context(), p, "credential.update", credTarget(id), map[string]any{
+		"name": c.Name, "kind": c.Kind, "username": c.Username, "sudo": c.Sudo, "secret_replaced": in.Secret != nil,
+	})
+	WriteJSON(w, http.StatusOK, updated)
+	return nil
+}
+
+func (a *API) deleteCredential(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	id, err := PathID(r, "id")
+	if err != nil {
+		return err
+	}
+	if err := a.st.DeleteCredential(r.Context(), id); err != nil {
+		return err // ErrConflict (409) when a server still uses it
+	}
+	a.audit(r.Context(), p, "credential.delete", credTarget(id), nil)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func credTarget(id int64) string { return fmt.Sprintf("credential:%d", id) }
