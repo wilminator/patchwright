@@ -1,0 +1,28 @@
+# Lab deployment: one Patchwright container running every role, plus Postgres.
+#   docker compose -f deploy/compose.yaml up --build
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: patchwright
+      POSTGRES_USER: patchwright
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U patchwright"]
+      interval: 5s
+      retries: 10
+
+  patchwright:
+    build: ..
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PATCHWRIGHT_DATABASE_URL: postgres://patchwright:${POSTGRES_PASSWORD:-change-me}@postgres:5432/patchwright?sslmode=disable
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
