@@ -161,3 +161,52 @@ A package with several versions side by side (kernels) is compared as a
 set, so a new kernel next to the old one is `installed`, not `upgraded`.
 `job_id` is the job whose scan saw the change (the running install/reboot
 job is preferred over a plain scan).
+
+## Discovery (device import)
+Import servers from a CSV file, Active Directory or a cloud / hypervisor
+inventory (package `internal/importer`, guide: `docs/importing-servers.md`).
+All endpoints require the **global admin** role. Every import is two steps:
+a **preview** (stored as an import run, nothing changes) and an **apply** of
+the candidate keys the admin picked.
+
+| Method | Path | Body / query | Response |
+|---|---|---|---|
+| GET | `/import-sources` | | `{"items": [source...], "kinds": ["ad","aws",...]}`; each source has `last_run` (summary, no items) |
+| POST | `/import-sources` | `{name, kind, settings, credential_id?, provider_id?, defaults?, interval_minutes?, auto_add?}` | 201 source |
+| GET | `/import-sources/{id}` | | source |
+| PATCH | `/import-sources/{id}` | any of the POST fields except `kind`; `credential_id`/`provider_id` may be `null` | source |
+| DELETE | `/import-sources/{id}` | | 204; imported servers are kept |
+| POST | `/import-sources/{id}/preview` | | run (`mode: "preview"`); 502 `source_error` if AD / the cloud API failed |
+| POST | `/import-sources/{id}/apply` | `{run_id?, candidates: [key...], options?}` | run (`mode: "apply"`); without `run_id` the source is enumerated again |
+| POST | `/import/csv/preview` | multipart field `file`, or a raw `text/csv` body (max 5 MiB, 10,000 rows) | run; 400 for an unreadable file |
+| POST | `/import/csv/apply` | `{run_id, candidates: [key...], options?}` | run |
+| GET | `/import/csv/template` | | `text/csv` attachment |
+| GET | `/import-runs` | `source_id?, limit?` (1-500, default 50) | `{"items": [run...]}` newest first, without items |
+| GET | `/import-runs/{id}` | | run with `items` and `missing` |
+
+- `kind`: `ad` (needs `credential_id`, the bind account) or `aws`, `azure`,
+  `vmware`, `nutanix` (need `provider_id`, a snapshot provider of the same
+  kind whose endpoint and sealed secret are reused). `settings` per kind are
+  in `docs/importing-servers.md`; unknown fields are a 400.
+- `interval_minutes`: 0 = manual, else >= 5. Scheduled runs preview; with
+  `auto_add` they also apply the `new` candidates with the source `defaults`.
+- **options** / `defaults`: `{credential_id?, transports?, group_id?, tags?,
+  create_groups?, snapshot_targets?}`. `credential_id` and `transports`
+  apply to newly created servers only.
+- **run**: `{id, source_id, origin, mode, trigger (manual|schedule), status
+  (ok|error), summary, items?, missing?, error, requested_by, started_at,
+  finished_at}`. `summary` = `{total, new, update, unchanged, conflict,
+  invalid, missing, created, updated, linked, skipped, failed}`.
+- **item**: a candidate `{key, origin, source_id, name, address, port,
+  os_family, os_name, transports, tags, groups, credential, snapshot_target,
+  row, errors}` plus `status` (`new|update|unchanged|conflict|invalid`),
+  `server_id`, `matched_by` (`source_id|address|name`), `changes`
+  (`[{field, from, to}]`), `reason`, `warnings`, and on apply runs
+  `applied` (`created|updated|unchanged|skipped|failed`).
+- **missing**: `[{server_id, name, address, origin, source_id}]`: servers
+  linked to this source that it no longer reports. They are never deleted.
+- A preview can be applied for 24 hours. Conflicts and invalid items are
+  skipped (`applied: "skipped"`). Applying the same keys twice is a no-op.
+- Audit actions: `import_source.create|update|delete`, `import.apply`
+  (summary), and per server `server.create` / `server.update` /
+  `group.create` / `snapshot_target.put` with `"via": "import"`.
