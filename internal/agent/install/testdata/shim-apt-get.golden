@@ -1,0 +1,6 @@
+#!/bin/sh
+# Installed by patchwright-agent install (--sudo-mode=restricted).
+if sudo -n -l '/usr/bin/apt-get' "$@" >/dev/null 2>&1; then
+  exec sudo -n '/usr/bin/apt-get' "$@"
+fi
+exec '/usr/bin/apt-get' "$@"

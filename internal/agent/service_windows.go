@@ -12,15 +12,12 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
-	"golang.org/x/sys/windows/svc/mgr"
+
+	"github.com/wilminator/patchwright/internal/agent/install"
 )
 
-// Windows service identity. The service runs as LocalSystem, which Windows
-// Update and installers require.
-const (
-	serviceName    = "PatchwrightAgent"
-	serviceDisplay = "Patchwright Agent"
-)
+// serviceName must match install.WindowsServiceName; svc.Run uses it.
+const serviceName = install.WindowsServiceName
 
 // InstalledBinary is where install copies the executable.
 var InstalledBinary = filepath.Join(programFiles(), "Patchwright", "patchwright-agent.exe")
@@ -32,80 +29,64 @@ func programFiles() string {
 	return `C:\Program Files`
 }
 
-// InstallService copies the binary, registers it with the Service Control
-// Manager (automatic start, restart on failure) and starts it.
-func InstallService(configDir string) error {
-	m, err := mgr.Connect()
-	if err != nil {
-		return fmt.Errorf("connect to service manager (run as Administrator): %w", err)
-	}
-	defer m.Disconnect()
+// ServiceOptions are the platform-neutral install choices from the command
+// line; each OS uses the fields that apply to it.
+type ServiceOptions struct {
+	ConfigDir string
+	RunAs     string // "" = dedicated account, "system" = LocalSystem
+	SudoMode  string // Linux
+	GMSA      string // DOMAIN\name$
+	Warnf     func(format string, args ...any)
+}
 
-	// Stop and remove an existing registration first so the binary can be
-	// replaced (Windows locks running executables).
-	if s, err := m.OpenService(serviceName); err == nil {
-		stopAndWait(s)
-		_ = s.Delete()
-		s.Close()
-		time.Sleep(time.Second) // SCM deletes asynchronously
+// InstallService copies the binary, creates the patchwright-svc account
+// (or uses LocalSystem / a gMSA), locks down the config directory and
+// registers the service. See package install for the details and reasons.
+func InstallService(o ServiceOptions) error {
+	if o.SudoMode != "" {
+		return errors.New("--sudo-mode is Linux-only")
+	}
+	wo := install.WindowsOptions{Binary: InstalledBinary, ConfigDir: o.ConfigDir, RunAs: o.RunAs, GMSA: o.GMSA}
+	if err := wo.Validate(); err != nil {
+		return err
+	}
+	prev, err := install.LoadRecord(o.ConfigDir)
+	if err != nil {
+		return err
+	}
+	wo.Previous = prev
+	host := install.OSWindowsHost{Warnf: o.Warnf}
+	// Remove an existing registration first so the binary can be replaced
+	// (Windows locks running executables).
+	if err := host.RemoveService(serviceName); err != nil {
+		return err
 	}
 	if err := copySelf(InstalledBinary); err != nil {
 		return fmt.Errorf("copy binary: %w", err)
 	}
-	s, err := m.CreateService(serviceName, InstalledBinary, mgr.Config{
-		DisplayName:      serviceDisplay,
-		Description:      "Runs Patchwright patch jobs on this machine over an outbound tunnel.",
-		StartType:        mgr.StartAutomatic,
-		DelayedAutoStart: true, // let networking settle after boot
-	}, "run", "--config-dir", configDir)
+	rec, err := install.InstallWindows(host, wo, install.GeneratePassword)
 	if err != nil {
-		return fmt.Errorf("create service: %w", err)
+		return err
 	}
-	defer s.Close()
-	// Restart 5s after each crash; reset the failure count after a day.
-	_ = s.SetRecoveryActions([]mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
-	}, 86400)
-	return s.Start()
+	return writeFileAtomic(filepath.Join(o.ConfigDir, install.RecordFile), rec.Marshal(), 0o600)
 }
 
-// UninstallService stops and deletes the service and the installed binary.
-func UninstallService() error {
-	m, err := mgr.Connect()
+// UninstallService stops and deletes the service, removes the account and
+// its rights (if install created them) and the installed binary.
+func UninstallService(configDir string) error {
+	rec, err := install.LoadRecord(configDir)
 	if err != nil {
-		return fmt.Errorf("connect to service manager (run as Administrator): %w", err)
+		return err
 	}
-	defer m.Disconnect()
-	if s, err := m.OpenService(serviceName); err == nil {
-		stopAndWait(s)
-		if err := s.Delete(); err != nil {
-			s.Close()
-			return err
-		}
-		s.Close()
+	if err := install.UninstallWindows(install.OSWindowsHost{}, rec); err != nil {
+		return err
 	}
-	time.Sleep(time.Second)
 	if err := os.Remove(InstalledBinary); err != nil && !errors.Is(err, os.ErrNotExist) {
 		// We may be that very binary; schedule deletion at next reboot.
 		p, _ := windows.UTF16PtrFromString(InstalledBinary)
 		_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 	}
 	return nil
-}
-
-func stopAndWait(s *mgr.Service) {
-	st, err := s.Control(svc.Stop)
-	if err != nil {
-		return
-	}
-	for i := 0; i < 30 && st.State != svc.Stopped; i++ {
-		time.Sleep(500 * time.Millisecond)
-		if st, err = s.Query(); err != nil {
-			return
-		}
-	}
 }
 
 // RunService runs fn under the Service Control Manager when the process was

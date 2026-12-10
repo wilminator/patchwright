@@ -82,3 +82,9 @@ func TestRejectsHugeLength(t *testing.T) {
 		t.Fatalf("truncated: got %v", err)
 	}
 }
+
+func TestIsTimeout(t *testing.T) {
+	if !IsTimeout([]byte(TimeoutMessage+" after 300ms")) || IsTimeout([]byte("disk full")) {
+		t.Fatal("IsTimeout")
+	}
+}

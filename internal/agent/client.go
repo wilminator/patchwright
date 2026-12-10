@@ -38,6 +38,9 @@ type Agent struct {
 	Log    *slog.Logger
 	// KeepAlive is the yamux keepalive interval; default 30s.
 	KeepAlive time.Duration
+	// Elevation controls how Sudo requests are honoured; the zero value
+	// picks sudo when not root and nothing when root.
+	Elevation Elevation
 }
 
 // Run connects to the gateway and serves requests until ctx is cancelled,
@@ -140,7 +143,7 @@ func (a *Agent) session(ctx context.Context) error {
 			}
 			return err
 		}
-		go handleStream(sctx, st, a.Log)
+		go handleStream(sctx, st, a.Log, a.Elevation)
 	}
 }
 

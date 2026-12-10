@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // ALPNTunnel is the TLS ALPN protocol name the agent asks for when it opens
@@ -73,9 +74,29 @@ type Header struct {
 	Shell     string `json:"shell,omitempty"`      // run
 	Script    string `json:"script,omitempty"`     // run
 	TimeoutMS int64  `json:"timeout_ms,omitempty"` // run; 0 = no agent-side limit
-	Dst       string `json:"dst,omitempty"`        // put
-	Mode      uint32 `json:"mode,omitempty"`       // put; unix permission bits
-	Size      int64  `json:"size,omitempty"`       // put; exact number of raw bytes that follow
+	// Sudo asks the agent to run the script with elevated rights (POSIX
+	// only). It mirrors transport.Command.Sudo. An agent that already runs
+	// as root ignores it; an agent running as its dedicated service account
+	// elevates through sudo (see docs/agent.md). Older agents ignore the
+	// field, which is safe because they always run as root.
+	Sudo bool   `json:"sudo,omitempty"` // run
+	Dst  string `json:"dst,omitempty"`  // put
+	Mode uint32 `json:"mode,omitempty"` // put; unix permission bits
+	Size int64  `json:"size,omitempty"` // put; exact number of raw bytes that follow
+}
+
+// TimeoutMessage starts the error frame an agent sends when a run request
+// hits its own TimeoutMS. The gateway recognises it and reports
+// context.DeadlineExceeded, exactly as if its own deadline had fired first.
+// Both deadlines are derived from the same instant, so which side notices
+// first is a coin toss; without a shared marker the caller would see a
+// different error type depending on who won.
+const TimeoutMessage = "command timed out"
+
+// IsTimeout reports whether an error-frame payload is the agent's timeout
+// message.
+func IsTimeout(payload []byte) bool {
+	return strings.HasPrefix(string(payload), TimeoutMessage)
 }
 
 // FrameType is the first byte of every reply frame.

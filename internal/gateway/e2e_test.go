@@ -62,12 +62,32 @@ func (e *env) enroll(t *testing.T) *agent.Config {
 	return cfg
 }
 
-func runAgent(t *testing.T, cfg *agent.Config) context.CancelFunc {
+// runAgent starts an agent and returns a func that stops it and waits until
+// its Run has returned (so it can no longer reconnect). The same func runs
+// at cleanup; calling it twice is fine.
+func runAgent(t *testing.T, cfg *agent.Config) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = (&agent.Agent{Config: cfg}).Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
-	return cancel
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
+}
+
+// waitSession polls until the gateway's only session is for id and ok
+// accepts its connect time, and returns it. Polling a condition (instead of
+// sleeping a fixed time) keeps the test correct on a slow, loaded machine.
+func waitSession(t *testing.T, gw *gateway.Gateway, id string, ok func(connectedAt time.Time) bool) gateway.AgentInfo {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if as := gw.Agents(); len(as) == 1 && as[0].ID == id && ok(as[0].ConnectedAt) {
+			return as[0]
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no matching session for %s; have %+v", id, gw.Agents())
+	return gateway.AgentInfo{}
 }
 
 func waitConnected(t *testing.T, gw *gateway.Gateway, id string) gateway.AgentInfo {
@@ -94,7 +114,7 @@ func TestEndToEnd(t *testing.T) {
 	if !strings.HasPrefix(cfg.AgentID, "agt_") {
 		t.Fatalf("agent id %q", cfg.AgentID)
 	}
-	runAgent(t, cfg)
+	stopFirst := runAgent(t, cfg)
 	info := waitConnected(t, e.gw, cfg.AgentID)
 	if info.OS != runtime.GOOS || info.Hostname == "" {
 		t.Fatalf("info %+v", info)
@@ -159,12 +179,21 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A second connection for the same agent replaces the first.
+	// A second connection for the same agent replaces the first. Both
+	// processes hold the same identity, so after being replaced the first
+	// one would reconnect (after its backoff) and replace the second, and
+	// the two would keep evicting each other. That is real behaviour (two
+	// hosts sharing one key), but it makes the Run below race a session
+	// teardown. So: wait for the replacement, then stop the first agent for
+	// good and wait until the surviving session is one that connected after
+	// it was gone, which can only be the second agent's.
 	runAgent(t, cfg)
-	time.Sleep(300 * time.Millisecond)
-	if n := len(e.gw.Agents()); n != 1 {
-		t.Fatalf("%d sessions, want 1", n)
-	}
+	second := waitSession(t, e.gw, cfg.AgentID, func(at time.Time) bool { return at.After(info.ConnectedAt) })
+	stopFirst()
+	stopped := time.Now()
+	// Either the second agent's original session survived, or the first
+	// agent evicted it and the second reconnected after the first was gone.
+	waitSession(t, e.gw, cfg.AgentID, func(at time.Time) bool { return at.Equal(second.ConnectedAt) || at.After(stopped) })
 	if res, err := tr.Run(ctx, transport.Command{Script: "echo again"}); err != nil || string(res.Stdout) != "again\n" {
 		t.Fatalf("after replace: %+v %v", res, err)
 	}

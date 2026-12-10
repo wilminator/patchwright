@@ -1,0 +1,6 @@
+RemoveService PatchwrightAgent
+CreateUser patchwright-svc pw=PW comment="Patchwright agent service account"
+AddToAdministrators S-1-5-21-1-2-3-1001
+AddRights S-1-5-21-1-2-3-1001 SeServiceLogonRight,SeDenyInteractiveLogonRight,SeDenyRemoteInteractiveLogonRight,SeDenyNetworkLogonRight
+SetDirACL C:\ProgramData\Patchwright\agent S-1-5-18,S-1-5-32-544,S-1-5-21-1-2-3-1001
+CreateService PatchwrightAgent bin=C:\Program Files\Patchwright\patchwright-agent.exe args=["run" "--config-dir" "C:\\ProgramData\\Patchwright\\agent"] start=".\\patchwright-svc" pw="PW"

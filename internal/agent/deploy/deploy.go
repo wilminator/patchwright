@@ -13,8 +13,12 @@
 //     fetches "<url>.sha256" from the same server, which only protects
 //     against truncated or corrupted downloads. Prefer passing SHA256.
 //  3. Run `patchwright-agent install`, which enrolls (pinning the CA
-//     fingerprint), copies itself to its permanent location and registers
-//     the service.
+//     fingerprint), copies itself to its permanent location, creates the
+//     dedicated service account ("patchwright" with sudo rights on Linux,
+//     "patchwright-svc" in Administrators on Windows) and registers the
+//     service to run as it. Params.RunAs/SudoMode/GMSA override those
+//     defaults; empty values let the agent pick, so the server and a
+//     hand-run install always behave the same (docs/agent.md).
 //
 // The enrollment token is passed via the PATCHWRIGHT_ENROLL_TOKEN
 // environment variable rather than argv, so it does not show up in `ps`.
@@ -45,6 +49,24 @@ type Params struct {
 	// SHA256 optionally maps "os/arch" (e.g. "linux/arm64") to the expected
 	// lowercase hex digest of that binary.
 	SHA256 map[string]string
+
+	// Optional install choices, passed through as flags when set:
+	RunAs    string // --run-as: "service" (default), "root" (Linux), "system" (Windows)
+	SudoMode string // --sudo-mode (Linux): "full" (default) or "restricted"
+	GMSA     string // --gmsa (Windows): DOMAIN\name$
+}
+
+// installFlags renders the optional flags, quoted with quote.
+func (p Params) installFlags(quote func(string) string) string {
+	var b strings.Builder
+	for _, f := range []struct{ name, val string }{
+		{"--run-as", p.RunAs}, {"--sudo-mode", p.SudoMode}, {"--gmsa", p.GMSA},
+	} {
+		if f.val != "" {
+			b.WriteString(" " + f.name + " " + quote(f.val))
+		}
+	}
+	return b.String()
 }
 
 // InstallScript returns the install script for osName ("linux" → POSIX sh,
@@ -99,8 +121,8 @@ if [ "$ACTUAL" != "$EXPECTED" ]; then
 fi
 chmod 0755 "$TMP/patchwright-agent"
 `)
-	fmt.Fprintf(&b, "%s=%s \"$TMP/patchwright-agent\" install --force --server %s --ca-fingerprint %s\n",
-		TokenEnv, shQuote(p.Token), shQuote(p.Server), shQuote(p.CAFingerprint))
+	fmt.Fprintf(&b, "%s=%s \"$TMP/patchwright-agent\" install --force --server %s --ca-fingerprint %s%s\n",
+		TokenEnv, shQuote(p.Token), shQuote(p.Server), shQuote(p.CAFingerprint), p.installFlags(shQuote))
 	return b.String()
 }
 
@@ -127,7 +149,7 @@ try {
   if ($actual -ne $expected.ToLowerInvariant()) { throw "patchwright: checksum mismatch (got $actual, want $expected)" }
 `)
 	fmt.Fprintf(&b, "  $env:%s = %s\n", TokenEnv, psQuote(p.Token))
-	fmt.Fprintf(&b, "  & $exe install --force --server %s --ca-fingerprint %s\n", psQuote(p.Server), psQuote(p.CAFingerprint))
+	fmt.Fprintf(&b, "  & $exe install --force --server %s --ca-fingerprint %s%s\n", psQuote(p.Server), psQuote(p.CAFingerprint), p.installFlags(psQuote))
 	b.WriteString(`  if ($LASTEXITCODE -ne 0) { throw "patchwright: install failed with exit code $LASTEXITCODE" }
 } finally {
   Remove-Item Env:\` + TokenEnv + ` -ErrorAction SilentlyContinue

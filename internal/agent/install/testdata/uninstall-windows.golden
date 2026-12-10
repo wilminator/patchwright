@@ -1,0 +1,10 @@
+# local account
+RemoveService PatchwrightAgent
+RemoveRights S-1-5-21-1-2-3-1001 SeServiceLogonRight,SeDenyInteractiveLogonRight,SeDenyRemoteInteractiveLogonRight,SeDenyNetworkLogonRight
+DeleteUser patchwright-svc
+# gmsa
+RemoveService PatchwrightAgent
+RemoveRights S-1-5-21-9-9-9-2001 SeServiceLogonRight,SeDenyInteractiveLogonRight,SeDenyRemoteInteractiveLogonRight,SeDenyNetworkLogonRight
+RemoveFromAdministrators S-1-5-21-9-9-9-2001
+# no record
+RemoveService PatchwrightAgent

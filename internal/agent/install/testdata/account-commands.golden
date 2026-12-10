@@ -1,0 +1,10 @@
+# shadow-utils
+groupadd -r patchwright
+useradd -r -g patchwright -M -d /var/lib/patchwright-agent -s /usr/sbin/nologin -c Patchwright agent patchwright
+usermod -L -s /usr/sbin/nologin patchwright
+# busybox
+addgroup -S patchwright
+adduser -S -D -H -h /var/lib/patchwright-agent -s /sbin/nologin -g Patchwright agent -G patchwright patchwright
+passwd -l patchwright
+# already exists
+usermod -L -s /usr/sbin/nologin patchwright

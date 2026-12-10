@@ -19,7 +19,7 @@ import (
 )
 
 // handleStream serves exactly one request (see package agentproto).
-func handleStream(ctx context.Context, st net.Conn, log *slog.Logger) {
+func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, elev Elevation) {
 	defer st.Close()
 	_ = st.SetReadDeadline(time.Now().Add(30 * time.Second))
 	var h agentproto.Header
@@ -32,7 +32,7 @@ func handleStream(ctx context.Context, st net.Conn, log *slog.Logger) {
 	case agentproto.OpPing:
 		_ = agentproto.WriteExit(st, 0)
 	case agentproto.OpRun:
-		serveRun(ctx, st, h, log)
+		serveRun(ctx, st, h, log, elev)
 	case agentproto.OpPut:
 		if err := servePut(st, h); err != nil {
 			log.Warn("put failed", "dst", h.Dst, "err", err)
@@ -58,7 +58,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-func serveRun(ctx context.Context, st net.Conn, h agentproto.Header, log *slog.Logger) {
+func serveRun(ctx context.Context, st net.Conn, h agentproto.Header, log *slog.Logger, elev Elevation) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if h.TimeoutMS > 0 {
@@ -73,7 +73,7 @@ func serveRun(ctx context.Context, st net.Conn, h agentproto.Header, log *slog.L
 		cancel()
 	}()
 
-	cmd, cleanup, err := buildCommand(ctx, h.Shell, h.Script)
+	cmd, cleanup, err := buildCommand(ctx, h, elev)
 	if err != nil {
 		_ = agentproto.WriteError(st, err.Error())
 		return
@@ -85,13 +85,13 @@ func serveRun(ctx context.Context, st net.Conn, h agentproto.Header, log *slog.L
 	// If the script leaves a background process holding stdout open, Wait
 	// would block forever; WaitDelay bounds that after the main process ends.
 	cmd.WaitDelay = 10 * time.Second
-	setProcessGroup(cmd)
+	setProcessGroup(cmd, h.Sudo && elev.effectiveMode() == ElevateSudo)
 
 	err = cmd.Run()
 	var ee *exec.ExitError
 	switch {
 	case ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-		_ = agentproto.WriteError(st, fmt.Sprintf("command timed out after %dms", h.TimeoutMS))
+		_ = agentproto.WriteError(st, fmt.Sprintf("%s after %dms", agentproto.TimeoutMessage, h.TimeoutMS))
 	case ctx.Err() != nil:
 		// Cancelled by the gateway; nobody is listening for a reply.
 	case err == nil:
@@ -110,14 +110,16 @@ const maxEncodedCommand = 30000
 
 // buildCommand turns a shell + script into an exec.Cmd. The script is never
 // spliced into a command line as text, so no quoting rules apply:
-//   - POSIX: /bin/sh -c SCRIPT (SCRIPT is one argv element).
+//   - POSIX: /bin/sh -c SCRIPT (SCRIPT is one argv element), elevated
+//     according to elev when h.Sudo is set (see posixCommand).
 //   - PowerShell: -EncodedCommand base64(UTF-16LE(SCRIPT)); scripts too large
 //     for the command line go to a temp .ps1 run with -File instead.
-func buildCommand(ctx context.Context, shell, script string) (*exec.Cmd, func(), error) {
+func buildCommand(ctx context.Context, h agentproto.Header, elev Elevation) (*exec.Cmd, func(), error) {
 	noop := func() {}
-	switch shell {
+	script := h.Script
+	switch h.Shell {
 	case "", agentproto.ShellPOSIX:
-		return exec.CommandContext(ctx, "/bin/sh", "-c", script), noop, nil
+		return posixCommand(ctx, script, h.Sudo, elev), noop, nil
 	case agentproto.ShellPowerShell:
 		// Progress bars are rendered as CLIXML noise on redirected stderr.
 		script = "$ProgressPreference = 'SilentlyContinue'\n" + script
@@ -142,7 +144,7 @@ func buildCommand(ctx context.Context, shell, script string) (*exec.Cmd, func(),
 		return exec.CommandContext(ctx, "powershell.exe", append(args, "-File", f.Name())...),
 			func() { os.Remove(f.Name()) }, nil
 	}
-	return nil, noop, fmt.Errorf("unsupported shell %q", shell)
+	return nil, noop, fmt.Errorf("unsupported shell %q", h.Shell)
 }
 
 // EncodePowerShell returns the -EncodedCommand form of script:

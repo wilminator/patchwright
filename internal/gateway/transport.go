@@ -81,8 +81,10 @@ func (g *Gateway) openStream(ctx context.Context, agentID string) (*yamux.Stream
 	return st, func() { cancel(); _ = st.Close() }, nil
 }
 
-// Run implements transport.Transport. Sudo is ignored: the agent already
-// runs as root / SYSTEM.
+// Run implements transport.Transport. Sudo is passed to the agent, which
+// elevates with `sudo -n` when it runs as its unprivileged service account
+// and ignores the flag when it already runs as root (or on Windows, where
+// the service account is an administrator).
 func (t *agentTransport) Run(ctx context.Context, cmd transport.Command) (transport.Result, error) {
 	var res transport.Result
 	if cmd.Timeout > 0 {
@@ -94,7 +96,7 @@ func (t *agentTransport) Run(ctx context.Context, cmd transport.Command) (transp
 	if shell == "" {
 		shell = agentproto.ShellPOSIX
 	}
-	h := agentproto.Header{Op: agentproto.OpRun, Shell: shell, Script: cmd.Script}
+	h := agentproto.Header{Op: agentproto.OpRun, Shell: shell, Script: cmd.Script, Sudo: cmd.Sudo}
 	// Tell the agent about the deadline too, so a command is killed on the
 	// host even if the tunnel drops mid-run and our cancellation never arrives.
 	if dl, ok := ctx.Deadline(); ok {
@@ -132,6 +134,12 @@ func (t *agentTransport) Run(ctx context.Context, cmd transport.Command) (transp
 			return res, err
 		case agentproto.FrameError:
 			res.Stdout, res.Stderr = stdout.Bytes(), stderr.Bytes()
+			if agentproto.IsTimeout(p) {
+				// The agent's copy of our deadline fired before ours did.
+				// Report it the same way so callers can rely on
+				// errors.Is(err, context.DeadlineExceeded).
+				return res, fmt.Errorf("gateway: agent %s: %s: %w", t.id, p, context.DeadlineExceeded)
+			}
 			return res, fmt.Errorf("gateway: agent %s: %s", t.id, p)
 		default:
 			return res, fmt.Errorf("gateway: unexpected frame %v", ft)

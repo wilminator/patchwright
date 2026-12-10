@@ -52,3 +52,19 @@ func TestUnknownOSFails(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestInstallFlags(t *testing.T) {
+	// Defaults: no flags, so the agent's own defaults (dedicated account)
+	// apply exactly as for a hand-run install.
+	if s := Script(Params{OS: "linux", Server: "s", CAFingerprint: "f"}); strings.Contains(s, "--run-as") {
+		t.Fatalf("unexpected flags:\n%s", s)
+	}
+	l := Script(Params{OS: "linux", Server: "s", CAFingerprint: "f", RunAs: "service", SudoMode: "restricted"})
+	if !strings.Contains(l, "--ca-fingerprint 'f' --run-as 'service' --sudo-mode 'restricted'\n") {
+		t.Errorf("linux flags:\n%s", l)
+	}
+	w := Script(Params{OS: "windows", Server: "s", CAFingerprint: "f", GMSA: `CORP\pw$`})
+	if !strings.Contains(w, `--ca-fingerprint 'f' --gmsa 'CORP\pw$'`) {
+		t.Errorf("windows flags:\n%s", w)
+	}
+}

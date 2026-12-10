@@ -46,7 +46,7 @@ func TestServePutShort(t *testing.T) {
 }
 
 func TestBuildCommandRejectsUnknownShell(t *testing.T) {
-	if _, _, err := buildCommand(t.Context(), "cmd.exe", "dir"); err == nil {
+	if _, _, err := buildCommand(t.Context(), agentproto.Header{Shell: "cmd.exe", Script: "dir"}, Elevation{}); err == nil {
 		t.Fatal("want error")
 	}
 }
