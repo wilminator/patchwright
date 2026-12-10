@@ -1,0 +1,3 @@
+===PW-BEGIN===
+{"wsus":{"statusServer":"","wuServer":"","useWUServer":false},"hotfixes":{"description":"Security Update","id":"KB5034819"},"packages":{"value":[{"key":"Notepad++","parentKey":"","version":"8.6.4","arch":"x64","publisher":"Notepad++ Team","name":"Notepad++ (64-bit x64)","systemComponent":false}],"Count":1}}
+===PW-END===
