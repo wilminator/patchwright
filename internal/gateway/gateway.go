@@ -68,7 +68,12 @@ type Config struct {
 	HeartbeatInterval time.Duration
 	// AgentCertValidity defaults to pki.AgentValidity (90 days).
 	AgentCertValidity time.Duration
-	Logger            *slog.Logger
+	// SeenEvery is how often a connected agent's last-seen time is written
+	// to the store (when it implements SeenRecorder). Default 5 minutes:
+	// fresh enough for "stale agent" detection measured in days, cheap
+	// enough for thousands of agents.
+	SeenEvery time.Duration
+	Logger    *slog.Logger
 }
 
 // AgentInfo describes a connected agent.
@@ -115,6 +120,9 @@ func New(cfg Config) (*Gateway, error) {
 	}
 	if cfg.AgentCertValidity <= 0 {
 		cfg.AgentCertValidity = pki.AgentValidity
+	}
+	if cfg.SeenEvery <= 0 {
+		cfg.SeenEvery = 5 * time.Minute
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":8443"
@@ -211,6 +219,10 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 		g.log.Warn("tunnel refused: unknown or revoked agent", "agent", agentID, "err", err)
 		return
 	}
+	if g.certRevoked(ctx, st.PeerCertificates[0].SerialNumber.Text(16)) {
+		g.log.Warn("tunnel refused: revoked certificate", "agent", agentID)
+		return
+	}
 
 	// The agent speaks first with a Hello. Bound how long we wait for it so a
 	// half-open connection cannot pin a goroutine.
@@ -254,6 +266,7 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 	// loop additionally records LastSeen for the UI.
 	t := time.NewTicker(g.cfg.HeartbeatInterval)
 	defer t.Stop()
+	lastPersist := now
 	for {
 		select {
 		case <-mux.CloseChan():
@@ -268,11 +281,46 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 				_ = mux.Close()
 				continue // CloseChan fires next
 			}
+			seen := time.Now()
 			g.mu.Lock()
-			s.info.LastSeen = time.Now()
+			s.info.LastSeen = seen
 			g.mu.Unlock()
+			if seen.Sub(lastPersist) < g.cfg.SeenEvery {
+				continue
+			}
+			lastPersist = seen
+			// Revocation is checked on connect; re-check now and then
+			// too, because the API that revoked the agent may run in
+			// another process and could not close this tunnel itself.
+			if cur, err := g.cfg.Store.GetAgent(ctx, agentID); err == nil && cur.Revoked {
+				g.log.Warn("closing tunnel: agent was revoked", "agent", agentID)
+				_ = mux.Close()
+				continue
+			}
+			if sr, ok := g.cfg.Store.(SeenRecorder); ok {
+				if err := sr.TouchAgent(ctx, agentID, seen); err != nil {
+					g.log.Warn("record last seen", "agent", agentID, "err", err)
+				}
+			}
 		}
 	}
+}
+
+// certRevoked asks the store's optional revocation list about a serial.
+// A store error counts as "not revoked" (the agent-ID check above has
+// already passed); failing closed here would let a database hiccup
+// disconnect the whole fleet.
+func (g *Gateway) certRevoked(ctx context.Context, serialHex string) bool {
+	rc, ok := g.cfg.Store.(CertRevocationChecker)
+	if !ok {
+		return false
+	}
+	revoked, err := rc.IsCertRevoked(ctx, serialHex)
+	if err != nil {
+		g.log.Warn("certificate revocation check failed", "serial", serialHex, "err", err)
+		return false
+	}
+	return revoked
 }
 
 // drop removes s from the registry unless it was already replaced.
@@ -324,6 +372,14 @@ func (g *Gateway) CAFingerprint() string { return g.cfg.CA.Fingerprint() }
 // non-nil, links the agent that enrolls with it to an existing server
 // record. The plain token is returned exactly once; only its hash is stored.
 func (g *Gateway) CreateEnrollmentToken(ctx context.Context, ttl time.Duration, serverID *int64) (string, error) {
+	return IssueEnrollmentToken(ctx, g.cfg.Store, ttl, serverID, "")
+}
+
+// IssueEnrollmentToken generates a token, stores its hash in st and returns
+// the plain token. It is a free function (not only a Gateway method) so the
+// API role, which may run in a different process than the gateway, can
+// issue tokens straight into the shared database.
+func IssueEnrollmentToken(ctx context.Context, st EnrollmentStore, ttl time.Duration, serverID *int64, createdBy string) (string, error) {
 	if ttl <= 0 {
 		ttl = 24 * time.Hour
 	}
@@ -333,8 +389,8 @@ func (g *Gateway) CreateEnrollmentToken(ctx context.Context, ttl time.Duration, 
 	}
 	token := "pwe_" + base64.RawURLEncoding.EncodeToString(b)
 	now := time.Now()
-	err := g.cfg.Store.CreateEnrollmentToken(ctx, EnrollmentToken{
-		Hash: hashToken(token), ServerID: serverID, CreatedAt: now, ExpiresAt: now.Add(ttl),
+	err := st.CreateEnrollmentToken(ctx, EnrollmentToken{
+		Hash: HashToken(token), ServerID: serverID, CreatedBy: createdBy, CreatedAt: now, ExpiresAt: now.Add(ttl),
 	})
 	if err != nil {
 		return "", err
@@ -342,7 +398,8 @@ func (g *Gateway) CreateEnrollmentToken(ctx context.Context, ttl time.Duration, 
 	return token, nil
 }
 
-func hashToken(token string) string {
+// HashToken is how tokens are stored: hex SHA-256.
+func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }

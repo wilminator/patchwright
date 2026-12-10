@@ -47,6 +47,34 @@ func (g *Gateway) Ping(ctx context.Context, agentID string) (time.Duration, erro
 	return time.Since(start), nil
 }
 
+// UninstallOptions are passed to the agent with an uninstall request.
+type UninstallOptions struct {
+	Purge       bool // also delete identity, config and logs
+	KeepAccount bool // leave the service account (rights are still removed)
+}
+
+// Uninstall asks a connected agent to remove itself. It returns once the
+// agent has acknowledged and scheduled the removal; the removal itself
+// happens a few seconds later, after which the tunnel closes for good.
+// An error means the agent refused or could not do it (an older agent
+// without the op, restricted sudo mode, ...): the caller should fall back
+// to running the cleanup script over SSH/WinRM.
+func (g *Gateway) Uninstall(ctx context.Context, agentID string, o UninstallOptions) error {
+	st, stop, err := g.openStream(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	h := agentproto.Header{Op: agentproto.OpUninstall, Purge: o.Purge, KeepAccount: o.KeepAccount}
+	if err := agentproto.WriteJSON(st, h); err != nil {
+		return ctxErr(ctx, err)
+	}
+	if _, err := readAck(st); err != nil {
+		return ctxErr(ctx, fmt.Errorf("gateway: uninstall on %s: %w", agentID, err))
+	}
+	return nil
+}
+
 type agentTransport struct {
 	g  *Gateway
 	id string

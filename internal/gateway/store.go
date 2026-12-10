@@ -23,6 +23,7 @@ var ErrAgentNotFound = errors.New("gateway: agent not found")
 type EnrollmentToken struct {
 	Hash      string // hex SHA-256 of the token string
 	ServerID  *int64 // server record the new agent will be attached to, if known
+	CreatedBy string // username that created it (audit trail); "" for system
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	UsedAt    *time.Time
@@ -47,8 +48,8 @@ type AgentRecord struct {
 }
 
 // EnrollmentStore is the persistence the gateway needs. The production
-// implementation lives in internal/store (Postgres/SQLite); MemoryStore below
-// is used in tests and for single-process demos.
+// implementation is agentmgmt.PG (Postgres); MemoryStore below is used in
+// tests and for single-process demos.
 type EnrollmentStore interface {
 	CreateEnrollmentToken(ctx context.Context, t EnrollmentToken) error
 	// ConsumeEnrollmentToken atomically marks the token with this hash used
@@ -59,6 +60,24 @@ type EnrollmentStore interface {
 	// SaveAgent inserts or replaces an agent record by ID.
 	SaveAgent(ctx context.Context, a AgentRecord) error
 	GetAgent(ctx context.Context, id string) (AgentRecord, error)
+}
+
+// CertRevocationChecker is optionally implemented by an EnrollmentStore
+// that keeps a list of revoked certificate serials. The gateway then
+// refuses a certificate by serial as well as by agent ID. Revoking the
+// agent ID already blocks every certificate it was ever issued; the serial
+// list is a second, independent check that survives even if an agent
+// record were ever re-activated by mistake.
+type CertRevocationChecker interface {
+	IsCertRevoked(ctx context.Context, serialHex string) (bool, error)
+}
+
+// SeenRecorder is optionally implemented by an EnrollmentStore that wants
+// to know an agent is still alive while its tunnel stays up. Without it,
+// last_seen_at would only move on (re)connect, and an agent that has been
+// happily connected for a month would look "stale".
+type SeenRecorder interface {
+	TouchAgent(ctx context.Context, id string, at time.Time) error
 }
 
 // MemoryStore is an in-memory EnrollmentStore. Safe for concurrent use.

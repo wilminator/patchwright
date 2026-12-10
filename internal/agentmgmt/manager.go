@@ -1,0 +1,603 @@
+package agentmgmt
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/wilminator/patchwright/internal/agent/deploy"
+	"github.com/wilminator/patchwright/internal/gateway"
+	"github.com/wilminator/patchwright/internal/jobs"
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport"
+	agentcleanup "github.com/wilminator/patchwright/scripts/agent-cleanup"
+)
+
+// JobRemoveAgent is the job kind for central removal. (deploy_agent is
+// model.JobDeployAgent, which predates this package.)
+const JobRemoveAgent model.JobKind = "remove_agent"
+
+// Removal modes.
+const (
+	// ModeGraceful cleans the host up: through the tunnel if the agent is
+	// connected, otherwise over SSH/WinRM with the cleanup script.
+	ModeGraceful = "graceful"
+	// ModeForce skips the host entirely and only revokes. Use it for a
+	// machine that is gone, or when the host cannot be reached at all.
+	ModeForce = "force"
+)
+
+// Gateway is what the manager needs from a gateway.Gateway running in the
+// same process. It is optional: without it, deploy still works (it polls
+// the database), graceful removal goes straight to SSH/WinRM, and revoked
+// tunnels are closed by the gateway's own periodic revocation check.
+type Gateway interface {
+	Agents() []gateway.AgentInfo
+	Disconnect(agentID string)
+	Uninstall(ctx context.Context, agentID string, o gateway.UninstallOptions) error
+}
+
+// Config configures a Manager.
+type Config struct {
+	Store *PG         // agent registry, tokens, CA
+	Core  store.Store // servers and the audit log
+	// Gateway is the in-process gateway, if this process runs that role.
+	Gateway Gateway
+	// GatewayAddr is the host:port agents dial (default for deploys and
+	// install commands), e.g. "pw.example.com:8443".
+	GatewayAddr string
+	// DownloadBaseURL is where deploy scripts download the agent binary,
+	// e.g. "https://pw.example.com" (the script appends /agent/v1/download/...).
+	DownloadBaseURL string
+	// DeployWait bounds how long deploy_agent waits for the new agent to
+	// connect after the install script succeeded. Default 5 minutes.
+	DeployWait time.Duration
+	// PollEvery is the registry poll interval while waiting. Default 2s.
+	PollEvery time.Duration
+	// DeployTokenTTL is the life of the token deploy_agent creates. It only
+	// has to outlive the install script. Default 30 minutes.
+	DeployTokenTTL time.Duration
+	// InstallTimeout bounds the install / cleanup scripts. Default 10 minutes.
+	InstallTimeout time.Duration
+	Logger         *slog.Logger
+}
+
+// Manager implements central agent management.
+type Manager struct{ cfg Config }
+
+// New returns a Manager with defaults filled in.
+func New(cfg Config) *Manager {
+	if cfg.DeployWait <= 0 {
+		cfg.DeployWait = 5 * time.Minute
+	}
+	if cfg.PollEvery <= 0 {
+		cfg.PollEvery = 2 * time.Second
+	}
+	if cfg.DeployTokenTTL <= 0 {
+		cfg.DeployTokenTTL = 30 * time.Minute
+	}
+	if cfg.InstallTimeout <= 0 {
+		cfg.InstallTimeout = 10 * time.Minute
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	return &Manager{cfg: cfg}
+}
+
+// Registrar is the part of jobs.Runner that RegisterJobs needs.
+type Registrar interface {
+	Register(kind model.JobKind, h jobs.Handler)
+}
+
+// RegisterJobs installs the deploy_agent and remove_agent handlers.
+func (m *Manager) RegisterJobs(r Registrar) {
+	r.Register(model.JobDeployAgent, m.wrap(m.deployJob))
+	r.Register(JobRemoveAgent, m.wrap(m.removeJob))
+}
+
+// jobCtx is the slice of jobs.Env the handlers use. Handlers take this
+// instead of *jobs.Env so tests can drive them with fake transports
+// (jobs.Env can only be built inside package jobs).
+type jobCtx struct {
+	out     io.Writer
+	connect func(ctx context.Context, srv model.Server) (transport.Transport, error)
+}
+
+func (j jobCtx) logf(format string, args ...any) { fmt.Fprintf(j.out, format+"\n", args...) }
+
+func (m *Manager) wrap(fn func(context.Context, model.Job, jobCtx) (any, error)) jobs.Handler {
+	return func(ctx context.Context, job model.Job, env *jobs.Env) (any, error) {
+		return fn(ctx, job, jobCtx{out: env.Output, connect: env.Connect})
+	}
+}
+
+// directServer returns srv with "agent" removed from its transport list,
+// so jobs.Env.Connect behaves like connect.DialDirect: deploying needs a
+// direct SSH/WinRM session (there is no agent yet), and removing an
+// offline agent must not try the tunnel it just failed to use.
+func directServer(srv model.Server) model.Server {
+	srv.Transports = slices.DeleteFunc(slices.Clone(srv.Transports), func(s string) bool { return s == string(transport.Agent) })
+	return srv
+}
+
+// detectOS decides linux vs windows for a server whose OS may not have
+// been scanned yet.
+func detectOS(ctx context.Context, t transport.Transport, srv model.Server) string {
+	if srv.OSFamily == "linux" || srv.OSFamily == "windows" {
+		return srv.OSFamily
+	}
+	if t.Kind() == transport.WinRM {
+		return "windows"
+	}
+	res, err := t.Run(ctx, transport.Command{Shell: transport.POSIX, Script: "uname -s", Timeout: 30 * time.Second})
+	if err == nil && res.ExitCode == 0 && strings.Contains(string(res.Stdout), "Linux") {
+		return "linux"
+	}
+	return "windows" // SSH into Windows: cmd.exe has no uname
+}
+
+func shellFor(osName string) transport.Shell {
+	if osName == "windows" {
+		return transport.PowerShell
+	}
+	return transport.POSIX
+}
+
+// ---- deploy_agent ----
+
+// DeployParams are the deploy_agent job parameters. Empty fields use the
+// Manager's defaults (gateway address, download URL, stored CA) and the
+// agent's install defaults (dedicated account, full sudo).
+type DeployParams struct {
+	GatewayURL    string            `json:"gateway_url,omitempty"`  // host:port agents dial
+	DownloadURL   string            `json:"download_url,omitempty"` // base URL for the binary
+	CAFingerprint string            `json:"ca_fingerprint,omitempty"`
+	RunAs         string            `json:"run_as,omitempty"`    // service | root | system
+	SudoMode      string            `json:"sudo_mode,omitempty"` // full | restricted
+	GMSA          string            `json:"gmsa,omitempty"`      // DOMAIN\name$
+	SHA256        map[string]string `json:"sha256,omitempty"`    // "os/arch" -> hex digest
+	WaitMinutes   int               `json:"wait_minutes,omitempty"`
+}
+
+// DeployResult is stored on a finished deploy_agent job.
+type DeployResult struct {
+	AgentID    string   `json:"agent_id"`
+	OS         string   `json:"os"`
+	Transports []string `json:"transports"`
+	Superseded []string `json:"superseded,omitempty"` // older agents of this server, now revoked
+}
+
+func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any, error) {
+	var p DeployParams
+	if len(job.Params) > 0 {
+		if err := json.Unmarshal(job.Params, &p); err != nil {
+			return nil, fmt.Errorf("bad deploy_agent params: %w", err)
+		}
+	}
+	srv, err := m.cfg.Core.GetServer(ctx, job.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	gwAddr := firstNonEmpty(p.GatewayURL, m.cfg.GatewayAddr)
+	baseURL := firstNonEmpty(p.DownloadURL, m.cfg.DownloadBaseURL)
+	if gwAddr == "" || baseURL == "" {
+		return nil, errors.New("gateway_url and download_url are required (no server default configured)")
+	}
+	fp := p.CAFingerprint
+	if fp == "" {
+		if fp, err = m.cfg.Store.CAFingerprint(ctx); err != nil {
+			return nil, fmt.Errorf("read gateway CA fingerprint: %w", err)
+		}
+	}
+
+	t, err := jc.connect(ctx, directServer(srv))
+	if err != nil {
+		return nil, err
+	}
+	defer t.Close()
+	osName := detectOS(ctx, t, srv)
+
+	// The token is bound to this server: the gateway links the agent that
+	// enrolls with it to srv. It is created only now, after we know the
+	// host is reachable, so a failed connection does not leave tokens
+	// lying around.
+	token, err := gateway.IssueEnrollmentToken(ctx, m.cfg.Store, m.cfg.DeployTokenTTL, &srv.ID, job.RequestedBy)
+	if err != nil {
+		return nil, fmt.Errorf("create enrollment token: %w", err)
+	}
+	script := deploy.Script(deploy.Params{
+		OS: osName, BaseURL: baseURL, Server: gwAddr, Token: token, CAFingerprint: fp,
+		SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA,
+	})
+	// Never log the script: it contains the token. The output is filtered
+	// too, in case anything on the host echoes it back.
+	jc.logf("installing patchwright-agent on %s (%s) over %s; gateway %s, CA %s (enrollment token redacted)",
+		srv.Name, osName, t.Kind(), gwAddr, fp)
+	rw := newRedactWriter(jc.out, token)
+	res, err := t.Run(ctx, transport.Command{
+		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
+		Timeout: m.cfg.InstallTimeout, Stdout: rw, Stderr: rw,
+	})
+	_ = rw.Close()
+	if err != nil {
+		return nil, fmt.Errorf("install script: %s", redact(err.Error(), []string{token}))
+	}
+	if res.ExitCode != 0 {
+		return nil, fmt.Errorf("install script exited with code %d (see job output)", res.ExitCode)
+	}
+
+	wait := m.cfg.DeployWait
+	if p.WaitMinutes > 0 {
+		wait = time.Duration(p.WaitMinutes) * time.Minute
+	}
+	jc.logf("install finished; waiting up to %s for the agent to connect", wait)
+	a, err := m.waitForToken(ctx, gateway.HashToken(token), wait)
+	if err != nil {
+		return nil, err
+	}
+	jc.logf("agent %s connected (%s %s/%s, version %s)", a.ID, a.Hostname, a.OS, a.Arch, a.Version)
+	if err := m.cfg.Store.LinkServer(ctx, a.ID, srv.ID); err != nil {
+		return nil, err
+	}
+
+	out := DeployResult{AgentID: a.ID, OS: osName}
+	// A redeploy (install --force) enrolls a brand-new identity. The old
+	// one is now dead weight with a still-valid certificate: revoke it.
+	others, err := m.cfg.Store.List(ctx, Filter{ServerID: &srv.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range others {
+		if o.ID == a.ID || o.Status != StatusActive {
+			continue
+		}
+		if _, err := m.cfg.Store.Revoke(ctx, o.ID, StatusRemoved, "superseded by "+a.ID); err != nil {
+			return nil, err
+		}
+		m.disconnect(o.ID)
+		out.Superseded = append(out.Superseded, o.ID)
+		jc.logf("revoked superseded agent %s", o.ID)
+	}
+
+	transports, err := m.setAgentTransport(ctx, srv.ID, true)
+	if err != nil {
+		return nil, fmt.Errorf("update server transports: %w", err)
+	}
+	out.Transports = transports
+	jc.logf("server transports are now %v", transports)
+	m.audit(ctx, job.RequestedBy, "agent.deploy", "agent:"+a.ID, map[string]any{"server_id": srv.ID, "job_id": job.ID})
+	return out, nil
+}
+
+// waitForToken polls until the agent that consumed the token has connected.
+func (m *Manager) waitForToken(ctx context.Context, hash string, wait time.Duration) (Agent, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	tick := time.NewTicker(m.cfg.PollEvery)
+	defer tick.Stop()
+	for {
+		a, err := m.cfg.Store.AgentForToken(ctx, hash)
+		switch {
+		case err == nil && a.LastSeenAt != nil:
+			return a, nil
+		case err != nil && !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil:
+			return Agent{}, err
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				if err == nil {
+					return Agent{}, fmt.Errorf("agent %s enrolled but did not connect within %s: check that the host can reach the gateway", a.ID, wait)
+				}
+				return Agent{}, fmt.Errorf("no agent enrolled within %s: check the job output and that the host can reach the gateway", wait)
+			}
+			return Agent{}, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+// ---- remove_agent ----
+
+// RemoveParams are the remove_agent job parameters.
+type RemoveParams struct {
+	AgentID     string `json:"agent_id,omitempty"` // default: the server's active agent
+	Mode        string `json:"mode,omitempty"`     // graceful (default) | force
+	Purge       bool   `json:"purge,omitempty"`
+	KeepAccount bool   `json:"keep_account,omitempty"`
+}
+
+// Validate checks and defaults the mode.
+func (p *RemoveParams) Validate() error {
+	if p.Mode == "" {
+		p.Mode = ModeGraceful
+	}
+	if p.Mode != ModeGraceful && p.Mode != ModeForce {
+		return fmt.Errorf("mode must be %q or %q", ModeGraceful, ModeForce)
+	}
+	return nil
+}
+
+// RemoveResult is stored on a finished remove_agent job.
+type RemoveResult struct {
+	AgentID string `json:"agent_id"`
+	Mode    string `json:"mode"`
+	// HostCleanup says how the host was cleaned: "tunnel", "ssh", "winrm",
+	// "skipped" (force) or "failed".
+	HostCleanup string   `json:"host_cleanup"`
+	Transports  []string `json:"transports"`
+}
+
+func (m *Manager) removeJob(ctx context.Context, job model.Job, jc jobCtx) (any, error) {
+	var p RemoveParams
+	if len(job.Params) > 0 {
+		if err := json.Unmarshal(job.Params, &p); err != nil {
+			return nil, fmt.Errorf("bad remove_agent params: %w", err)
+		}
+	}
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	var a Agent
+	var err error
+	if p.AgentID != "" {
+		a, err = m.cfg.Store.Get(ctx, p.AgentID)
+	} else {
+		a, err = m.cfg.Store.ActiveForServer(ctx, job.ServerID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find agent: %w", err)
+	}
+	if a.ServerID != nil && *a.ServerID != job.ServerID {
+		return nil, fmt.Errorf("agent %s belongs to server %d, not %d", a.ID, *a.ServerID, job.ServerID)
+	}
+	if a.ServerID == nil {
+		a.ServerID = &job.ServerID // removing it from this server's transports too
+	}
+	srv, err := m.cfg.Core.GetServer(ctx, job.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	res := RemoveResult{AgentID: a.ID, Mode: p.Mode, HostCleanup: "skipped"}
+
+	var hostErr error
+	if p.Mode == ModeGraceful {
+		res.HostCleanup, hostErr = m.cleanHost(ctx, a, srv, p, jc)
+	} else {
+		jc.logf("force mode: not touching the host, only revoking")
+	}
+
+	// Always, whatever happened on the host: the server stops trusting the
+	// agent. Use a context that survives job cancellation so a cancel in
+	// the middle cannot leave a half-removed agent that is still trusted.
+	cctx := context.WithoutCancel(ctx)
+	if res.Transports, err = m.finishRemoval(cctx, a, job.RequestedBy, map[string]any{
+		"server_id": srv.ID, "job_id": job.ID, "mode": p.Mode, "purge": p.Purge, "host_cleanup": res.HostCleanup,
+	}); err != nil {
+		return res, err
+	}
+	jc.logf("agent %s revoked and marked removed; server transports are now %v", a.ID, res.Transports)
+	if hostErr != nil {
+		res.HostCleanup = "failed"
+		return res, fmt.Errorf("agent revoked and marked removed, but cleaning up the host failed: %w (run scripts/agent-cleanup on the host by hand)", hostErr)
+	}
+	return res, nil
+}
+
+// cleanHost uninstalls through the tunnel if possible, else over SSH/WinRM.
+func (m *Manager) cleanHost(ctx context.Context, a Agent, srv model.Server, p RemoveParams, jc jobCtx) (string, error) {
+	opts := gateway.UninstallOptions{Purge: p.Purge, KeepAccount: p.KeepAccount}
+	if m.cfg.Gateway != nil {
+		err := m.cfg.Gateway.Uninstall(ctx, a.ID, opts)
+		if err == nil {
+			jc.logf("agent %s acknowledged the uninstall request; it removes itself in a few seconds", a.ID)
+			return "tunnel", nil
+		}
+		jc.logf("uninstall through the tunnel not possible (%v); falling back to SSH/WinRM", err)
+	} else {
+		jc.logf("no gateway in this worker; cleaning up over SSH/WinRM")
+	}
+	t, err := jc.connect(ctx, directServer(srv))
+	if err != nil {
+		return "failed", err
+	}
+	defer t.Close()
+	osName := a.OS
+	if osName != "linux" && osName != "windows" {
+		osName = detectOS(ctx, t, srv)
+	}
+	co := agentcleanup.Options{Purge: p.Purge, KeepAccount: p.KeepAccount}
+	script := agentcleanup.LinuxScript(co)
+	if osName == "windows" {
+		script = agentcleanup.WindowsScript(co)
+	}
+	jc.logf("running the %s cleanup script over %s", osName, t.Kind())
+	res, err := t.Run(ctx, transport.Command{
+		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
+		Timeout: m.cfg.InstallTimeout, Stdout: jc.out, Stderr: jc.out,
+	})
+	if err != nil {
+		return "failed", err
+	}
+	if res.ExitCode != 0 {
+		return "failed", fmt.Errorf("cleanup script exited with code %d", res.ExitCode)
+	}
+	return string(t.Kind()), nil
+}
+
+// finishRemoval is the central half of removal: revoke (cert serial
+// included), mark removed, close the tunnel, take "agent" out of the
+// server's transports, audit.
+func (m *Manager) finishRemoval(ctx context.Context, a Agent, actor string, details map[string]any) ([]string, error) {
+	if _, err := m.cfg.Store.Revoke(ctx, a.ID, StatusRemoved, "removed"); err != nil {
+		return nil, fmt.Errorf("revoke: %w", err)
+	}
+	m.disconnect(a.ID)
+	var transports []string
+	if a.ServerID != nil {
+		var err error
+		if transports, err = m.setAgentTransport(ctx, *a.ServerID, false); err != nil {
+			return nil, fmt.Errorf("update server transports: %w", err)
+		}
+	}
+	m.audit(ctx, actor, "agent.remove", "agent:"+a.ID, details)
+	return transports, nil
+}
+
+// RemoveUnlinked removes an agent that is not linked to any server. There
+// is no server to run a job against (or to SSH into), so only the tunnel
+// path is tried, synchronously; it is quick because the agent just
+// schedules its own removal.
+func (m *Manager) RemoveUnlinked(ctx context.Context, a Agent, p RemoveParams, actor string) (RemoveResult, error) {
+	res := RemoveResult{AgentID: a.ID, Mode: p.Mode, HostCleanup: "skipped"}
+	var hostErr error
+	if p.Mode == ModeGraceful {
+		if m.cfg.Gateway == nil {
+			hostErr = errors.New("agent is not linked to a server and no gateway runs in this process")
+		} else if hostErr = m.cfg.Gateway.Uninstall(ctx, a.ID, gateway.UninstallOptions{Purge: p.Purge, KeepAccount: p.KeepAccount}); hostErr == nil {
+			res.HostCleanup = "tunnel"
+		}
+	}
+	if _, err := m.finishRemoval(context.WithoutCancel(ctx), a, actor, map[string]any{"mode": p.Mode, "host_cleanup": res.HostCleanup}); err != nil {
+		return res, err
+	}
+	if hostErr != nil {
+		res.HostCleanup = "failed"
+	}
+	return res, nil
+}
+
+// Revoke revokes an agent without touching the host or its server's
+// transports (an admin's emergency brake: "this certificate must stop
+// working now"). The agent can be removed properly afterwards.
+func (m *Manager) Revoke(ctx context.Context, id, actor string) (Agent, error) {
+	a, err := m.cfg.Store.Revoke(ctx, id, StatusRevoked, "revoked by "+actor)
+	if err != nil {
+		return a, err
+	}
+	m.disconnect(id)
+	m.audit(ctx, actor, "agent.revoke", "agent:"+id, nil)
+	return a, nil
+}
+
+// StaleResult reports what CleanupStale did (or would do).
+type StaleResult struct {
+	DryRun bool    `json:"dry_run"`
+	Cutoff string  `json:"cutoff"`
+	Agents []Agent `json:"agents"`
+}
+
+// CleanupStale revokes active agents not seen for olderThan, marks them
+// stale and takes "agent" out of their servers' transports, so jobs go
+// back to SSH/WinRM. Agents with a live tunnel in this process are never
+// stale, whatever the database says. With dryRun nothing changes.
+func (m *Manager) CleanupStale(ctx context.Context, olderThan time.Duration, dryRun bool, actor string) (StaleResult, error) {
+	cutoff := time.Now().Add(-olderThan)
+	out := StaleResult{DryRun: dryRun, Cutoff: cutoff.UTC().Format(time.RFC3339), Agents: []Agent{}}
+	list, err := m.cfg.Store.ListStale(ctx, cutoff)
+	if err != nil {
+		return out, err
+	}
+	live := m.live()
+	for _, a := range list {
+		if _, ok := live[a.ID]; ok {
+			continue
+		}
+		if !dryRun {
+			if a, err = m.cfg.Store.Revoke(ctx, a.ID, StatusStale, "stale"); err != nil {
+				return out, err
+			}
+			if a.ServerID != nil {
+				if _, err := m.setAgentTransport(ctx, *a.ServerID, false); err != nil {
+					return out, err
+				}
+			}
+		}
+		out.Agents = append(out.Agents, a)
+	}
+	if !dryRun && len(out.Agents) > 0 {
+		ids := make([]string, len(out.Agents))
+		for i, a := range out.Agents {
+			ids[i] = a.ID
+		}
+		m.audit(ctx, actor, "agent.cleanup_stale", "agents", map[string]any{"older_than": olderThan.String(), "agents": ids})
+	}
+	return out, nil
+}
+
+// ---- helpers ----
+
+// setAgentTransport puts "agent" first in the server's transport list
+// (on=true), keeping SSH/WinRM after it as the fallback, or removes it.
+func (m *Manager) setAgentTransport(ctx context.Context, serverID int64, on bool) ([]string, error) {
+	srv, err := m.cfg.Core.GetServer(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	next := directServer(srv).Transports
+	if on {
+		next = append([]string{string(transport.Agent)}, next...)
+	}
+	if slices.Equal(next, srv.Transports) {
+		return next, nil
+	}
+	srv.Transports = next
+	if _, err := m.cfg.Core.UpdateServer(ctx, srv); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func (m *Manager) disconnect(id string) {
+	if m.cfg.Gateway != nil {
+		m.cfg.Gateway.Disconnect(id)
+	}
+}
+
+// live maps connected agent IDs to their session info.
+func (m *Manager) live() map[string]gateway.AgentInfo {
+	out := map[string]gateway.AgentInfo{}
+	if m.cfg.Gateway != nil {
+		for _, i := range m.cfg.Gateway.Agents() {
+			out[i.ID] = i
+		}
+	}
+	return out
+}
+
+// decorate fills Connected/RemoteAddr from the live gateway.
+func (m *Manager) decorate(list []Agent) {
+	live := m.live()
+	for i := range list {
+		if info, ok := live[list[i].ID]; ok {
+			list[i].Connected, list[i].RemoteAddr = true, info.RemoteAddr
+		}
+	}
+}
+
+func (m *Manager) audit(ctx context.Context, actor, action, target string, details any) {
+	var raw json.RawMessage
+	if details != nil {
+		raw, _ = json.Marshal(details)
+	}
+	if err := m.cfg.Core.Audit(context.WithoutCancel(ctx), model.AuditEntry{Actor: actor, Action: action, Target: target, Details: raw}); err != nil {
+		m.cfg.Logger.Error("agentmgmt: audit write failed", "action", action, "target", target, "err", err)
+	}
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}

@@ -41,6 +41,7 @@ and shims (Linux), the logon rights (Windows), the service account **if
 install created it**, and the binary. `--purge` also deletes the identity.
 Uninstall reads `install.json` to know what to undo. An account that
 already existed before the first install, or a gMSA, is never deleted.
+See [Removing the agent](#removing-the-agent) for every removal path.
 
 When the server deploys the agent over SSH/WinRM (the `deploy_agent` job,
 `internal/agent/deploy`), it runs the same `install` with the same defaults.
@@ -272,3 +273,184 @@ Agents installed before this change have no `install.json` and keep running
 as root/SYSTEM. `install --force` (or redeploying from the server) moves them
 to the dedicated account. `run` without `install.json` decides at startup:
 it elevates with sudo if not root and does nothing extra if root.
+
+## Central management (server side)
+
+`internal/agentmgmt` keeps the agent registry in Postgres (tables
+`agents`, `agent_enrollment_tokens`, `agent_revoked_certs`, `gateway_ca`;
+migrations 00500+). The gateway's CA is created on first start and stored
+with its private key sealed by the vault, so every replica and restart
+uses the same CA and agents keep trusting it.
+
+Each agent row has a `status`:
+
+| Status | Meaning |
+|---|---|
+| `active` | enrolled; may connect |
+| `revoked` | an admin revoked it; the host may still have the files |
+| `stale` | revoked by "cleanup stale" (not seen for N days) |
+| `removed` | revoked and removed (central removal or force) |
+
+Revocation is one-way and covers both the agent ID and its current
+certificate serial (`agent_revoked_certs`). The gateway refuses revoked
+agents on connect and on certificate renewal, and re-checks every few
+minutes, so a tunnel that was already open closes even when the API that
+revoked it runs in another process.
+
+### API (`/api/v1`)
+
+| Endpoint | Role | What it does |
+|---|---|---|
+| `GET /agents` (`?server_id=`, `?include_removed=true`) | viewer | list agents you can see (by their server's groups) |
+| `GET /agents/{id}` | viewer | one agent, with `connected` from the live gateway |
+| `POST /agents/enrollment-tokens` `{server_id?, ttl?}` | admin | one-time token (default `24h`, max `168h`); **shown once**, only its hash is stored. Includes ready-to-paste install commands |
+| `GET /agents/install-command?os=linux\|windows` | operator | the manual install one-liner with a `<ENROLLMENT_TOKEN>` placeholder |
+| `POST /servers/{id}/deploy-agent` | operator on the server | queues `deploy_agent` |
+| `POST /agents/{id}/remove` `{mode, purge, keep_account}` | operator on the agent's server | queues `remove_agent` |
+| `POST /agents/{id}/revoke` | admin | revoke now, touch nothing else |
+| `POST /agents/cleanup-stale` `{older_than_days, dry_run}` | admin | revoke agents not seen for N days |
+
+## Deploying the agent
+
+### From the server (`deploy_agent` job)
+
+`POST /api/v1/servers/{id}/deploy-agent` with optional parameters:
+
+```json
+{"gateway_url": "pw.example.com:8443", "download_url": "https://pw.example.com",
+ "ca_fingerprint": "SHA256:...", "run_as": "service", "sudo_mode": "full",
+ "gmsa": "", "sha256": {"linux/amd64": "..."}, "wait_minutes": 5}
+```
+
+Empty values use the server's configured defaults and the stored CA.
+The job:
+
+1. connects over **SSH or WinRM only**: `agent` is skipped in the
+   transport list, because there is no agent yet (or it is being replaced);
+2. detects Linux vs Windows (scan result, else `uname -s`);
+3. creates a one-time token bound to the server (30-minute life);
+4. runs the install script (`internal/agent/deploy`) with sudo on Linux.
+   The script text is never logged and every output line is filtered, so
+   the token shows as `[REDACTED]` in the job log;
+5. waits (default 5 minutes) until the agent that used the token has
+   connected to the gateway;
+6. links the agent to the server, revokes any older agent of the same
+   server (a redeploy enrolls a fresh identity), and changes the
+   server's transports to `agent` first, keeping SSH/WinRM as fallback,
+   e.g. `["agent", "ssh"]`.
+
+### By hand
+
+Create a token (`POST /agents/enrollment-tokens`) and paste the command
+it returns, as root or from an elevated PowerShell. On Linux:
+
+```sh
+A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
+curl -fsSL -o /tmp/patchwright-agent https://pw.example.com/agent/v1/download/linux/$A && \
+chmod 0755 /tmp/patchwright-agent && \
+sudo env PATCHWRIGHT_ENROLL_TOKEN='pwe_...' /tmp/patchwright-agent install \
+    --server 'pw.example.com:8443' --ca-fingerprint 'SHA256:...'
+```
+
+The token goes in an environment variable so it does not appear in
+`ps`. Bind the token to a server (`server_id`) so the new agent is linked
+to it automatically. Otherwise an admin links it later.
+
+## Removing the agent
+
+There are three ways to remove an agent: from the server, on the host,
+and with a standalone script when nothing else works. All of them can be
+run more than once safely.
+
+### Central removal (`remove_agent` job)
+
+`POST /api/v1/agents/{id}/remove`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `mode` | `graceful` | `graceful`: clean up the host. `force`: don't touch the host, only revoke |
+| `purge` | `false` | also delete the identity, `install.json` and logs on the host |
+| `keep_account` | `false` | keep the service account (its sudo rules / logon rights are still removed) |
+
+**Graceful** tries, in order:
+
+1. **Through the tunnel.** The gateway sends the `uninstall` op. The
+   agent replies "OK" first, then starts a separate process that waits 3
+   seconds (so the reply gets out) and runs `patchwright-agent uninstall`:
+   - Linux: through `systemd-run` (a transient unit, so stopping the agent
+     service does not kill the uninstaller), elevated with `sudo -n` in
+     full sudo mode. In `--sudo-mode=restricted` the agent cannot become
+     root for this, so it refuses and the server uses step 2.
+   - Windows: the agent copies its exe to `%SystemRoot%\Temp` and runs
+     the copy detached, because Windows cannot delete a running exe. The
+     copy waits up to 30 s for the service process to exit, deletes the
+     installed binary, then schedules its own deletion (a delayed
+     `cmd /c del` plus `MoveFileEx(..., DELAY_UNTIL_REBOOT)` as a backup).
+2. **Over SSH/WinRM**, if the agent is offline, too old to know the op, or
+   refused: the server runs the cleanup script below (the same text,
+   embedded) with sudo / as an administrator.
+
+Afterwards, **always** (also in `force` mode, and also when cleaning up
+the host failed): the agent and its certificate serial are revoked, the
+agent is marked `removed`, its tunnel is closed, `agent` is removed from
+the server's transports, and an `agent.remove` audit entry is written. If
+cleaning up the host failed, the job fails with a message telling you to
+run the cleanup script by hand. The server already stopped trusting the
+agent.
+
+Agents not linked to any server are removed directly by the API (tunnel
+only, since there is no host to SSH into).
+
+**Revoke** (`POST /agents/{id}/revoke`) is the emergency brake: it only
+revokes. Use it when a host is compromised. Remove the agent afterwards.
+
+**Stale cleanup** (`POST /agents/cleanup-stale`) revokes active agents
+whose last contact is older than `older_than_days`, marks them `stale` and
+takes `agent` out of their servers' transports, so jobs go back to
+SSH/WinRM. A connected agent is never stale. Try it with
+`"dry_run": true` first.
+
+### On the host
+
+```sh
+sudo patchwright-agent uninstall [--purge] [--keep-account]
+```
+
+(from an elevated prompt on Windows). This follows `install.json`. If
+that file is missing or unreadable, it still removes the service, sudo
+rules, shims and binary, but **keeps** the account (it cannot tell whether
+the account was created by install) and tells you to run:
+
+```sh
+sudo patchwright-agent cleanup [--purge] [--keep-account]
+```
+
+`cleanup` does not need `install.json`. It removes everything at the
+default names and paths. It deletes the `patchwright` account only if its
+home is `/var/lib/patchwright-agent`, which is what install sets. On
+Windows it deletes `patchwright-svc`. Uninstalling on the host does not tell the
+server: remove or revoke the agent there too, or let stale cleanup find it.
+
+### Without the agent binary: `scripts/agent-cleanup/`
+
+For broken or orphaned installs (binary gone, agent revoked, disk
+restored from an old backup):
+
+```sh
+sudo sh cleanup-linux.sh [--purge] [--keep-account]           # POSIX sh
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File cleanup-windows.ps1 [-Purge] [-KeepAccount]   # PowerShell 4.0+
+```
+
+| | Linux | Windows |
+|---|---|---|
+| service | `systemctl disable --now`, unit file, `daemon-reload` | stop, `sc.exe delete PatchwrightAgent` |
+| elevation | `/etc/sudoers.d/patchwright` (+ `.tmp`), shim dir | logon rights (LSA API), Administrators membership |
+| account | `userdel`/`deluser` + group, home `/var/lib/patchwright-agent`, only if ours | `patchwright-svc` only if ours (`install.json` or its description). A gMSA is never deleted |
+| binary | `/usr/local/bin/patchwright-agent` | `C:\Program Files\Patchwright\` |
+| `--purge` | `/etc/patchwright-agent` | `C:\ProgramData\Patchwright\agent` (incl. `agent.log`) |
+
+The server's SSH/WinRM fallback runs exactly these files (they are
+embedded into the binary), so a script you test by hand behaves the same
+when the server runs it.

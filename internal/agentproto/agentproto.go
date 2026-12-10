@@ -16,6 +16,11 @@
 //     - op "put":  the gateway sends exactly Header.Size raw bytes; the agent
 //     replies with one exit frame (code 0) or an error frame.
 //     - op "ping": the agent replies with one exit frame (code 0).
+//     - op "uninstall": the agent schedules its own removal and replies with
+//     one exit frame (code 0) BEFORE it starts, or an error frame if it
+//     cannot remove itself (e.g. restricted sudo mode). The actual removal
+//     runs a few seconds later in a separate process, so the reply always
+//     gets out before the service stops and the tunnel closes.
 //
 // "One request per stream" means there is no request ID bookkeeping: closing
 // the stream is how either side says "I'm done" or "cancel", and a slow
@@ -49,6 +54,11 @@ const (
 	OpRun  Op = "run"
 	OpPut  Op = "put"
 	OpPing Op = "ping"
+	// OpUninstall asks the agent to remove itself (central removal, see
+	// docs/agent.md). Older agents answer it with an "unknown op" error
+	// frame, which the server treats like "agent cannot do it" and falls
+	// back to SSH/WinRM.
+	OpUninstall Op = "uninstall"
 )
 
 // Shell values mirror transport.Shell; they are repeated here as strings so
@@ -83,6 +93,11 @@ type Header struct {
 	Dst  string `json:"dst,omitempty"`  // put
 	Mode uint32 `json:"mode,omitempty"` // put; unix permission bits
 	Size int64  `json:"size,omitempty"` // put; exact number of raw bytes that follow
+	// Purge (uninstall) also deletes the identity, config and logs.
+	Purge bool `json:"purge,omitempty"`
+	// KeepAccount (uninstall) leaves the service account in place (its
+	// sudo rules and logon rights are still removed).
+	KeepAccount bool `json:"keep_account,omitempty"`
 }
 
 // TimeoutMessage starts the error frame an agent sends when a run request

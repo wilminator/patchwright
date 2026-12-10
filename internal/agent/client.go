@@ -41,6 +41,13 @@ type Agent struct {
 	// Elevation controls how Sudo requests are honoured; the zero value
 	// picks sudo when not root and nothing when root.
 	Elevation Elevation
+	// OnUninstall handles the gateway's "uninstall" request (central
+	// removal). It must only *schedule* the removal and return quickly:
+	// the reply has to reach the server before the service stops. nil
+	// means "not supported here" and the gateway gets an error, so the
+	// server falls back to SSH/WinRM. The service command sets it to
+	// ScheduleSelfUninstall; tests set a recorder.
+	OnUninstall func(UninstallRequest) error
 }
 
 // Run connects to the gateway and serves requests until ctx is cancelled,
@@ -143,7 +150,7 @@ func (a *Agent) session(ctx context.Context) error {
 			}
 			return err
 		}
-		go handleStream(sctx, st, a.Log, a.Elevation)
+		go handleStream(sctx, st, a.Log, a.Elevation, a.OnUninstall)
 	}
 }
 

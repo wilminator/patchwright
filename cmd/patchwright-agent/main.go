@@ -7,7 +7,8 @@
 //	patchwright-agent install --server host:8443 --token TOKEN --ca-fingerprint SHA256:...
 //	    [--run-as service|root|system] [--sudo-mode full|restricted] [--gmsa DOMAIN\name$]
 //	patchwright-agent run [--config-dir DIR]
-//	patchwright-agent uninstall [--purge]
+//	patchwright-agent uninstall [--purge] [--keep-account]
+//	patchwright-agent cleanup [--purge] [--keep-account]
 //	patchwright-agent version
 //
 // install enrolls with the gateway, stores the identity in the config
@@ -51,7 +52,8 @@ func usage() {
 commands:
   install    enroll with the gateway and install the service
   run        run the agent in the foreground (what the service executes)
-  uninstall  stop and remove the service
+  uninstall  stop and remove the service, account and rights (per install.json)
+  cleanup    remove leftovers of a broken or record-less install (default names)
   version    print the version
 `)
 }
@@ -67,7 +69,9 @@ func run(args []string) error {
 	case "run":
 		return cmdRun(args[1:])
 	case "uninstall":
-		return cmdUninstall(args[1:])
+		return cmdUninstall("uninstall", args[1:])
+	case "cleanup":
+		return cmdUninstall("cleanup", args[1:])
 	case "version", "-version", "--version":
 		fmt.Printf("patchwright-agent %s %s/%s\n", version.Version, runtime.GOOS, runtime.GOARCH)
 		return nil
@@ -127,20 +131,42 @@ func cmdInstall(args []string) error {
 	return nil
 }
 
-func cmdUninstall(args []string) error {
-	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
+// cmdUninstall implements both "uninstall" (driven by install.json) and
+// "cleanup" (default names, no record needed). Both are idempotent: run
+// them twice and the second run just finds nothing to do.
+//
+// --delay and --self-delete are used when the agent schedules its own
+// removal for the server (agent.ScheduleSelfUninstall): the delay lets the
+// agent's reply reach the server before the service stops, and
+// --self-delete removes the temporary uninstaller copy on Windows.
+func cmdUninstall(name string, args []string) error {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
-	purge := fs.Bool("purge", false, "also delete the agent identity (key and certificates)")
+	purge := fs.Bool("purge", false, "also delete the agent identity, config and logs")
+	keep := fs.Bool("keep-account", false, "keep the service account (its sudo rules / logon rights are still removed)")
+	delay := fs.Duration("delay", 0, "wait this long before starting (used by server-initiated removal)")
+	selfDelete := fs.Bool("self-delete", false, "delete this executable afterwards (Windows uninstaller copy)")
 	_ = fs.Parse(args)
-	if err := agent.UninstallService(*dir); err != nil {
+	if *delay > 0 {
+		time.Sleep(*delay)
+	}
+	if *selfDelete {
+		defer agent.ScheduleOwnDeletion()
+	}
+	o := agent.UninstallOptions{
+		ConfigDir: *dir, Purge: *purge, KeepAccount: *keep,
+		Warnf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "warning: "+f+"\n", a...) },
+	}
+	var err error
+	if name == "cleanup" {
+		err = agent.CleanupService(o)
+	} else {
+		err = agent.UninstallService(o)
+	}
+	if err != nil {
 		return err
 	}
-	if *purge {
-		if err := os.RemoveAll(*dir); err != nil {
-			return err
-		}
-	}
-	fmt.Println("uninstalled")
+	fmt.Println(name + " complete")
 	return nil
 }
 
@@ -166,7 +192,10 @@ func cmdRun(args []string) error {
 			return err
 		}
 		log.Info("starting", "version", version.Version, "agent", cfg.AgentID, "server", cfg.Server, "elevation", elev.Mode)
-		return (&agent.Agent{Config: cfg, Log: log, Elevation: elev}).Run(ctx)
+		onUninstall := func(req agent.UninstallRequest) error {
+			return agent.ScheduleSelfUninstall(*dir, elev, req)
+		}
+		return (&agent.Agent{Config: cfg, Log: log, Elevation: elev, OnUninstall: onUninstall}).Run(ctx)
 	}
 
 	if runtime.GOOS == "windows" {
