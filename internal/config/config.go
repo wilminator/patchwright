@@ -1,0 +1,368 @@
+// Package config loads Patchwright's settings (docs/decisions.md #9):
+// an optional YAML file, then environment variables, which always win.
+//
+// # Why both?
+//
+// A file is pleasant for settings that rarely change and are not secret
+// (listen addresses, OIDC issuer). Environment variables are what Docker
+// Compose and Kubernetes make easy, and they let one image run anywhere.
+//
+// # Secrets: X and X_FILE
+//
+// Every environment variable X can instead be given as X_FILE, naming a file
+// whose contents are the value (a trailing newline is trimmed). That is how
+// Docker and Kubernetes secrets work: they appear as files under
+// /run/secrets, so the secret never shows in `docker inspect` or a process
+// listing the way a plain environment variable does.
+//
+// For the secrets the compose file ships, the file is also looked for at a
+// default path (/run/secrets/<name>) when neither X nor X_FILE is set, so a
+// compose deployment needs no extra variables at all.
+package config
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/wilminator/patchwright/internal/vault"
+)
+
+// SecretsDir is where Docker mounts secrets.
+const SecretsDir = "/run/secrets"
+
+// DefaultConfigPath is read when PATCHWRIGHT_CONFIG is unset. A missing file
+// is fine: every setting has a default or an environment variable.
+const DefaultConfigPath = "/etc/patchwright/config.yaml"
+
+// Config is every setting the binary needs. YAML keys are shown in tags;
+// the environment variable for each is documented on the field.
+type Config struct {
+	// PATCHWRIGHT_DATABASE_URL. If empty, it is built from the Database
+	// parts below (see DatabaseURL).
+	DatabaseURL string   `yaml:"database_url"`
+	Database    Database `yaml:"database"`
+
+	// PATCHWRIGHT_LISTEN, default ":8080". UI + REST API.
+	Listen string `yaml:"listen"`
+	// PATCHWRIGHT_PUBLIC_URL, e.g. https://patch.example.com. Used for the
+	// OIDC redirect URL and in agent install commands (download base URL).
+	PublicURL string `yaml:"public_url"`
+	// PATCHWRIGHT_TLS_CERT_FILE / PATCHWRIGHT_TLS_KEY_FILE: serve HTTPS
+	// directly. Usually a reverse proxy terminates TLS instead.
+	TLSCertFile string `yaml:"tls_cert_file"`
+	TLSKeyFile  string `yaml:"tls_key_file"`
+
+	Gateway Gateway `yaml:"gateway"`
+
+	// PATCHWRIGHT_WORKERS, default 10: jobs one worker process runs at once.
+	Workers int `yaml:"workers"`
+	// PATCHWRIGHT_ARTIFACT_DIR, default /var/lib/patchwright/artifacts.
+	ArtifactDir string `yaml:"artifact_dir"`
+	// PATCHWRIGHT_AGENT_DOWNLOAD_DIR, default /opt/patchwright/agents:
+	// agent binaries (+ .sha256) served at /agent/v1/download/{os}/{arch}.
+	AgentDownloadDir string `yaml:"agent_download_dir"`
+	// PATCHWRIGHT_LOG_LEVEL: debug, info (default), warn, error.
+	LogLevel string `yaml:"log_level"`
+
+	OIDC OIDC `yaml:"oidc"`
+
+	// The secrets below are deliberately not read from YAML: a config file
+	// tends to be copied around, committed and backed up; keys should not
+	// travel with it. They come only from the environment or secret files.
+
+	// PATCHWRIGHT_MASTER_KEY(_FILE), default file
+	// /run/secrets/patchwright_master_key. Wraps every new data key.
+	MasterKey []byte `yaml:"-"`
+	// PATCHWRIGHT_MASTER_KEY_PREVIOUS(_FILE), default file
+	// /run/secrets/patchwright_master_key_previous. Optional; only used to
+	// unwrap during a key rotation.
+	PreviousMasterKey []byte `yaml:"-"`
+	// PATCHWRIGHT_COOKIE_KEY(_FILE), default file
+	// /run/secrets/patchwright_cookie_key: 32 bytes, base64.
+	CookieKey []byte `yaml:"-"`
+	// PATCHWRIGHT_ADMIN_PASSWORD(_FILE), default file
+	// /run/secrets/patchwright_admin_password. Only used to create the
+	// first admin when the database has no users.
+	AdminPassword string `yaml:"-"`
+	// GITHUB_TOKEN(_FILE): raises the GitHub API rate limit for catalog
+	// "latest version" lookups.
+	GitHubToken string `yaml:"-"`
+
+	// Warnings collected while loading (e.g. "no cookie key"), logged by the
+	// caller once a logger exists.
+	Warnings []string `yaml:"-"`
+}
+
+// Database holds the parts used to build the URL when DatabaseURL is not
+// set. This exists so the password can come from a Docker secret file
+// (PATCHWRIGHT_DATABASE_PASSWORD_FILE) that Postgres reads too, instead of
+// being repeated inside a URL.
+type Database struct {
+	Host     string `yaml:"host"`    // PATCHWRIGHT_DATABASE_HOST, default "postgres"
+	Port     int    `yaml:"port"`    // PATCHWRIGHT_DATABASE_PORT, default 5432
+	User     string `yaml:"user"`    // PATCHWRIGHT_DATABASE_USER, default "patchwright"
+	Name     string `yaml:"name"`    // PATCHWRIGHT_DATABASE_NAME, default "patchwright"
+	SSLMode  string `yaml:"sslmode"` // PATCHWRIGHT_DATABASE_SSLMODE, default "disable"
+	Password string `yaml:"-"`       // PATCHWRIGHT_DATABASE_PASSWORD(_FILE), default file /run/secrets/patchwright_db_password
+}
+
+// Gateway is the agent gateway's settings.
+type Gateway struct {
+	// PATCHWRIGHT_GATEWAY_LISTEN, default ":8443".
+	Listen string `yaml:"listen"`
+	// PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: host:port agents dial. Its host goes
+	// into the gateway's TLS certificate. Defaults to the PublicURL host
+	// with the listen port.
+	PublicAddr string `yaml:"public_addr"`
+}
+
+// OIDC configures single sign-on. Disabled while Issuer is empty.
+type OIDC struct {
+	Issuer       string `yaml:"issuer"`       // PATCHWRIGHT_OIDC_ISSUER
+	ClientID     string `yaml:"client_id"`    // PATCHWRIGHT_OIDC_CLIENT_ID
+	ClientSecret string `yaml:"-"`            // PATCHWRIGHT_OIDC_CLIENT_SECRET(_FILE)
+	RoleClaim    string `yaml:"role_claim"`   // PATCHWRIGHT_OIDC_ROLE_CLAIM, default "groups"
+	DisplayName  string `yaml:"display_name"` // PATCHWRIGHT_OIDC_DISPLAY_NAME, default "SSO"
+}
+
+// Env is the environment lookup; tests replace it.
+type Env func(string) (string, bool)
+
+// Load reads the YAML file named by PATCHWRIGHT_CONFIG (or the default
+// path, if it exists) and applies environment overrides.
+func Load() (*Config, error) { return LoadFrom(os.LookupEnv) }
+
+// LoadFrom is Load with an explicit environment, for tests.
+func LoadFrom(env Env) (*Config, error) {
+	c := &Config{}
+	path, explicit := env("PATCHWRIGHT_CONFIG")
+	if !explicit || path == "" {
+		path = DefaultConfigPath
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		if err := yaml.Unmarshal(b, c); err != nil {
+			return nil, fmt.Errorf("config %s: %w", path, err)
+		}
+	} else if explicit && path != "" {
+		// A file the operator named must exist; the default one may not.
+		return nil, fmt.Errorf("config: %w", err)
+	}
+
+	l := loader{env: env}
+	l.str(&c.DatabaseURL, "PATCHWRIGHT_DATABASE_URL", "")
+	l.str(&c.Database.Host, "PATCHWRIGHT_DATABASE_HOST", "")
+	l.int(&c.Database.Port, "PATCHWRIGHT_DATABASE_PORT")
+	l.str(&c.Database.User, "PATCHWRIGHT_DATABASE_USER", "")
+	l.str(&c.Database.Name, "PATCHWRIGHT_DATABASE_NAME", "")
+	l.str(&c.Database.SSLMode, "PATCHWRIGHT_DATABASE_SSLMODE", "")
+	l.str(&c.Database.Password, "PATCHWRIGHT_DATABASE_PASSWORD", "patchwright_db_password")
+	l.str(&c.Listen, "PATCHWRIGHT_LISTEN", "")
+	l.str(&c.PublicURL, "PATCHWRIGHT_PUBLIC_URL", "")
+	l.str(&c.TLSCertFile, "PATCHWRIGHT_TLS_CERT_FILE", "")
+	l.str(&c.TLSKeyFile, "PATCHWRIGHT_TLS_KEY_FILE", "")
+	l.str(&c.Gateway.Listen, "PATCHWRIGHT_GATEWAY_LISTEN", "")
+	l.str(&c.Gateway.PublicAddr, "PATCHWRIGHT_GATEWAY_PUBLIC_ADDR", "")
+	l.int(&c.Workers, "PATCHWRIGHT_WORKERS")
+	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
+	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
+	l.str(&c.LogLevel, "PATCHWRIGHT_LOG_LEVEL", "")
+	l.str(&c.OIDC.Issuer, "PATCHWRIGHT_OIDC_ISSUER", "")
+	l.str(&c.OIDC.ClientID, "PATCHWRIGHT_OIDC_CLIENT_ID", "")
+	l.str(&c.OIDC.ClientSecret, "PATCHWRIGHT_OIDC_CLIENT_SECRET", "")
+	l.str(&c.OIDC.RoleClaim, "PATCHWRIGHT_OIDC_ROLE_CLAIM", "")
+	l.str(&c.OIDC.DisplayName, "PATCHWRIGHT_OIDC_DISPLAY_NAME", "")
+	l.str(&c.AdminPassword, "PATCHWRIGHT_ADMIN_PASSWORD", "patchwright_admin_password")
+	l.str(&c.GitHubToken, "GITHUB_TOKEN", "")
+
+	var mk, prev, ck string
+	l.raw(&mk, "PATCHWRIGHT_MASTER_KEY", "patchwright_master_key")
+	l.raw(&prev, "PATCHWRIGHT_MASTER_KEY_PREVIOUS", "patchwright_master_key_previous")
+	l.raw(&ck, "PATCHWRIGHT_COOKIE_KEY", "patchwright_cookie_key")
+	if l.err != nil {
+		return nil, l.err
+	}
+	var err error
+	if mk != "" {
+		if c.MasterKey, err = vault.ParseMasterKey([]byte(mk), "PATCHWRIGHT_MASTER_KEY"); err != nil {
+			return nil, err
+		}
+	}
+	// The compose file always mounts a "previous key" secret so it never
+	// fails on a missing file; outside a rotation it is empty, which means
+	// "no previous key".
+	if strings.TrimSpace(prev) != "" {
+		if c.PreviousMasterKey, err = vault.ParseMasterKey([]byte(prev), "PATCHWRIGHT_MASTER_KEY_PREVIOUS"); err != nil {
+			return nil, err
+		}
+	}
+	if ck = strings.TrimSpace(ck); ck != "" {
+		k, err := base64.StdEncoding.DecodeString(ck)
+		if err != nil || len(k) != 32 {
+			return nil, errors.New("config: PATCHWRIGHT_COOKIE_KEY must be base64 of 32 bytes (generate one with `patchwright gen-key`)")
+		}
+		c.CookieKey = k
+	} else {
+		c.Warnings = append(c.Warnings, "PATCHWRIGHT_COOKIE_KEY is not set: using a random key, so SSO logins in progress fail after a restart and multiple replicas cannot share logins")
+	}
+
+	c.applyDefaults()
+	return c, nil
+}
+
+func (c *Config) applyDefaults() {
+	def := func(p *string, v string) {
+		if *p == "" {
+			*p = v
+		}
+	}
+	def(&c.Listen, ":8080")
+	def(&c.Gateway.Listen, ":8443")
+	def(&c.ArtifactDir, "/var/lib/patchwright/artifacts")
+	def(&c.AgentDownloadDir, "/opt/patchwright/agents")
+	def(&c.LogLevel, "info")
+	def(&c.Database.Host, "postgres")
+	def(&c.Database.User, "patchwright")
+	def(&c.Database.Name, "patchwright")
+	def(&c.Database.SSLMode, "disable")
+	if c.Database.Port == 0 {
+		c.Database.Port = 5432
+	}
+	if c.Workers <= 0 {
+		c.Workers = 10
+	}
+	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
+	if c.Gateway.PublicAddr == "" {
+		if u, err := url.Parse(c.PublicURL); err == nil && u.Hostname() != "" {
+			_, port, _ := net.SplitHostPort(c.Gateway.Listen)
+			if port == "" {
+				port = "8443"
+			}
+			c.Gateway.PublicAddr = net.JoinHostPort(u.Hostname(), port)
+		}
+	}
+}
+
+// DSN returns the database connection string: PATCHWRIGHT_DATABASE_URL if
+// set, otherwise one built from the Database parts. It is an error when
+// neither a URL nor a password is available, because connecting to the
+// compose Postgres without one would only fail later with a vaguer message.
+func (c *Config) DSN() (string, error) {
+	if c.DatabaseURL != "" {
+		return c.DatabaseURL, nil
+	}
+	if c.Database.Password == "" {
+		return "", errors.New("config: no database: set PATCHWRIGHT_DATABASE_URL, or PATCHWRIGHT_DATABASE_PASSWORD_FILE (plus _HOST/_USER/_NAME)")
+	}
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(c.Database.User, c.Database.Password),
+		Host:     net.JoinHostPort(c.Database.Host, strconv.Itoa(c.Database.Port)),
+		Path:     "/" + c.Database.Name,
+		RawQuery: "sslmode=" + url.QueryEscape(c.Database.SSLMode),
+	}
+	return u.String(), nil
+}
+
+// CookieSecure reports whether cookies should carry the Secure flag: yes
+// whenever users reach Patchwright over HTTPS.
+func (c *Config) CookieSecure() bool {
+	return strings.HasPrefix(c.PublicURL, "https://") || c.TLSCertFile != ""
+}
+
+// SlogLevel maps LogLevel to a slog.Level (unknown values mean info).
+func (c *Config) SlogLevel() slog.Level {
+	var l slog.Level
+	if err := l.UnmarshalText([]byte(c.LogLevel)); err != nil {
+		return slog.LevelInfo
+	}
+	return l
+}
+
+// RequireMasterKey returns an error when no master key is configured.
+// Patchwright refuses to start without one (decisions.md #12): generating
+// one silently would make every stored secret unreadable after a restart.
+func (c *Config) RequireMasterKey() error {
+	if len(c.MasterKey) == 0 {
+		return errors.New("config: no master key: set PATCHWRIGHT_MASTER_KEY or PATCHWRIGHT_MASTER_KEY_FILE (or mount the patchwright_master_key secret); create one with `patchwright gen-key`")
+	}
+	return nil
+}
+
+// KeyRing builds the vault key ring from the current and previous keys.
+func (c *Config) KeyRing() (*vault.KeyRing, error) {
+	if err := c.RequireMasterKey(); err != nil {
+		return nil, err
+	}
+	return vault.NewKeyRing(c.MasterKey, c.PreviousMasterKey)
+}
+
+// loader applies one environment variable at a time and remembers the
+// first error, so LoadFrom reads as a flat list.
+type loader struct {
+	env Env
+	err error
+}
+
+// lookup returns X, else the contents of X_FILE, else the contents of
+// /run/secrets/<secretName> if that file exists. ok is false when none is
+// set, so YAML values are kept.
+func (l *loader) lookup(name, secretName string) (string, bool) {
+	if l.err != nil {
+		return "", false
+	}
+	if v, ok := l.env(name); ok && v != "" {
+		return v, true
+	}
+	if p, ok := l.env(name + "_FILE"); ok && p != "" {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			l.err = fmt.Errorf("config: %s_FILE: %w", name, err)
+			return "", false
+		}
+		return string(b), true
+	}
+	if secretName != "" {
+		if b, err := os.ReadFile(SecretsDir + "/" + secretName); err == nil {
+			return string(b), true
+		}
+	}
+	return "", false
+}
+
+// str sets *dst with the trailing newline that editors and `echo` add
+// trimmed (a password ending in "\n" would never match).
+func (l *loader) str(dst *string, name, secretName string) {
+	if v, ok := l.lookup(name, secretName); ok {
+		*dst = strings.TrimRight(v, "\r\n")
+	}
+}
+
+// raw sets *dst untrimmed: key files may hold 32 raw bytes, and a raw key
+// could end in a byte that looks like a newline.
+func (l *loader) raw(dst *string, name, secretName string) {
+	if v, ok := l.lookup(name, secretName); ok {
+		*dst = v
+	}
+}
+
+func (l *loader) int(dst *int, name string) {
+	v, ok := l.lookup(name, "")
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		l.err = fmt.Errorf("config: %s: %w", name, err)
+		return
+	}
+	*dst = n
+}

@@ -1,16 +1,43 @@
 VERSION ?= dev
 LDFLAGS := -s -w -X github.com/wilminator/patchwright/internal/version.Version=$(VERSION)
+IMAGE ?= ghcr.io/wilminator/patchwright
+# Go must not download a different toolchain behind our back.
+export GOTOOLCHAIN := local
+export CGO_ENABLED := 0
 
-.PHONY: test build agents run lab
-test:
-	go vet ./... && go test ./...
+.PHONY: test test-db vet web build agents image run lab
+test: vet
+	go test ./...
+# Database tests need Postgres, e.g.
+#   make test-db PATCHWRIGHT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/pw_test?sslmode=disable
+# -p 1: those tests share one database and must not run in parallel.
+test-db: vet
+	CGO_ENABLED=1 go test -race -p 1 ./...
+vet:
+	go vet ./...
+# The UI is embedded into the server binary; build it first for a binary
+# that serves it (otherwise / explains that the UI is missing).
+web:
+	cd web && npm ci && npm run build
 build:
-	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/patchwright ./cmd/patchwright
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/patchwright ./cmd/patchwright
+# Agent binaries plus .sha256 files, named as the gateway serves them.
 agents:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o bin/patchwright-agent-linux-amd64 ./cmd/patchwright-agent
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o bin/patchwright-agent-linux-arm64 ./cmd/patchwright-agent
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o bin/patchwright-agent-windows-amd64.exe ./cmd/patchwright-agent
+	@mkdir -p bin/agents
+	@for p in linux/amd64 linux/arm64 windows/amd64; do \
+	  os=$${p%/*}; arch=$${p#*/}; ext=; [ "$$os" = windows ] && ext=.exe; \
+	  name=patchwright-agent-$$os-$$arch$$ext; \
+	  echo "building $$name"; \
+	  GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o bin/agents/$$name ./cmd/patchwright-agent || exit 1; \
+	  (cd bin/agents && sha256sum $$name | cut -d' ' -f1 > $$name.sha256); \
+	done
+image:
+	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(VERSION) .
+# Run locally against your own Postgres; needs PATCHWRIGHT_DATABASE_URL and
+# PATCHWRIGHT_MASTER_KEY (make one with `go run ./cmd/patchwright gen-key`).
 run:
-	go run ./cmd/patchwright
+	PATCHWRIGHT_ARTIFACT_DIR=$${PATCHWRIGHT_ARTIFACT_DIR:-./bin/data/artifacts} \
+	PATCHWRIGHT_AGENT_DOWNLOAD_DIR=$${PATCHWRIGHT_AGENT_DOWNLOAD_DIR:-./bin/agents} \
+	go run ./cmd/patchwright serve
 lab:
 	docker compose -f deploy/compose.yaml up --build
