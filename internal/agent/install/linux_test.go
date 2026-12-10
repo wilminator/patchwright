@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,14 +42,29 @@ func TestSudoersVisudo(t *testing.T) {
 	if err != nil {
 		t.Skip("visudo not installed")
 	}
-	for name, text := range map[string]string{
-		"full":       Sudoers(LinuxOptions{}, nil),
-		"restricted": Sudoers(LinuxOptions{SudoMode: SudoRestricted}, map[string]string{"apt-get": "/usr/bin/apt-get", "systemctl": "/usr/bin/systemctl"}),
+	paths := map[string]string{"apt-get": "/usr/bin/apt-get", "systemctl": "/usr/bin/systemctl"}
+	for name, o := range map[string]LinuxOptions{
+		"full":       {},
+		"restricted": {SudoMode: SudoRestricted},
 	} {
-		f := filepath.Join(t.TempDir(), "s")
-		_ = os.WriteFile(f, []byte(text), 0o440)
-		if out, err := exec.Command(visudo, "-cf", f).CombinedOutput(); err != nil {
-			t.Errorf("%s: %v %s", name, err, out)
+		// Mirror writeSudoers: classic sudo accepts the requiretty line;
+		// sudo-rs rejects it, so the installer retries without it. One of
+		// the two variants must validate.
+		var errs []string
+		ok := false
+		for _, omit := range []bool{false, true} {
+			o.omitRequiretty = omit
+			f := filepath.Join(t.TempDir(), "s")
+			_ = os.WriteFile(f, []byte(Sudoers(o, paths)), 0o440)
+			out, err := exec.Command(visudo, "-cf", f).CombinedOutput()
+			if err == nil {
+				ok = true
+				break
+			}
+			errs = append(errs, fmt.Sprintf("omitRequiretty=%v: %v %s", omit, err, out))
+		}
+		if !ok {
+			t.Errorf("%s: no variant validated: %v", name, errs)
 		}
 	}
 }
@@ -145,6 +161,26 @@ func TestInstallLinuxBadSudoersNotInstalled(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(h.log, "\n"), "rm "+linuxSudoersTmp) {
 		t.Fatal("temp file not removed")
+	}
+}
+
+// sudo-rs (newer Ubuntu) rejects `!requiretty`; install must retry without
+// it rather than fail.
+func TestInstallLinuxSudoRsWithoutRequiretty(t *testing.T) {
+	h := newFakeLinux()
+	h.visudoRejects = "requiretty"
+	if _, err := InstallLinux(h, LinuxOptions{}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	got, ok := h.files[LinuxSudoersFile]
+	if !ok {
+		t.Fatal("sudoers not installed")
+	}
+	if strings.Contains(got, "requiretty") {
+		t.Fatalf("requiretty kept:\n%s", got)
+	}
+	if !strings.Contains(got, "NOPASSWD: ALL") {
+		t.Fatalf("rule missing:\n%s", got)
 	}
 }
 

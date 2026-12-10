@@ -35,6 +35,11 @@ type LinuxOptions struct {
 	User      string
 	RunAs     string // RunAsService (default) or RunAsRoot
 	SudoMode  string // SudoFull (default) or SudoRestricted
+	// omitRequiretty drops the `!requiretty` default. writeSudoers sets it
+	// when the host's sudo rejects that setting: sudo-rs (the default sudo
+	// on newer Ubuntu releases) has no requiretty and treats it as a
+	// syntax error, while classic sudo on old RHEL needs it.
+	omitRequiretty bool
 	// Previous is the record of an earlier install, if any, so a reinstall
 	// remembers that the account is ours to delete on uninstall.
 	Previous *Record
@@ -176,7 +181,9 @@ func Sudoers(o LinuxOptions, paths map[string]string) string {
 	b.WriteString("# patchwright-agent service (and root) can act as it. See docs/agent.md.\n")
 	// requiretty (old RHEL/CentOS default) would refuse every sudo from a
 	// service, which has no terminal.
-	fmt.Fprintf(&b, "Defaults:%s !requiretty\n", o.User)
+	if !o.omitRequiretty {
+		fmt.Fprintf(&b, "Defaults:%s !requiretty\n", o.User)
+	}
 	if o.SudoMode != SudoRestricted {
 		b.WriteString("# Full mode: the agent runs arbitrary patch, validation and deploy\n")
 		b.WriteString("# scripts from the server, so it may run anything as root.\n")
@@ -438,12 +445,21 @@ func writeSudoers(h LinuxHost, o LinuxOptions, rec *Record) error {
 	if err := h.MkdirAll(LinuxSudoersDir, 0o750); err != nil {
 		return err
 	}
-	if err := h.WriteFile(linuxSudoersTmp, []byte(Sudoers(o, paths)), 0o440); err != nil {
-		return err
+	validate := func(o LinuxOptions) error {
+		if err := h.WriteFile(linuxSudoersTmp, []byte(Sudoers(o, paths)), 0o440); err != nil {
+			return err
+		}
+		return h.Run(visudo, "-cf", linuxSudoersTmp)
 	}
-	if err := h.Run(visudo, "-cf", linuxSudoersTmp); err != nil {
-		_ = h.Remove(linuxSudoersTmp)
-		return fmt.Errorf("generated sudoers rules failed validation: %w", err)
+	if err := validate(o); err != nil {
+		// Retry without `!requiretty` for sudo implementations (sudo-rs)
+		// that don't know the setting; they never require a tty anyway.
+		o.omitRequiretty = true
+		if err2 := validate(o); err2 != nil {
+			_ = h.Remove(linuxSudoersTmp)
+			return fmt.Errorf("generated sudoers rules failed validation: %w", err)
+		}
+		h.Warn("this sudo does not support requiretty (e.g. sudo-rs); installed the rules without it")
 	}
 	if err := h.Rename(linuxSudoersTmp, LinuxSudoersFile); err != nil {
 		return err

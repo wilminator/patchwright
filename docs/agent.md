@@ -135,7 +135,10 @@ is limited because the account has no password and no shell, so only the
 agent service (or root) can use it.
 
 `!requiretty` is there because old RHEL/CentOS sudo defaults to refusing
-callers without a terminal, and a service has none.
+callers without a terminal, and a service has none. sudo-rs (the default
+sudo on newer Ubuntu releases) doesn't know that setting and rejects the
+file, so when `visudo -cf` fails the installer retries without the line
+and prints a warning.
 
 The file is written as `/etc/sudoers.d/.patchwright.tmp` (sudo ignores names
 containing a dot), checked with `visudo -cf`, and only then renamed into

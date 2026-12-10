@@ -42,6 +42,9 @@ type fakeLinux struct {
 	groups   map[string]bool
 	files    map[string]string
 	failRuns map[string]error // keyed by command name
+	// visudoRejects makes visudo fail on files containing this text,
+	// imitating a sudo that doesn't know a setting (sudo-rs: requiretty).
+	visudoRejects string
 }
 
 func newFakeLinux() *fakeLinux {
@@ -68,6 +71,10 @@ func (f *fakeLinux) Run(name string, args ...string) error {
 	f.log = append(f.log, "run "+name+" "+strings.Join(args, " "))
 	if err := f.failRuns[name]; err != nil {
 		return err
+	}
+	if f.visudoRejects != "" && strings.HasSuffix(name, "visudo") && len(args) == 2 &&
+		strings.Contains(f.files[args[1]], f.visudoRejects) {
+		return errors.New("syntax error: unknown setting")
 	}
 	switch name {
 	case "groupadd", "addgroup":
