@@ -1,0 +1,54 @@
+package deploy
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLinuxScriptSyntaxAndQuoting(t *testing.T) {
+	s := Script(Params{
+		OS: "linux", BaseURL: "https://pw.example/", Server: "gw:8443",
+		Token: "tok'en; rm -rf /", CAFingerprint: "SHA256:ab",
+		SHA256: map[string]string{"linux/amd64": "deadbeef"},
+	})
+	for _, want := range []string{
+		"URL='https://pw.example/agent/v1/download/linux/'\"$ARCH\"",
+		`PATCHWRIGHT_ENROLL_TOKEN='tok'\''en; rm -rf /'`,
+		"amd64) EXPECTED='deadbeef'",
+		"--ca-fingerprint 'SHA256:ab'",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("script missing %q:\n%s", want, s)
+		}
+	}
+	if sh, err := exec.LookPath("sh"); err == nil {
+		f := filepath.Join(t.TempDir(), "s.sh")
+		_ = os.WriteFile(f, []byte(s), 0o600)
+		if out, err := exec.Command(sh, "-n", f).CombinedOutput(); err != nil {
+			t.Fatalf("sh -n: %v %s", err, out)
+		}
+	}
+}
+
+func TestWindowsScript(t *testing.T) {
+	s := InstallScript("windows", "https://pw.example", "gw:8443", "it's", "SHA256:ab")
+	for _, want := range []string{
+		"$url = 'https://pw.example/agent/v1/download/windows/amd64'",
+		"$env:PATCHWRIGHT_ENROLL_TOKEN = 'it''s'",
+		"& $exe install --force --server 'gw:8443' --ca-fingerprint 'SHA256:ab'",
+		"Get-FileHash",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("script missing %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestUnknownOSFails(t *testing.T) {
+	if s := InstallScript("plan9", "u", "s", "t", "f"); !strings.Contains(s, "exit 1") {
+		t.Fatal(s)
+	}
+}
