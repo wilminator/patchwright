@@ -1,6 +1,9 @@
 package osdriver
 
-// The dnf driver: RHEL 8+, Oracle Linux 8+, Rocky, Alma, Amazon Linux 2023.
+// The dnf driver: RHEL / Oracle Linux / Rocky / AlmaLinux / CentOS Stream
+// 8 and later (including 10), Amazon Linux 2023 and Fedora. Fedora 41+
+// ships dnf5 under the same name; the commands below work on both dnf 4 and
+// dnf5 (see the dnf5 notes at the top of rpm.go).
 // All logic lives in rpm.go; this file only states the dnf command lines.
 
 func init() {

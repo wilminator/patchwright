@@ -1,0 +1,11 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<message type="info">Reading installed packages...</message>
+<update-status version="0.6">
+<update-list>
+<update kind="package" name="libopenssl1_0_0" edition="1.0.2p-3.96.1" arch="x86_64"><summary>Secure Sockets and Transport Layer Security</summary><description>OpenSSL is a software library to be used in applications that need to secure communications over computer networks.</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-SERVER/12-SP5-LTSS-EXTENDED-SECURITY/x86_64/update" alias="SLES12-SP5-LTSS-Extended-Security-Updates"/></update>
+<update kind="package" name="kernel-default" edition="4.12.14-122.270.1" arch="x86_64"><summary>The Standard Kernel</summary><description>The standard kernel for both uniprocessor and multiprocessor systems.</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-SERVER/12-SP5-LTSS-EXTENDED-SECURITY/x86_64/update" alias="SLES12-SP5-LTSS-Extended-Security-Updates"/></update>
+</update-list>
+</update-status>
+</stream>

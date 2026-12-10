@@ -80,6 +80,9 @@ func TestRpmParseCheckUpdateFixtures(t *testing.T) {
 		{"amzn-2023.dnf-check-update", 4, "kernel", "6.1.115-126.197.amzn2023"},
 		{"centos-7.yum-check-update", 5, "selinux-policy-targeted-extra-long-name", "3.13.1-268.el7_9.2"},
 		{"amzn-2.yum-check-update", 3, "openssl-libs", "1:1.0.2k-24.amzn2.0.14"},
+		// dnf5 (Fedora 41+): "Upgrades" heading, then an "Obsoleting
+		// packages" section with indented replaced packages.
+		{"fedora-44.dnf5-check-update", 8, "vim-minimal", "2:9.1.1818-1.fc44"},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -95,7 +98,7 @@ func TestRpmParseCheckUpdateFixtures(t *testing.T) {
 						t.Errorf("%s version %q, want %q", c.name, u.NewVersion, c.version)
 					}
 				}
-				if u.Name == "grub2" {
+				if strings.HasPrefix(u.Name, "grub2") || u.Name == "Upgrades" {
 					t.Error("obsoleting section must be ignored")
 				}
 			}
@@ -115,6 +118,9 @@ func TestRpmParseUpdateinfoFixtures(t *testing.T) {
 		{"ol-8.10.dnf-updateinfo", "bind-license\x00noarch", "ELSA-2024-5241", "Important", 3},
 		{"amzn-2023.dnf-updateinfo", "curl-minimal\x00x86_64", "ALAS2023-2024-760", "Moderate", 3},
 		{"amzn-2.yum-updateinfo", "kernel\x00x86_64", "ALAS2KERNEL-5.10-2024-073", "Important", 2},
+		// dnf5: header row, "security" in its own column, Issued date.
+		{"fedora-44.dnf5-updateinfo", "kernel-core\x00x86_64", "FEDORA-2026-7e44d01a55", "Important", 5},
+		{"fedora-44.dnf5-updateinfo", "vim-minimal\x00x86_64", "FEDORA-2026-b02c6f9a18", "", 5}, // severity "None"
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -138,6 +144,10 @@ func TestRpmParseNeedsRestartingAndKernel(t *testing.T) {
 	r := rpmParseNeedsRestarting(linuxFixture(t, "rhel-9.4.needs-restarting"))
 	if strings.Join(r, ",") != "glibc,kernel,systemd" {
 		t.Errorf("reasons = %v", r)
+	}
+	// dnf5's needs-restarting plugin keeps dnf4's text and exit codes.
+	if r := rpmParseNeedsRestarting(linuxFixture(t, "fedora-44.dnf5-needs-restarting")); strings.Join(r, ",") != "glibc,kernel-core" {
+		t.Errorf("dnf5 reasons = %v", r)
 	}
 	out := "5.14.0-362.8.1.el9_3.x86_64\n1700000000 5.14.0-362.8.1.el9_3.x86_64\n1710000000 5.14.0-362.24.1.el9_3.x86_64\npackage kernel is not installed\n"
 	running, newest, reboot := rpmParseKernelCheck(out)
@@ -180,6 +190,41 @@ func TestDnfAvailableUpdatesEndToEnd(t *testing.T) {
 	}
 	if !ft.Commands[0].Sudo {
 		t.Error("check-update should run with sudo to refresh the system cache")
+	}
+}
+
+// TestDnf5AvailableUpdatesEndToEnd runs the dnf driver against dnf5
+// output captured on Fedora 44: same commands, dnf5 table shapes.
+func TestDnf5AvailableUpdatesEndToEnd(t *testing.T) {
+	ft := fake.New(transport.SSH).
+		On("check-update", fake.Response{Stdout: linuxFixture(t, "fedora-44.dnf5-check-update"), ExitCode: 100}).
+		On("updateinfo", fake.Response{Stdout: linuxFixture(t, "fedora-44.dnf5-updateinfo")}).
+		On("rpm -qa", fake.Response{Stdout: linuxFixture(t, "fedora-44.rpm-qa")}).
+		On("needs-restarting", fake.Response{ExitCode: 1, Stdout: linuxFixture(t, "fedora-44.dnf5-needs-restarting")})
+	d, _ := Get("dnf")
+	ups, err := d.AvailableUpdates(context.Background(), ft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ups) != 8 {
+		t.Fatalf("got %d updates: %+v", len(ups), ups)
+	}
+	by := map[string]model.Update{}
+	for _, u := range ups {
+		by[u.Name] = u
+	}
+	if u := by["kernel-core"]; !u.Security || u.Severity != "Important" || u.CurrentVersion != "6.17.7-300.fc44" || !u.RebootLikely {
+		t.Errorf("kernel-core = %+v", u)
+	}
+	if u := by["vim-minimal"]; !u.Security || u.CurrentVersion != "2:9.1.1700-1.fc44" {
+		t.Errorf("vim-minimal = %+v", u)
+	}
+	if u := by["glibc"]; u.Security {
+		t.Errorf("bugfix marked security: %+v", u)
+	}
+	reboot, why, err := d.RebootRequired(context.Background(), ft)
+	if err != nil || !reboot || strings.Join(why, ",") != "glibc,kernel-core" {
+		t.Errorf("reboot = %v %v %v", reboot, why, err)
 	}
 }
 

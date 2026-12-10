@@ -16,8 +16,12 @@ import (
 	"github.com/wilminator/patchwright/internal/transport"
 )
 
-// The Windows driver talks to Windows Server 2012 R2 through 2025 with
-// PowerShell scripts (winscripts/*.ps1). Every script prints one JSON
+// The Windows driver talks to Windows Server 2012 R2 through 2025 and to
+// Windows 10 / 11 clients (including LTSC and IoT editions) with
+// PowerShell scripts (winscripts/*.ps1). Clients use the same Windows
+// Update Agent API as servers, so nothing below branches on edition; see
+// docs/supported-platforms.md for the client caveats (remoting is off by
+// default, Windows Update for Business deferrals hide updates). Every script prints one JSON
 // document between marker lines; the parsers in windows_parse.go read it.
 
 func init() { Register(newWindowsDriver()) }
@@ -95,8 +99,10 @@ func winSnippet(parts ...[]byte) string {
 	return "(no output)"
 }
 
-// DetectWindows identifies a Windows server from Win32_OperatingSystem.
-// It is the Windows counterpart of reading /etc/os-release.
+// DetectWindows identifies a Windows machine, server or client, from
+// Win32_OperatingSystem and the CurrentVersion registry key. It is the
+// Windows counterpart of reading /etc/os-release; see ParseWindowsOS for
+// how the edition ends up in OSInfo.Name.
 func DetectWindows(ctx context.Context, t transport.Transport) (OSInfo, error) {
 	out, err := winRun(ctx, t, "detect", nil)
 	if err != nil {

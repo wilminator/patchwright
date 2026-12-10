@@ -42,6 +42,27 @@ func TestZypParseListPatches(t *testing.T) {
 	}
 }
 
+// TestZypSLES12Shapes covers zypper 1.13 on SLES 12 SP5 (LTSS / LTSS
+// Extended Security): list-updates has no edition-old attribute, so the
+// installed version must come from rpm, and patch names use the
+// SLE-SERVER-12-SP5 prefix. The XML schema is otherwise the same as 15.
+func TestZypSLES12Shapes(t *testing.T) {
+	ups, err := zypParseListUpdates(linuxFixture(t, "sles-12.5.zypper-list-updates.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ups) != 2 || ups[1].Name != "kernel-default" || ups[1].CurrentVersion != "" || !ups[1].RebootLikely {
+		t.Errorf("updates = %+v", ups)
+	}
+	ps, err := zypParseListPatches(linuxFixture(t, "sles-12.5.zypper-list-patches.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 2 || ps[0].Severity != "Important" || !strings.HasPrefix(ps[0].Name, "SUSE-SLE-SERVER-12-SP5") {
+		t.Errorf("patches = %+v", ps)
+	}
+}
+
 func TestZypParsePatchInfo(t *testing.T) {
 	m := zypParsePatchInfo(linuxFixture(t, "sles-15.6.zypper-patch-info"))
 	ssl := m["SUSE-SLE-Module-Basesystem-15-SP6-2024-4100"]
@@ -143,5 +164,10 @@ func TestZypperRebootRequired(t *testing.T) {
 	ft = fake.New(transport.SSH).On("needs-rebooting", fake.Response{ExitCode: 102})
 	if r, _, err := d.RebootRequired(context.Background(), ft); !r || err != nil {
 		t.Errorf("got %v %v", r, err)
+	}
+	// The script folds zypper's "unknown command" (SLES 12) into the
+	// /run/reboot-needed check, so the driver only ever sees 0 or 102.
+	if !strings.Contains(zypRebootScript, "/run/reboot-needed") {
+		t.Error("reboot script lost its flag-file fallback")
 	}
 }
