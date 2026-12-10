@@ -1,0 +1,152 @@
+// Package deploy generates the scripts the server's deploy_agent job runs
+// over SSH or WinRM to install patchwright-agent on a machine that does not
+// have it yet. It is pure string building, so it is easy to test and to show
+// to an admin who wants to run the same steps by hand.
+//
+// What the scripts do:
+//
+//  1. Download the binary for the target's OS/arch from the Patchwright
+//     server: <baseURL>/agent/v1/download/{os}/{arch}.
+//  2. Verify its SHA-256 against an expected value. If the caller passed one
+//     (Params.SHA256), that is a real authenticity check, because the value
+//     came over the already-trusted SSH/WinRM channel. Otherwise the script
+//     fetches "<url>.sha256" from the same server, which only protects
+//     against truncated or corrupted downloads. Prefer passing SHA256.
+//  3. Run `patchwright-agent install`, which enrolls (pinning the CA
+//     fingerprint), copies itself to its permanent location and registers
+//     the service.
+//
+// The enrollment token is passed via the PATCHWRIGHT_ENROLL_TOKEN
+// environment variable rather than argv, so it does not show up in `ps`.
+// It is still inside the script text: callers must not write the script to
+// job logs. The token is single-use and short-lived, which limits the damage
+// if it leaks anyway.
+//
+// The commands assume they run as root (use transport.Command.Sudo) on Linux
+// and as an Administrator on Windows.
+package deploy
+
+import (
+	"fmt"
+	"strings"
+)
+
+// TokenEnv is the environment variable `patchwright-agent install` reads
+// the enrollment token from when --token is not given.
+const TokenEnv = "PATCHWRIGHT_ENROLL_TOKEN"
+
+// Params are the inputs to Script.
+type Params struct {
+	OS            string // "linux" or "windows"
+	BaseURL       string // e.g. "https://patchwright.example.com" (no trailing path)
+	Server        string // gateway host:port the agent will connect to
+	Token         string // one-time enrollment token
+	CAFingerprint string // "SHA256:<hex>"
+	// SHA256 optionally maps "os/arch" (e.g. "linux/arm64") to the expected
+	// lowercase hex digest of that binary.
+	SHA256 map[string]string
+}
+
+// InstallScript returns the install script for osName ("linux" → POSIX sh,
+// "windows" → PowerShell). downloadURL is the server's base URL; the script
+// appends /agent/v1/download/{os}/{arch} itself because only the target
+// knows its CPU architecture.
+func InstallScript(osName, downloadURL, server, token, caFP string) string {
+	return Script(Params{OS: osName, BaseURL: downloadURL, Server: server, Token: token, CAFingerprint: caFP})
+}
+
+// Script renders the install script for p. An unknown OS yields a script
+// that fails with a clear message rather than an empty string.
+func Script(p Params) string {
+	base := strings.TrimRight(p.BaseURL, "/") + "/agent/v1/download/"
+	switch p.OS {
+	case "linux":
+		return linuxScript(p, base)
+	case "windows":
+		return windowsScript(p, base)
+	}
+	return fmt.Sprintf("echo %s >&2; exit 1\n", shQuote("patchwright: unsupported OS "+p.OS))
+}
+
+func linuxScript(p Params, base string) string {
+	var b strings.Builder
+	b.WriteString("set -eu\n")
+	b.WriteString(`case "$(uname -m)" in
+  x86_64|amd64) ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) echo "patchwright: unsupported architecture $(uname -m)" >&2; exit 1 ;;
+esac
+`)
+	fmt.Fprintf(&b, "URL=%s\"$ARCH\"\n", shQuote(base+"linux/"))
+	// Expected digests, selected by arch at run time.
+	fmt.Fprintf(&b, "case \"$ARCH\" in amd64) EXPECTED=%s ;; arm64) EXPECTED=%s ;; esac\n",
+		shQuote(p.SHA256["linux/amd64"]), shQuote(p.SHA256["linux/arm64"]))
+	b.WriteString(`TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+fetch() {
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
+  else echo "patchwright: need curl or wget" >&2; exit 1; fi
+}
+fetch "$URL" "$TMP/patchwright-agent"
+if [ -z "$EXPECTED" ]; then
+  fetch "$URL.sha256" "$TMP/sum"
+  EXPECTED=$(cut -c1-64 "$TMP/sum")
+fi
+ACTUAL=$(sha256sum "$TMP/patchwright-agent" | cut -c1-64)
+if [ "$ACTUAL" != "$EXPECTED" ]; then
+  echo "patchwright: checksum mismatch (got $ACTUAL, want $EXPECTED)" >&2; exit 1
+fi
+chmod 0755 "$TMP/patchwright-agent"
+`)
+	fmt.Fprintf(&b, "%s=%s \"$TMP/patchwright-agent\" install --force --server %s --ca-fingerprint %s\n",
+		TokenEnv, shQuote(p.Token), shQuote(p.Server), shQuote(p.CAFingerprint))
+	return b.String()
+}
+
+func windowsScript(p Params, base string) string {
+	var b strings.Builder
+	b.WriteString(`$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is very slow with the progress bar
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+if (-not [Environment]::Is64BitOperatingSystem) { throw 'patchwright: 32-bit Windows is not supported' }
+`)
+	fmt.Fprintf(&b, "$url = %s\n", psQuote(base+"windows/amd64"))
+	fmt.Fprintf(&b, "$expected = %s\n", psQuote(p.SHA256["windows/amd64"]))
+	b.WriteString(`$dir = Join-Path $env:TEMP ('patchwright-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+try {
+  $exe = Join-Path $dir 'patchwright-agent.exe'
+  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $exe
+  if (-not $expected) {
+    $sumFile = Join-Path $dir 'sum'
+    Invoke-WebRequest -UseBasicParsing -Uri ($url + '.sha256') -OutFile $sumFile
+    $expected = (Get-Content -Raw $sumFile).Trim().Substring(0, 64)
+  }
+  $actual = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLowerInvariant()
+  if ($actual -ne $expected.ToLowerInvariant()) { throw "patchwright: checksum mismatch (got $actual, want $expected)" }
+`)
+	fmt.Fprintf(&b, "  $env:%s = %s\n", TokenEnv, psQuote(p.Token))
+	fmt.Fprintf(&b, "  & $exe install --force --server %s --ca-fingerprint %s\n", psQuote(p.Server), psQuote(p.CAFingerprint))
+	b.WriteString(`  if ($LASTEXITCODE -ne 0) { throw "patchwright: install failed with exit code $LASTEXITCODE" }
+} finally {
+  Remove-Item Env:\` + TokenEnv + ` -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force -Path $dir -ErrorAction SilentlyContinue
+}
+`)
+	return b.String()
+}
+
+// shQuote wraps s in single quotes for POSIX sh. Inside single quotes
+// nothing is special except the quote itself, which becomes '\”.
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// psQuote wraps s in PowerShell single quotes, where the only escape is
+// doubling the quote. PowerShell also treats the "smart" quotes U+2018/2019
+// as quote characters, so those are doubled too.
+func psQuote(s string) string {
+	r := strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019")
+	return "'" + r.Replace(s) + "'"
+}

@@ -7,8 +7,10 @@ toolchain go1.24.7
 require (
 	github.com/coreos/go-oidc/v3 v3.16.0
 	github.com/go-jose/go-jose/v4 v4.1.3
+	github.com/hashicorp/yamux v0.1.2
 	golang.org/x/crypto v0.48.0
 	golang.org/x/oauth2 v0.32.0
+	golang.org/x/sys v0.41.0
 )
 
 require (
@@ -36,6 +38,5 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/net v0.50.0 // indirect
 	golang.org/x/sync v0.14.0 // indirect
-	golang.org/x/sys v0.41.0 // indirect
 	golang.org/x/text v0.34.0 // indirect
 )

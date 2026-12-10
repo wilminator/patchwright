@@ -1,22 +1,168 @@
 // Command patchwright-agent is the optional agent: a single static binary
 // that dials out to the Patchwright gateway and acts as a remote transport.
-// It carries no patching logic (docs/architecture.md §6). Placeholder until
-// the agent phase.
+// It carries no patching logic (docs/architecture.md §6).
+//
+// Usage:
+//
+//	patchwright-agent install --server host:8443 --token TOKEN --ca-fingerprint SHA256:...
+//	patchwright-agent run [--config-dir DIR]
+//	patchwright-agent uninstall [--purge]
+//	patchwright-agent version
+//
+// install enrolls with the gateway, stores the identity in the config
+// directory (/etc/patchwright-agent or C:\ProgramData\Patchwright\agent),
+// copies the binary to its permanent location and registers a systemd unit
+// or Windows service that runs `patchwright-agent run`.
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
 
+	"github.com/wilminator/patchwright/internal/agent"
+	"github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/version"
 )
 
 func main() {
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Parse()
-	if *showVersion {
-		fmt.Println(version.Version)
-		return
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "patchwright-agent:", err)
+		os.Exit(1)
 	}
-	fmt.Println("patchwright-agent: not implemented yet (see docs/architecture.md §6)")
+}
+
+func usage() {
+	fmt.Fprint(os.Stderr, `usage: patchwright-agent <command> [flags]
+
+commands:
+  install    enroll with the gateway and install the service
+  run        run the agent in the foreground (what the service executes)
+  uninstall  stop and remove the service
+  version    print the version
+`)
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		usage()
+		return errors.New("missing command")
+	}
+	switch args[0] {
+	case "install":
+		return cmdInstall(args[1:])
+	case "run":
+		return cmdRun(args[1:])
+	case "uninstall":
+		return cmdUninstall(args[1:])
+	case "version", "-version", "--version":
+		fmt.Printf("patchwright-agent %s %s/%s\n", version.Version, runtime.GOOS, runtime.GOARCH)
+		return nil
+	case "help", "-h", "--help":
+		usage()
+		return nil
+	}
+	usage()
+	return fmt.Errorf("unknown command %q", args[0])
+}
+
+func cmdInstall(args []string) error {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	server := fs.String("server", "", "gateway address, host:port (required)")
+	token := fs.String("token", "", "one-time enrollment token (or set "+deploy.TokenEnv+")")
+	caFP := fs.String("ca-fingerprint", "", "SHA256 fingerprint of the Patchwright CA (required)")
+	dir := fs.String("config-dir", agent.DefaultDir(), "where to store the agent identity")
+	noService := fs.Bool("no-service", false, "only enroll; do not install the system service")
+	force := fs.Bool("force", false, "re-enroll even if this machine is already enrolled")
+	_ = fs.Parse(args)
+
+	if *token == "" {
+		*token = os.Getenv(deploy.TokenEnv)
+	}
+	if *server == "" || *token == "" || *caFP == "" {
+		fs.Usage()
+		return errors.New("--server, --token and --ca-fingerprint are required")
+	}
+	if _, err := os.Stat(filepath.Join(*dir, agent.ConfigFile)); err == nil && !*force {
+		return fmt.Errorf("already enrolled (%s exists); use --force to re-enroll", filepath.Join(*dir, agent.ConfigFile))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg, err := agent.Enroll(ctx, agent.EnrollOptions{Server: *server, Token: *token, CAFingerprint: *caFP, Dir: *dir})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("enrolled as %s\n", cfg.AgentID)
+	if *noService {
+		return nil
+	}
+	if err := agent.InstallService(*dir); err != nil {
+		return fmt.Errorf("install service: %w", err)
+	}
+	fmt.Printf("service installed and started (%s)\n", agent.InstalledBinary)
+	return nil
+}
+
+func cmdUninstall(args []string) error {
+	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
+	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
+	purge := fs.Bool("purge", false, "also delete the agent identity (key and certificates)")
+	_ = fs.Parse(args)
+	if err := agent.UninstallService(); err != nil {
+		return err
+	}
+	if *purge {
+		if err := os.RemoveAll(*dir); err != nil {
+			return err
+		}
+	}
+	fmt.Println("uninstalled")
+	return nil
+}
+
+func cmdRun(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
+	debug := fs.Bool("debug", false, "verbose logging")
+	_ = fs.Parse(args)
+
+	var logOut io.Writer = os.Stderr // journald captures stderr on Linux
+	runFn := func(ctx context.Context) error {
+		cfg, err := agent.LoadConfig(*dir)
+		if err != nil {
+			return err
+		}
+		level := slog.LevelInfo
+		if *debug {
+			level = slog.LevelDebug
+		}
+		log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: level}))
+		log.Info("starting", "version", version.Version, "agent", cfg.AgentID, "server", cfg.Server)
+		return (&agent.Agent{Config: cfg, Log: log}).Run(ctx)
+	}
+
+	if runtime.GOOS == "windows" {
+		// A Windows service has no console, so stderr goes nowhere; log to a
+		// file in the config directory instead.
+		if f, err := os.OpenFile(filepath.Join(*dir, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			defer f.Close()
+			logOut = f
+		}
+	}
+	if handled, err := agent.RunService(runFn); handled || err != nil {
+		return err
+	}
+	logOut = os.Stderr
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runFn(ctx)
 }
