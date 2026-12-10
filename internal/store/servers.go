@@ -199,6 +199,9 @@ func (p *PG) SetHostKeyFingerprint(ctx context.Context, id int64, fp string) err
 // refreshes its summary columns, so readers never see half a scan.
 // Inventory rows are bulk-loaded with COPY: a Windows host can report
 // thousands of packages and hotfixes.
+//
+// In the same transaction it diffs the previous inventory against the new
+// one and appends the differences to package_history (see history.go).
 func (p *PG) SaveScanResult(ctx context.Context, serverID int64, r ScanResult) error {
 	security := 0
 	for _, u := range r.Updates {
@@ -207,9 +210,14 @@ func (p *PG) SaveScanResult(ctx context.Context, serverID int64, r ScanResult) e
 		}
 	}
 	return p.inTx(ctx, func(tx pgx.Tx) error {
-		// Updating the server row first also locks it, serializing
-		// concurrent scans of the same server.
-		err := expectOne(tx.Exec(ctx, `
+		// loadPrevious locks the server row (FOR UPDATE), serializing
+		// concurrent scans of the same server, and returns what we diff
+		// against before the UPDATE below overwrites the OS columns.
+		prev, err := loadPrevious(ctx, tx, serverID)
+		if err != nil {
+			return err
+		}
+		err = expectOne(tx.Exec(ctx, `
 			UPDATE servers SET os_family = $2, os_id = $3, os_version = $4, os_name = $5,
 				driver = $6, last_scan_at = now(), last_scan_status = 'ok', last_scan_error = '',
 				reboot_required = $7, reboot_reasons = $8, pending_updates = $9,
@@ -243,7 +251,10 @@ func (p *PG) SaveScanResult(ctx context.Context, serverID int64, r ScanResult) e
 				return []any{serverID, u.Name, u.CurrentVersion, u.NewVersion, u.Arch,
 					u.Security, u.Severity, u.Advisory, u.KB, u.Title, u.RebootLikely}, nil
 			}))
-		return err
+		if err != nil {
+			return err
+		}
+		return recordHistory(ctx, tx, serverID, prev, r)
 	})
 }
 

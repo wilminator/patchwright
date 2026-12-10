@@ -121,3 +121,43 @@ could pull any server into their own scope.
 
 ## Misc
 `GET /healthz` (no auth) → `{"status":"ok","version":"..."}`
+
+## Reports
+Read-only reports under `/reports` (package `internal/reports`). Every
+report returns `{"items": [...], "next_cursor"}` (plus extra fields noted
+below) and accepts:
+
+- `format=csv`: the whole result (no paging, at most 200,000 rows; a cut
+  export has header `X-Patchwright-Truncated: true`) as a download
+  (`Content-Disposition: attachment; filename="<report>-YYYYMMDD.csv"`),
+  header row first. Cells starting with `= + - @` are prefixed with `'` so
+  spreadsheets do not run them as formulas.
+- `limit` (1-5000, default 100) and `cursor` (opaque; an offset, so it
+  works with every sort order).
+- `group_id`: only servers in that group (404 if it is not one of yours).
+- `since` / `until`: RFC 3339 or `YYYY-MM-DD` (UTC midnight); `since` is
+  inclusive, `until` exclusive.
+
+Group-scoped users see only rows for servers in their groups.
+
+| Path | Role | Extra query | Rows |
+|---|---|---|---|
+| `/reports/software` | viewer | `server_id, q, os_family, kind=package\|app` | installed packages and detected third-party apps per server, with `available_version` |
+| `/reports/software/summary` | viewer | `q, os_family, kind` | per name+version: `servers` running it, `versions` = distinct versions of that name |
+| `/reports/update-history` | viewer | `server_id, q, change` | `package_history`: `installed`, `upgraded`, `downgraded`, `removed`, `os_changed`, `baseline` |
+| `/reports/available-updates` | viewer | `server_id, security_only, severity, q` | pending OS updates and newer apps; adds `"totals"` per server (total, security, critical, important, moderate, low, apps) |
+| `/reports/jobs` | viewer | `kind, status, server_id, requested_by` | jobs with `wait_seconds` (queued) and `duration_seconds` (running) |
+| `/reports/jobs/summary` | viewer | same as `/reports/jobs` | count, avg and max duration per UTC day, kind, status |
+| `/reports/deployments` | viewer | `status, started_by` | runs with per-server outcome counts (done, failed, skipped, in_progress, rebooted, reverted); for group-scoped users only runs touching their servers, counting only those |
+| `/reports/user-activity` | global admin | `actor, action, target` (`action=job.*` matches a prefix) | audit log entries |
+| `/reports/user-activity/summary` | global admin | same | count, first and last time per actor and action |
+| `/reports/compliance` | viewer | `max_scan_age_hours` (24), `max_security` (0), `max_pending` (-1 = any), `allow_reboot_pending` (false), `compliant`, `os_family`, `q` | per server: scan age, pending and security updates, reboot required, `compliant`, `reasons`; adds `"rules"` and `"summary"` (servers, compliant, noncompliant) |
+
+Update history is derived by Patchwright, not read from the package
+manager: each successful scan is compared with the previous inventory in
+the same transaction. A server's first scan records one `baseline` row
+(`new_version` = package count) instead of an `installed` row per package.
+A package with several versions side by side (kernels) is compared as a
+set, so a new kernel next to the old one is `installed`, not `upgraded`.
+`job_id` is the job whose scan saw the change (the running install/reboot
+job is preferred over a plain scan).
