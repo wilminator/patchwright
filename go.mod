@@ -5,6 +5,10 @@ go 1.24.0
 toolchain go1.24.7
 
 require (
+	github.com/coreos/go-oidc/v3 v3.16.0
+	github.com/go-jose/go-jose/v4 v4.1.3
+	golang.org/x/crypto v0.48.0
+	golang.org/x/oauth2 v0.32.0
 )
 
 require (
@@ -30,7 +34,6 @@ require (
 	github.com/pressly/goose/v3 v3.24.3 // indirect
 	github.com/sethvargo/go-retry v0.3.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/crypto v0.48.0 // indirect
 	golang.org/x/net v0.50.0 // indirect
 	golang.org/x/sync v0.14.0 // indirect
 	golang.org/x/sys v0.41.0 // indirect
