@@ -1,6 +1,9 @@
 package osdriver
 
-// The apt driver: Ubuntu and Debian.
+// The apt driver: Ubuntu (18.04 ESM, 20.04, 22.04, 24.04, 26.04), Debian
+// (11, 12, 13) and their derivatives (picked via ID_LIKE). apt-get's
+// command line and simulate output have not changed in a way that matters
+// to us across these releases, so there is no per-version branching.
 
 import (
 	"bufio"
@@ -89,10 +92,10 @@ func (aptDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([
 //
 // "[old]" is absent for newly installed packages. Inside the parentheses
 // come the new version, the comma-separated origins (archive "label:release/suite")
-// and the [arch]. An update is security when any origin's suite ends in
-// "-security" (noble-security, bookworm-security, Debian-Security:12/stable-security).
-// Ubuntu publishes most security fixes to both -updates and -security, so
-// we check every origin, not just the first.
+// and the [arch]. An update is security when any origin is a security
+// archive (see aptOriginIsSecurity). Ubuntu publishes most security fixes
+// to both -updates and -security, so we check every origin, not just the
+// first.
 func aptParseSimulate(out string) []model.Update {
 	var ups []model.Update
 	sc := bufio.NewScanner(strings.NewReader(out))
@@ -122,7 +125,7 @@ func aptParseSimulate(out string) []model.Update {
 		version, origins, _ := strings.Cut(strings.TrimSpace(inner), " ")
 		u.NewVersion = version
 		for _, o := range strings.Split(origins, ",") {
-			if strings.Contains(o, "-security") || strings.Contains(o, "-Security") {
+			if aptOriginIsSecurity(o) {
 				u.Security = true
 			}
 		}
@@ -130,6 +133,41 @@ func aptParseSimulate(out string) []model.Update {
 	}
 	sort.SliceStable(ups, func(i, j int) bool { return ups[i].Name < ups[j].Name })
 	return ups
+}
+
+// aptOriginIsSecurity reports whether one origin from apt-get -s output,
+// "Label:Version/Suite" such as "Debian-Security:12/stable-security", is a
+// security archive. The rules, per distro:
+//
+//   - Ubuntu: suites "<codename>-security" (noble-security). Ubuntu Pro /
+//     ESM on 18.04 and 20.04 adds "UbuntuESM:18.04/bionic-infra-security"
+//     and "UbuntuESMApps:18.04/bionic-apps-security": same suffix.
+//   - Debian 11, 12, 13: security.debian.org's suite is
+//     "<codename>-security" (bullseye-security, bookworm-security,
+//     trixie-security). apt prints the Release file's Suite, which is the
+//     alias "stable-security" / "oldstable-security" /
+//     "oldoldstable-security", still ending in -security. Debian LTS (12
+//     since June 2026) publishes into that same archive, so LTS fixes count.
+//   - Debian 10 and older used "buster/updates", where only the label
+//     "Debian-Security" gives it away, so the label is checked too.
+//   - Freexian's paid Extended LTS (Debian 11 since September 2026)
+//     publishes from its own archive with suites like "bullseye-lts". ELTS
+//     only ships security fixes, so a "-lts" suite counts.
+//
+// Everything else ("-updates", point releases, backports) is not security,
+// even if a point release happens to carry the same fix: in that case the
+// -security origin is listed too and wins.
+func aptOriginIsSecurity(origin string) bool {
+	origin = strings.TrimSpace(origin)
+	label, rest, _ := strings.Cut(origin, ":")
+	suite := rest
+	if i := strings.LastIndexByte(rest, '/'); i >= 0 {
+		suite = rest[i+1:]
+	}
+	suite = strings.ToLower(suite)
+	return strings.HasSuffix(suite, "-security") ||
+		strings.HasSuffix(suite, "-lts") ||
+		strings.EqualFold(label, "Debian-Security")
 }
 
 // Install applies updates.

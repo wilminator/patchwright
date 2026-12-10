@@ -18,6 +18,19 @@ type OSInfo struct {
 	ID      string // e.g. "ubuntu", "rhel", "amzn", "ol", "sles", "windows"
 	Version string // e.g. "22.04", "9.4", "2023", "10.0.20348"
 	Name    string // human readable
+
+	// IDLike is os-release's ID_LIKE: a space-separated list of distros
+	// this one is derived from, closest first (Rocky says "rhel centos
+	// fedora", Linux Mint says "ubuntu debian"). DriverFor falls back to it
+	// for distros it does not know by ID, so a RHEL, Debian or SUSE
+	// rebuild we have never heard of still gets the right package manager.
+	// Empty on Windows.
+	IDLike string
+	// VariantID is os-release's VARIANT_ID, e.g. "coreos", "silverblue" or
+	// "transactional". DriverFor uses it to refuse image-based ("immutable")
+	// variants, where dnf/zypper cannot change the read-only root.
+	// Empty on Windows and on most Linux servers.
+	VariantID string
 }
 
 // InstallResult summarizes an install run.

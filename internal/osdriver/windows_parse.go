@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/wilminator/patchwright/internal/model"
@@ -84,11 +85,93 @@ type winOSJSON struct {
 	Caption     string `json:"caption"`
 	Version     string `json:"version"`
 	BuildNumber string `json:"buildNumber"`
+	// ProductType is Win32_OperatingSystem.ProductType: 1 workstation,
+	// 2 domain controller, 3 server. 0 means the script was too old to send it.
+	ProductType      int    `json:"productType"`
+	EditionID        string `json:"editionID"`        // "Professional", "EnterpriseS", "ServerDatacenter"
+	DisplayVersion   string `json:"displayVersion"`   // "24H2"; Windows 10 20H2 and later
+	ReleaseID        string `json:"releaseId"`        // "1809"; older Windows 10 / Server
+	InstallationType string `json:"installationType"` // "Client", "Server", "Server Core"
 }
 
-// ParseWindowsOS parses detect.ps1 output (Win32_OperatingSystem) into an
-// OSInfo. Version is the kernel version such as "10.0.20348"; Server 2012 R2
-// reports "6.3.9600".
+// Windows ProductType values (Win32_OperatingSystem).
+const (
+	winWorkstation      = 1
+	winDomainController = 2
+	winServer           = 3
+)
+
+// winServerBuilds names server releases by build number. Server and client
+// share build numbers (14393 is both Server 2016 and Windows 10 1607;
+// 26100 is both Server 2025 and Windows 11 24H2), which is why ProductType
+// has to be checked before looking a build up.
+var winServerBuilds = map[int]string{
+	9200:  "Windows Server 2012",
+	9600:  "Windows Server 2012 R2",
+	14393: "Windows Server 2016",
+	17763: "Windows Server 2019",
+	18363: "Windows Server, version 1909", // Semi-Annual Channel, long EOL
+	19042: "Windows Server, version 20H2", // Semi-Annual Channel, long EOL
+	20348: "Windows Server 2022",
+	25398: "Windows Server, version 23H2", // Annual Channel (containers / AKS)
+	26100: "Windows Server 2025",
+}
+
+// winClientBuilds names client releases: product and feature update.
+// LTSC editions share these builds (LTSC 2019 = 17763, LTSC 2021 = 19044,
+// LTSC 2024 = 26100); the caption says "LTSC", so no separate entries.
+var winClientBuilds = map[int][2]string{
+	9600:  {"Windows 8.1", ""},
+	10240: {"Windows 10", "1507"},
+	14393: {"Windows 10", "1607"},
+	17763: {"Windows 10", "1809"},
+	19041: {"Windows 10", "2004"},
+	19042: {"Windows 10", "20H2"},
+	19043: {"Windows 10", "21H1"},
+	19044: {"Windows 10", "21H2"},
+	19045: {"Windows 10", "22H2"},
+	22000: {"Windows 11", "21H2"},
+	22621: {"Windows 11", "22H2"},
+	22631: {"Windows 11", "23H2"},
+	26100: {"Windows 11", "24H2"},
+	26200: {"Windows 11", "25H2"},
+	28000: {"Windows 11", "26H1"}, // only preinstalled on new Arm devices
+}
+
+// winEditionNames turns registry EditionIDs into the words Microsoft uses
+// in product names. Only needed when the WMI caption cannot be used.
+var winEditionNames = map[string]string{
+	"Core":                    "Home",
+	"CoreSingleLanguage":      "Home Single Language",
+	"Professional":            "Pro",
+	"ProfessionalWorkstation": "Pro for Workstations",
+	"Education":               "Education",
+	"Enterprise":              "Enterprise",
+	"EnterpriseS":             "Enterprise LTSC",
+	"IoTEnterprise":           "IoT Enterprise",
+	"IoTEnterpriseS":          "IoT Enterprise LTSC",
+	"ServerStandard":          "Standard",
+	"ServerDatacenter":        "Datacenter",
+	"ServerTurbine":           "Datacenter: Azure Edition",
+}
+
+// ParseWindowsOS parses detect.ps1 output (Win32_OperatingSystem plus a
+// few registry values) into an OSInfo.
+//
+// Version stays the kernel version, e.g. "10.0.26100" (Server 2012 R2
+// reports "6.3.9600"), because that is stable and comparable. Everything a
+// human wants goes into Name, built as
+//
+//	<product> <edition> [<feature update>] (<role>)
+//	"Windows 11 Pro 24H2 (client)"
+//	"Windows Server 2022 Datacenter (server)"
+//	"Windows Server 2019 Standard (server, domain controller)"
+//
+// The product comes from the build number, not the caption, because the
+// caption is translated on non-English installs and Windows 11 and 10 share
+// kernel version 10.0. The role comes from ProductType; output from an
+// older detect script without it falls back to looking for "Server" in
+// the caption.
 func ParseWindowsOS(stdout []byte) (OSInfo, error) {
 	payload, ok := winExtractJSON(stdout)
 	if !ok {
@@ -105,8 +188,81 @@ func ParseWindowsOS(stdout []byte) (OSInfo, error) {
 		Family:  "windows",
 		ID:      "windows",
 		Version: v.Version,
-		Name:    strings.TrimSpace(v.Caption),
+		Name:    winFriendlyName(v),
 	}, nil
+}
+
+// winFriendlyName builds OSInfo.Name; see ParseWindowsOS.
+func winFriendlyName(v winOSJSON) string {
+	caption := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v.Caption), "Microsoft "))
+	build, _ := strconv.Atoi(v.BuildNumber)
+	if build == 0 {
+		// "10.0.20348" -> 20348
+		if i := strings.LastIndexByte(v.Version, '.'); i >= 0 {
+			build, _ = strconv.Atoi(v.Version[i+1:])
+		}
+	}
+
+	server := v.ProductType == winServer || v.ProductType == winDomainController
+	if v.ProductType == 0 {
+		server = strings.Contains(caption, "Server")
+	}
+	role := "client"
+	if server {
+		role = "server"
+		if v.ProductType == winDomainController {
+			role += ", domain controller"
+		}
+		if v.InstallationType == "Server Core" {
+			role += ", Server Core"
+		}
+	}
+
+	var product, feature string
+	if server {
+		product = winServerBuilds[build]
+	} else {
+		c := winClientBuilds[build]
+		product, feature = c[0], c[1]
+		if product == "" && build >= 22000 {
+			product = "Windows 11" // a build newer than our table
+		}
+	}
+	if !server {
+		// The registry knows the feature update even when our table
+		// does not (or when a Windows 10 LTSC build is reused).
+		if v.DisplayVersion != "" {
+			feature = v.DisplayVersion
+		} else if v.ReleaseID != "" {
+			feature = v.ReleaseID
+		}
+	}
+
+	var parts []string
+	switch {
+	case product == "":
+		// Unknown build: the caption is the best we have.
+		parts = append(parts, caption)
+	case strings.HasPrefix(caption, product+" "):
+		// "Windows 11 Pro": keep the caption's edition wording, which also
+		// carries "LTSC 2021" and similar.
+		parts = append(parts, caption)
+	default:
+		parts = append(parts, product)
+		if ed := winEditionNames[v.EditionID]; ed != "" {
+			parts = append(parts, ed)
+		} else if v.EditionID != "" {
+			parts = append(parts, v.EditionID)
+		}
+	}
+	if feature != "" {
+		parts = append(parts, feature)
+	}
+	name := strings.Join(parts, " ")
+	if name == "" {
+		name = "Windows " + v.Version
+	}
+	return name + " (" + role + ")"
 }
 
 // --- Inventory ---

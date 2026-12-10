@@ -1,0 +1,11 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<message type="info">Reading installed packages...</message>
+<update-status version="0.6">
+<update-list>
+<update kind="patch" name="SUSE-SLE-SERVER-12-SP5-LTSS-EXTENDED-SECURITY-2026-4311" edition="1" arch="noarch" status="needed" category="security" severity="important" pkgmanager="false" restart="false" interactive="false"><summary>Security update for openssl-1_0_0</summary><description>This update for openssl-1_0_0 fixes the following issues.</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-SERVER/12-SP5-LTSS-EXTENDED-SECURITY/x86_64/update" alias="SLES12-SP5-LTSS-Extended-Security-Updates"/></update>
+<update kind="patch" name="SUSE-SLE-SERVER-12-SP5-LTSS-EXTENDED-SECURITY-2026-4402" edition="1" arch="noarch" status="needed" category="security" severity="important" pkgmanager="false" restart="true" interactive="false"><summary>Security update for the Linux Kernel</summary><description>The SUSE Linux Enterprise 12 SP5 kernel was updated to receive various security bugfixes.</description><license></license><source url="https://updates.suse.com/SUSE/Updates/SLE-SERVER/12-SP5-LTSS-EXTENDED-SECURITY/x86_64/update" alias="SLES12-SP5-LTSS-Extended-Security-Updates"/></update>
+</update-list>
+</update-status>
+</stream>

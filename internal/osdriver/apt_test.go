@@ -51,14 +51,57 @@ func TestAptParseSimulateUbuntu(t *testing.T) {
 	}
 }
 
-func TestAptParseSimulateDebian(t *testing.T) {
-	ups := aptParseSimulate(linuxFixture(t, "debian-12.apt-simulate"))
-	if len(ups) != 3 {
-		t.Fatalf("got %d", len(ups))
+// TestAptParseSimulateSecurityByRelease checks security classification
+// on every release whose archive naming differs: Debian 11 under Freexian
+// ELTS ("bullseye-lts"), Debian 12 and 13 ("stable-security"), Ubuntu 18.04
+// under ESM ("bionic-infra-security", "bionic-apps-security").
+func TestAptParseSimulateSecurityByRelease(t *testing.T) {
+	cases := []struct {
+		file     string
+		security map[string]bool // every package in the fixture
+	}{
+		{"debian-11.apt-simulate", map[string]bool{"libssl1.1": true, "openssl": true, "tzdata": false}},
+		{"debian-12.apt-simulate", map[string]bool{"base-files": false, "curl": true, "libcurl4": true}},
+		{"debian-13.apt-simulate", map[string]bool{
+			"base-files": false, "libssl3t64": true, "openssl": true, "openssl-provider-legacy": true,
+			"linux-image-6.12.57+deb13-amd64": true, "linux-image-amd64": true, "tzdata": false,
+		}},
+		{"ubuntu-18.04.apt-simulate", map[string]bool{"libssl1.1": true, "openssl": true, "python3-pil": true, "tzdata": false}},
 	}
-	for _, u := range ups {
-		if want := u.Name != "base-files"; u.Security != want {
-			t.Errorf("%s security=%v", u.Name, u.Security)
+	for _, c := range cases {
+		t.Run(c.file, func(t *testing.T) {
+			ups := aptParseSimulate(linuxFixture(t, c.file))
+			if len(ups) != len(c.security) {
+				t.Fatalf("got %d updates, want %d: %+v", len(ups), len(c.security), ups)
+			}
+			for _, u := range ups {
+				want, ok := c.security[u.Name]
+				if !ok || u.Security != want {
+					t.Errorf("%s security=%v, want %v (listed %v)", u.Name, u.Security, want, ok)
+				}
+			}
+		})
+	}
+}
+
+func TestAptOriginIsSecurity(t *testing.T) {
+	cases := map[string]bool{
+		"Ubuntu:24.04/noble-security":                    true,
+		" Ubuntu:24.04/noble-updates":                    false,
+		"UbuntuESM:20.04/focal-infra-security":           true,
+		"UbuntuESM:20.04/focal-infra-updates":            false,
+		"Debian-Security:12/stable-security":             true,
+		"Debian-Security:11/oldoldstable-security":       true,
+		"Debian-Security:10/oldstable":                   true, // pre-bullseye "buster/updates" layout
+		"Debian:13.2/stable":                             false,
+		"Debian:13.2/stable-updates":                     false,
+		"Debian Backports:13-backports/trixie-backports": false,
+		"Freexian:11/bullseye-lts":                       true,
+		"":                                               false,
+	}
+	for in, want := range cases {
+		if got := aptOriginIsSecurity(in); got != want {
+			t.Errorf("%q = %v, want %v", in, got, want)
 		}
 	}
 }

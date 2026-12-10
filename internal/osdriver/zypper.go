@@ -1,7 +1,21 @@
 package osdriver
 
-// The zypper driver: SLES and openSUSE. We have no SUSE machine in CI, so
-// every parser here is tested against captured output in testdata/.
+// The zypper driver: SLES 12 SP5 / 15 SPx / 16, SLED, openSUSE Leap 15/16
+// and Tumbleweed. We have no SUSE machine in CI, so every parser here is
+// tested against captured output in testdata/.
+//
+// Differences between releases that matter here:
+//
+//   - SLES 12 SP5 ships zypper 1.13: list-updates has no edition-old
+//     attribute (we read the installed version from rpm instead), and
+//     depending on its maintenance level may lack the "needs-rebooting"
+//     subcommand (zypRebootScript then falls back to the /run/reboot-needed
+//     flag file). SLES 15 and 16 have both.
+//   - The XML schema, list-patches --category security, info -t patch and
+//     the exit codes are the same on 12, 15 and 16.
+//   - Image-based SUSE products (SLE Micro, SL Micro, SLES 16 Immutable,
+//     MicroOS) must use transactional-update instead; DriverFor refuses
+//     them with ErrImageBased, so this driver never runs there.
 
 import (
 	"bufio"

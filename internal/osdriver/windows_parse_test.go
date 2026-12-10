@@ -18,10 +18,28 @@ func winFixture(t *testing.T, name string) []byte {
 	return b
 }
 
+// TestParseWindowsOS covers every supported server and client shape. The
+// first two fixtures come from the original detect script, which sent no
+// productType or registry values; they must still parse.
 func TestParseWindowsOS(t *testing.T) {
 	cases := []struct{ file, version, name string }{
-		{"windows-2012r2-detect.out", "6.3.9600", "Microsoft Windows Server 2012 R2 Standard"},
-		{"windows-2022-detect.out", "10.0.20348", "Microsoft Windows Server 2022 Datacenter"},
+		{"windows-2012r2-detect.out", "6.3.9600", "Windows Server 2012 R2 Standard (server)"},
+		{"windows-2022-detect.out", "10.0.20348", "Windows Server 2022 Datacenter (server)"},
+
+		{"windows-2012r2-v2-detect.out", "6.3.9600", "Windows Server 2012 R2 Standard (server)"},
+		{"windows-2016-dc-detect.out", "10.0.14393", "Windows Server 2016 Standard (server, domain controller)"},
+		{"windows-2019-core-detect.out", "10.0.17763", "Windows Server 2019 Datacenter (server, Server Core)"},
+		{"windows-2022-azure-detect.out", "10.0.20348", "Windows Server 2022 Datacenter: Azure Edition (server, Server Core)"},
+		// Same build as Windows 11 24H2; ProductType 3 makes it a server.
+		{"windows-2025-detect.out", "10.0.26100", "Windows Server 2025 Standard (server)"},
+
+		{"windows-10-22h2-pro-detect.out", "10.0.19045", "Windows 10 Pro 22H2 (client)"},
+		{"windows-10-ltsc2019-detect.out", "10.0.17763", "Windows 10 Enterprise LTSC 2019 1809 (client)"},
+		{"windows-10-ltsc2021-detect.out", "10.0.19044", "Windows 10 Enterprise LTSC 2021 21H2 (client)"},
+		{"windows-11-23h2-education-fr-detect.out", "10.0.22631", "Windows 11 Éducation 23H2 (client)"},
+		{"windows-11-24h2-pro-detect.out", "10.0.26100", "Windows 11 Pro 24H2 (client)"},
+		{"windows-11-25h2-enterprise-detect.out", "10.0.26200", "Windows 11 Enterprise 25H2 (client)"},
+		{"windows-11-iot-ltsc2024-detect.out", "10.0.26100", "Windows 11 IoT Enterprise LTSC 2024 24H2 (client)"},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -34,6 +52,35 @@ func TestParseWindowsOS(t *testing.T) {
 				t.Errorf("got %+v, want %+v", info, want)
 			}
 		})
+	}
+}
+
+// TestWinFriendlyNameFallbacks covers inputs no fixture has: a caption that
+// disagrees with the build, builds newer than our table, and no data at all.
+func TestWinFriendlyNameFallbacks(t *testing.T) {
+	cases := []struct {
+		in   winOSJSON
+		want string
+	}{
+		// Caption says 10 but build 26100 + workstation is Windows 11: trust
+		// the build and name the edition from EditionID.
+		{winOSJSON{Caption: "Microsoft Windows 10 Pro", Version: "10.0.26100", BuildNumber: "26100", ProductType: 1, EditionID: "Professional", DisplayVersion: "24H2"},
+			"Windows 11 Pro 24H2 (client)"},
+		// A future client build: still Windows 11, feature update from registry.
+		{winOSJSON{Caption: "Microsoft Windows 11 Pro", Version: "10.0.27000", BuildNumber: "27000", ProductType: 1, DisplayVersion: "27H2"},
+			"Windows 11 Pro 27H2 (client)"},
+		// A future server build: keep the caption.
+		{winOSJSON{Caption: "Microsoft Windows Server 2028 Datacenter", Version: "10.0.30000", BuildNumber: "30000", ProductType: 3},
+			"Windows Server 2028 Datacenter (server)"},
+		// Build number missing: derived from Version.
+		{winOSJSON{Caption: "Microsoft Windows 11 Home", Version: "10.0.22631", ProductType: 1},
+			"Windows 11 Home 23H2 (client)"},
+		{winOSJSON{Version: "10.0.1"}, "Windows 10.0.1 (client)"},
+	}
+	for _, c := range cases {
+		if got := winFriendlyName(c.in); got != c.want {
+			t.Errorf("%+v: got %q, want %q", c.in, got, c.want)
+		}
 	}
 }
 

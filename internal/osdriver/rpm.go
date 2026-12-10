@@ -8,6 +8,26 @@ package osdriver
 // yum (RHEL/CentOS/Oracle 7, Amazon Linux 2) that kept almost the same
 // command line and output format, so one implementation parameterized by
 // rpmFlavor covers both. zypper reuses only the inventory part.
+//
+// dnf5 (Fedora 41 and later; RHEL 10 and its rebuilds still ship dnf 4) is
+// a second rewrite, in C++. It is installed as "dnf", so the dnf driver
+// runs it unchanged. What we rely on, checked against the dnf5 sources:
+//
+//   - "check-update" is a compatibility alias for "check-upgrade". It still
+//     exits 100 when updates exist, and prints the same "name.arch  evr
+//     repo" table, but under an "Upgrades" heading line and with an
+//     "Obsoleting packages" section after it. rpmParseCheckUpdate ignores
+//     the heading and stops at the obsoletes section.
+//   - "updateinfo" is an alias for "advisory", and "list --updates" still
+//     means "advisories for packages that have an update". The table gains
+//     a header row and puts the type in its own column
+//     ("FEDORA-2026-... security Important kernel-6.17.9-300.fc44.x86_64
+//     2026-12-02 02:03:11"); rpmParseUpdateinfo handles both layouts.
+//   - "needs-restarting" (dnf5-plugins) accepts -r for compatibility and
+//     prints the same "  * package" lines with exit code 1 when a reboot is
+//     needed. Without the plugin dnf5 rejects the command, which the
+//     "--help" probe turns into the kernel-comparison fallback.
+//   - "upgrade --security" works as before.
 
 import (
 	"bufio"
@@ -220,8 +240,10 @@ func rpmSplitNEVRA(s string) (name, evr, arch string, ok bool) {
 //
 // yum on EL7 wraps long names onto their own line, with the version and
 // repo on the next line; we glue those back together. Everything after the
-// "Obsoleting Packages" heading repeats packages already listed, so we stop
-// there. Lines that are not "name.arch version repo" (metadata notices,
+// "Obsoleting Packages" heading (dnf5: "Obsoleting packages") repeats or
+// replaces packages already listed, so we stop there. dnf5's "Upgrades"
+// heading looks like a wrapped name but is followed by a full three-column
+// line, so it is dropped. Lines that are not "name.arch version repo" (metadata notices,
 // "Security: ..." hints) are skipped.
 func rpmParseCheckUpdate(out string) []model.Update {
 	var ups []model.Update
@@ -274,8 +296,11 @@ type rpmAdvisory struct {
 //	ALAS2-2024-2500 medium/Sec.   openssl-libs-1:1.0.2k-24.amzn2.x86_64 (Amazon Linux 2)
 //	FEDORA-2024-1 security Moderate pkg-1.0-1.fc40.x86_64 2024-...      (dnf5)
 //
-// Bugfix/enhancement lines and yum's "updateinfo list done" footer fall out
-// naturally because their second column is not a security marker.
+// Bugfix/enhancement lines, dnf5's "Name Type Severity ..." header row and
+// yum's "updateinfo list done" footer fall out naturally because their
+// second column is not a security marker. Fedora often leaves severity
+// unset (dnf5 prints "None"); those updates are still security, just with
+// an empty Severity.
 func rpmParseUpdateinfo(out string) map[string]rpmAdvisory {
 	m := map[string]rpmAdvisory{}
 	sc := bufio.NewScanner(strings.NewReader(out))
