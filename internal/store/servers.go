@@ -176,7 +176,7 @@ func setServerGroups(ctx context.Context, tx pgx.Tx, serverID int64, groupIDs []
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO group_servers (group_id, server_id)
-		SELECT DISTINCT g, $1 FROM unnest($2::bigint[]) AS g`, serverID, groupIDs)
+		SELECT DISTINCT g, $1::bigint FROM unnest($2::bigint[]) AS g`, serverID, groupIDs)
 	if isFKViolation(err) {
 		return fmt.Errorf("%w: unknown group", ErrNotFound)
 	}
