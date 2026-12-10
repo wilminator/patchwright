@@ -1,0 +1,114 @@
+// Package store is Patchwright's persistence layer (Postgres via pgx v5).
+// Store is the contract every other package codes against; *PG implements it.
+package store
+
+import (
+	"context"
+	"errors"
+
+	"github.com/wilminator/patchwright/internal/model"
+)
+
+// Sentinel errors. Callers use errors.Is.
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict") // unique violation, in-use, cycle...
+)
+
+// ServerFilter narrows ListServers.
+type ServerFilter struct {
+	Query          string // matches name or address (ILIKE)
+	OSFamily       string
+	RebootRequired *bool
+	HasUpdates     *bool
+}
+
+// ScanResult is everything a scan job learned about a server.
+type ScanResult struct {
+	OSFamily, OSID, OSVersion, OSName, Driver string
+	Packages                                  []model.Package
+	Updates                                   []model.Update
+	RebootRequired                            bool
+	RebootReasons                             []string
+}
+
+// JobFilter narrows ListJobs. Cursor is an opaque string from a previous page.
+type JobFilter struct {
+	ServerID *int64
+	Status   model.JobStatus
+	Limit    int
+	Cursor   string
+}
+
+// AuditFilter narrows ListAudit.
+type AuditFilter struct {
+	Actor, Target string
+	Limit         int
+	Cursor        string
+}
+
+// Session is a server-side login session.
+type Session struct {
+	ID        string // random, stored hashed (SHA-256) in the DB
+	UserID    int64
+	ExpiresAt int64 // unix seconds
+}
+
+// Store is the full persistence contract.
+type Store interface {
+	// Servers
+	ListServers(ctx context.Context, f ServerFilter) ([]model.Server, error)
+	GetServer(ctx context.Context, id int64) (model.Server, error)
+	CreateServer(ctx context.Context, s model.Server) (model.Server, error)
+	UpdateServer(ctx context.Context, s model.Server) (model.Server, error) // full replace of editable fields
+	DeleteServer(ctx context.Context, id int64) error
+	SetHostKeyFingerprint(ctx context.Context, id int64, fp string) error
+	SaveScanResult(ctx context.Context, serverID int64, r ScanResult) error // replaces packages+updates, updates server summary
+	SaveScanError(ctx context.Context, serverID int64, msg string) error
+	ListPackages(ctx context.Context, serverID int64, query string) ([]model.Package, error)
+	ListUpdates(ctx context.Context, serverID int64) ([]model.Update, error)
+
+	// Credentials: ciphertext and wrappedKey come from the vault.
+	ListCredentials(ctx context.Context) ([]model.Credential, error)
+	GetCredential(ctx context.Context, id int64) (model.Credential, error)
+	GetCredentialSecret(ctx context.Context, id int64) (ciphertext, wrappedKey []byte, err error)
+	CreateCredential(ctx context.Context, c model.Credential, ciphertext, wrappedKey []byte) (model.Credential, error)
+	UpdateCredential(ctx context.Context, c model.Credential) (model.Credential, error)
+	UpdateCredentialSecret(ctx context.Context, id int64, ciphertext, wrappedKey []byte) error
+	DeleteCredential(ctx context.Context, id int64) error // ErrConflict if referenced by a server
+
+	// Jobs: our own table of record; River carries only the job id.
+	CreateJob(ctx context.Context, j model.Job) (model.Job, error) // ErrConflict if server has an active mutating job and j.Kind != scan
+	GetJob(ctx context.Context, id int64) (model.Job, error)       // includes Output
+	ListJobs(ctx context.Context, f JobFilter) (jobs []model.Job, nextCursor string, err error)
+	MarkJobRunning(ctx context.Context, id int64) error
+	AppendJobOutput(ctx context.Context, id int64, chunk string) error
+	FinishJob(ctx context.Context, id int64, status model.JobStatus, result []byte, errMsg string) error
+
+	// Reboot dependencies
+	ListRebootDependencies(ctx context.Context, serverID *int64) ([]model.RebootDependency, error)
+	AddRebootDependency(ctx context.Context, d model.RebootDependency) error // ErrConflict on cycle or self-edge
+	DeleteRebootDependency(ctx context.Context, d model.RebootDependency) error
+
+	// Users and auth
+	CountUsers(ctx context.Context) (int, error)
+	ListUsers(ctx context.Context) ([]model.User, error)
+	GetUser(ctx context.Context, id int64) (model.User, error)
+	GetUserByUsername(ctx context.Context, username string) (u model.User, passwordHash string, err error)
+	GetUserBySubject(ctx context.Context, source, subject string) (model.User, error)
+	CreateUser(ctx context.Context, u model.User, passwordHash string) (model.User, error)
+	UpdateUser(ctx context.Context, u model.User) (model.User, error) // display_name, email, disabled, roles
+	SetPassword(ctx context.Context, userID int64, passwordHash string) error
+	DeleteUser(ctx context.Context, id int64) error
+	TouchLogin(ctx context.Context, userID int64) error
+	ListRoleMappings(ctx context.Context) ([]model.RoleMapping, error)
+	ReplaceRoleMappings(ctx context.Context, m []model.RoleMapping) ([]model.RoleMapping, error)
+	CreateSession(ctx context.Context, s Session) error
+	GetSession(ctx context.Context, id string) (Session, error)
+	DeleteSession(ctx context.Context, id string) error
+	DeleteExpiredSessions(ctx context.Context) error
+
+	// Audit
+	Audit(ctx context.Context, e model.AuditEntry) error
+	ListAudit(ctx context.Context, f AuditFilter) (entries []model.AuditEntry, nextCursor string, err error)
+}
