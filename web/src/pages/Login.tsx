@@ -8,6 +8,7 @@ import { API_BASE, api, qs } from "../api/client";
 import type { Providers, User } from "../api/types";
 import { useMeQuery } from "../auth";
 import { ErrorBox } from "../components/ui";
+import { SLOGAN } from "../brand";
 
 /** Only allow same-site relative paths, so return_to can't bounce users off-site. */
 function safeReturnTo(v: string | null): string {
@@ -55,6 +56,7 @@ export default function LoginPage() {
     <div className="login-wrap">
       <div className="login-card">
         <h1 className="brand">Patchwright</h1>
+        <p className="login-slogan">{SLOGAN}</p>
         {showLocal && (
           <form onSubmit={submit} className="stack">
             <label>

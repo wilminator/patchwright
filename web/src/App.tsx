@@ -22,6 +22,7 @@ import DeploymentDetailPage from "./pages/DeploymentDetail";
 import SchedulesPage from "./pages/Schedules";
 import ValidationScriptsPage from "./pages/ValidationScripts";
 import SnapshotProvidersPage from "./pages/SnapshotProviders";
+import { ReportPage, ReportsIndexPage } from "./pages/Reports";
 
 export default function App() {
   return (
@@ -53,6 +54,8 @@ export default function App() {
         <Route path="schedules" element={<SchedulesPage />} />
         <Route path="validation-scripts" element={<ValidationScriptsPage />} />
         <Route path="snapshot-providers" element={<SnapshotProvidersPage />} />
+        <Route path="reports" element={<ReportsIndexPage />} />
+        <Route path="reports/:key" element={<ReportPage />} />
         <Route path="*" element={<div className="pad">Page not found.</div>} />
       </Route>
     </Routes>
