@@ -1,0 +1,410 @@
+# Windows Server
+
+How to prepare Windows Server for Patchwright, patch it, and remove the
+agent. Driver: `windows` (Windows Update Agent API through PowerShell).
+
+## Supported versions
+
+| Version | Build | Status (Dec 2026) | Agent? |
+|---|---|---|---|
+| Windows Server 2025 | 26100 | mainstream | yes |
+| Windows Server 2022 | 20348 | extended support until 2031-10-14 | yes |
+| Windows Server 2019 | 17763 | extended support until 2029-01-09 | yes |
+| Windows Server 2016 | 14393 | extended support until **2027-01-12** | yes |
+| Windows Server 2012 R2 | 9600 | **EOL** (ESU ended 2026-10-13) | **no**: agentless only |
+
+Server Core and Desktop Experience both work. Domain controllers work
+(with differences for the agent, below). Full details:
+[supported-platforms.md](../supported-platforms.md#windows).
+
+## Prerequisites
+
+- PowerShell 4.0 or later (built in everywhere; 2012 R2 ships 4.0, and all
+  Patchwright scripts are written for it).
+- Network: TCP 5986 (WinRM HTTPS) or 22 (OpenSSH) from the Patchwright
+  workers for agentless; outbound TCP 8443 to the gateway and HTTPS to the
+  Patchwright URL for the agent.
+- A working update source: Windows Update / Microsoft Update or WSUS.
+  `Settings > Windows Update > Check for updates` (or `sconfig` option 6
+  on Core) must work locally.
+- **Task Scheduler** service running (it is by default): installs run as
+  a scheduled task, see "Day-to-day management".
+- Correct time (domain members get it from the DC).
+
+## Agentless: WinRM over HTTPS
+
+Patchwright connects to WinRM on **5986 over HTTPS with NTLM**. HTTPS
+protects the password exchange and proves the server's identity through
+its certificate; NTLM works for both local and domain accounts without
+joining Patchwright to the domain.
+
+### 1. The account
+
+**Recommended: a domain account** (e.g. `CORP\svc-patchwright`) that is a
+member of the local **Administrators** group on the servers it patches.
+Put it there with Group Policy (*Computer Configuration > Preferences >
+Control Panel Settings > Local Users and Groups*, or *Restricted Groups*)
+on an OU of servers, not with Domain Admins: it should be admin on the
+patched servers and nowhere else. Give it a long random password and
+"password never expires" only if your policy allows; otherwise rotate it
+([how](../maintenance/keys-and-rotation.md#credentials-of-managed-servers)).
+
+Why administrator: scanning reads the Windows Update Agent, installing
+registers a SYSTEM task, rebooting needs the shutdown privilege, and no
+narrower built-in group allows all three.
+
+#### Local accounts and UAC
+
+A **local** account other than the built-in `Administrator`, even when in
+Administrators, gets a filtered non-admin token over the network ("UAC
+remote restrictions") and fails with *Access is denied*. If you must use a
+local account (workgroup servers), turn the filtering off:
+
+```powershell
+New-ItemProperty -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System `
+  -Name LocalAccountTokenFilterPolicy -PropertyType DWord -Value 1 -Force
+```
+
+This weakens a pass-the-hash protection for **all** local admin accounts
+on that machine, which is why domain accounts are preferred. Use a
+different random password on every server (LAPS-style), never one shared
+local admin password.
+
+```powershell
+$pw = Read-Host -AsSecureString 'Password for pwremote'
+New-LocalUser -Name pwremote -Password $pw -PasswordNeverExpires -Description 'Patchwright remote management'
+Add-LocalGroupMember -SID S-1-5-32-544 -Member pwremote      # Administrators, any language
+```
+
+(`New-LocalUser` is 2016+; on 2012 R2 use `net user pwremote * /add` and
+`net localgroup Administrators pwremote /add`.)
+
+### 2. A certificate
+
+The listener needs a certificate with the **Server Authentication** EKU
+whose name matches the address you will enter in Patchwright.
+
+- **Production: AD Certificate Services.** Autoenroll a computer
+  certificate (template based on *Computer* or *Web Server*, subject = the
+  server's FQDN). Find it:
+
+  ```powershell
+  Get-ChildItem Cert:\LocalMachine\My | Where-Object {
+    $_.EnhancedKeyUsageList.FriendlyName -contains 'Server Authentication' -and $_.Subject -like "*$env:COMPUTERNAME*" }
+  ```
+
+  Patchwright must trust your CA: mount the CA certificate (PEM) into the
+  Patchwright containers and set `SSL_CERT_DIR` to its directory
+  ([details](../maintenance/troubleshooting.md#winrm-authentication-and-connection-failures)).
+- **Lab: self-signed.**
+
+  ```powershell
+  $fqdn = [System.Net.Dns]::GetHostEntry($env:COMPUTERNAME).HostName
+  $cert = New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My
+  ```
+
+  Then set `winrm_insecure: true` on the server in Patchwright, which
+  skips certificate verification. That gives encryption but no proof of
+  identity (anyone on the path could impersonate the server and receive
+  the password), so keep it to labs.
+
+### 3. The HTTPS listener
+
+```powershell
+Enable-PSRemoting -Force           # makes sure the WinRM service runs (on by default on Server)
+New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * `
+  -CertificateThumbPrint $cert.Thumbprint -HostName $fqdn -Force
+winrm enumerate winrm/config/listener                 # shows HTTP (5985) and HTTPS (5986)
+winrm get winrm/config/service/auth                   # Negotiate must be true (NTLM)
+```
+
+When the certificate is renewed, point the listener at the new thumbprint
+(`Set-Item WSMan:\localhost\Listener\<listener>\CertificateThumbprint`),
+or recreate it.
+
+### 4. Firewall
+
+```powershell
+New-NetFirewallRule -DisplayName 'WinRM HTTPS (Patchwright)' -Direction Inbound -Protocol TCP `
+  -LocalPort 5986 -RemoteAddress 10.0.5.0/24 -Action Allow -Profile Domain,Private
+```
+
+`10.0.5.0/24` = your Patchwright workers. Leave the default 5985 rule as
+it is if Server Manager or other tools use it.
+
+### 5. Test, then add to Patchwright
+
+From another Windows machine:
+
+```powershell
+Test-WSMan -ComputerName srv01.corp.example.com -UseSSL -Authentication Negotiate -Credential (Get-Credential)
+Invoke-Command -ComputerName srv01.corp.example.com -UseSSL -Credential (Get-Credential) { whoami /groups | findstr S-1-5-32-544 }
+```
+
+In Patchwright create a `winrm_password` credential (`CORP\svc-patchwright`
+or `.\pwremote`) and the server:
+
+```sh
+pw -X POST $PW/api/v1/servers -d '{"name": "srv01", "address": "srv01.corp.example.com", "port": 5986,
+  "transports": ["winrm"], "winrm_https": true, "credential_id": 4}'
+```
+
+**Always send `"winrm_https": true`.** The API stores `false` when the
+field is missing, and Patchwright would then use plain HTTP on 5985.
+Active Directory import sets the transports for you
+([Importing servers](../importing-servers.md#active-directory)).
+
+### At scale with Group Policy
+
+*Computer Configuration > Policies > Administrative Templates > Windows
+Components > Windows Remote Management > WinRM Service*: enable *Allow
+remote server management through WinRM*; open 5986 with a firewall
+policy; deploy certificates by autoenrollment; and run the listener
+command from a startup script, since GPO alone only creates HTTP
+listeners.
+
+## Agentless alternative: OpenSSH Server
+
+Server 2019 and later include OpenSSH Server (installed but not enabled
+on 2025). Patchwright always sends PowerShell as
+`powershell -NoProfile -EncodedCommand ...`, so the default `cmd.exe`
+shell is fine.
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0     # not needed on 2025
+Set-Service sshd -StartupType Automatic; Start-Service sshd
+Get-NetFirewallRule -Name OpenSSH-Server-In-TCP                  # created by the install
+```
+
+For **key** authentication of an administrator, the key goes in
+`C:\ProgramData\ssh\administrators_authorized_keys` (not the user's
+profile), with a strict ACL or sshd ignores it:
+
+```powershell
+Add-Content C:\ProgramData\ssh\administrators_authorized_keys 'ssh-ed25519 AAAA... patchwright'
+icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
+```
+
+Then use an `ssh_key` credential with transports `["ssh"]`. A
+`winrm_password` credential also works over SSH (password logon), so a
+server can list `["ssh", "winrm"]` with one credential. The same
+administrator rules as above apply. SSH host keys are pinned on first use
+like on Linux.
+
+## Agent deployment
+
+Requires **Server 2016 or later**, 64-bit (the agent is built with a Go
+version that does not run on 2012 R2).
+
+### Central: Deploy agent
+
+With WinRM (or SSH) already working, use the server's **Deploy agent**
+action or:
+
+```sh
+pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{}'
+pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{"gmsa": "CORP\\pwagent$"}'    # run as a gMSA
+pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{"run_as": "system"}'          # LocalSystem
+```
+
+The job downloads `patchwright-agent.exe` on the server, checks its
+SHA-256, enrolls with a 30-minute single-use token (redacted in the job
+log), waits for the agent to connect and sets the transports to
+`["agent", "winrm"]`.
+
+### Manual install
+
+Get a token (**Agents** page, or `POST /api/v1/agents/enrollment-tokens`
+`{"server_id": <id>}`), then in an **elevated** PowerShell:
+
+```powershell
+$f = Join-Path $env:TEMP 'patchwright-agent.exe'
+Invoke-WebRequest -UseBasicParsing -Uri 'https://patchwright.example.com/agent/v1/download/windows/amd64' -OutFile $f
+$env:PATCHWRIGHT_ENROLL_TOKEN = 'pwe_...'
+& $f install --server 'patchwright.example.com:8443' --ca-fingerprint 'SHA256:...'
+Remove-Item Env:\PATCHWRIGHT_ENROLL_TOKEN; Remove-Item $f
+```
+
+(`GET /api/v1/agents/install-command?os=windows` returns this with your
+values filled in.) The token is passed in an environment variable so it is
+not visible in the process list. On 2016, if the download fails with a
+TLS error, first run
+`[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`.
+
+Flags: `--run-as service|system`, `--gmsa DOMAIN\name$`, `--force`,
+`--no-service`, `--config-dir`.
+
+### Service account and elevation
+
+| Item | Value |
+|---|---|
+| Account | local user `patchwright-svc`, 48-character random password nobody sees (stored by the Service Control Manager), never expires |
+| Group | local **Administrators** (found by SID, so localized names work) |
+| Rights | *Log on as a service*; **denied** local, RDP and network logon, so the account cannot be used for anything but the service |
+| Service | `PatchwrightAgent`, automatic (delayed start), restarts on failure |
+| Binary | `C:\Program Files\Patchwright\patchwright-agent.exe` |
+| Identity, `install.json`, `agent.log` | `C:\ProgramData\Patchwright\agent\` (SYSTEM, Administrators and the service account only) |
+
+A service gets a full admin token (UAC filtering applies only to
+interactive logons). What the dedicated account buys over LocalSystem is
+accountability (event logs say `patchwright-svc`) and containment (it is
+not the computer account, so it cannot act as the machine in Active
+Directory). See [agent.md](../agent.md#windows).
+
+- `--run-as=system`: run as LocalSystem, no account created.
+- **Domain controllers** have no local accounts: a "local" user created
+  there would be a domain account replicated to every DC. Install
+  therefore **falls back to LocalSystem with a warning** on DCs.
+- **gMSA**: for a dedicated identity on DCs or across a fleet, create a
+  group managed service account and install with `--gmsa 'CORP\pwagent$'`.
+  AD rotates its password; Patchwright stores none. Install adds it to the
+  local Administrators group (on a DC: the domain's built-in
+  Administrators, consider that carefully). Steps: [agent.md](../agent.md#domain-controllers-and-gmsa).
+
+### Check it
+
+```powershell
+Get-Service PatchwrightAgent
+(Get-CimInstance Win32_Service -Filter "Name='PatchwrightAgent'").StartName     # .\patchwright-svc
+Get-Content C:\ProgramData\Patchwright\agent\agent.log -Tail 20
+```
+
+## Day-to-day management
+
+| Step | How |
+|---|---|
+| Detect | `Win32_OperatingSystem` (edition, Server/Core, domain controller) |
+| Inventory | registry *Uninstall* keys + `Get-HotFix`; also records the update source (WSUS URL or Windows Update) |
+| Available updates | Windows Update Agent search (`IsInstalled=0`), with KB, classification and MSRC severity |
+| Install | a one-shot **scheduled task running as SYSTEM** (see below) |
+| Reboot needed? | registry: Component Based Servicing / Windows Update `RebootPending`/`RebootRequired` keys, pending file rename operations |
+| Reboot | `shutdown.exe /r /t 10 /c Patchwright` |
+
+**Why a scheduled task.** The Windows Update Agent refuses to download or
+install from a remote logon session (WinRM and SSH both count) and
+returns `0x80070005` (access denied); searching works. Patchwright
+therefore creates `C:\ProgramData\Patchwright\install-<id>` (locked to
+SYSTEM and Administrators), copies a worker script there, registers a task
+`Patchwright-Install-<id>` that runs it as SYSTEM, and polls its
+`progress.log` until `result.json` appears. The task is deleted afterwards
+and the folder too when the run succeeded. Cancelling a job does not stop
+a running install: interrupting Windows servicing is worse than letting
+it finish.
+
+**Security only** installs updates classified *Security Updates* (with
+MSRC severity Critical/Important/Moderate/Low). Monthly cumulative updates
+are security updates.
+
+**WSUS / Windows Update for Business.** Patchwright uses whatever source
+the server is configured for, and never changes that policy. With WSUS,
+only **approved** updates are offered: approve first, then install. The
+configured WSUS server is shown in the server's inventory.
+
+**Feature upgrades** (in-place OS upgrades) are out of scope.
+
+## Removing the agent
+
+See [which removal to use](README.md#which-removal-should-i-use).
+
+### Central
+
+```sh
+pw -X POST $PW/api/v1/agents/<agent-id>/remove -d '{"mode": "graceful"}'                    # uninstall + revoke
+pw -X POST $PW/api/v1/agents/<agent-id>/remove -d '{"mode": "graceful", "purge": true}'     # also identity and log
+pw -X POST $PW/api/v1/agents/<agent-id>/remove -d '{"mode": "graceful", "keep_account": true}'
+pw -X POST $PW/api/v1/agents/<agent-id>/remove -d '{"mode": "force"}'                       # don't touch the host
+pw -X POST $PW/api/v1/agents/<agent-id>/revoke                                              # emergency: revoke only
+pw -X POST $PW/api/v1/agents/cleanup-stale -d '{"older_than_days": 30, "dry_run": true}'
+```
+
+Graceful removal through the tunnel: the agent answers, then copies its
+exe to `%SystemRoot%\Temp` and runs the copy detached (Windows cannot
+delete a running exe). The copy stops the service, removes everything and
+deletes itself. If the agent is offline, the server runs
+`cleanup-windows.ps1` over WinRM/SSH instead. Either way the agent is then
+revoked, marked `removed`, and `agent` is taken out of the server's
+transports.
+
+### On the server
+
+From an **elevated** PowerShell. Run a *copy* of the binary: Windows locks
+a running exe, so the installed file could otherwise only be deleted at
+the next reboot.
+
+```powershell
+$u = Join-Path $env:TEMP 'pw-uninstall.exe'
+Copy-Item 'C:\Program Files\Patchwright\patchwright-agent.exe' $u
+& $u uninstall                 # or: uninstall --purge / uninstall --keep-account
+Remove-Item $u
+```
+
+`uninstall` follows `install.json`: it removes the service, the account's
+rights and Administrators membership, the account (only if install
+created it; a gMSA is never deleted) and the binary. Without a readable
+`install.json` it keeps the account and tells you to run
+`& $u cleanup [--purge] [--keep-account]`, which removes everything at the
+default names, **including a local `patchwright-svc` account if one
+exists** (add `--keep-account` if that name is used for something else).
+The standalone script below is more careful: it deletes the account only
+if `install.json` or the account's description shows install created it.
+
+Then remove (`force`) or revoke the agent centrally: removing on the host
+does not tell Patchwright.
+
+### Broken install without the binary
+
+Use `scripts/agent-cleanup/cleanup-windows.ps1` from the repository (the
+same script the server runs; PowerShell 4.0+). Copy it from the release
+you run, read it, then from an elevated prompt:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\cleanup-windows.ps1 [-Purge] [-KeepAccount]
+```
+
+### Verify the cleanup
+
+```powershell
+Get-Service PatchwrightAgent -ErrorAction SilentlyContinue        # nothing
+Get-Process patchwright-agent -ErrorAction SilentlyContinue       # nothing
+Get-LocalUser patchwright-svc -ErrorAction SilentlyContinue       # nothing (2016+; 2012 R2: net user patchwright-svc)
+Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object Name -like '*patchwright*'    # nothing
+Test-Path 'C:\Program Files\Patchwright'                         # False
+Test-Path 'C:\ProgramData\Patchwright\agent'                     # False only with -Purge / --purge
+```
+
+`C:\ProgramData\Patchwright\install-*` folders, if any, belong to
+agentless installs that failed; they are safe to delete. In Patchwright,
+the agent's status is `removed` and the server's transports no longer
+include `agent`.
+
+### Removing agentless access
+
+```powershell
+Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTPS' } | Remove-Item -Recurse   # if only Patchwright used it
+Remove-NetFirewallRule -DisplayName 'WinRM HTTPS (Patchwright)'
+Remove-LocalUser pwremote                       # or remove the domain account from local Administrators (GPO)
+```
+
+For OpenSSH, delete the Patchwright line from
+`C:\ProgramData\ssh\administrators_authorized_keys`.
+
+## Gotchas
+
+- **2012 R2 is EOL** and cannot run the agent. It still scans and
+  installs agentless, but receives nothing new.
+- **Domain controllers**: patch them one at a time. Use reboot
+  dependencies or a deployment's `max_parallel: 1` so not all DCs reboot
+  together. The agent runs as LocalSystem there unless you use a gMSA.
+- **Failover clusters**: do not combine Patchwright installs with
+  Cluster-Aware Updating on the same nodes. Use reboot dependencies to
+  drain nodes in order.
+- **Large cumulative updates** can take 30+ minutes on old hardware;
+  the job keeps polling. Do not cancel and retry.
+- **Pending reboot from earlier installs** blocks new installs
+  (`0x80070bc2`). Reboot first.
+- **Application control / EDR** may block the SYSTEM task's PowerShell.
+  Allow `C:\ProgramData\Patchwright\install-*\worker.ps1`.
+- **NTLM restricted** by policy breaks WinRM auth (Kerberos is not
+  supported yet); use OpenSSH with keys or the agent there.
+- **Server Core** has no Windows Update UI; use `sconfig` to check the
+  update source works locally.

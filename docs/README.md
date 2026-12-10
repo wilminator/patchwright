@@ -1,0 +1,60 @@
+# Patchwright documentation
+
+*Patchwright: because someone has to do it wright.*
+
+Patchwright is an open-source (Apache 2.0) patch management suite for
+Linux and Windows servers and clients. It runs as containers (a Go binary
+plus Postgres) and reaches machines over SSH, WinRM or its own optional
+agent.
+
+Start with **Deploying Patchwright**, then add machines with the guide
+for their OS under **Managing clients**.
+
+## Deploying Patchwright
+
+| Page | What it covers |
+|---|---|
+| [Lab deployment](deployment/lab.md) | One host, Docker Compose, all roles in one container. Start here. |
+| [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
+| [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
+| [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
+| [Upgrading](deployment/upgrading.md) | Moving to a new release, migrations, rollback |
+
+## Maintaining Patchwright
+
+| Page | What it covers |
+|---|---|
+| [Backup and restore](maintenance/backup-restore.md) | What to back up (and what a backup is useless without), `backup.sh` / `restore.sh` |
+| [Keys and rotation](maintenance/keys-and-rotation.md) | Master key ring and rewrap, cookie key, DB and admin passwords, gateway CA and agent certificates |
+| [Monitoring, health and logs](maintenance/monitoring-and-logs.md) | Health checks, what to alert on, where every log lives |
+| [Database maintenance](maintenance/database.md) | Growth, retention of jobs / audit / package history, vacuum |
+| [Troubleshooting](maintenance/troubleshooting.md) | Host key mismatch, WinRM auth, `sudo -n`, WUA access denied, agent not connecting |
+
+## Managing clients (one guide per OS)
+
+Each guide covers prerequisites, agentless setup, agent deployment, daily
+patching, agent removal (central and on the machine) and OS gotchas.
+[clients/README.md](clients/README.md) explains the concepts they share.
+
+| Linux | Windows |
+|---|---|
+| [Ubuntu](clients/ubuntu.md) | [Windows Server](clients/windows-server.md) |
+| [Debian](clients/debian.md) | [Windows 10 / 11](clients/windows-client.md) |
+| [RHEL, Rocky, Alma, Oracle Linux, CentOS](clients/rhel.md) | |
+| [Fedora](clients/fedora.md) | |
+| [Amazon Linux](clients/amazon-linux.md) | |
+| [SLES and openSUSE](clients/suse.md) | |
+
+## Reference and design
+
+| Page | What it covers |
+|---|---|
+| [Supported platforms](supported-platforms.md) | Every OS version, driver, security metadata and support status |
+| [The agent](agent.md) | Agent internals: install, service account, elevation, central management, removal |
+| [REST API](api.md) | Endpoints, auth, roles, errors |
+| [Importing servers](importing-servers.md) | CSV, Active Directory, AWS, Azure, VMware, Nutanix |
+| [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |
+| [Snapshots](snapshots.md) | Snapshot providers and revert on failure |
+| [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |
+| [Architecture](architecture.md) | How the pieces fit together |
+| [Decision log](decisions.md) | Why things are the way they are |
