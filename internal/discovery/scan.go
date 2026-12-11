@@ -228,6 +228,13 @@ func (s *Scanner) Run(ctx context.Context, t transport.Transport, srv model.Serv
 	if err := s.Store.SaveScan(ctx, meta, findings); err != nil {
 		return Summary{}, fmt.Errorf("save findings: %w", err)
 	}
+	if ru, ok := s.Store.(interface {
+		RecomputeRisk(ctx context.Context, ids []int64) error
+	}); ok {
+		if err := ru.RecomputeRisk(ctx, ids); err != nil {
+			fmt.Fprintf(out, "warning: could not update CVE matches: %v\n", err)
+		}
+	}
 	if note != "" {
 		fmt.Fprintf(out, "INCOMPLETE: %s. Older findings were kept.\n", note)
 	}

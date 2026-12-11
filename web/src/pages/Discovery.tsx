@@ -34,6 +34,7 @@ export interface DiscoveryDefinition {
   description: string;
   patterns: string[];
   version_methods: VersionMethod[];
+  cpes?: string[];
 }
 
 interface ScanOptions {
@@ -84,6 +85,7 @@ export default function DiscoveryPage() {
   const [serverIds, setServerIds] = useState<number[]>([]);
   const [opts, setOpts] = useState<ScanOptions | null>(null);
   const [editing, setEditing] = useState<DiscoveryDefinition | "new" | null>(null);
+  const [prefill, setPrefill] = useState<Partial<DiscoveryDefinition> | undefined>();
 
   useEffect(() => {
     if (defaults.data && !opts) setOpts(defaults.data);
@@ -208,6 +210,14 @@ export default function DiscoveryPage() {
         </section>
       )}
 
+      <CVEPanel
+        canAdmin={can("admin")}
+        onCreate={(p) => {
+          setPrefill(p);
+          setEditing("new");
+        }}
+      />
+
       <section className="card">
         <div className="toolbar">
           <h2>What can be found</h2>
@@ -266,7 +276,7 @@ export default function DiscoveryPage() {
           </table>
         </QueryState>
       </section>
-      {editing && <DefinitionDialog def={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <DefinitionDialog def={editing === "new" ? null : editing} prefill={prefill} onClose={() => { setEditing(null); setPrefill(undefined); }} />}
     </>
   );
 }
@@ -337,18 +347,19 @@ function OptionsForm({ value, onChange }: { value: ScanOptions; onChange: (o: Sc
   );
 }
 
-function DefinitionDialog({ def, onClose }: { def: DiscoveryDefinition | null; onClose: () => void }) {
+function DefinitionDialog({ def, prefill, onClose }: { def: DiscoveryDefinition | null; prefill?: Partial<DiscoveryDefinition>; onClose: () => void }) {
   const qc = useQueryClient();
-  const [key, setKey] = useState(def?.key ?? "");
-  const [name, setName] = useState(def?.name ?? "");
+  const [key, setKey] = useState(def?.key ?? prefill?.key ?? "");
+  const [name, setName] = useState(def?.name ?? prefill?.name ?? "");
   const [os, setOs] = useState(def?.os_family ?? "any");
   const [category, setCategory] = useState(def?.category ?? "");
   const [description, setDescription] = useState(def?.description ?? "");
   const [patterns, setPatterns] = useState((def?.patterns ?? []).join("\n"));
+  const [cpes, setCpes] = useState((def?.cpes ?? prefill?.cpes ?? []).join("\n"));
   const [methods, setMethods] = useState<VersionMethod[]>(def?.version_methods ?? []);
   const save = useMutation({
     mutationFn: () => {
-      const body = { key, name, os_family: os, category, description, patterns: lines(patterns), version_methods: methods };
+      const body = { key, name, os_family: os, category, description, patterns: lines(patterns), cpes: lines(cpes), version_methods: methods };
       if (def) {
         const { key: _k, ...rest } = body;
         void _k;
@@ -403,6 +414,11 @@ function DefinitionDialog({ def, onClose }: { def: DiscoveryDefinition | null; o
           <textarea className="mono" rows={3} value={patterns} onChange={(e) => setPatterns(e.target.value)} placeholder={"acme-agent\nacme-agent.exe"} required />
           <span className="hint">One per line. * and ? match any characters. Only the file name, never a folder. Windows names ignore case.</span>
         </label>
+        <label>
+          Vulnerability feed names (optional)
+          <textarea className="mono" rows={2} value={cpes} onChange={(e) => setCpes(e.target.value)} placeholder={"vendor:product"} />
+          <span className="hint">One vendor:product per line, as NVD names it (for example apache:log4j). Lets the vulnerability feed flag found versions with known CVEs.</span>
+        </label>
         <fieldset>
           <legend>How to read the version (tried in order, the first that finds one wins)</legend>
           {methods.map((m, i) => (
@@ -447,5 +463,138 @@ function DefinitionDialog({ def, onClose }: { def: DiscoveryDefinition | null; o
         </div>
       </form>
     </Modal>
+  );
+}
+
+interface CVEStatus {
+  nvd_at: string | null;
+  kev_at: string | null;
+  nvd_count: number;
+  kev_count: number;
+  last_error: string;
+  cves: number;
+  running: boolean;
+}
+
+interface Suggestion {
+  product: string;
+  cves: number;
+  max_cvss: number;
+  kev: number;
+  latest: string;
+  examples: string[];
+  description: string;
+}
+
+const when = (t: string | null) => (t ? new Date(t).toLocaleString() : "never");
+
+// Vulnerability data: the NVD and CISA KEV feeds, downloaded or imported from
+// files, flag discovered versions with known CVEs and suggest programs to hunt.
+function CVEPanel({ canAdmin, onCreate }: { canAdmin: boolean; onCreate: (p: Partial<DiscoveryDefinition>) => void }) {
+  const qc = useQueryClient();
+  const status = useQuery({
+    queryKey: ["discovery", "cve", "status"],
+    queryFn: () => api.get<CVEStatus>("/discovery/cve/status"),
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
+  });
+  const sugg = useQuery({
+    queryKey: ["discovery", "cve", "suggestions"],
+    queryFn: async () => (await api.get<List<Suggestion>>("/discovery/cve/suggestions?years=2&min_cvss=7")).items ?? [],
+  });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["discovery", "cve"] });
+  const sync = useMutation({ mutationFn: () => api.post("/discovery/cve/sync"), onSuccess: refresh });
+  const [file, setFile] = useState<File | null>(null);
+  const [note, setNote] = useState("");
+  const upload = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/v1/discovery/cve/import", {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-Requested-With": "patchwright", "Content-Type": "application/json", Accept: "application/json" },
+        body: file,
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text || res.statusText);
+      return JSON.parse(text) as { kind: string; stored: number; read: number };
+    },
+    onSuccess: (r) => {
+      setNote(`Imported ${r.stored} of ${r.read} ${r.kind.toUpperCase()} entries.`);
+      setFile(null);
+      refresh();
+    },
+  });
+  const st = status.data;
+  return (
+    <section className="card">
+      <h2>Vulnerability data</h2>
+      <p className="muted">
+        Downloads the CISA known-exploited list and NVD entries (CVSS 7.0 and up) for the programs above, then flags discovered versions that known CVEs affect.
+        Matching is advisory: confirm against the vendor advisory before acting. On a network without internet access, import files downloaded elsewhere.
+      </p>
+      {st && (
+        <p>
+          <strong>{st.cves}</strong> CVEs stored. NVD updated {when(st.nvd_at)}, KEV updated {when(st.kev_at)}.
+          {st.running && <Badge tone="info">downloading</Badge>}
+          {st.last_error && <Badge tone="danger">{st.last_error}</Badge>}
+        </p>
+      )}
+      {canAdmin && (
+        <div className="row">
+          <button className="btn" disabled={sync.isPending || st?.running} onClick={() => sync.mutate()}>
+            Download now
+          </button>
+          <label>
+            Import a downloaded file
+            <input type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <button className="btn" disabled={!file || upload.isPending} onClick={() => upload.mutate()}>
+            Import
+          </button>
+        </div>
+      )}
+      <ErrorBox error={sync.error ?? upload.error} />
+      {note && <div className="notice" role="status">{note}</div>}
+      <h3>Programs to hunt for</h3>
+      <p className="muted">Products with serious CVEs in the last two years that no definition below covers, known-exploited first.</p>
+      <QueryState query={sugg}>
+        {(sugg.data ?? []).length === 0 ? (
+          <p className="muted">No suggestions. Download or import vulnerability data to see candidates.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>CVEs</th>
+                <th>Highest CVSS</th>
+                <th>Known exploited</th>
+                <th>Example</th>
+                {canAdmin && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {(sugg.data ?? []).map((x) => (
+                <tr key={x.product}>
+                  <td className="mono">{x.product}</td>
+                  <td>{x.cves}</td>
+                  <td>{x.max_cvss.toFixed(1)}</td>
+                  <td>{x.kev ? <Badge tone="danger">{x.kev}</Badge> : "0"}</td>
+                  <td className="small" title={x.description}>{x.examples[0]}</td>
+                  {canAdmin && (
+                    <td>
+                      <button
+                        className="btn btn-small"
+                        onClick={() => onCreate({ key: x.product.split(":")[1]?.replace(/_/g, "-"), name: x.product.split(":")[1]?.replace(/_/g, " "), cpes: [x.product] })}
+                      >
+                        Create definition
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </QueryState>
+    </section>
   );
 }

@@ -146,6 +146,15 @@ export const REPORTS: ReportDef[] = [
           { value: "managed", label: "A package manager or installer" },
         ],
       },
+      {
+        kind: "select",
+        param: "risk",
+        label: "Known CVEs",
+        options: [
+          { value: "cve", label: "Has CVEs (CVSS 7+)" },
+          { value: "kev", label: "Known exploited" },
+        ],
+      },
     ],
     defaultSort: { key: "name" },
     columns: [
@@ -160,11 +169,15 @@ export const REPORTS: ReportDef[] = [
           r.managed_by === "none" ? <Badge tone="warn">nothing</Badge> : <span>{str(r.managed_by)}{r.managed_name ? <span className="muted"> {str(r.managed_name)}</span> : null}</span>,
       },
       { key: "sha256", label: "SHA-256", render: (r) => <span className="mono small" title={str(r.sha256)}>{str(r.sha256).slice(0, 12)}</span> },
+      numCol("cve_count", "CVEs"),
+      { key: "max_cvss", label: "Highest CVSS", num: true, sortValue: (r) => num(r.max_cvss), render: (r) => (num(r.max_cvss) ? num(r.max_cvss).toFixed(1) : "") },
+      { key: "kev_count", label: "Known exploited", num: true, sortValue: (r) => num(r.kev_count), render: (r) => (num(r.kev_count) ? <Badge tone="danger">{num(r.kev_count)}</Badge> : "") },
       timeCol("modified_at", "Modified"),
       timeCol("last_seen", "Last seen"),
     ],
     tiles: (rows) => [
       { label: "Files found", value: rows.length },
+      { label: "With known CVEs", value: count(rows, (r) => num(r.cve_count) > 0), tone: count(rows, (r) => num(r.cve_count) > 0) ? "warn" : "ok" },
       { label: "Not managed", value: count(rows, (r) => r.managed_by === "none"), tone: count(rows, (r) => r.managed_by === "none") ? "warn" : "ok" },
       { label: "Servers", value: distinct(rows, "server_id") },
       { label: "Distinct versions", value: new Set(rows.map((r) => str(r.name) + " " + str(r.version))).size },
@@ -190,9 +203,18 @@ export const REPORTS: ReportDef[] = [
           { value: "managed", label: "A package manager or installer" },
         ],
       },
+      {
+        kind: "select",
+        param: "risk",
+        label: "Known CVEs",
+        options: [
+          { value: "cve", label: "Has CVEs (CVSS 7+)" },
+          { value: "kev", label: "Known exploited" },
+        ],
+      },
     ],
     defaultSort: { key: "name" },
-    columns: [{ key: "name", label: "Found" }, { key: "category", label: "Category" }, monoCol("version", "Version"), numCol("servers", "Servers"), numCol("instances", "Files"), numCol("unmanaged", "Not managed")],
+    columns: [{ key: "name", label: "Found" }, { key: "category", label: "Category" }, monoCol("version", "Version"), numCol("servers", "Servers"), numCol("instances", "Files"), numCol("unmanaged", "Not managed"), numCol("cve_count", "CVEs"), { key: "max_cvss", label: "Highest CVSS", num: true, sortValue: (r) => num(r.max_cvss), render: (r) => (num(r.max_cvss) ? num(r.max_cvss).toFixed(1) : "") }, numCol("kev_count", "Known exploited")],
     tiles: (rows) => [
       { label: "Name/version pairs", value: rows.length },
       { label: "Programs", value: distinct(rows, "name") },

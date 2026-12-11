@@ -88,6 +88,7 @@ export const SHOTS = [
     ),
   },
   { name: "discovery-add-definition", path: "/discovery", height: 1100, step: then(click("Add definition"), click("Add a way to read the version")) },
+  { name: "discovery-cve-feed", path: "/discovery", height: 1500, step: (p) => p.getByText("Programs to hunt for").scrollIntoViewIfNeeded() },
   { name: "report-discovered-apps", path: "/reports/discovery?managed=none" },
   { name: "server-discovered-apps", path: `/servers/${SERVER["web-01"]}`, step: tab("Discovered apps") },
   { name: "artifacts", path: "/artifacts" },
