@@ -202,7 +202,7 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
     if (-not $script:Cred.ContainsKey($cred)) { Update-CredMap }
     $null = Set-PwServer $id @{ transports = @($transports); credential_id = $script:Cred[$cred].id; winrm_insecure = $true }
     $label = "$name via $($transports -join '+') ($cred)"
-    if (-not (Test-Step "$label`: scan job succeeds" { $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500; "job $($j.id)" })) { return $null }
+    if (-not (Test-Step "$label`: scan job succeeds" { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" })) { return $null }
     $s = Get-PwServer -Id $id
     $null = Test-Step "$label`: os_family $family, driver $driver" {
         Assert-True ($s.os_family -eq $family -and $s.driver -eq $driver) "got os_family '$($s.os_family)', driver '$($s.driver)'"
@@ -213,7 +213,9 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
     $null = Test-Step "$label`: packages and updates listed" {
         $n = @((Invoke-PwApi GET "/servers/$id/packages").items).Count
         $u = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
-        Assert-True ($n -gt 10) "only $n packages"
+        # Server Core has almost no installed programs: its inventory is the hotfixes.
+        $min = if ($family -eq 'windows' -and $s.os_name -match 'Server Core') { 1 } else { 10 }
+        Assert-True ($n -ge $min) "only $n packages"
         "$n packages, $u updates pending"
     }
     $s
@@ -970,7 +972,7 @@ Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent
     }
     $sid = $script:sid
     $null = Set-PwServer $id @{ transports = @('agent') }
-    $null = Test-Step 'scan through the gMSA agent' { $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500; "job $($j.id)" }
+    $null = Test-Step 'scan through the gMSA agent' { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" }
     $null = Test-Step 'install through the gMSA agent (artifact as the agent account)' {
         $tmp = Join-Path $env:TEMP 'pwlab-artifacts'; New-Item -ItemType Directory -Force $tmp | Out-Null
         $ver = 'gmsa.' + (Get-Date -Format 'yyyyMMddHHmmss')
@@ -1250,7 +1252,7 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
         })) { continue }
         $agent = $script:agent
         $null = Set-PwServer $id @{ transports = @('agent') }
-        $null = Test-Step "$vm`: scan through the agent only" { $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500; "job $($j.id)" }
+        $null = Test-Step "$vm`: scan through the agent only" { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" }
         $null = Test-Step "$vm`: remote graceful removal with purge leaves nothing" {
             $rm = Remove-PwAgent $agent.id -Purge
             if ($rm.PSObject.Properties['kind']) { $null = Wait-PwJob $rm.id -TimeoutSec 900 }
