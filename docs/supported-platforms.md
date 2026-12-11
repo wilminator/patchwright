@@ -16,8 +16,8 @@ the vendor's lifecycle page.
 - **Reboot detection**: how `RebootRequired` decides a reboot is pending.
 - **Tested**: *fixtures* means the parsers are tested against captured or
   representative command output in `internal/osdriver/testdata`. *Live*
-  means we ran it against a real machine. **Today every row is fixtures
-  only.** Nothing has been live-tested yet.
+  means we ran it against a real machine. **Every row is fixtures
+  only.** None has been run against a live machine.
 - **Support status**: *Standard* = normal vendor updates. *ESM / ELS /
   LTSS / ELTS / ESU* = paid extended programs that still ship security
   fixes, usually only to subscribers. *EOL* = no updates at all; we still
@@ -40,7 +40,7 @@ the vendor's lifecycle page.
 | SLED | 15 SPx | zypper | as SLES | as SLES | detection only | as SLES. |
 | openSUSE Leap | 15.6, 16.0 | zypper | Yes: openSUSE patches. | as SLES | fixtures | 16.0 standard. 15.6 EOL (April 2026). |
 | openSUSE Tumbleweed | rolling | zypper | Partial. | as SLES | detection only | Rolling. |
-| **Not supported yet**: SLE Micro 5.x, SL Micro 6.x, openSUSE MicroOS / Leap Micro, SLES 16 *Immutable*, Fedora CoreOS / Silverblue / Kinoite / IoT / `*-atomic` | | refused (`ErrImageBased`) | | | fixtures (refusal) | See "Image-based systems". |
+| **Not supported**: SLE Micro 5.x, SL Micro 6.x, openSUSE MicroOS / Leap Micro, SLES 16 *Immutable*, Fedora CoreOS / Silverblue / Kinoite / IoT / `*-atomic` | | refused (`ErrImageBased`) | | | fixtures (refusal) | See "Image-based systems". |
 
 Distributions not named here still work when their `ID_LIKE` names a
 family we know, for example Linux Mint (`ubuntu debian`) gets apt and
@@ -83,7 +83,7 @@ into a new snapshot (`transactional-update` on SUSE, `rpm-ostree` / `bootc`
 on Fedora) that only becomes active after a reboot. Our install flow
 re-scans after installing to see what went in; on these systems nothing
 changes until the reboot, so every update would look failed. They need
-their own driver, so for now `DriverFor` refuses them with a clear error
+their own driver, so `DriverFor` refuses them with a clear error
 (`ErrImageBased`) instead of running zypper or dnf. Detection uses `ID`
 (`sle-micro`, `sl-micro`, `opensuse-microos`, `opensuse-leap-micro`) and
 `VARIANT_ID` (`transactional`, `coreos`, `silverblue`, `kinoite`, `iot`,

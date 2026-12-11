@@ -1,4 +1,4 @@
-# Deployments (Phase 2)
+# Deployments
 
 A **deployment plan** is a saved recipe ("security updates for the web
 group, reboot Saturday night, check nginx afterwards"). Starting a plan
@@ -11,6 +11,14 @@ pending → snapshot → install → waiting_window → reboot → validate → 
 
 Code: [`internal/deploy`](../internal/deploy). Architecture background:
 [architecture.md §2.2](architecture.md).
+
+**Patching > Deployments** lists the plans (with **Start**, **Edit**, **Delete**)
+and the runs. **New plan** opens the form; the fields are described under
+[DeploymentPlan fields](#deploymentplan-fields).
+
+![Deployment plans and runs](images/deployments.png)
+
+![The New deployment plan dialog](images/deployment-plan-new.png)
 
 ## How a deployment runs
 
@@ -61,6 +69,8 @@ than a finished one) and skips everything not started.
 
 ## Validation
 
+![The validation scripts list](images/validation-scripts.png)
+
 Two kinds of checks, all of which run even if one fails (output is captured
 per server, capped at 64 KiB):
 
@@ -79,6 +89,11 @@ reviewed. A plan references `{"script_id": 3, "version": 2}` to pin, or
 hides it, but pinned versions stay readable for old plans and runs.
 
 ## Schedules
+
+**Patching > Schedules** lists them; **Add** creates one. The fields below
+are the same in the UI and the API.
+
+![The schedule list](images/schedules.png)
 
 ```json
 {"plan_id": 1, "name": "weekend", "cron": "0 22 * * 6", "tz": "Europe/Berlin",

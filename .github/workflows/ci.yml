@@ -99,3 +99,44 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  # Documentation: the rules a program can check (images exist, nothing
+  # history- or plan-like in the directions), then every screenshot is
+  # retaken against the real lab stack built from this commit. A page that
+  # moved or a button that was renamed makes the capture fail, so the
+  # pull request has to update the screenshots and the text with it. The
+  # retaken images are uploaded for review; see scripts/docs-screenshots/.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/docs-screenshots/package-lock.json
+      - name: Documentation rules
+        run: node scripts/docs-screenshots/check-docs.mjs
+      - name: Warn when the UI changed but no screenshot did
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          if grep -q '^web/src/' <<<"$changed" && ! grep -q '^docs/images/' <<<"$changed"; then
+            echo "::warning title=Screenshots::web/src changed but no file in docs/images did. If the change is visible, run 'make docs-screenshots' and commit the images."
+          fi
+      - name: Install the browser
+        run: |
+          npm ci --prefix scripts/docs-screenshots
+          cd scripts/docs-screenshots && npx playwright install --with-deps chromium
+      - name: Retake the screenshots (Docker Compose)
+        env:
+          DOCS_IMAGES_DIR: ${{ runner.temp }}/docs-images
+        run: scripts/docs-screenshots/run.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-screenshots
+          path: ${{ runner.temp }}/docs-images/*.png
+          retention-days: 14

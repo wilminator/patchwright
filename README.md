@@ -4,11 +4,12 @@ Containerized patch management for Linux and Windows servers.
 
 Patchwright inventories OS and application versions, finds available updates,
 installs them, and coordinates reboots, agentlessly over SSH or WinRM, or
-through a small optional agent that dials out. Later releases add update
+through a small optional agent that dials out. It also handles update
 groups, scheduling, reboot dependencies, validation scripts, and
-VMware / Nutanix / AWS / Azure snapshots with automatic revert.
+VMware / Nutanix / AWS / Azure / Hyper-V / KVM snapshots with automatic revert.
 
-> **Status:** early design. Start with [docs/architecture.md](docs/architecture.md).
+Start with [docs/README.md](docs/README.md): deployment, using the web UI,
+and one guide per operating system.
 
 ## Quick start (lab)
 

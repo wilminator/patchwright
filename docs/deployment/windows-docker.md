@@ -8,7 +8,7 @@ guide, so read that too.
 
 > **Status:** the PowerShell scripts were written to mirror the bash
 > scripts step by step and have been checked statically only (syntax,
-> ASCII, Windows PowerShell 5.1 compatibility). They have **not yet been
+> ASCII, Windows PowerShell 5.1 compatibility). They have **not been
 > run** against a real deployment. Try them on a lab first, start every
 > run with `-WhatIf`, and report problems.
 

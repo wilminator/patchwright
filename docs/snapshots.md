@@ -1,9 +1,23 @@
-# Snapshot providers (Phase 2)
+# Snapshot providers
 
 Before patching a server Patchwright can snapshot the VM it runs on, and
 revert to that snapshot if post-patch validation fails. Code:
 [`internal/snapshot`](../internal/snapshot) (core, store, REST, service)
 and one subpackage per provider kind.
+
+## In the UI
+
+**Administration > Snapshot providers** (admin) lists the providers; **Add**
+opens the form for the kind you pick.
+
+![The snapshot providers list](images/snapshot-providers.png)
+
+![The Add snapshot provider dialog](images/snapshot-provider-add.png)
+
+A server's **Snapshots** tab sets its target, shows which OS-level methods
+it supports and lists its snapshots.
+
+![The Snapshots tab of a server](images/server-snapshots.png)
 
 ## Concepts
 
@@ -76,7 +90,7 @@ Prism Central v4 (`/api/...`): `vmm/v4.0/ahv/config/vms` (list/get,
 `dataprotection/v4.0/config/recovery-points` (create/get/delete),
 `prism/v4.0/config/tasks/{id}` (poll). Mutations send `NTNX-Request-Id`
 and `If-Match` with the entity's ETag. These follow the published v4.0 API
-reference and are tested against a fake, not yet against a live cluster.
+reference and are tested against a fake, not against a live cluster.
 
 ## Retention
 
@@ -286,7 +300,7 @@ backoff like the reboot job, up to `reboot_timeout_minutes`.
 - **ZFS** rolls back the running root in place and restarts at once;
   processes briefly see files change underneath them. It refuses if newer
   snapshots of the dataset exist (it never destroys them). Boot-environment
-  tools (zectl, bectl) are safer where installed; they are not used yet.
+  tools (zectl, bectl) are safer where installed; they are not used.
 - **Package-level methods are not snapshots.** They undo package changes
   only (not configuration edits made by maintainer scripts, data
   migrations, or new packages pulled in as dependencies, which are left
@@ -316,7 +330,7 @@ backoff like the reboot job, up to `reboot_timeout_minutes`.
   points and dnf history leave nothing to delete (Windows ages restore
   points out itself).
 - Every method is tested against recorded command output (fake transport),
-  not yet against live hosts of every distribution.
+  not against live hosts of every distribution.
 
 ### XFS root file systems
 
@@ -391,7 +405,7 @@ Delete removes the copy. Turn it off with `disable_reflink_backup`.
 
 **Stratis** roots are detected and reported, not snapshotted: `stratis
 filesystem snapshot` exists, but reverting the running root is not
-supported by Patchwright yet.
+supported by Patchwright.
 
 **Recommendation for full rollback on XFS:** put the root on LVM with
 free space in the VG (about 20 % of the root LV), or better on a thin LV,
@@ -486,7 +500,7 @@ disks *are* reverted) so the deployment stops and a human looks.
 - Checkpoints are not backups and slow the VM's disk I/O while they exist
   (differencing `.avhdx` disks); keep `retention_hours` short.
 - VMs with pass-through disks or shared VHDX cannot be checkpointed.
-- Tested against fakes of the PowerShell output, not yet a live host.
+- Tested against fakes of the PowerShell output, not a live host.
 
 ### Try it on a Windows 11 laptop
 
@@ -661,7 +675,7 @@ guest's hostname (agent), then the domain name.
   `force_rollback`).
 - Live migration between hosts: a VM that moved is "not found" on the
   old host. One provider per host.
-- Tested against fakes of virsh/zfs/lvs output, not yet a live host.
+- Tested against fakes of virsh/zfs/lvs output, not a live host.
 
 ## TrueNAS (`truenas`)
 
@@ -806,4 +820,4 @@ NAS's VMs and creates their targets
   targets (the import source sets them).
 - Multi-disk VMs are snapshotted one zvol at a time; use `suspend_vm` for
   cross-disk consistency.
-- Tested against a fake of the JSON-RPC API, not yet a live NAS.
+- Tested against a fake of the JSON-RPC API, not a live NAS.

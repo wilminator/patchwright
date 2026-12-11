@@ -1,11 +1,12 @@
 # Patchwright architecture
 
-Status: **draft for review** (Step 1 of the project plan)
+How Patchwright is built. For why, see [decisions.md](decisions.md); for what is
+not built, see [roadmap.md](roadmap.md).
 
 Patchwright is a containerized patch management suite for Linux and Windows
 servers. It inventories OS and application versions, finds available updates,
-installs them, and coordinates reboots. Later phases add validation scripts,
-update groups, scheduling, reboot dependencies, and hypervisor/cloud snapshots
+installs them, and coordinates reboots. It also runs validation scripts, update
+groups, scheduling, reboot dependencies, and hypervisor/cloud snapshots
 with automatic revert.
 
 It must run in an enterprise (a few thousand servers, SSO, audit) and in a
@@ -27,16 +28,17 @@ small lab (one `docker compose up`).
 - Supported OS families (tested): Windows Server 2012 R2 through 2025, Ubuntu,
   RHEL, CentOS, Amazon Linux 2 and 2023, Oracle Linux.
   Supported but untested: SUSE / openSUSE (zypper), Debian, Rocky, Alma.
-- Authentication: **local accounts** and **OIDC** in Phase 1, **SAML** later.
+- Authentication: **local accounts** and **OIDC**.
   The IdP's claims decide each user's access level.
 - Scale target: a few thousand servers on one Postgres database.
 
-### Non-goals (for now)
+### Non-goals
 
 - Desktop/workstation patching.
 - Hosting our own package mirrors (servers use whatever repos/WSUS they already use).
-- Third-party Windows application patching (e.g. Chrome, Java) beyond listing
-  installed versions. Could come later through winget or Chocolatey drivers.
+- Patching third-party applications through winget or Chocolatey. Patchwright
+  detects installed versions and deploys packages you upload instead
+  ([third-party-apps.md](third-party-apps.md)).
 
 ---
 
@@ -67,8 +69,9 @@ versioning drift between services, and a small lab deployment.
 
 ### 2.1 Jobs and the queue
 
-Everything that touches a server is a **job**: `scan`, `install_updates`,
-`reboot`, later `validate`, `snapshot`, `revert`, `deploy_agent`.
+Everything that touches a server is a **job**: `scan`, `install`,
+`reboot`, `deploy_agent`, `app_check`, `deploy_artifact` and the other kinds
+listed by `GET /api/v1/jobs`.
 
 Jobs live in Postgres and workers claim them with `SELECT … FOR UPDATE SKIP
 LOCKED`. We'll use the [River](https://riverqueue.com) library, which
@@ -79,16 +82,15 @@ data it changes.
 Concurrency controls:
 - global worker pool size,
 - per-server lock (never two mutating jobs on one server at once),
-- per-group limits in Phase 2 ("at most 2 of these 6 at a time").
+- per-deployment limits (`max_parallel`: "at most 2 of these 6 at a time").
 
 Every job writes its full stdout/stderr and a structured result, and every
 user action writes to an append-only **audit log** (who, what, when, target).
 
 ### 2.2 A deployment is a plan of jobs
 
-Phase 1 is manual: a user clicks *Install updates* or *Reboot* on a server.
-
-Phase 2 introduces a **deployment**: a saved plan over a group of servers with
+A user can click *Install updates* or *Reboot* on a single server. For many
+servers there is a **deployment**: a saved plan over groups and servers with
 stages, for example:
 
 ```
@@ -102,8 +104,7 @@ business hours and reboot that night, or reboot only servers that report
 **Reboot dependencies** are a directed graph: an edge `A → B` means
 "B may reboot only after A has rebooted *and* passed its health check".
 The planner topologically sorts the graph (rejecting cycles at save time)
-and releases reboot jobs wave by wave. The data model for edges ships in
-Phase 1 so it can be entered early; the planner ships in Phase 2.
+and releases reboot jobs wave by wave.
 
 ---
 
@@ -168,8 +169,7 @@ Windows, then picks a driver.
 | `windows` | Server 2012 R2 – 2025 | registry Uninstall keys + `Get-HotFix` | Windows Update Agent API | registry `RebootPending` / `RebootRequired` keys + pending file renames |
 
 Security metadata (CVE, severity, KB, advisory id) is captured when the
-package manager provides it (`updateinfo`, Windows Update categories,
-Ubuntu USNs via `apt` changelogs later).
+package manager provides it (`updateinfo`, Windows Update categories).
 
 **Testing untested OSes.** Every driver parses command output with pure
 functions. We store real captured output as test fixtures (`testdata/`), so
@@ -191,7 +191,7 @@ Windows Server 2012 R2 ships PowerShell 4.0. All Windows driver scripts target
 
 ---
 
-## 5. Snapshot providers (Phase 2)
+## 5. Snapshot providers
 
 ```go
 // internal/snapshot
@@ -257,19 +257,18 @@ build with the Go 1.20 toolchain, clearly marked unsupported.
 
 ### 7.1 Authentication
 
-- **Local accounts**: argon2id password hashes, optional TOTP later. A
+- **Local accounts**: argon2id password hashes. A
   bootstrap admin is created on first run from an env var or a printed
   one-time password.
-- **OIDC** (Phase 1): authorization code flow with PKCE via
+- **OIDC**: authorization code flow with PKCE via
   `github.com/coreos/go-oidc`. Works with Entra ID, Okta, Keycloak, Authentik.
-- **SAML** (later): `github.com/crewjam/saml`.
 - Sessions: server-side session in Postgres, secure HTTP-only cookie.
   API tokens for automation, scoped and expiring.
 
 ### 7.2 Authorization from IdP claims
 
 Roles: `viewer` (read), `operator` (scan, install, reboot), `admin`
-(servers, credentials, settings, users). Phase 2 adds **scopes**: a role can be
+(servers, credentials, settings, users). A role can be global or
 limited to server groups ("operator on group `web-prod`").
 
 A mapping table turns claims into roles at every login:
@@ -309,7 +308,7 @@ stored **encrypted** with envelope encryption:
 
 - Host key / certificate pinning for SSH and WinRM-over-HTTPS (trust on first
   use, with an admin approval option).
-- Validation scripts (Phase 2) are versioned and only admins can edit them,
+- Validation scripts are versioned and only admins can edit them,
   since they execute on servers.
 
 ---
@@ -340,9 +339,12 @@ Migrations with `goose` or `golang-migrate`; queries generated with `sqlc`
 React + TypeScript + Vite, built into static files embedded in the Go binary
 (`embed`), so the server serves its own UI with no separate container.
 
-Phase 1 screens: login, server list (filter by OS / reboot required / updates
-pending), server detail (packages, available updates, job history), add/edit
-server, credentials, users and role mappings, audit log.
+Screens: login, server list (filter by OS / reboot required / updates
+pending), server detail (updates, packages, apps, jobs, reboot dependencies,
+snapshots, WinRM HTTPS), add/edit server, dependency graph, jobs, deployments
+and schedules, reports, apps, artifacts, validation scripts, agents,
+credentials, snapshot providers, groups, users, role mappings, audit log.
+See [Using Patchwright](using-patchwright.md).
 
 ---
 
@@ -351,7 +353,7 @@ server, credentials, users and role mappings, audit log.
 - **Lab:** `docker compose up` gives Postgres + one `patchwright` container
   running all roles.
 - **Enterprise:** separate `server`, `worker` (N replicas) and `gateway`
-  deployments; Helm chart later. External Postgres, external KMS.
+  deployments. External Postgres, external KMS.
 - Config via a YAML file plus environment variable overrides.
 - Container images published to GHCR from GitHub Actions.
 
@@ -364,33 +366,14 @@ cmd/patchwright/          main for server/worker/gateway roles
 cmd/patchwright-agent/    the agent
 internal/transport/       ssh, winrm, winrpc (RPC over SMB), agent
 internal/osdriver/        apt, dnf, yum, zypper, windows (+ testdata fixtures)
-internal/snapshot/        vmware, nutanix, aws, azure  (Phase 2)
+internal/snapshot/        vmware, nutanix, aws, azure, hyperv, libvirt, os, truenas
 internal/jobs/            job kinds and the River setup
-internal/auth/            local, oidc, saml, role mapping
+internal/auth/            local, oidc, role mapping
 internal/vault/           credential encryption
 internal/store/           SQL, migrations, sqlc output
 web/                      React UI
-deploy/                   compose file, Helm chart later
+deploy/                   compose files
 docs/                     this document and friends
 ```
 
 ---
-
-## 12. Phases
-
-| Phase | Scope |
-|-------|-------|
-| **1** | Server registry, SSH + WinRM transports, apt/dnf/yum/zypper/windows drivers, scan inventory and updates, manual *Install updates* and separate *Reboot*, job logs, audit log, local accounts + OIDC with claim-based roles, credential vault, reboot dependency data entry |
-| **Agent** | Agent binary, enrollment, gateway, deploy-from-app |
-| **2** | Server groups, deployments and scheduling, reboot dependency planner, validation scripts, snapshot providers with revert on failed validation, group-scoped roles, SAML |
-
-## 13. Open questions
-
-1. Should Phase 1 also manage which updates to install (e.g. "security only",
-   exclude a package), or is "install all available" enough to start?
-2. Windows: do your servers use WSUS, or Microsoft Update directly? (Affects
-   whether we also read WSUS approvals.) *Answered: the device's own
-   configuration by default, with a per-server/group bypass to Microsoft
-   Update or Windows Update and Microsoft Update Catalog imports; see
-   [windows-update-source.md](windows-update-source.md).*
-3. Do you want a CLI (`patchwright servers list`, etc.) in Phase 1, or UI only?

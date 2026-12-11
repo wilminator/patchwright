@@ -61,7 +61,7 @@ make your browser send the cookie, but cannot add that header.
 
 ## Adding a machine (any OS)
 
-1. Create a **credential** (global admin): **Settings > Credentials** or
+1. Create a **credential** (global admin): **Administration > Credentials** or
 
    ```sh
    pw -X POST $PW/api/v1/credentials -d '{
@@ -113,6 +113,10 @@ vendor's security metadata; see each OS guide.
 | Remove when the host is gone or untrusted | `POST /agents/{id}/remove` `{"mode": "force"}` or `POST /agents/{id}/revoke` | nothing |
 | Remove a broken install | (graceful falls back to the cleanup script over SSH/WinRM) | `patchwright-agent cleanup`, or `scripts/agent-cleanup/cleanup-*.{sh,ps1}` |
 | Forgotten agents | `POST /agents/cleanup-stale` `{"older_than_days": 30, "dry_run": true}` | |
+
+The same actions are on **Administration > Agents**:
+
+![The agent list with Remove and Revoke buttons](../images/agents.png)
 
 ### Which removal should I use?
 

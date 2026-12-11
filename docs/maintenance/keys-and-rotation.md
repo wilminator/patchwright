@@ -310,8 +310,8 @@ and server-bound tokens (`server_id`).
 When you rotate an SSH key or a Windows password used by Patchwright:
 
 1. Add the new key to `authorized_keys` (or set the new password) on the
-   machines, keeping the old one for now.
-2. Update the credential: **Settings > Credentials > Replace secret**, or
+   machines, keeping the old one in place until step 3 succeeds.
+2. Update the credential: **Administration > Credentials > Replace secret**, or
    `PATCH /api/v1/credentials/{id}` with a new `"secret"`.
 3. Scan a few servers to confirm.
 4. Remove the old key / password from the machines.

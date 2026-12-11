@@ -4,7 +4,7 @@ Base path: `/api/v1`. JSON in and out. Types are the JSON forms of the
 structs in [`internal/model`](../internal/model/model.go).
 
 Auth: a session cookie (`pw_session`, HttpOnly, Secure when TLS, SameSite=Lax)
-from login, or `Authorization: Bearer <api token>` (later). State-changing
+from login. State-changing
 requests with a cookie must send header `X-Requested-With: patchwright`
 (cheap CSRF protection; browsers can't add it cross-site without CORS).
 
