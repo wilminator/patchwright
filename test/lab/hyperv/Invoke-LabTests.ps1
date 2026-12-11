@@ -1776,7 +1776,10 @@ Invoke-Stage 'rbac' 'group-scoped users see and do only what their group allows'
         $null = Invoke-PwApi POST /servers @{ name = 'lab-nope'; address = '192.0.2.1'; transports = @('ssh') } -ExpectStatus 403 -Session $o; $true
     }
     $null = Test-Step 'request without the CSRF header is refused' {
-        try { $null = Invoke-WebRequest "$BaseUrl/api/v1/servers/$ubuntu/scan" -Method POST -WebSession $o.Web -UseBasicParsing; $false }
+        # Same cookies, but none of the session's default headers: a WebRequestSession
+        # replays the X-Requested-With header given at login on every request.
+        $bare = New-Object Microsoft.PowerShell.Commands.WebRequestSession; $bare.Cookies = $o.Web.Cookies
+        try { $null = Invoke-WebRequest "$BaseUrl/api/v1/servers/$ubuntu/scan" -Method POST -WebSession $bare -UseBasicParsing; $false }
         catch { $c = [int]$_.Exception.Response.StatusCode; Assert-True ($c -eq 403 -or $c -eq 400) "HTTP $c"; "HTTP $c" }
     }
 }
