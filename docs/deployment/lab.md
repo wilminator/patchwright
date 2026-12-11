@@ -52,10 +52,13 @@ process. Docker secrets are mounted as files under `/run/secrets/` that
 only the container sees. Every `PATCHWRIGHT_X` setting also accepts
 `PATCHWRIGHT_X_FILE` pointing at such a file.
 
-Protect the directory:
+Protect the directory (`setup.sh` already does this). The files stay 0644
+because plain Docker Compose mounts secrets with their host owner, and the
+containers run as other users (uid 65532 and 999); the 0700 directory is
+what keeps other host users out:
 
 ```sh
-chmod 700 deploy/secrets && chmod 600 deploy/secrets/*
+chmod 700 deploy/secrets && chmod 644 deploy/secrets/*
 ```
 
 **Back up `patchwright_master_key` now**, somewhere other than this host
