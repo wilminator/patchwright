@@ -75,15 +75,18 @@ type VersionMethod struct {
 
 // Definition says what to look for and how to read its version.
 type Definition struct {
-	ID             int64           `json:"id"`
-	Key            string          `json:"key"`
-	Name           string          `json:"name"`
-	BuiltIn        bool            `json:"built_in"`
-	Enabled        bool            `json:"enabled"`
-	OSFamily       string          `json:"os_family"` // linux | windows | any
-	Category       string          `json:"category"`
-	Description    string          `json:"description"`
-	Patterns       []string        `json:"patterns"`
+	ID          int64    `json:"id"`
+	Key         string   `json:"key"`
+	Name        string   `json:"name"`
+	BuiltIn     bool     `json:"built_in"`
+	Enabled     bool     `json:"enabled"`
+	OSFamily    string   `json:"os_family"` // linux | windows | any
+	Category    string   `json:"category"`
+	Description string   `json:"description"`
+	Patterns    []string `json:"patterns"`
+	// CPEs name the product in the CVE feed as "vendor:product" (lowercase,
+	// as in NVD's cpe:2.3:a:vendor:product). Empty: no CVE matching.
+	CPEs           []string        `json:"cpes"`
 	VersionMethods []VersionMethod `json:"version_methods"`
 	CreatedAt      time.Time       `json:"created_at"`
 }
@@ -249,6 +252,7 @@ func clean(in []string) []string {
 var (
 	keyRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	relPathRe = regexp.MustCompile(`^[A-Za-z0-9._ +()-]+(?:/[A-Za-z0-9._ +()-]+)*$`)
+	cpeKeyRe  = regexp.MustCompile(`^[a-z0-9._+~-]+:[a-z0-9._+~-]+$`)
 	argRe     = regexp.MustCompile(`^[A-Za-z0-9 ._=:/+,-]*$`)
 	// ereBad lists RE2/Perl syntax that POSIX ERE (grep -E) and .NET read
 	// differently or not at all. binary_strings regexes run on the server.
@@ -284,6 +288,11 @@ func ValidateDefinition(d Definition) error {
 		}
 		if p == "*" || strings.Trim(p, "*?") == "" {
 			bad("pattern %q is too broad", p)
+		}
+	}
+	for _, c := range d.CPEs {
+		if !cpeKeyRe.MatchString(c) {
+			bad("cpe %q must look like vendor:product (lowercase letters, digits and . _ + ~ -)", c)
 		}
 	}
 	if len(d.VersionMethods) > 8 {

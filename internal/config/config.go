@@ -115,6 +115,14 @@ type Config struct {
 	// Catalog, default https://www.catalog.update.microsoft.com. Only
 	// changed for tests or an internal mirror/proxy of the catalog.
 	MicrosoftCatalogURL string `yaml:"microsoft_catalog_url"`
+	// PATCHWRIGHT_NVD_API_KEY(_FILE): optional NVD API key; raises the rate
+	// limit of the CVE feed from 5 to 50 requests per 30 seconds.
+	NVDAPIKey string `yaml:"-"`
+	// PATCHWRIGHT_NVD_URL / PATCHWRIGHT_KEV_URL: where the CVE feed is read
+	// from. Defaults are NVD's API 2.0 and CISA's catalog; change them to
+	// point at an internal mirror.
+	NVDURL string `yaml:"nvd_url"`
+	KEVURL string `yaml:"kev_url"`
 
 	// Warnings collected while loading (e.g. "no cookie key"), logged by the
 	// caller once a logger exists.
@@ -234,6 +242,9 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.AdminPassword, "PATCHWRIGHT_ADMIN_PASSWORD", "patchwright_admin_password")
 	l.str(&c.GitHubToken, "GITHUB_TOKEN", "")
 	l.str(&c.MicrosoftCatalogURL, "PATCHWRIGHT_MICROSOFT_CATALOG_URL", "")
+	l.str(&c.NVDAPIKey, "PATCHWRIGHT_NVD_API_KEY", "")
+	l.str(&c.NVDURL, "PATCHWRIGHT_NVD_URL", "")
+	l.str(&c.KEVURL, "PATCHWRIGHT_KEV_URL", "")
 
 	l.str(&c.KMS.Provider, "PATCHWRIGHT_KMS", "")
 	l.str(&c.KMS.Previous, "PATCHWRIGHT_KMS_PREVIOUS", "")

@@ -24,6 +24,7 @@ type builtinDef struct {
 	Category    string          `yaml:"category"`
 	Description string          `yaml:"description"`
 	Patterns    []string        `yaml:"patterns"`
+	CPEs        []string        `yaml:"cpes"`
 	Methods     []builtinMethod `yaml:"version_methods"`
 	Disabled    bool            `yaml:"disabled"`
 }
@@ -39,7 +40,7 @@ func Builtins() ([]Definition, error) {
 	seen := map[string]bool{}
 	for _, b := range in {
 		d := Definition{Key: b.Key, Name: b.Name, BuiltIn: true, Enabled: !b.Disabled,
-			OSFamily: b.OSFamily, Category: b.Category, Description: b.Description, Patterns: b.Patterns}
+			OSFamily: b.OSFamily, Category: b.Category, Description: b.Description, Patterns: b.Patterns, CPEs: b.CPEs}
 		for _, m := range b.Methods {
 			d.VersionMethods = append(d.VersionMethods, VersionMethod(m))
 		}

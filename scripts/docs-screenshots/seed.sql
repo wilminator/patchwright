@@ -186,3 +186,27 @@ INSERT INTO discovery_scans (server_id, finished_at, complete, definition_ids, f
 SELECT s.id, now() - interval '3 hour', true,
        (SELECT array_agg(id) FROM discovery_definitions WHERE built_in), 14, 41200
 FROM servers s WHERE s.name IN ('web-01','web-02','app-01','db-01','dc-01','file-01');
+
+-- Vulnerability data (CVE feed). Stand-ins for what a download would store.
+INSERT INTO cve_entries (id, published, cvss, severity, description, kev, kev_added, products, matches, updated_at) VALUES
+ ('CVE-2021-44228', '2021-12-10', 10.0, 'CRITICAL', 'Apache Log4j2 JNDI features do not protect against attacker-controlled LDAP and other endpoints.', true, '2021-12-10', '{apache:log4j}',
+   '[{"vendor":"apache","product":"log4j","start_incl":"2.0","end_excl":"2.15.0"}]', now()),
+ ('CVE-2025-49844', now()::date - 90, 10.0, 'CRITICAL', 'Redis Lua script use-after-free can lead to remote code execution.', false, NULL, '{redis:redis}', '[]', now()),
+ ('CVE-2025-48988', now()::date - 200, 7.5, 'HIGH', 'Apache Tomcat allocation of resources without limits in multipart handling.', false, NULL, '{apache:tomcat}',
+   '[{"vendor":"apache","product":"tomcat","start_incl":"9.0.0","end_excl":"9.0.106"}]', now()),
+ ('CVE-2025-31324', now()::date - 120, 9.8, 'CRITICAL', 'SAP NetWeaver Visual Composer unauthenticated file upload.', true, now()::date - 100, '{sap:netweaver}', '[]', now()),
+ ('CVE-2025-27830', now()::date - 300, 8.8, 'HIGH', 'Ghostscript buffer overflow in text handling.', false, NULL, '{artifex:ghostscript}', '[]', now())
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO discovery_version_risk (definition_id, version, cve_count, max_cvss, kev_count, cve_ids)
+SELECT d.id, v.version, v.n, v.score, v.kev, v.ids
+FROM (VALUES
+ ('log4j-core', '2.14.1', 1, 10.0, 1, ARRAY['CVE-2021-44228']),
+ ('tomcat', '9.0.65', 1, 7.5, 0, ARRAY['CVE-2025-48988'])
+) AS v(key, version, n, score, kev, ids)
+JOIN discovery_definitions d ON d.key = v.key
+ON CONFLICT DO NOTHING;
+
+INSERT INTO cve_sync (id, nvd_at, kev_at, nvd_count, kev_count)
+VALUES (1, now() - interval '2 hour', now() - interval '2 hour', 4, 2)
+ON CONFLICT (id) DO UPDATE SET nvd_at = EXCLUDED.nvd_at, kev_at = EXCLUDED.kev_at, nvd_count = EXCLUDED.nvd_count, kev_count = EXCLUDED.kev_count;

@@ -28,6 +28,8 @@ type API struct {
 	ListServers func(ctx context.Context) ([]model.Server, error)
 	Enqueue     func(ctx context.Context, j model.Job) (model.Job, error)
 	Audit       func(ctx context.Context, e model.AuditEntry) error
+	// CVE runs background feed updates (nil: only file import works).
+	CVE *CVEService
 }
 
 // Routes registers the endpoints. Session and CSRF middleware wrap the mux.
@@ -42,6 +44,11 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/defaults", auth.RequireAny(model.RoleViewer, h(a.getDefaults)))
 	mux.Handle("PUT "+p+"/defaults", auth.Require(model.RoleAdmin, h(a.putDefaults)))
 	mux.Handle("POST "+p+"/scans", auth.RequireAny(model.RoleOperator, h(a.startScans)))
+	mux.Handle("GET "+p+"/cve/status", auth.RequireAny(model.RoleViewer, h(a.cveStatus)))
+	mux.Handle("POST "+p+"/cve/sync", auth.Require(model.RoleAdmin, h(a.cveSync)))
+	mux.Handle("POST "+p+"/cve/import", auth.Require(model.RoleAdmin, h(a.cveImport)))
+	mux.Handle("GET "+p+"/cve/suggestions", auth.RequireAny(model.RoleViewer, h(a.cveSuggestions)))
+	mux.Handle("GET "+p+"/cve", auth.RequireAny(model.RoleViewer, h(a.cveList)))
 	mux.Handle("GET /api/v1/servers/{id}/discovery", auth.RequireAny(model.RoleViewer, h(a.serverFindings)))
 }
 
@@ -90,6 +97,7 @@ type defPatch struct {
 	Category       *string          `json:"category"`
 	Description    *string          `json:"description"`
 	Patterns       *[]string        `json:"patterns"`
+	CPEs           *[]string        `json:"cpes"`
 	VersionMethods *[]VersionMethod `json:"version_methods"`
 }
 
@@ -103,7 +111,7 @@ func (a *API) patchDef(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.BuiltIn && (p.Name != nil || p.OSFamily != nil || p.Category != nil || p.Description != nil ||
-		p.Patterns != nil || p.VersionMethods != nil) {
+		p.Patterns != nil || p.CPEs != nil || p.VersionMethods != nil) {
 		auth.WriteError(w, http.StatusBadRequest, "bad_request",
 			"built-in definitions only allow changing enabled; disable it and create a custom definition instead")
 		return
@@ -122,6 +130,9 @@ func (a *API) patchDef(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Patterns != nil {
 		d.Patterns = *p.Patterns
+	}
+	if p.CPEs != nil {
+		d.CPEs = *p.CPEs
 	}
 	if p.VersionMethods != nil {
 		d.VersionMethods = *p.VersionMethods
@@ -394,4 +405,99 @@ func storeError(w http.ResponseWriter, err error) {
 func internalError(w http.ResponseWriter, err error) {
 	slog.Error("discovery api", "err", err)
 	auth.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+// ---------------------------------------------------------------------
+// CVE feed
+
+func minCVSSParam(r *http.Request) (float64, bool) {
+	v := r.URL.Query().Get("min_cvss")
+	if v == "" {
+		return DefaultMinCVSS, true
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	return f, err == nil && f >= 0 && f <= 10
+}
+
+func (a *API) cveStatus(w http.ResponseWriter, r *http.Request) {
+	st, err := a.Store.Status(r.Context())
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	st.Running = a.CVE != nil && a.CVE.Running()
+	writeJSON(w, http.StatusOK, st)
+}
+
+// cveSync starts a download from NVD and CISA in the background.
+func (a *API) cveSync(w http.ResponseWriter, r *http.Request) {
+	if a.CVE == nil {
+		auth.WriteError(w, http.StatusNotImplemented, "not_implemented", "feed download is not configured")
+		return
+	}
+	min, ok := minCVSSParam(r)
+	if !ok {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "min_cvss must be 0-10")
+		return
+	}
+	if !a.CVE.Start(min, nil) {
+		auth.WriteError(w, http.StatusConflict, "conflict", "an update is already running")
+		return
+	}
+	a.audit(r, "discovery.cve.sync", "discovery:cve", map[string]float64{"min_cvss": min})
+	writeJSON(w, http.StatusAccepted, map[string]any{"started": true})
+}
+
+// cveImport reads an NVD API 2.0 file or the CISA KEV catalog from the
+// request body, for servers that cannot reach the internet.
+func (a *API) cveImport(w http.ResponseWriter, r *http.Request) {
+	min, ok := minCVSSParam(r)
+	if !ok {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "min_cvss must be 0-10")
+		return
+	}
+	res, err := a.Store.ImportFeed(r.Context(), http.MaxBytesReader(w, r.Body, 2<<30), min)
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "import failed: "+err.Error())
+		return
+	}
+	if err := a.Store.RecomputeRisk(r.Context(), nil); err != nil {
+		internalError(w, err)
+		return
+	}
+	a.audit(r, "discovery.cve.import", "discovery:cve", res)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *API) cveSuggestions(w http.ResponseWriter, r *http.Request) {
+	min, ok := minCVSSParam(r)
+	years, err := strconv.Atoi(r.URL.Query().Get("years"))
+	if err != nil || years < 1 || years > 30 {
+		years = 2
+	}
+	if !ok {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "min_cvss must be 0-10")
+		return
+	}
+	items, err := a.Store.Suggestions(r.Context(), years, min, 100)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "years": years, "min_cvss": min})
+}
+
+func (a *API) cveList(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.URL.Query().Get("definition_id"), 10, 64)
+	v := r.URL.Query().Get("version")
+	if err != nil || id <= 0 || v == "" {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "definition_id and version are required")
+		return
+	}
+	items, err := a.Store.CVEsFor(r.Context(), id, v)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

@@ -20,8 +20,9 @@ own, see [Third-party apps](third-party-apps.md).)
 3. [What a scan does on a server](#what-a-scan-does-on-a-server)
 4. [The catalog](#the-catalog)
 5. [Add your own definition](#add-your-own-definition)
-6. [Limits](#limits)
-7. [API](#api)
+6. [CVE feed](#cve-feed)
+7. [Limits](#limits)
+8. [API](#api)
 
 ## Scan servers
 
@@ -181,6 +182,59 @@ Definitions are checked when they are saved: bad patterns, folders in file
 names, absolute release-file paths (`/etc/...`) and arguments with shell
 characters are refused.
 
+## CVE feed
+
+The **Vulnerability data** panel on the Discover apps page keeps a local
+copy of two public feeds and uses it two ways: it flags discovered
+versions that known CVEs affect, and it suggests programs you may want to
+hunt for.
+
+![Vulnerability data and programs to hunt for](images/discovery-cve-feed.png)
+
+| Feed | What is stored |
+|---|---|
+| CISA Known Exploited Vulnerabilities | Every entry, marked as known exploited |
+| NVD (API 2.0) | For each CPE name (`vendor:product`) on an enabled definition, the CVEs with a CVSS score of 7.0 or higher and their affected version ranges |
+
+**Download now** (admin) fetches both. NVD allows about five requests per
+30 seconds without an API key and fifty with one; set
+[`PATCHWRIGHT_NVD_API_KEY`](deployment/configuration.md#settings)
+to shorten the download. A download of a large catalog without a key takes a
+few minutes and runs in the background; the panel shows when it finishes or
+why it failed.
+
+**Offline or air-gapped.** On a machine with internet access, download the
+files, copy them across and use **Import a downloaded file** (or `POST
+/discovery/cve/import`). Import the KEV file and one NVD file per program,
+in any order:
+
+```sh
+curl -o kev.json https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+curl -o log4j.json -H "apiKey: $KEY" \
+  'https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:apache:log4j&resultsPerPage=2000'
+```
+
+The file kind (NVD or KEV) is detected from its contents.
+
+**Flags on findings.** The Discovered apps reports gain the columns CVEs,
+Highest CVSS and Known exploited, and a *Known CVEs* filter. A finding
+counts a CVE when its version lies in a range the CVE lists (or equals a
+listed version). Oracle `1.8.0_292` and `1.8.0.292` compare as equal. A
+finding whose version could not be read never matches. Treat the flag as
+advisory: vendors backport fixes without changing the version, and a
+version range is not proof that the code path is reachable. Confirm against
+the vendor advisory.
+
+**Programs to hunt for.** The table lists products in the feed that no
+definition covers, from CVEs published in the last two years with CVSS 7.0
+or higher, known-exploited ones first. **Create definition** opens the
+Add definition dialog with the name, key and CPE filled in; you still add
+the file names and how to read the version.
+
+Each definition has an optional list of CPE names (`vendor:product`, as NVD
+names them) that links it to the feed. Built-in definitions already carry
+theirs.
+
 ## Limits
 
 All limits are set per scan, with defaults an admin can change.
@@ -205,12 +259,17 @@ All limits are set per scan, with defaults an admin can change.
 | GET | `/discovery/defaults` | viewer | The scan options a new scan starts from |
 | PUT | `/discovery/defaults` | admin | Saves them |
 | POST | `/discovery/scans` | operator | `{"definition_ids", "server_ids", "group_ids", "options"}` → 202 `{"jobs": [...], "skipped": [...]}`; `options` omitted means the defaults |
+| GET | `/discovery/cve/status` | viewer | Last download times, counts, last error, `running` |
+| POST | `/discovery/cve/sync` | admin | Starts the download → 202; 409 while one runs |
+| POST | `/discovery/cve/import` | admin | The raw body is an NVD or KEV JSON file; `?min_cvss=` (default 7.0); returns what was stored |
+| GET | `/discovery/cve/suggestions` | viewer | `?years=2&min_cvss=7` → `{"items": [{"product", "cves", "max_cvss", "kev", "latest", "examples"}]}` |
+| GET | `/discovery/cve` | viewer | `?definition_id=&version=` → the CVEs that affect that version |
 | GET | `/servers/{id}/discovery` | viewer on server | `{"items": [...], "last_scan": {...}}` |
 | GET | `/reports/discovery` | viewer | Filters `server_id, group_id, definition_id, os_family, q, managed` (`none`, `managed` or an owner such as `dpkg`); `format=csv` |
 | GET | `/reports/discovery/summary` | viewer | Same filters; one row per program and version |
 
 A `Definition` is `{"key", "name", "os_family": "linux|windows|any",
-"category", "description", "patterns": [...], "version_methods":
+"category", "description", "patterns": [...], "cpes": ["vendor:product"], "version_methods":
 [{"kind", "arg", "regex"}]}` with kinds `release_file`, `file_version`,
 `command`, `jar_manifest`, `binary_strings` and `filename`. Scan options:
 `roots_linux`, `roots_windows`, `excludes_linux`, `excludes_windows`,

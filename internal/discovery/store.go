@@ -37,13 +37,13 @@ type Store struct{ DB DB }
 func NewStore(db DB) *Store { return &Store{DB: db} }
 
 const defCols = `id, key, name, built_in, enabled, os_family, category, description,
-	patterns, version_methods, created_at`
+	patterns, cpes, version_methods, created_at`
 
 func scanDef(row pgx.Row) (Definition, error) {
 	var d Definition
 	var methods []byte
 	err := row.Scan(&d.ID, &d.Key, &d.Name, &d.BuiltIn, &d.Enabled, &d.OSFamily, &d.Category,
-		&d.Description, &d.Patterns, &methods, &d.CreatedAt)
+		&d.Description, &d.Patterns, &d.CPEs, &methods, &d.CreatedAt)
 	if err != nil {
 		return d, mapErr(err)
 	}
@@ -52,6 +52,9 @@ func scanDef(row pgx.Row) (Definition, error) {
 	}
 	if d.VersionMethods == nil {
 		d.VersionMethods = []VersionMethod{}
+	}
+	if d.CPEs == nil {
+		d.CPEs = []string{}
 	}
 	return d, nil
 }
@@ -125,18 +128,25 @@ func (s *Store) GetDefinitions(ctx context.Context, ids []int64) ([]Definition, 
 func (s *Store) CreateDefinition(ctx context.Context, d Definition) (Definition, error) {
 	m, _ := json.Marshal(nonNilMethods(d.VersionMethods))
 	return scanDef(s.DB.QueryRow(ctx, `INSERT INTO discovery_definitions
-		(key, name, built_in, enabled, os_family, category, description, patterns, version_methods)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+defCols,
-		d.Key, d.Name, d.BuiltIn, d.Enabled, d.OSFamily, d.Category, d.Description, d.Patterns, m))
+		(key, name, built_in, enabled, os_family, category, description, patterns, cpes, version_methods)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+defCols,
+		d.Key, d.Name, d.BuiltIn, d.Enabled, d.OSFamily, d.Category, d.Description, d.Patterns, nonNilStrings(d.CPEs), m))
 }
 
 // UpdateDefinition replaces every editable field (not key or built_in).
 func (s *Store) UpdateDefinition(ctx context.Context, d Definition) (Definition, error) {
 	m, _ := json.Marshal(nonNilMethods(d.VersionMethods))
 	return scanDef(s.DB.QueryRow(ctx, `UPDATE discovery_definitions SET
-		name=$2, enabled=$3, os_family=$4, category=$5, description=$6, patterns=$7, version_methods=$8
+		name=$2, enabled=$3, os_family=$4, category=$5, description=$6, patterns=$7, cpes=$8, version_methods=$9
 		WHERE id=$1 RETURNING `+defCols,
-		d.ID, d.Name, d.Enabled, d.OSFamily, d.Category, d.Description, d.Patterns, m))
+		d.ID, d.Name, d.Enabled, d.OSFamily, d.Category, d.Description, d.Patterns, nonNilStrings(d.CPEs), m))
+}
+
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 func nonNilMethods(m []VersionMethod) []VersionMethod {
@@ -170,13 +180,13 @@ func (s *Store) DeleteDefinition(ctx context.Context, id int64) error {
 func (s *Store) UpsertBuiltin(ctx context.Context, d Definition) error {
 	m, _ := json.Marshal(nonNilMethods(d.VersionMethods))
 	_, err := s.DB.Exec(ctx, `INSERT INTO discovery_definitions
-		(key, name, built_in, enabled, os_family, category, description, patterns, version_methods)
-		VALUES ($1,$2,true,$3,$4,$5,$6,$7,$8)
+		(key, name, built_in, enabled, os_family, category, description, patterns, cpes, version_methods)
+		VALUES ($1,$2,true,$3,$4,$5,$6,$7,$8,$9)
 		ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name, os_family=EXCLUDED.os_family,
 		  category=EXCLUDED.category, description=EXCLUDED.description,
-		  patterns=EXCLUDED.patterns, version_methods=EXCLUDED.version_methods
+		  patterns=EXCLUDED.patterns, cpes=EXCLUDED.cpes, version_methods=EXCLUDED.version_methods
 		WHERE discovery_definitions.built_in`,
-		d.Key, d.Name, d.Enabled, d.OSFamily, d.Category, d.Description, d.Patterns, m)
+		d.Key, d.Name, d.Enabled, d.OSFamily, d.Category, d.Description, d.Patterns, nonNilStrings(d.CPEs), m)
 	return mapErr(err)
 }
 
