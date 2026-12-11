@@ -167,7 +167,7 @@ mode is `auto`.
 
 ![Choosing a policy: inherit, automatic, none, hypervisor/cloud or OS level](images/snapshots/server-policy-edit.png)
 
-![Group defaults on the Groups page](images/snapshots/groups-snapshot-column.png)
+![Group defaults in the Pre-patch snapshot column of the Groups page](images/groups/groups-list.png)
 
 - **Several groups.** A group whose default snapshots beats one that says
   `none` (a server in a protected group stays protected); among the rest,

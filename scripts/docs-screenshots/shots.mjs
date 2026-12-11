@@ -22,6 +22,7 @@ export const SHOTS = [
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
   { name: "server-jobs", path: `/servers/${SERVER["web-01"]}`, step: tab("Jobs") },
   { name: "server-reboot-dependencies", path: `/servers/${SERVER["app-01"]}`, step: tab("Reboot dependencies") },
+  { name: "groups/groups-list", path: "/groups" },
   { name: "server-snapshots", path: `/servers/${SERVER["web-01"]}`, step: tab("Snapshots") },
   { name: "server-host-key-changed", path: `/servers/${SERVER["db-02"]}` },
   { name: "server-windows", path: `/servers/${SERVER["dc-01"]}`, height: 960 },
