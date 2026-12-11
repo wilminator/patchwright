@@ -163,7 +163,8 @@ function Reset-LabVM([string[]]$names) {
         if (-not $script:CanReset) { Write-Warning 'Cannot see the lab VMs (not elevated / not in Hyper-V Administrators) and no PatchwrightLab-Elevated task: VMs are NOT reset between stages.' }
     }
     if (-not $script:CanReset) { return }
-    if ($script:CanReset -eq 'task') {
+    # -is [string]: "$true -eq 'task'" is true in PowerShell (the string converts to a bool).
+    if ($script:CanReset -is [string] -and $script:CanReset -eq 'task') {
         # Not elevated: the on-demand task does the reset (Invoke-LabElevated.ps1).
         Write-Host "  .... resetting $($names -join ', ') to lab-baseline (elevated task)" -ForegroundColor DarkGray
         $null = & (Join-Path $PSScriptRoot 'Invoke-LabElevated.ps1') reset $names *>&1
@@ -413,14 +414,16 @@ Invoke-Stage 'import' 'CSV import of the lab VMs' {
     $null = Test-Step 'CSV apply creates the servers and the hyperv-lab group' {
         $keys = @($script:run.items | ForEach-Object { $_.key })
         $applied = Invoke-PwApi POST /import/csv/apply @{ run_id = $script:run.id; candidates = $keys; options = @{ create_groups = $true; tags = @('imported') } }
-        Assert-True ($applied.summary.failed -eq 0) "failed: $($applied.summary.failed)"
+        # The apply run reports status and per-state counts (total/new/update/unchanged/conflict/invalid/linked).
+        $bad = @($applied.items | Where-Object { $_.status -in 'conflict', 'invalid', 'error' -or $_.error })
+        Assert-True ($applied.status -eq 'ok' -and $bad.Count -eq 0) ("status $($applied.status); " + (($bad | ForEach-Object { "$($_.name): $($_.status) $($_.error)" }) -join '; '))
         Assert-True (@(Get-PwItems /groups | Where-Object { $_.name -eq 'hyperv-lab' }).Count -eq 1) 'group hyperv-lab missing'
-        "created $($applied.summary.created), updated $($applied.summary.updated)"
+        "new $($applied.summary.new), updated $($applied.summary.update), unchanged $($applied.summary.unchanged), linked $($applied.summary.linked)"
     }
     $null = Test-Step 'applying the same run again changes nothing' {
         $keys = @($script:run.items | ForEach-Object { $_.key })
         $again = Invoke-PwApi POST /import/csv/apply @{ run_id = $script:run.id; candidates = $keys }
-        Assert-True ($again.summary.created -eq 0) "created $($again.summary.created) on the second apply"
+        Assert-True ($again.summary.new -eq 0 -and $again.summary.update -eq 0) "second apply: new $($again.summary.new), update $($again.summary.update)"
         $true
     }
     Update-ServerMap
