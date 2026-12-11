@@ -21,6 +21,12 @@ func TestSystemdUnitGolden(t *testing.T) {
 			t.Errorf("unit missing %q", want)
 		}
 	}
+	// systemd 252 (RHEL 9) turns these into NoNewPrivileges=yes when User= is set.
+	for _, bad := range []string{"\nLockPersonality=", "\nRestrictRealtime=", "\nNoNewPrivileges=yes"} {
+		if strings.Contains(u, bad) {
+			t.Errorf("service-account unit must not set %q: it disables sudo on systemd 252", bad)
+		}
+	}
 	if strings.Contains(SystemdUnit(LinuxOptions{RunAs: RunAsRoot}), "User=") {
 		t.Error("root unit must not set User=")
 	}
