@@ -25,6 +25,9 @@
     agent-removal     remote removal in every mode (graceful, purge+keep_account, agent
                       offline so the server falls back, force + manual uninstall), each
                       checked over ssh.exe / PowerShell Direct, not through Patchwright
+    windows-update-source  update source per server/group (device, windows_update,
+                      microsoft_update), WSUS bypass, MU registration, catalog import
+                      + deploy, over every transport (skips until the feature exists)
     gmsa              Patchwright creates a gMSA (pw-dc), deploys the agent as it on
                       pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
@@ -60,7 +63,7 @@ param(
     [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa',
+    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
@@ -76,7 +79,7 @@ $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
-$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa',
+$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
@@ -964,6 +967,175 @@ Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent
         foreach ($x in 'gmsa.create', 'gmsa.provision', 'gmsa.add_host', 'gmsa.remove_host', 'gmsa.teardown') { Assert-True ($acts -contains $x) "missing $x (have: $($acts -join ', '))" }
         ($acts -join ', ')
     }
+}
+
+# ===========================================================================
+Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Microsoft Update, catalog import)' {
+    # docs/windows-update-source.md. Skips until the server has the feature.
+    try { $null = Invoke-PwApi GET '/windows-update/groups' } catch { Add-Result SKIP 'windows update source' 'not in this Patchwright build (/windows-update/groups missing)'; return }
+    $vms = @('pw-win2025', 'pw-win11', 'pw-dc') | Where-Object { Get-PwServer -Name $_ }
+    if (-not $vms) { Add-Result SKIP 'windows update source' 'no Windows VMs'; return }
+    Reset-LabVM $vms
+    $grp = @{}
+    foreach ($n in 'lab-wus-a', 'lab-wus-b') {
+        $g = @(Get-PwItems /groups | Where-Object { $_.name -eq $n }) | Select-Object -First 1
+        if (-not $g) { $g = Invoke-PwApi POST /groups @{ name = $n; description = 'lab: windows update source'; server_ids = @(Get-ServerId 'pw-win2025') } }
+        else { $g = Invoke-PwApi PATCH "/groups/$($g.id)" @{ server_ids = @(Get-ServerId 'pw-win2025') } }
+        $grp[$n] = $g
+    }
+    $setServer = { param($id, $src) $null = Invoke-PwApi PUT "/servers/$id/windows-update" @{ source = $src } }
+    $setGroup = { param($g, $src) $null = Invoke-PwApi PUT "/groups/$($g.id)/windows-update" @{ source = $src } }
+    $scanLog = {
+        param($id)
+        $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 -AllowFailure
+        $line = @(([string]$j.output) -split "`n" | Where-Object { $_ -match 'Windows update source: ' }) | Select-Object -First 1
+        [pscustomobject]@{ Job = $j; Line = $line; Updates = @((Invoke-PwApi GET "/servers/$id/updates").items).Count }
+    }
+
+    # ---- 1. Every value, and precedence (server > agreeing groups > device)
+    $id = Get-ServerId 'pw-win2025'
+    $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
+    foreach ($src in 'device', 'windows_update', 'microsoft_update', 'inherit') {
+        $null = Test-Step "pw-win2025 source=$src`: scan works and logs the source" {
+            & $setServer $id $src
+            $r = & $scanLog $id
+            Assert-True ($r.Job.status -eq 'succeeded') "scan $($r.Job.status): $($r.Job.error)"
+            $want = if ($src -eq 'inherit') { 'device' } else { $src }
+            Assert-True ($r.Line -match "Windows update source: $want") "log: '$($r.Line)'"
+            "$($r.Line.Trim()); $($r.Updates) updates"
+        }
+    }
+    $null = Test-Step 'precedence: agreeing groups apply' {
+        & $setServer $id 'inherit'
+        foreach ($g in $grp.Values) { & $setGroup $g 'windows_update' }
+        $v = Invoke-PwApi GET "/servers/$id/windows-update"
+        Assert-True ($v.effective -eq 'windows_update') "effective $($v.effective) ($($v.effective_reason))"; $v.effective_reason
+    }
+    $null = Test-Step 'precedence: disagreeing groups fall back to device' {
+        & $setGroup $grp['lab-wus-b'] 'microsoft_update'
+        $v = Invoke-PwApi GET "/servers/$id/windows-update"
+        Assert-True ($v.effective -eq 'device') "effective $($v.effective) ($($v.effective_reason))"; $v.effective_reason
+    }
+    $null = Test-Step 'precedence: the server setting wins over groups' {
+        & $setServer $id 'microsoft_update'
+        $v = Invoke-PwApi GET "/servers/$id/windows-update"
+        Assert-True ($v.effective -eq 'microsoft_update') "effective $($v.effective)"; $v.effective_reason
+    }
+    foreach ($g in $grp.Values) { & $setGroup $g 'inherit' }
+
+    # ---- 2. Microsoft Update registration leaves Automatic Updates' default alone
+    Reset-LabVM @('pw-win2025')
+    $null = Test-Step 'first microsoft_update scan registers Microsoft Update; AU default service unchanged' {
+        $before = Invoke-Direct 'pw-win2025' { $sm = New-Object -ComObject Microsoft.Update.ServiceManager; [pscustomobject]@{ MU = @($sm.Services | Where-Object { $_.ServiceID -eq '7971f918-a847-4430-9279-4a52d1efe18d' }).Count; Default = @($sm.Services | Where-Object { $_.IsDefaultAUService })[0].Name } }
+        & $setServer $id 'microsoft_update'
+        $r = & $scanLog $id
+        Assert-True ($r.Job.status -eq 'succeeded') "scan $($r.Job.status): $($r.Job.error)"
+        $after = Invoke-Direct 'pw-win2025' { $sm = New-Object -ComObject Microsoft.Update.ServiceManager; [pscustomobject]@{ MU = @($sm.Services | Where-Object { $_.ServiceID -eq '7971f918-a847-4430-9279-4a52d1efe18d' }).Count; Default = @($sm.Services | Where-Object { $_.IsDefaultAUService })[0].Name } }
+        Assert-True ($after.MU -ge 1) 'Microsoft Update not registered'
+        Assert-True ($after.Default -eq $before.Default) "AU default changed: '$($before.Default)' -> '$($after.Default)'"
+        $v = Invoke-PwApi GET "/servers/$id/windows-update"
+        "registered before: $($before.MU -ge 1); AU default '$($after.Default)'; card default_service '$($v.detected.default_service)'"
+    }
+
+    # ---- 3. WSUS policy to a dead server, then "no internet locations"
+    $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
+        Invoke-Direct 'pw-win2025' {
+            $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; New-Item -Path "$k\AU" -Force | Out-Null
+            Set-ItemProperty $k WUServer 'http://192.0.2.1:8530'; Set-ItemProperty $k WUStatusServer 'http://192.0.2.1:8530'
+            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord; Restart-Service wuauserv -Force
+        }
+        & $setServer $id 'device'
+        $d = & $scanLog $id
+        Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
+        & $setServer $id 'microsoft_update'
+        $m = & $scanLog $id
+        Assert-True ($m.Job.status -eq 'succeeded') "microsoft_update scan $($m.Job.status): $($m.Job.error)"
+        $v = Invoke-PwApi GET "/servers/$id/windows-update"
+        Assert-True ($v.detected.wsus_server -like '*192.0.2.1*') "card wsus_server '$($v.detected.wsus_server)'"
+        "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
+    }
+    $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
+        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord; Restart-Service wuauserv -Force }
+        & $setServer $id 'device'; $null = & $scanLog $id   # inventory picks up the policy
+        & $setServer $id 'windows_update'
+        $v = Invoke-PwApi GET "/servers/$id/windows-update"
+        Assert-True ($v.detected.no_internet) 'policy not detected'
+        Assert-True ($v.warning) 'no warning on the card'
+        $w = & $scanLog $id
+        Assert-True ($w.Job.status -eq 'failed') "bypass scan $($w.Job.status)"
+        "warning: $($v.warning); scan error: $($w.Job.error)"
+    }
+    Reset-LabVM @('pw-win2025')
+
+    # ---- 4. Installs through the chosen source
+    foreach ($src in 'microsoft_update', 'windows_update') {
+        if (-not $IncludeWindowsUpdates) { Add-Result SKIP "install with $src" 'slow; add -IncludeWindowsUpdates'; continue }
+        $null = Test-Step "install with $src uses that source" {
+            & $setServer $id $src
+            $j = Install-PwUpdates $id -SecurityOnly | Wait-PwJob -TimeoutSec 7200
+            Assert-True ([string]$j.output -match "Windows update source: $src") 'log does not name the source'
+            "job $($j.id)"
+        }
+    }
+
+    # ---- 5. Microsoft Update Catalog import + deploy
+    $script:imports = @()
+    $null = Test-Step 'catalog: search KB890830 and import the MSRT .exe' {
+        $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=KB890830').items | Where-Object { $_.title -match 'x64' }) | Select-Object -First 1
+        Assert-True $s 'no x64 MSRT row'
+        $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
+        $file = @($f.files | Where-Object { $_.file_name -like '*.exe' })[0]
+        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
+        $script:imports += $imp
+        "$($s.title) -> $($file.file_name)"
+    }
+    $null = Test-Step 'catalog: import a current .msu for Server 2025' {
+        $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=Windows%20Server%202025%20x64').items | Where-Object { $_.classification -match 'Update|Security' -and $_.size -and $_.title -notmatch 'Cumulative' }) | Select-Object -First 1
+        if (-not $s) { $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=Windows%20Server%202025%20x64').items) | Sort-Object { [double]($_.size -replace '[^\d.]', '') } | Select-Object -First 1 }
+        Assert-True $s 'nothing found'
+        $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
+        $file = @($f.files | Where-Object { $_.file_name -match '\.(msu|cab)$' })[0]
+        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
+        $script:imports += $imp
+        "$($s.title) -> $($file.file_name) ($($s.size))"
+    }
+    $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id }
+    foreach ($imp in @($script:imports | Where-Object { $_.id })) {
+        $null = Test-Step "catalog import $($imp.id) finishes (hash verified) and deploys on pw-win2025" {
+            $deadline = (Get-Date).AddMinutes(60)
+            do { Start-Sleep -Seconds 10; $x = Invoke-PwApi GET "/microsoft-catalog/imports/$($imp.id)" } while (@('queued', 'downloading') -contains $x.status -and (Get-Date) -lt $deadline)
+            Assert-True ($x.status -eq 'succeeded') "import $($x.status): $($x.error)"
+            $j = Install-PwArtifact $id -ArtifactId $x.artifact_id | Wait-PwJob -TimeoutSec 3600 -AllowFailure
+            Assert-True ($j.status -eq 'succeeded') "deploy $($j.status): $($j.error)"
+            "$($x.artifact_name) $($x.artifact_version): deployed (job $($j.id))"
+        }
+    }
+
+    # ---- 6. The same scan over every transport
+    $via = @(@{ T = 'ssh'; C = 'lab-ssh-win'; N = 'pw-win2025' }, @{ T = 'winrm'; C = 'lab-windows'; N = 'pw-win2025' }, @{ T = 'rpc'; C = 'lab-windows'; N = 'pw-win2025' })
+    if (Get-PwServer -Name 'pw-win2025-kerberos') { $via += @{ T = 'winrm'; C = 'lab-kerberos'; N = 'pw-win2025-kerberos' } }
+    foreach ($v in $via) {
+        $null = Test-Step "microsoft_update scan over $($v.T) ($($v.C))" {
+            $sid = Get-ServerId $v.N
+            $null = Set-PwServer $sid @{ transports = @($v.T); credential_id = $script:Cred[$v.C].id; winrm_insecure = $true }
+            & $setServer $sid 'microsoft_update'
+            $r = & $scanLog $sid
+            Assert-True ($r.Job.status -eq 'succeeded' -and $r.Line -match 'microsoft_update') "scan $($r.Job.status) '$($r.Line)' $($r.Job.error)"
+            "$($r.Updates) updates"
+        }
+    }
+    $null = Test-Step 'microsoft_update scan through the agent' {
+        $a = Install-LabAgent 'pw-win2025' @('winrm') 'lab-windows'
+        $null = Set-PwServer $id @{ transports = @('agent') }
+        & $setServer $id 'microsoft_update'
+        $r = & $scanLog $id
+        $null = Set-PwServer $id @{ transports = @('agent', 'winrm') }
+        $rm = Remove-PwAgent $a.id -Purge; if ($rm.PSObject.Properties['kind']) { $null = Wait-PwJob $rm.id -TimeoutSec 900 }
+        Assert-True ($r.Job.status -eq 'succeeded' -and $r.Line -match 'microsoft_update') "scan $($r.Job.status) '$($r.Line)'"
+        "$($r.Updates) updates"
+    }
+    & $setServer $id 'inherit'
+    foreach ($g in $grp.Values) { try { $null = Invoke-PwApi DELETE "/groups/$($g.id)" } catch { } }
 }
 
 # ===========================================================================
