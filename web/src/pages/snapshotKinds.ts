@@ -198,16 +198,30 @@ export const KIND_SCHEMAS: Record<string, KindSchema> = {
   // ---- placeholders: providers being added on other branches ----
   kvm: {
     label: "KVM / libvirt",
-    description: "PLACEHOLDER — provider in development; field names may change. Uses a managed host server or SSH.",
+    description: "Runs virsh (plus zfs/LVM for zvol- or LVM-backed disks) on the KVM host, through a managed host server or direct SSH. Not for Proxmox or TrueNAS (use the TrueNAS kind).",
     settings: [
-      { key: "host_server_id", label: "KVM host (managed server)", type: "server", hint: "Recommended: uses the host's own transport." },
+      { key: "host_server_id", label: "KVM host (managed server)", type: "server", hint: "Recommended: uses the host's own transport, including the agent." },
       { key: "address", label: "SSH address (unmanaged host)", type: "text" },
       { key: "port", label: "SSH port", type: "number" },
+      { key: "host_key_fingerprint", label: "SSH host key fingerprint", type: "text", placeholder: "SHA256:...", hint: "Required with a direct SSH address." },
+      { key: "sudo", label: "Use sudo on the host", type: "checkbox" },
       { key: "uri", label: "libvirt URI", type: "text", placeholder: "qemu:///system" },
+      {
+        key: "consistency", label: "Consistency (zvol/LVM disks)", type: "select",
+        options: [
+          { value: "auto", label: "auto: freeze via guest agent, else pause" },
+          { value: "freeze", label: "freeze: require the guest agent" },
+          { value: "suspend", label: "suspend: always pause the VM" },
+          { value: "none", label: "none: crash-consistent" },
+        ],
+      },
+      { key: "lvm_snapshot_size", label: "LVM snapshot size (thick LVs)", type: "text", placeholder: "20%ORIGIN" },
+      { key: "force_rollback", label: "Allow revert to destroy newer ZFS snapshots", type: "checkbox" },
     ],
     secret: [
       { key: "username", label: "SSH username" },
       { key: "private_key", label: "SSH private key", password: true, optional: true },
+      { key: "passphrase", label: "Key passphrase", password: true, optional: true },
       { key: "password", label: "SSH password", password: true, optional: true },
     ],
     secretMode: "optional",
@@ -216,22 +230,25 @@ export const KIND_SCHEMAS: Record<string, KindSchema> = {
       { key: "vm_id", label: "Domain UUID" },
       { key: "vm_name", label: "Domain name" },
     ],
-    placeholder: true,
   },
   truenas: {
     label: "TrueNAS",
-    description: "PLACEHOLDER — provider in development; field names may change. TrueNAS SCALE virtualization via its API.",
+    description: "TrueNAS VMs (25.04.2 and later, 25.10, 26) through the TrueNAS API over HTTPS. Disks must be zvols.",
     settings: [
-      { key: "url", label: "TrueNAS URL", type: "text", placeholder: "https://truenas.example.com" },
-      { key: "verify_tls", label: "Verify TLS certificate", type: "checkbox" },
+      { key: "address", label: "TrueNAS host", type: "text", placeholder: "truenas.lan or truenas.lan:443", hint: "Host or host:port of the web UI (HTTPS only)." },
+      { key: "username", label: "API key owner", type: "text", placeholder: "truenas_admin" },
+      { key: "insecure", label: "Skip TLS verification (self-signed certificate)", type: "checkbox" },
+      { key: "api_version", label: "API version", type: "text", placeholder: "current" },
+      { key: "suspend_vm", label: "Pause the VM while snapshotting", type: "checkbox" },
+      { key: "force_rollback", label: "Allow revert to destroy newer snapshots", type: "checkbox" },
+      { key: "start_timeout_seconds", label: "Start timeout after revert (seconds)", type: "number", placeholder: "300" },
     ],
     secret: [{ key: "api_key", label: "API key", password: true }],
     secretMode: "required",
     target: [
-      { key: "vm_id", label: "VM ID" },
+      { key: "vm_id", label: "VM id, UUID or NIC MAC" },
       { key: "vm_name", label: "VM name" },
     ],
-    placeholder: true,
   },
 };
 
