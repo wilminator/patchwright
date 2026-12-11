@@ -43,6 +43,11 @@ type Snapshotter interface {
 // no hypervisor/cloud target, and no usable OS-level method.
 var ErrSnapshotUnavailable = errors.New("no snapshot available for this server")
 
+// ErrSnapshotDisabled means the server's snapshot policy is "none": nobody
+// asked for it to be snapshotted. Unlike ErrSnapshotUnavailable it is never
+// a failure, whatever the plan's SnapshotRequired says.
+var ErrSnapshotDisabled = errors.New("snapshots are turned off for this server")
+
 // Connector opens a transport to a server so validation scripts and
 // built-in checks can run on it. The returned server tells the validator
 // the OS family (which shell to use) and the address (for TCP/HTTP checks).

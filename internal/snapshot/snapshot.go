@@ -105,6 +105,9 @@ type Target struct {
 	InstanceUUID  string `json:"instance_uuid,omitempty"`
 	Region        string `json:"region,omitempty"`
 	ResourceGroup string `json:"resource_group,omitempty"`
+	// Method forces an OS-level method (policy mode "os"); other providers
+	// ignore it.
+	Method string `json:"method,omitempty"`
 }
 
 // VMRef is a located VM. It is JSON so it can be stored with a snapshot

@@ -77,6 +77,16 @@ type Store interface {
 	PutTarget(ctx context.Context, t ServerTarget) (ServerTarget, error)
 	DeleteTarget(ctx context.Context, serverID int64) error
 
+	// Snapshot policies (policy.go). Get* return store.ErrNotFound when no
+	// row exists; ListGroupPolicies returns the rows of the given groups.
+	GetServerPolicy(ctx context.Context, serverID int64) (ServerPolicy, error)
+	PutServerPolicy(ctx context.Context, p ServerPolicy) (ServerPolicy, error)
+	DeleteServerPolicy(ctx context.Context, serverID int64) error
+	GetGroupPolicy(ctx context.Context, groupID int64) (GroupPolicy, error)
+	PutGroupPolicy(ctx context.Context, p GroupPolicy) (GroupPolicy, error)
+	DeleteGroupPolicy(ctx context.Context, groupID int64) error
+	ListGroupPolicies(ctx context.Context, groupIDs []int64) ([]GroupPolicy, error)
+
 	CreateSnapshot(ctx context.Context, r Record) (Record, error)
 	GetSnapshot(ctx context.Context, id int64) (Record, error)
 	ListSnapshots(ctx context.Context, serverID int64) ([]Record, error)
@@ -240,6 +250,91 @@ func (s *PG) PutTarget(ctx context.Context, t ServerTarget) (ServerTarget, error
 func (s *PG) DeleteTarget(ctx context.Context, serverID int64) error {
 	_, err := s.DB.Exec(ctx, `DELETE FROM server_snapshot_targets WHERE server_id = $1`, serverID)
 	return mapErr(err)
+}
+
+func nullID(id int64) any {
+	if id == 0 {
+		return nil
+	}
+	return id
+}
+
+func (s *PG) GetServerPolicy(ctx context.Context, serverID int64) (ServerPolicy, error) {
+	var p ServerPolicy
+	var prov *int64
+	err := s.DB.QueryRow(ctx, `SELECT server_id, mode, provider_id, method, updated_at FROM server_snapshot_policy WHERE server_id = $1`, serverID).
+		Scan(&p.ServerID, &p.Mode, &prov, &p.Method, &p.UpdatedAt)
+	if prov != nil {
+		p.ProviderID = *prov
+	}
+	return p, mapErr(err)
+}
+
+func (s *PG) PutServerPolicy(ctx context.Context, p ServerPolicy) (ServerPolicy, error) {
+	_, err := s.DB.Exec(ctx, `
+		INSERT INTO server_snapshot_policy (server_id, mode, provider_id, method) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (server_id) DO UPDATE SET mode = EXCLUDED.mode, provider_id = EXCLUDED.provider_id,
+			method = EXCLUDED.method, updated_at = now()`, p.ServerID, p.Mode, nullID(p.ProviderID), p.Method)
+	if err != nil {
+		return p, mapErr(err)
+	}
+	return s.GetServerPolicy(ctx, p.ServerID)
+}
+
+func (s *PG) DeleteServerPolicy(ctx context.Context, serverID int64) error {
+	_, err := s.DB.Exec(ctx, `DELETE FROM server_snapshot_policy WHERE server_id = $1`, serverID)
+	return mapErr(err)
+}
+
+func (s *PG) GetGroupPolicy(ctx context.Context, groupID int64) (GroupPolicy, error) {
+	var p GroupPolicy
+	var prov *int64
+	err := s.DB.QueryRow(ctx, `SELECT group_id, mode, provider_id, method, updated_at FROM group_snapshot_policy WHERE group_id = $1`, groupID).
+		Scan(&p.GroupID, &p.Mode, &prov, &p.Method, &p.UpdatedAt)
+	if prov != nil {
+		p.ProviderID = *prov
+	}
+	return p, mapErr(err)
+}
+
+func (s *PG) PutGroupPolicy(ctx context.Context, p GroupPolicy) (GroupPolicy, error) {
+	_, err := s.DB.Exec(ctx, `
+		INSERT INTO group_snapshot_policy (group_id, mode, provider_id, method) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (group_id) DO UPDATE SET mode = EXCLUDED.mode, provider_id = EXCLUDED.provider_id,
+			method = EXCLUDED.method, updated_at = now()`, p.GroupID, p.Mode, nullID(p.ProviderID), p.Method)
+	if err != nil {
+		return p, mapErr(err)
+	}
+	return s.GetGroupPolicy(ctx, p.GroupID)
+}
+
+func (s *PG) DeleteGroupPolicy(ctx context.Context, groupID int64) error {
+	_, err := s.DB.Exec(ctx, `DELETE FROM group_snapshot_policy WHERE group_id = $1`, groupID)
+	return mapErr(err)
+}
+
+func (s *PG) ListGroupPolicies(ctx context.Context, groupIDs []int64) ([]GroupPolicy, error) {
+	if len(groupIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.DB.Query(ctx, `SELECT group_id, mode, provider_id, method, updated_at FROM group_snapshot_policy WHERE group_id = ANY($1)`, groupIDs)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	var out []GroupPolicy
+	for rows.Next() {
+		var p GroupPolicy
+		var prov *int64
+		if err := rows.Scan(&p.GroupID, &p.Mode, &prov, &p.Method, &p.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if prov != nil {
+			p.ProviderID = *prov
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 const snapCols = `id, COALESCE(server_id, 0), provider_id, label, status, ref, error, requested_by, created_at, updated_at, reverted_at, deleted_at`

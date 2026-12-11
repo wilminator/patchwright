@@ -16,6 +16,8 @@ import type { List, OSCapabilities, Server, SnapshotProvider, SnapshotRecord, Sn
 import { useAuth } from "../auth";
 import { Ago, Badge, ConfirmButton, ErrorBox, JobStatusBadge, QueryState } from "../components/ui";
 import { kindLabel, useSnapshotProviders } from "./SnapshotProviders";
+import { ServerPolicyCard } from "./SnapshotPolicy";
+import { useGroups } from "../api/queries";
 import { ALL_TARGET_FIELDS, KIND_SCHEMAS, type TargetKey } from "./snapshotKinds";
 
 const BUSY = new Set(["creating", "reverting", "deleting"]);
@@ -25,9 +27,12 @@ export default function ServerSnapshotsTab({ server }: { server: Server }) {
   const isAdmin = can("admin");
   const isOperator = canOn("operator", server.group_ids);
   const providers = useSnapshotProviders(isAdmin);
+  const groups = useGroups();
+  const groupNames = new Map((groups.data ?? []).map((g) => [g.id, g.name]));
 
   return (
     <div className="stack">
+      {isAdmin && <ServerPolicyCard serverId={server.id} groupNames={groupNames} />}
       {isAdmin ? (
         <TargetCard server={server} providers={providers.data?.items ?? []} />
       ) : (

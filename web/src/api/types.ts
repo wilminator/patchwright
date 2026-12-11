@@ -639,3 +639,22 @@ export interface WinRMConfigureInput {
   remove_renewal_task?: boolean;
   what_if?: boolean;
 }
+
+// ---- Snapshot policy (internal/snapshot/policy.go) ----
+
+export type SnapshotMode = "auto" | "none" | "hypervisor" | "os";
+
+/** How a server is snapshotted before patching. */
+export interface SnapshotPolicy {
+  mode: SnapshotMode;
+  /** mode "hypervisor": the provider; omitted = the server's own snapshot target. */
+  provider_id?: number;
+  /** mode "os": force one OS-level method; omitted = best available. */
+  method?: string;
+}
+
+/** GET /servers/{id}/snapshot-policy */
+export interface ServerSnapshotPolicy {
+  override: (SnapshotPolicy & { server_id: number }) | null;
+  effective: SnapshotPolicy & { source: "server" | "group" | "default"; group_id?: number };
+}

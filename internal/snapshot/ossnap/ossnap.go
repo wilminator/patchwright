@@ -205,13 +205,17 @@ func (p *Provider) Locate(ctx context.Context, tg snapshot.Target) (snapshot.VMR
 	if err != nil {
 		return snapshot.VMRef{}, err
 	}
+	if err := forceMethod(&caps, tg.Method); err != nil {
+		return snapshot.VMRef{}, err
+	}
 	if caps.Best == nil {
 		return snapshot.VMRef{}, fmt.Errorf("%w: %s", snapshot.ErrUnsupported, strings.Join(caps.Notes, "; "))
 	}
-	return snapshot.VMRef{
-		Kind: Kind, ID: strconv.FormatInt(tg.ServerID, 10), Name: tg.Hostname,
-		Extra: map[string]string{"os_family": caps.OSFamily, "method": string(caps.Best.Method)},
-	}, nil
+	extra := map[string]string{"os_family": caps.OSFamily, "method": string(caps.Best.Method)}
+	if tg.Method != "" {
+		extra["forced"] = "true" // Snapshot keeps this method instead of the best one
+	}
+	return snapshot.VMRef{Kind: Kind, ID: strconv.FormatInt(tg.ServerID, 10), Name: tg.Hostname, Extra: extra}, nil
 }
 
 // Probe connects and detects capabilities without changing anything.
@@ -242,6 +246,11 @@ func (p *Provider) Snapshot(ctx context.Context, vm snapshot.VMRef, name string,
 	if err != nil {
 		return snapshot.SnapshotRef{}, err
 	}
+	if vm.Extra["forced"] == "true" {
+		if err := forceMethod(&caps, vm.Extra["method"]); err != nil {
+			return snapshot.SnapshotRef{}, err
+		}
+	}
 	if caps.Best == nil {
 		return snapshot.SnapshotRef{}, fmt.Errorf("%w: %s", snapshot.ErrUnsupported, strings.Join(caps.Notes, "; "))
 	}
@@ -261,6 +270,24 @@ func (p *Provider) Snapshot(ctx context.Context, vm snapshot.VMRef, name string,
 		err = p.linuxCreate(ctx, t, caps, &ref)
 	}
 	return ref, err
+}
+
+// forceMethod makes the named method the one to use (a snapshot policy
+// that picks a method). An empty name keeps the best method. A method the
+// host does not offer fails with ErrUnsupported and says why, instead of
+// silently using another one.
+func forceMethod(caps *Capabilities, name string) error {
+	if name == "" {
+		return nil
+	}
+	for i := range caps.Methods {
+		if string(caps.Methods[i].Method) == name {
+			caps.Best = &caps.Methods[i]
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: the policy asks for method %q, which this server does not offer (%s)",
+		snapshot.ErrUnsupported, name, strings.Join(caps.Notes, "; "))
 }
 
 // method reads the method a ref was taken with.

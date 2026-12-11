@@ -35,6 +35,15 @@ func (s *stubStore) GetTarget(_ context.Context, id int64) (snapshot.ServerTarge
 	return snapshot.ServerTarget{}, store.ErrNotFound
 }
 
+// No snapshot policies in these tests: every server uses mode "auto".
+func (s *stubStore) GetServerPolicy(context.Context, int64) (snapshot.ServerPolicy, error) {
+	return snapshot.ServerPolicy{}, store.ErrNotFound
+}
+
+func (s *stubStore) ListGroupPolicies(context.Context, []int64) ([]snapshot.GroupPolicy, error) {
+	return nil, nil
+}
+
 type stubServers map[int64]model.Server
 
 func (s stubServers) GetServer(_ context.Context, id int64) (model.Server, error) {
@@ -133,5 +142,20 @@ func TestCapabilitiesAPITargetAdvice(t *testing.T) {
 	st.targets[7] = snapshot.ServerTarget{ServerID: 7, ProviderID: 1, VMID: "i-0abc"}
 	if got := get(); !got.HasTarget || !strings.Contains(strings.Join(got.Notes, "\n"), "deployments snapshot through it") {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestForceMethod(t *testing.T) {
+	caps := Capabilities{Methods: []MethodInfo{{Method: MethodLVM, FullRollback: true}, {Method: MethodDNFHistory}}}
+	caps.Best = &caps.Methods[0]
+	if err := forceMethod(&caps, ""); err != nil || caps.Best.Method != MethodLVM {
+		t.Fatalf("empty keeps best: %v %+v", err, caps.Best)
+	}
+	if err := forceMethod(&caps, "dnf_history"); err != nil || caps.Best.Method != MethodDNFHistory {
+		t.Fatalf("force: %v %+v", err, caps.Best)
+	}
+	err := forceMethod(&caps, "zfs")
+	if !errors.Is(err, snapshot.ErrUnsupported) {
+		t.Fatalf("a method the host lacks must fail, not fall back: %v", err)
 	}
 }

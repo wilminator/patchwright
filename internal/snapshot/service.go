@@ -138,6 +138,38 @@ func (s *Service) TargetFor(ctx context.Context, serverID int64) (Target, Server
 	if err != nil {
 		return Target{}, ServerTarget{}, err
 	}
+	eff, err := s.EffectivePolicy(ctx, serverID)
+	if err != nil {
+		return Target{}, ServerTarget{}, err
+	}
+	base := Target{ServerID: serverID, Hostname: srv.Name, Address: srv.Address}
+	switch eff.Mode {
+	case ModeNone:
+		return base, ServerTarget{}, ErrDisabled
+	case ModeOS:
+		osp, err := s.OSProvider(ctx)
+		if err != nil {
+			return base, ServerTarget{}, err
+		}
+		base.Method = eff.Method
+		return base, ServerTarget{ServerID: serverID, ProviderID: osp.ID}, nil
+	case ModeHypervisor:
+		st, err := s.Store.GetTarget(ctx, serverID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return base, st, err
+		}
+		have := err == nil
+		if eff.ProviderID != 0 && (!have || st.ProviderID != eff.ProviderID) {
+			// The policy names the provider; the server has no (matching)
+			// target row, so locate its VM by address / name.
+			return base, ServerTarget{ServerID: serverID, ProviderID: eff.ProviderID}, nil
+		}
+		if !have {
+			return base, st, ErrNoTarget
+		}
+		return targetOf(base, st), st, nil
+	}
+	// ModeAuto.
 	st, err := s.Store.GetTarget(ctx, serverID)
 	if errors.Is(err, store.ErrNotFound) {
 		// No hypervisor/cloud target: fall back to the OS-level provider
@@ -149,17 +181,18 @@ func (s *Service) TargetFor(ctx context.Context, serverID int64) (Target, Server
 		if oerr != nil {
 			return Target{}, st, oerr
 		}
-		st = ServerTarget{ServerID: serverID, ProviderID: osp.ID}
-		return Target{ServerID: serverID, Hostname: srv.Name, Address: srv.Address}, st, nil
+		return base, ServerTarget{ServerID: serverID, ProviderID: osp.ID}, nil
 	}
 	if err != nil {
 		return Target{}, st, err
 	}
-	return Target{
-		ServerID: serverID, Hostname: srv.Name, Address: srv.Address,
-		VMID: st.VMID, VMName: st.VMName, InstanceUUID: st.InstanceUUID,
-		Region: st.Region, ResourceGroup: st.ResourceGroup,
-	}, st, nil
+	return targetOf(base, st), st, nil
+}
+
+func targetOf(base Target, st ServerTarget) Target {
+	base.VMID, base.VMName, base.InstanceUUID = st.VMID, st.VMName, st.InstanceUUID
+	base.Region, base.ResourceGroup = st.Region, st.ResourceGroup
+	return base
 }
 
 // OSProvider returns the OS-level provider config (kind "os"). A unique
