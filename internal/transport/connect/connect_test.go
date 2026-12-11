@@ -257,3 +257,21 @@ func TestFallbackFromWinRMToRPC(t *testing.T) {
 		t.Errorf("ssh_key over rpc: %v", err)
 	}
 }
+
+func TestSSHUsernameDropsDotBackslash(t *testing.T) {
+	s := stubDialers(t, nil, nil)
+	srv := model.Server{Name: "win2", Address: "w", Transports: []string{"ssh"}}
+	cred := *winCred
+	cred.Username = `.\pwremote`
+	if _, err := Dial(context.Background(), srv, &cred, winSec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.sshCfgs[0].Username; got != "pwremote" {
+		t.Errorf("ssh username %q, want pwremote", got)
+	}
+	for in, want := range map[string]string{`CORP\patch`: `CORP\patch`, "patch@corp.example": "patch@corp.example", "root": "root"} {
+		if got := sshUsername(in); got != want {
+			t.Errorf("%q -> %q", in, got)
+		}
+	}
+}

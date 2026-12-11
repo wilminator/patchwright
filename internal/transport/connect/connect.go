@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/transport"
@@ -198,6 +199,14 @@ func portFor(srv model.Server, first bool) int {
 	return 0
 }
 
+// sshUsername drops the ".\" of a Windows local-account name: WinRM and SMB
+// read ".\user" as "this computer's user", but Windows OpenSSH refuses it
+// (Permission denied) and takes the bare name, which it resolves to the local
+// account first.
+func sshUsername(u string) string {
+	return strings.TrimPrefix(u, `.\`)
+}
+
 // sshConfig maps a credential to SSH settings.
 //
 // winrm_password and winrm_kerberos credentials are accepted too: Windows
@@ -211,7 +220,7 @@ func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 	cfg := ssh.Config{
 		Address:            srv.Address,
 		Port:               port,
-		Username:           cred.Username,
+		Username:           sshUsername(cred.Username),
 		Sudo:               cred.Sudo,
 		HostKeyFingerprint: srv.HostKeyFingerprint,
 		OnNewHostKey:       onNewHostKey,
