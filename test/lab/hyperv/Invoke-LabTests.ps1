@@ -176,6 +176,28 @@ function Reset-LabVM([string[]]$names) {
     & (Join-Path $PSScriptRoot 'Reset-PatchwrightLab.ps1') -Name $names -SubnetPrefix $SubnetPrefix | Out-Null
     # SSH and WinRM answer before every service is up; give them a moment.
     Start-Sleep -Seconds 20
+    if ($names -contains 'pw-dc') { Wait-LabDomain }
+}
+
+# Right after a restore the DC answers WinRM but its KDC still refuses
+# tickets (KDC_ERR_SVC_UNAVAILABLE) until AD has finished starting.
+function Wait-LabDomain {
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalMinutes -lt 10) {
+        $ok = $false
+        try {
+            $ok = Invoke-Direct 'pw-dc' {
+                param($d)
+                Import-Module ActiveDirectory -ErrorAction Stop
+                $null = Get-ADDomain -ErrorAction Stop
+                $null = & nltest.exe "/dsgetdc:$d" /kdc /force 2>&1
+                $LASTEXITCODE -eq 0
+            } @($DomainName)
+        } catch { }
+        if ($ok) { Start-Sleep -Seconds 45; return }
+        Start-Sleep -Seconds 15
+    }
+    Write-Warning 'pw-dc: the domain did not come up within 10 minutes after the reset'
 }
 
 function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
@@ -534,20 +556,26 @@ Invoke-Stage 'winrm-https' 'WinRM HTTPS check / configure tool (decision 41, doc
         Assert-True (& $port5986 $Ip[$vmA]) '5986 does not answer'
         (@($r.report.actions | ForEach-Object { "$($_.action)=$($_.status)" }) -join ' ')
     }
-    # The HTTPS login test logs on with the server's credential. An SSH key
-    # cannot do that, so give the server its WinRM password credential.
-    $null = Set-PwServer $id @{ credential_id = $script:Cred['lab-windows'].id }
+    # The check still runs over SSH with the key. The HTTPS login test uses the
+    # server's credential, and an SSH key cannot log on over WinRM: the listener
+    # and TLS are fine, the login is refused, and the server is not ready.
     $res = $null
-    $null = Test-Step "$vmA`: check again: HTTPS listener ok, TLS probe and HTTPS login work, ready" {
+    $null = Test-Step "$vmA`: check again: HTTPS listener ok and TLS works; an SSH-key credential cannot log on, so not ready" {
         $script:res = Invoke-PwApi GET "/servers/$id/winrm-https?port=5986"
         $r = $script:res
         Assert-True ((& $finding $r 'listener.https').status -eq 'ok') "listener.https: $((& $finding $r 'listener.https').message)"
         Assert-True ($r.tls.reachable) "TLS probe: $($r.tls.error)"
-        Assert-True ($r.login.ok) "login: $($r.login.error)"
-        Assert-True $r.ready ('not ready: ' + (@($r.advice | ForEach-Object { $_.message }) -join ' | '))
+        Assert-True (-not $r.login.ok -and $r.login.error -match 'cannot be used for winrm') "login: ok $($r.login.ok), $($r.login.error)"
+        Assert-True (-not $r.ready) 'ready with an SSH-key credential'
         "cert $($r.tls.subject), names $(@($r.tls.dns_names) -join ',') $(@($r.tls.ip_addresses) -join ','); name_match $($r.tls.name_match), trusted $($r.tls.trusted) (self-signed: expected false)"
     }
-    $null = Test-Step "$vmA`: switch to HTTPS (as the UI does) and scan over WinRM HTTPS only" {
+    $null = Test-Step "$vmA`: with a WinRM password credential the HTTPS login works and the server is ready" {
+        $null = Set-PwServer $id @{ transports = @('winrm'); winrm_https = $true; winrm_insecure = $true; credential_id = $script:Cred['lab-windows'].id; port = 0 }
+        $r = Invoke-PwApi GET "/servers/$id/winrm-https?port=5986"
+        Assert-True ($r.login.ok) "login: $($r.login.error)"
+        Assert-True $r.ready ('not ready: ' + (@($r.advice | ForEach-Object { $_.message }) -join ' | '))
+        "via $($r.transport_used), ready"
+    }    $null = Test-Step "$vmA`: switch to HTTPS (as the UI does) and scan over WinRM HTTPS only" {
         $null = Set-PwServer $id @{ winrm_https = $true; transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; port = 0 }
         Invoke-Direct $vmA { Stop-Service sshd -ErrorAction SilentlyContinue }   # proves the scan did not use SSH
         $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
