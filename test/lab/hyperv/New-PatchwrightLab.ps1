@@ -381,7 +381,9 @@ packages: $pkgs
 runcmd:
   - [usermod, -p, '*', pwremote]
   - [visudo, -cf, /etc/sudoers.d/pwremote]
-  - [systemctl, enable, --now, $kvp]
+  # Rocky ships the daemon as a static unit (started by udev): enable fails there,
+  # and a failed runcmd marks the whole first boot as an error.
+  - [sh, -c, "systemctl enable --now $kvp || systemctl start $kvp || true"]
 "@
     $metaData = "instance-id: $($d.Name)-1`nlocal-hostname: $($d.Name)`n"
     $dns = ($DnsServers | ForEach-Object { $_ }) -join ', '
