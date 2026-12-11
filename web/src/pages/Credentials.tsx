@@ -12,8 +12,8 @@ import { Ago, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState } from "../
 const KIND_LABEL: Record<CredentialKind, string> = {
   ssh_key: "SSH private key",
   ssh_password: "SSH password",
-  winrm_password: "WinRM password (NTLM)",
-  winrm_kerberos: "WinRM domain account (Kerberos)",
+  winrm_password: "Windows password (NTLM; WinRM and RPC)",
+  winrm_kerberos: "Windows domain account (Kerberos; WinRM and RPC)",
 };
 
 // Windows credentials never use sudo.

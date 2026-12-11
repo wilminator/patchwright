@@ -21,8 +21,8 @@ Server Core and Desktop Experience both work. Domain controllers work
 
 - PowerShell 4.0 or later (built in everywhere; 2012 R2 ships 4.0, and all
   Patchwright scripts are written for it).
-- Network: TCP 5986 (WinRM HTTPS) or 22 (OpenSSH) from the Patchwright
-  workers for agentless; outbound TCP 8443 to the gateway and HTTPS to the
+- Network: TCP 5986 (WinRM HTTPS), 22 (OpenSSH) or 445 (RPC over SMB)
+  from the Patchwright workers for agentless; outbound TCP 8443 to the gateway and HTTPS to the
   Patchwright URL for the agent.
 - A working update source: Windows Update / Microsoft Update or WSUS.
   `Settings > Windows Update > Check for updates` (or `sconfig` option 6
@@ -202,6 +202,95 @@ server can list `["ssh", "winrm"]` with one credential. The same
 administrator rules as above apply. SSH host keys are pinned on first use
 like on Linux.
 
+## Agentless alternative: RPC over SMB (TCP 445)
+
+Use this where WinRM is switched off or its ports are blocked. It needs
+only **TCP 445**, the port Windows file sharing and remote administration
+(`sc.exe \\server`, Computer Management, PsExec) already use, which is
+open on most domain servers. Transport name: `rpc`.
+
+How it works, briefly (details in `internal/transport/winrpc`):
+
+1. Patchwright logs on over **SMB 3** with NTLM or Kerberos. Signing and
+   AES encryption are **required**; a server that only offers SMB 1/2 or
+   refuses encryption is rejected.
+2. It copies the PowerShell script to `C:\Windows\Temp` through the
+   `ADMIN$` share.
+3. Through the `\pipe\svcctl` named pipe (MS-RPC to the Service Control
+   Manager, same port) it registers a temporary, manual-start service
+   `PatchwrightRPC-<random>` whose command line runs the script, and starts
+   it. The command runs as **LocalSystem**.
+4. Output and the exit code come back as files over `ADMIN$`. The files
+   are deleted after each command and the service when the job's
+   connection closes.
+
+**Account:** the same as for WinRM (local Administrators member; local
+accounts need `LocalAccountTokenFilterPolicy`, above). Use a
+`winrm_password` (NTLM) or `winrm_kerberos` credential: one credential
+works for WinRM, RPC and SSH password logon, so a server can list
+`["winrm", "rpc"]` and fall back to RPC where WinRM is not available.
+Kerberos uses the SPN `cifs/<fqdn>`, which every domain computer has
+(no `setspn`), and needs the server's FQDN as its address.
+
+**Requirements on the server** (all defaults on Windows Server):
+
+- *Server* service (LanmanServer) running.
+- Administrative shares present (`ADMIN$`, and `C$` for files the
+  drivers copy to `C:\ProgramData\Patchwright`): not turned off with
+  `AutoShareServer = 0`.
+- Firewall allows inbound TCP 445 from the Patchwright workers. Check and,
+  if needed, enable the built-in rules, ideally scoped to the workers:
+
+  ```powershell
+  Get-NetFirewallRule -DisplayGroup 'File and Printer Sharing' | Where-Object { $_.DisplayName -like '*SMB-In*' } |
+    Format-Table DisplayName, Enabled, Profile
+  New-NetFirewallRule -DisplayName 'SMB from Patchwright' -Direction Inbound -Protocol TCP `
+    -LocalPort 445 -RemoteAddress 10.0.5.0/24 -Action Allow -Profile Domain,Private
+  ```
+
+- Nothing to configure for encryption: every SMB 3 server (2012 and
+  later) supports it, and Patchwright requests it for its own session
+  only. SMB 1 is not needed and should stay off.
+
+No TCP 135 or dynamic RPC ports are used: the RPC runs inside SMB.
+
+**Test from a Windows machine** with the same account:
+
+```powershell
+Test-NetConnection srv01 -Port 445
+sc.exe \\srv01 query LanmanServer      # needs the same rights Patchwright uses
+dir \\srv01\ADMIN$\Temp
+```
+
+Then add the server with `"transports": ["rpc"]` (or `["winrm", "rpc"]`)
+and leave `port` at 0 (445).
+
+**Things to know:**
+
+- **Endpoint protection may alert.** Creating a service over the network
+  that runs `cmd.exe` is also what attackers' PsExec-style tools do, so
+  Microsoft Defender for Endpoint and other EDR products may flag it.
+  Allow it by the service-name prefix `PatchwrightRPC-`, the script path
+  `C:\Windows\Temp\patchwright-rpc-*.ps1` and the source IP of the
+  Patchwright workers, rather than turning detection off.
+- **Event log noise.** Each job adds a *service installed* event (System
+  7045) and, per command, *service did not respond* errors (7000/7009):
+  `cmd.exe` is not a real service, so the Service Control Manager reports
+  it as failed even though the command runs. This is expected.
+- **Leftover services.** If Patchwright stops in the middle of a job the
+  temporary service stays registered (manual start, inert). Remove
+  leftovers with:
+
+  ```powershell
+  Get-CimInstance Win32_Service -Filter "Name LIKE 'PatchwrightRPC-%'" | ForEach-Object { sc.exe delete $_.Name }
+  Remove-Item C:\Windows\Temp\patchwright-rpc-* -ErrorAction SilentlyContinue
+  ```
+
+- Commands run as **LocalSystem**, not as the logon account. The Windows
+  driver already runs installs as a SYSTEM scheduled task, so behavior is
+  the same; it matters only for your own scripts (no user profile, no
+  network credentials).
+
 ## Agent deployment
 
 Requires **Server 2016 or later**, 64-bit (the agent is built with a Go
@@ -209,7 +298,7 @@ version that does not run on 2012 R2).
 
 ### Central: Deploy agent
 
-With WinRM (or SSH) already working, use the server's **Deploy agent**
+With WinRM (or SSH, or RPC) already working, use the server's **Deploy agent**
 action or:
 
 ```sh
@@ -400,7 +489,10 @@ Remove-LocalUser pwremote                       # or remove the domain account f
 ```
 
 For OpenSSH, delete the Patchwright line from
-`C:\ProgramData\ssh\administrators_authorized_keys`.
+`C:\ProgramData\ssh\administrators_authorized_keys`. For RPC, remove the
+`SMB from Patchwright` firewall rule if you added one (leave the built-in
+File and Printer Sharing rules to whoever else uses them) and any
+leftover `PatchwrightRPC-*` services (command above).
 
 ## Gotchas
 
@@ -418,8 +510,11 @@ For OpenSSH, delete the Patchwright line from
   (`0x80070bc2`). Reboot first.
 - **Application control / EDR** may block the SYSTEM task's PowerShell.
   Allow `C:\ProgramData\Patchwright\install-*\worker.ps1`.
-- **NTLM restricted** by policy breaks WinRM auth with `winrm_password`;
-  use a `winrm_kerberos` credential ([Kerberos](../deployment/kerberos.md)),
-  OpenSSH with keys, or the agent there.
+- **NTLM restricted** by policy breaks WinRM and RPC auth with
+  `winrm_password`; use a `winrm_kerberos` credential
+  ([Kerberos](../deployment/kerberos.md)), OpenSSH with keys, or the agent
+  there.
+- **WinRM off or blocked?** Add `rpc` after `winrm` in the server's
+  transports (see "RPC over SMB" above) instead of opening 5986.
 - **Server Core** has no Windows Update UI; use `sconfig` to check the
   update source works locally.

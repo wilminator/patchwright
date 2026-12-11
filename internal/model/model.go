@@ -35,7 +35,7 @@ type Server struct {
 	Name               string   `json:"name"`
 	Address            string   `json:"address"`
 	Port               int      `json:"port"`       // 0 = transport default (22 / 5986)
-	Transports         []string `json:"transports"` // ordered: "ssh", "winrm", "agent"
+	Transports         []string `json:"transports"` // ordered: "ssh", "winrm", "rpc", "agent"
 	CredentialID       *int64   `json:"credential_id"`
 	HostKeyFingerprint string   `json:"host_key_fingerprint"` // SSH SHA256:..., pinned on first use
 	HostKeyIP          string   `json:"host_key_ip"`          // IP that presented the pinned key ("" = unknown)

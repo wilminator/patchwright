@@ -111,7 +111,7 @@ export default function ServerDetailPage() {
                 onConfirm={() => startJob.mutateAsync({ path: `/servers/${id}/reboot` })}
               />
             )}
-            {isOperator && (s.transports ?? []).some((t) => t === "ssh" || t === "winrm") && (
+            {isOperator && (s.transports ?? []).some((t) => t === "ssh" || t === "winrm" || t === "rpc") && (
               <button className="btn" onClick={() => setDeployingAgent(true)}>
                 {(s.transports ?? []).includes("agent") ? "Redeploy agent" : "Deploy agent"}
               </button>

@@ -1,6 +1,6 @@
 // Package connect turns a server record plus its credential into an open
 // transport.Transport. It is the one place that knows how model types map
-// onto SSH and WinRM configuration, and it implements the per-server
+// onto SSH, WinRM and RPC configuration, and it implements the per-server
 // ordered fallback list from docs/architecture.md §3 (e.g. [ssh, winrm]).
 package connect
 
@@ -13,6 +13,7 @@ import (
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/ssh"
 	"github.com/wilminator/patchwright/internal/transport/winrm"
+	"github.com/wilminator/patchwright/internal/transport/winrpc"
 )
 
 // ErrAgentTransport is returned when the next transport in a server's list
@@ -29,8 +30,9 @@ var ErrAgentTransport = errors.New("connect: server uses the agent transport")
 var ErrNoCredential = errors.New("connect: server has no credential")
 
 // KerberosConfig is the krb5.conf path used by winrm_kerberos
-// credentials (PATCHWRIGHT_KRB5_CONF). Empty means the WinRM transport
-// generates one that finds domain controllers through DNS. Set once at
+// credentials (PATCHWRIGHT_KRB5_CONF), over WinRM and RPC alike. Empty
+// means the transport generates one that finds domain controllers through
+// DNS. Set once at
 // startup, before any job runs.
 var KerberosConfig string
 
@@ -51,6 +53,13 @@ var (
 		}
 		return c, nil
 	}
+	dialRPC = func(ctx context.Context, cfg winrpc.Config) (transport.Transport, error) {
+		c, err := winrpc.Dial(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
 )
 
 // Dial tries srv.Transports in order and returns the first transport that
@@ -63,6 +72,8 @@ var (
 //   - Any other failure is recorded and the next transport is tried. If
 //     all fail, the returned error lists every attempt, e.g.
 //     "connect web1: ssh: ...: connection refused\nwinrm: ...: 401".
+//     A Windows server listing [winrm, rpc] thus uses WinRM where it is
+//     enabled and falls back to SMB/RPC where it is not.
 //
 // When srv.Transports is empty the transport is inferred from the
 // credential kind (ssh_* -> ssh, winrm_* -> winrm).
@@ -129,6 +140,18 @@ func dial(ctx context.Context, srv model.Server, cred *model.Credential, secret 
 				}
 			}
 			attempts = append(attempts, fmt.Errorf("winrm: %w", err))
+
+		case transport.RPC:
+			port := portFor(srv, firstDirect)
+			firstDirect = false
+			cfg, err := rpcConfig(srv, cred, secret, port)
+			if err == nil {
+				var t transport.Transport
+				if t, err = dialRPC(ctx, cfg); err == nil {
+					return t, nil
+				}
+			}
+			attempts = append(attempts, fmt.Errorf("rpc: %w", err))
 
 		default:
 			attempts = append(attempts, fmt.Errorf("unknown transport %q", k))
@@ -239,6 +262,36 @@ func winrmConfig(srv model.Server, cred *model.Credential, secret model.Secret, 
 	}
 	if cred.Kind == model.CredWinRMKerberos {
 		cfg.Auth = winrm.AuthKerberos
+		cfg.Krb5Conf = KerberosConfig
+	}
+	return cfg, nil
+}
+
+// rpcConfig maps a credential to RPC (SMB + Service Control Manager)
+// settings. It accepts the same password credentials as WinRM: both log on
+// with a Windows account, so one credential serves a server listing
+// [winrm, rpc]. winrm_kerberos selects Kerberos (SPN cifs/<address>),
+// with no silent NTLM fallback, as for WinRM.
+func rpcConfig(srv model.Server, cred *model.Credential, secret model.Secret, port int) (winrpc.Config, error) {
+	if cred == nil {
+		return winrpc.Config{}, ErrNoCredential
+	}
+	switch cred.Kind {
+	case model.CredWinRMPassword, model.CredSSHPassword, model.CredWinRMKerberos:
+	default:
+		return winrpc.Config{}, fmt.Errorf("credential kind %q cannot be used for rpc", cred.Kind)
+	}
+	if secret.Password == "" {
+		return winrpc.Config{}, fmt.Errorf("credential %q has no password", cred.Name)
+	}
+	cfg := winrpc.Config{
+		Address:  srv.Address,
+		Port:     port,
+		Username: cred.Username,
+		Password: secret.Password,
+	}
+	if cred.Kind == model.CredWinRMKerberos {
+		cfg.Auth = winrpc.AuthKerberos
 		cfg.Krb5Conf = KerberosConfig
 	}
 	return cfg, nil

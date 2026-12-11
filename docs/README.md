@@ -4,7 +4,7 @@
 
 Patchwright is an open-source (Apache 2.0) patch management suite for
 Linux and Windows servers and clients. It runs as containers (a Go binary
-plus Postgres) and reaches machines over SSH, WinRM or its own optional
+plus Postgres) and reaches machines over SSH, WinRM, RPC over SMB or its own optional
 agent.
 
 Start with **Deploying Patchwright**, then add machines with the guide
