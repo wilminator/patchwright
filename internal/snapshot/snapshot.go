@@ -31,6 +31,12 @@ const (
 	KindNutanix = "nutanix"
 	KindAWS     = "aws"
 	KindAzure   = "azure"
+	// KindOS is the OS-level provider (internal/snapshot/ossnap). It needs
+	// no hypervisor: it runs snapshot tools (snapper, LVM, ZFS, System
+	// Restore, ...) on the managed server itself through its transport.
+	// It is the fallback for physical machines and for VMs no configured
+	// hypervisor can identify.
+	KindOS = "os"
 )
 
 // Sentinel errors. Providers wrap them so callers can use errors.Is.
@@ -44,6 +50,11 @@ var (
 	// ErrUnknownKind means no provider is registered for a kind. Usually
 	// the binary forgot to import internal/snapshot/all.
 	ErrUnknownKind = errors.New("unknown snapshot provider kind")
+	// ErrUnsupported means the provider cannot snapshot this server at
+	// all, e.g. the OS-level provider found no snapshot method on the
+	// host. The orchestrator treats it like "no target" (see
+	// deploy.DeploymentPlan.SnapshotRequired).
+	ErrUnsupported = errors.New("no snapshot method available for this server")
 )
 
 // Provider is one hypervisor or cloud account that can snapshot VMs.

@@ -130,6 +130,7 @@ target server is in one of their groups.
 |---|---|
 | `target_group_ids`, `target_server_ids` | union of both |
 | `snapshot` | take a VM snapshot before installing |
+| `snapshot_required` | default `true`: a server with no snapshot source (no hypervisor/cloud target and no usable [OS-level method](snapshots.md#os-level-snapshots)) fails before installing. `false`: install anyway and record why in the server's `snapshot_note` |
 | `install` | `InstallParams`: `packages`, `security_only` |
 | `reboot` | `never` \| `if_required` (default) \| `always` |
 | `reboot_window` | `TimeWindow`; reboots wait for it, installs don't |

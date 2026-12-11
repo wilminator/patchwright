@@ -1,0 +1,42 @@
+===PW-DOM 4dea22b3-1d52-d8f3-2516-782e98ab3fa0
+===PW-SEC info
+Id:             3
+Name:           web1
+UUID:           4dea22b3-1d52-d8f3-2516-782e98ab3fa0
+OS Type:        hvm
+State:          running
+CPU(s):         2
+Persistent:     yes
+Autostart:      enable
+===PW-SEC xml
+@web1.xml
+===PW-SEC addr
+ Name       MAC address          Protocol     Address
+-------------------------------------------------------------------------------
+ vnet2      52:54:00:4b:1c:9e    ipv4         192.168.122.31/24
+ lo         00:00:00:00:00:00    ipv4         127.0.0.1/8
+ -          -                    ipv6         ::1/128
+ eth0       52:54:00:4b:1c:9e    ipv4         192.168.122.31/24
+ -          -                    ipv6         fe80::5054:ff:fe4b:1c9e/64
+===PW-SEC hostname
+web1.lab.example
+===PW-DOM 9f1c0b6e-2a7d-4c55-8e3b-1d2f3a4b5c6d
+===PW-SEC info
+Id:             4
+Name:           db1
+UUID:           9f1c0b6e-2a7d-4c55-8e3b-1d2f3a4b5c6d
+OS Type:        hvm
+State:          running
+===PW-SEC xml
+@db1.xml
+===PW-SEC addr
+ vnet3      52:54:00:aa:bb:01    ipv4         10.0.0.40/24
+===PW-SEC hostname
+{"return":{"host-name":"DB1"}}
+===PW-DOM 11111111-2222-3333-4444-555555555555
+===PW-SEC info
+Id:             -
+Name:           old-win
+State:          shut off
+===PW-SEC xml
+@old.xml

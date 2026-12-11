@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/transport"
@@ -26,12 +27,21 @@ type JobRunner interface {
 }
 
 // Snapshotter takes and reverts VM snapshots. internal/snapshot implements
-// it by finding the server's provider (vSphere, Nutanix, AWS, Azure).
-// label is a human-readable name such as "patchwright-deploy-42".
+// it by finding the server's provider: its hypervisor/cloud target if it
+// has one, otherwise the OS-level provider (snapper, LVM, System Restore,
+// ... run on the server itself). label is a human-readable name such as
+// "patchwright-deploy-42".
+//
+// Take wraps ErrSnapshotUnavailable when no provider can protect the
+// server at all, so the plan's SnapshotRequired option can decide.
 type Snapshotter interface {
 	Take(ctx context.Context, serverID int64, label string) (snapshotID int64, err error)
 	Revert(ctx context.Context, snapshotID int64) error
 }
+
+// ErrSnapshotUnavailable means no snapshot source exists for a server:
+// no hypervisor/cloud target, and no usable OS-level method.
+var ErrSnapshotUnavailable = errors.New("no snapshot available for this server")
 
 // Connector opens a transport to a server so validation scripts and
 // built-in checks can run on it. The returned server tells the validator

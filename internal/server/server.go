@@ -33,13 +33,16 @@ import (
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/reports"
 	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/snapshot/hyperv"
+	"github.com/wilminator/patchwright/internal/snapshot/kvm"
+	"github.com/wilminator/patchwright/internal/snapshot/ossnap"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
 	"github.com/wilminator/patchwright/web"
 
 	// Blank imports register plug-ins with their package's registry:
-	// snapshot providers (vmware, nutanix, aws, azure) and import sources
+	// snapshot providers (vmware, nutanix, aws, azure, hyperv, kvm, truenas) and import sources
 	// (ad + clouds). Without them the kinds exist in the API but fail with
 	// "unknown kind" at run time.
 	_ "github.com/wilminator/patchwright/internal/importer/all"
@@ -269,8 +272,19 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	mgr.RegisterJobs(a.Runner)
 
 	// 7. Snapshots, deployments, imports.
+	// conn opens a transport to a managed server. Deployment validation
+	// and the OS-level snapshot provider (which runs snapper/LVM/System
+	// Restore on the server itself) both use it.
+	conn := &connector{store: st, sealer: sealer, dial: d.Dial}
 	a.snapshots = &snapshot.Service{Store: snapshot.NewPG(pool), Servers: st, Sealer: sealer, Auditor: st,
-		Log: a.log.With("component", "snapshot")}
+		NewProvider: ossnap.WithConnector(snapshot.New, conn),
+		Log:         a.log.With("component", "snapshot")}
+	// Hyper-V providers reach the Hyper-V host through a managed server's
+	// transport. Package-level because snapshot provider constructors take
+	// no runtime dependencies; every process wires the same thing.
+	hyperv.SetConnector(hypervConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
+	// KVM/libvirt providers run virsh on the KVM host the same way.
+	kvm.SetConnector(kvmConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
 	repo := deploy.NewPG(pool) // also the advisory Locker
 	a.orch = &deploy.Orchestrator{
 		Repo:      repo,
@@ -278,7 +292,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
 		Snapshots: snapshotter{a.snapshots},
 		Inventory: st,
-		Validator: &deploy.Validator{Connector: &connector{store: st, sealer: sealer, dial: d.Dial}, Scripts: repo},
+		Validator: &deploy.Validator{Connector: conn, Scripts: repo},
 		Log:       a.log.With("component", "deploy"),
 	}
 	a.scheduler = &deploy.Scheduler{Repo: repo, Starter: a.orch, Locker: repo, Log: a.log.With("component", "deploy-scheduler")}
@@ -303,6 +317,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
 	a.snapshots.Routes(mux)
+	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	// Agent binaries are also served here, on the publicly trusted HTTPS

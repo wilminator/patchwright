@@ -1,0 +1,5 @@
+root_fstype=btrfs
+root_source=/dev/sda2[/root]
+boot_separate=1
+dmi_vendor=QEMU
+pkg=dnf

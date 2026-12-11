@@ -184,9 +184,37 @@ Central v4 VM list. Address = the first IPv4 on any NIC. The OS hint comes
 from Nutanix Guest Tools when installed; otherwise set `transports` in the
 apply options.
 
+**Microsoft Hyper-V** (`hyperv`): `include_powered_off` (running only by
+default; Saved/Paused count as off), `address` (`ip` default, or
+`hostname` = guest FQDN), `name` (`vm` default, or `hostname`), `tags`.
+Lists the VMs of one Hyper-V host (the provider's `host_server_id` or
+WinRM address). Guest IPs, FQDN and OS name come from the integration
+services (KVP); link-local and APIPA addresses are ignored, and a VM
+without any falls back to its VM name as address. Identity is the VMId,
+which survives live migration. Each candidate is tagged
+`hyperv-host:<host>`.
+
+**KVM / libvirt** (`kvm`): `include_powered_off` (running only by
+default; paused counts as off), `address` (`ip` default, or `hostname` =
+the guest's hostname from the QEMU guest agent), `name` (`domain` =
+libvirt domain name, default, or `hostname`), `tags`. Lists the domains of
+one libvirt host (the provider's `host_server_id` or SSH address). IPs
+come from the guest agent, DHCP leases of libvirt networks or the host's
+ARP table; a domain with none falls back to its name as address. libvirt
+does not know the guest OS, so set `transports` in the apply options.
+Identity is the domain UUID. Candidates are tagged `kvm`.
+
+**TrueNAS** (`truenas`): `include_powered_off`, `domain`, `tags`. Lists
+the NAS's VMs through the API. The API has no guest IPs or hostnames, so
+the address is the lower-cased VM name plus `.domain` when set
+(`web1.lab.example`); it must resolve in DNS, or edit it after the
+import. The VM description is the OS hint ("Debian 13", "Windows Server
+2025"). Identity is the VM UUID; the target gets the numeric VM id.
+Candidates are tagged `truenas`.
+
 With `snapshot_targets`, each imported server gets a snapshot target with
 the explicit VM id (instance id + region, resource id + group, MoRef +
-instance UUID, extId), so snapshots never have to guess which VM is meant.
+instance UUID, extId, Hyper-V VMId, libvirt domain UUID, TrueNAS VM id), so snapshots never have to guess which VM is meant.
 An existing target is never overwritten.
 
 ## Scheduled re-sync

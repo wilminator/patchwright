@@ -1,0 +1,5 @@
+root_fstype=btrfs
+root_source=/dev/sda2[/@/.snapshots/1/snapshot]
+snapper_root=1
+dmi_vendor=VMware, Inc.
+pkg=zypper

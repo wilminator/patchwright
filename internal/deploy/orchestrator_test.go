@@ -77,11 +77,15 @@ type fakeSnap struct {
 	mu       sync.Mutex
 	taken    map[int64]int64 // snapshot -> server
 	reverted []int64
+	fail     map[int64]error // server -> error from Take
 }
 
 func (s *fakeSnap) Take(_ context.Context, server int64, _ string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.fail[server]; err != nil {
+		return 0, err
+	}
 	if s.taken == nil {
 		s.taken = map[int64]int64{}
 	}

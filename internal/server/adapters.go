@@ -10,6 +10,7 @@ import (
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/catalog"
+	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
@@ -172,8 +173,15 @@ func (w jobWaiter) Wait(ctx context.Context, id int64) (model.Job, error) {
 // snapshotter adapts snapshot.Service to deploy.Snapshotter.
 type snapshotter struct{ svc *snapshot.Service }
 
+// Take maps "nothing can snapshot this server" (no target and no OS-level
+// provider, or the OS-level provider found no method on the host) to
+// deploy.ErrSnapshotUnavailable, which the plan's snapshot_required option
+// handles. Every other error still fails the server.
 func (s snapshotter) Take(ctx context.Context, serverID int64, label string) (int64, error) {
 	rec, err := s.svc.TakeSnapshot(ctx, serverID, label)
+	if errors.Is(err, snapshot.ErrNoTarget) || errors.Is(err, snapshot.ErrUnsupported) {
+		return 0, fmt.Errorf("%w: %w", deploy.ErrSnapshotUnavailable, err)
+	}
 	if err != nil {
 		return 0, err
 	}

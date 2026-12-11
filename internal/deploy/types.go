@@ -81,9 +81,19 @@ type DeploymentPlan struct {
 
 	// Snapshot takes a VM snapshot before installing, so a failed
 	// validation can be undone with RevertOnFailure.
-	Snapshot bool                `json:"snapshot"`
-	Install  model.InstallParams `json:"install"`
-	Reboot   RebootMode          `json:"reboot"`
+	Snapshot bool `json:"snapshot"`
+	// SnapshotRequired decides what happens to a server for which no
+	// snapshot can be taken: it has no hypervisor/cloud target, and the
+	// OS-level provider is not configured or found no method on the host
+	// (ErrSnapshotUnavailable). true (the default, also when omitted)
+	// fails that server before anything is installed; false installs
+	// anyway and records why there is no snapshot in ServerRun.SnapshotNote.
+	// Any other snapshot error (a provider outage, a broken target) always
+	// fails the server. A pointer so that plans saved before this option
+	// existed keep the safe behavior.
+	SnapshotRequired *bool               `json:"snapshot_required,omitempty"`
+	Install          model.InstallParams `json:"install"`
+	Reboot           RebootMode          `json:"reboot"`
 	// RebootWindow, when set, holds reboots until the window is open.
 	// Installs still run immediately: this is update/reboot decoupling
 	// (install during the day, reboot at night).
@@ -105,6 +115,11 @@ type DeploymentPlan struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// RequiresSnapshot reports the effective SnapshotRequired (nil = true).
+func (p DeploymentPlan) RequiresSnapshot() bool {
+	return p.SnapshotRequired == nil || *p.SnapshotRequired
 }
 
 // DefaultHealthCheckTimeout applies when a plan leaves the timeout at 0.
@@ -173,7 +188,8 @@ type ServerRun struct {
 	Rebooted     bool      `json:"rebooted"`
 	Reverted     bool      `json:"reverted"`
 	Error        string    `json:"error"`
-	Output       string    `json:"output"` // validation output, truncated
+	Output       string    `json:"output"`        // validation output, truncated
+	SnapshotNote string    `json:"snapshot_note"` // why there is no snapshot (plan snapshot_required=false)
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
