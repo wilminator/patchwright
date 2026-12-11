@@ -1458,9 +1458,13 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
             Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
             Assert-True ($last.total -ge 1) "job $($x.id): total $($last.total) for one selected update"
-            $path = if ($sawMid) { 'async (intermediate percent seen)' } else { 'NO intermediate percent: sync fallback or too fast' }
-            if (-not $sawMid) { Add-Result FAIL "$label`: async WUA progress" "job $($x.id): $($samples.Count) samples, phases $($phases -join '>'), percents $((($samples | ForEach-Object { $_.percent }) | Select-Object -Unique) -join ',')" }
-            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($last.current) of $($last.total); $path; job $([int]$dur) s"
+            # The worker logs which path ran (PR 21): "progress: async download",
+            # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
+            $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
+            $ran = @([regex]::Matches($out, 'progress: (async (download|install)|sync fallback, \w+ failed \([^)]*\))') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+            $how = if ($ran) { $ran -join '; ' } else { 'path not logged' }
+            $path = if ($sawMid) { "intermediate percent seen; $how" } else { "no intermediate percent; $how" }
+            if (-not $sawMid) { Add-Result FAIL "$label`: async WUA progress" "job $($x.id): $how; $($samples.Count) samples, phases $($phases -join '>'), percents $((($samples | ForEach-Object { $_.percent }) | Select-Object -Unique) -join ',')" }            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($last.current) of $($last.total); $path; job $([int]$dur) s"
         }
     }
     if ($IncludeWindowsUpdates -and (Get-PwServer -Name 'pw-win2025')) {
