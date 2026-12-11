@@ -47,7 +47,8 @@ process, planned rotations and the API are in
 
 ## WinRM authentication and connection failures
 
-Patchwright uses NTLM over HTTPS (5986). Check in this order:
+Patchwright uses NTLM over HTTPS (5986) unless the credential is
+`winrm_kerberos` ([Kerberos](#kerberos) below). Check in this order:
 
 | Error | Likely cause | Fix |
 |---|---|---|
@@ -55,9 +56,25 @@ Patchwright uses NTLM over HTTPS (5986). Check in this order:
 | timeout / `connection refused` on 5986 | No HTTPS listener, or firewall | On the machine: `winrm enumerate winrm/config/listener`; create one ([Windows Server guide](../clients/windows-server.md#agentless-winrm-over-https)); open TCP 5986 from the workers |
 | `x509: certificate signed by unknown authority` | Listener certificate from an internal CA the container does not trust | Mount your CA certificate (PEM) into the containers, e.g. at `/etc/patchwright/ca/corp-ca.pem`, and set `SSL_CERT_DIR=/etc/patchwright/ca` (Go then trusts it in addition to the public roots). Lab only: `winrm_insecure: true` |
 | `x509: certificate is valid for X, not Y` | Server address in Patchwright does not match the certificate's name | Use the name in the certificate as the address, or reissue the certificate with that name |
-| `401` | Wrong user/password, account locked or expired, or NTLM restricted by policy | Test from another Windows host: `Test-WSMan -ComputerName host -UseSSL -Authentication Negotiate -Credential (Get-Credential)`. Check *Network security: Restrict NTLM* policies. Username formats: `.\user` or `HOST\user` for local, `CORP\user` or `user@corp.example.com` for domain |
+| `401` | Wrong user/password, account locked or expired, or NTLM restricted by policy | Test from another Windows host: `Test-WSMan -ComputerName host -UseSSL -Authentication Negotiate -Credential (Get-Credential)`. Check *Network security: Restrict NTLM* policies; where NTLM is blocked, use a [Kerberos credential](../deployment/kerberos.md). Username formats: `.\user` or `HOST\user` for local, `CORP\user` or `user@corp.example.com` for domain |
 | `Access is denied` after authenticating | Account is not an administrator; or a **local** admin account other than the built-in Administrator, filtered by UAC remote restrictions | Use a domain account in local Administrators, or set `LocalAccountTokenFilterPolicy` ([details](../clients/windows-server.md#local-accounts-and-uac)) |
 | `MaxEnvelopeSize` / `quota` errors | Very large outputs | `winrm set winrm/config '@{MaxEnvelopeSizekb="8192"}'` |
+
+### Kerberos
+
+For `winrm_kerberos` credentials ([setup](../deployment/kerberos.md)).
+Patchwright appends a `(hint: ...)` to these errors.
+
+| Error contains | Cause | Fix |
+|---|---|---|
+| `Kerberos needs the server's hostname` | The server address is an IP | Use the FQDN |
+| `KRB_AP_ERR_SKEW` | Docker host clock more than 5 minutes off | Sync the host with NTP (containers use the host clock) |
+| `no KDCs defined` / `lookup _kerberos` | The container cannot find a domain controller in DNS | Give the container AD DNS servers (`dns:` in compose) or list `kdc =` in your own krb5.conf |
+| `KDC_ERR_S_PRINCIPAL_UNKNOWN` | No SPN `HTTP/<address>`: the address is an alias, or not the name AD knows | Use the computer's real FQDN, or `setspn -S HTTP/<alias> <computer>` |
+| `KDC_ERR_PREAUTH_FAILED` | Wrong password | Replace the credential's secret |
+| `KDC_ERR_C_PRINCIPAL_UNKNOWN` / `KDC_ERR_WRONG_REALM` | User or domain wrong | User name must be `user@corp.example.com` (DNS domain) |
+| `KDC_ERR_ETYPE_NOSUPP` | Account only has DES/RC4 keys, or none in common | Enable AES on the account (*This account supports Kerberos AES 256 bit encryption*) and reset its password |
+| `401` after a ticket was issued | WinRM rejects Kerberos (e.g. `Kerberos = false` in its auth config) or the account is not allowed | `winrm get winrm/config/service/auth`; check local Administrators membership |
 
 ## `sudo -n` failing (Linux)
 

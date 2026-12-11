@@ -10,7 +10,7 @@ import (
 	"github.com/wilminator/patchwright/internal/transport/ssh"
 )
 
-// SSH host key management (docs/maintenance/ssh-host-keys.md, decisions.md #10, #30).
+// SSH host key management (docs/maintenance/ssh-host-keys.md, decisions.md #10, #31).
 //
 // A job never trusts a changed key: it fails, and the key it saw is saved
 // on the server as host_key_presented (+ the IP it came from). These

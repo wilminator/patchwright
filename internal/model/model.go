@@ -73,6 +73,9 @@ const (
 	CredSSHKey        CredentialKind = "ssh_key"        // private key (+ optional passphrase)
 	CredSSHPassword   CredentialKind = "ssh_password"   // password
 	CredWinRMPassword CredentialKind = "winrm_password" // DOMAIN\user or user@domain + password (NTLM)
+	// CredWinRMKerberos is a domain account (user@corp.example.com +
+	// password) that WinRM authenticates with Kerberos instead of NTLM.
+	CredWinRMKerberos CredentialKind = "winrm_kerberos"
 )
 
 // Credential is credential metadata. The secret is never in this struct.

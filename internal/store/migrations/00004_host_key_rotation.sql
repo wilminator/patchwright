@@ -1,4 +1,4 @@
--- 00003_host_key_rotation.sql: remember the SSH host key a server presented
+-- 00004_host_key_rotation.sql: remember the SSH host key a server presented
 -- when it did not match the pinned one (docs/maintenance/ssh-host-keys.md).
 --
 -- A mismatch still fails the job before any credential is sent. These
@@ -14,7 +14,7 @@
 
 -- +goose Up
 ALTER TABLE servers
-    ADD COLUMN host_key_ip           text NOT NULL DEFAULT '',  -- IP that presented the pinned key ('' = unknown, e.g. pinned before 00003)
+    ADD COLUMN host_key_ip           text NOT NULL DEFAULT '',  -- IP that presented the pinned key ('' = unknown, e.g. pinned before 00004)
     ADD COLUMN host_key_presented    text NOT NULL DEFAULT '',  -- mismatching fingerprint ('' = none)
     ADD COLUMN host_key_presented_ip text NOT NULL DEFAULT '',  -- IP that presented it
     ADD COLUMN host_key_mismatch_at  timestamptz;

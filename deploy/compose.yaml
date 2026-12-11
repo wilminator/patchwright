@@ -66,6 +66,7 @@ services:
       PATCHWRIGHT_PUBLIC_URL: ${PATCHWRIGHT_PUBLIC_URL:-http://localhost:8080}
       PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: ${PATCHWRIGHT_GATEWAY_PUBLIC_ADDR:-localhost:8443}
       PATCHWRIGHT_LOG_LEVEL: ${PATCHWRIGHT_LOG_LEVEL:-info}
+      # PATCHWRIGHT_KRB5_CONF: /etc/patchwright/krb5.conf  # see volumes below
     secrets:
       - patchwright_master_key
       - patchwright_master_key_previous
@@ -77,6 +78,13 @@ services:
       - "${PATCHWRIGHT_GATEWAY_PORT:-8443}:8443" # agent gateway (agents dial in)
     volumes:
       - data:/var/lib/patchwright
+      # Kerberos for WinRM (docs/deployment/kerberos.md), only if DNS SRV
+      # discovery is not enough: mount a krb5.conf and point at it.
+      # - ./krb5.conf:/etc/patchwright/krb5.conf:ro
+    # Kerberos needs DNS that knows the AD domain. If the Docker host does
+    # not already use your AD DNS servers, list them here:
+    # dns:
+    #   - 10.0.0.10
     # Give running jobs time to finish on `docker compose down`
     # (Patchwright's own shutdown timeout is 25s).
     stop_grace_period: 30s
