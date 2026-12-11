@@ -53,6 +53,9 @@ const (
 	KindAzure   = snapshot.KindAzure
 	KindVMware  = snapshot.KindVMware
 	KindNutanix = snapshot.KindNutanix
+	// KindHyperV matches the "hyperv" snapshot provider kind (defined in
+	// internal/snapshot/hyperv, which this package does not import).
+	KindHyperV = "hyperv"
 	// OriginCSV marks candidates from an uploaded CSV. CSV is not a saved
 	// source kind: a file is uploaded, previewed and applied once.
 	OriginCSV = "csv"

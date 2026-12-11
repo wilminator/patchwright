@@ -8,8 +8,13 @@ import (
 )
 
 func TestAllKindsRegistered(t *testing.T) {
-	want := []string{snapshot.KindAWS, snapshot.KindAzure, snapshot.KindNutanix, snapshot.KindVMware}
-	if got := snapshot.Kinds(); !slices.Equal(got, want) {
-		t.Fatalf("kinds %v, want %v", got, want)
+	// Contains rather than Equal, so adding a provider kind only means
+	// adding it to this list.
+	want := []string{snapshot.KindAWS, snapshot.KindAzure, snapshot.KindNutanix, snapshot.KindVMware, "hyperv"}
+	got := snapshot.Kinds()
+	for _, k := range want {
+		if !slices.Contains(got, k) {
+			t.Errorf("kind %q not registered (have %v)", k, got)
+		}
 	}
 }

@@ -1,5 +1,5 @@
 // Package cloud imports VMs from cloud and hypervisor inventories: AWS
-// EC2, Azure, VMware vSphere and Nutanix AHV.
+// EC2, Azure, VMware vSphere, Nutanix AHV and Microsoft Hyper-V.
 //
 // Each cloud source borrows a snapshot provider (internal/snapshot) of the
 // same kind for its endpoint and sealed credentials, so an admin configures
@@ -23,6 +23,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/snapshot"
+	snaphyperv "github.com/wilminator/patchwright/internal/snapshot/hyperv"
 )
 
 func init() {
@@ -30,6 +31,7 @@ func init() {
 	importer.Register(importer.KindAzure, buildAzure)
 	importer.Register(importer.KindVMware, buildVMware)
 	importer.Register(importer.KindNutanix, buildNutanix)
+	importer.Register(snaphyperv.Kind, buildHyperV)
 }
 
 // provider loads the borrowed snapshot provider and checks its kind. It
