@@ -38,7 +38,11 @@ of the sidebar.
 ![The server list](images/servers.png)
 
 - Search by name, address or tag, and narrow the list by OS family, **Reboot
-  required** or **Has updates**.
+  required** or **Has updates**. The OS family menu offers **All Linux**,
+  **Windows** and each Linux distribution present in your inventory (Ubuntu,
+  Debian, RHEL, Rocky Linux and so on). Once a family is chosen, a second menu
+  narrows to a release found in that family, such as `24.04 (noble)` for
+  Ubuntu or `Windows Server 2022`.
 - **Pending** is the number of updates found by the last scan, **Security**
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
