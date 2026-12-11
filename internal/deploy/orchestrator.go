@@ -119,12 +119,18 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 	if err != nil {
 		return Deployment{}, err
 	}
-	for i, ref := range plan.Validations {
-		s, err := o.Repo.GetScript(ctx, ref.ScriptID, ref.Version)
-		if err != nil {
-			return Deployment{}, fmt.Errorf("validation script %d version %d: %w", ref.ScriptID, ref.Version, err)
+	// Pin "latest" to a concrete version, on a copy so the saved plan's
+	// slices are not changed.
+	for _, refs := range []*[]ValidationRef{&plan.Captures, &plan.Validations} {
+		pinned := append([]ValidationRef(nil), *refs...)
+		for i, ref := range pinned {
+			s, err := o.Repo.GetScript(ctx, ref.ScriptID, ref.Version)
+			if err != nil {
+				return Deployment{}, fmt.Errorf("validation script %d version %d: %w", ref.ScriptID, ref.Version, err)
+			}
+			pinned[i].Version = s.Version
 		}
-		plan.Validations[i].Version = s.Version
+		*refs = pinned
 	}
 
 	d := Deployment{
@@ -497,6 +503,27 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 				return r.fail(ctx, sr, fmt.Errorf("snapshot: %w", err))
 			}
 		}
+		if err := r.setStage(ctx, sr, StageInstall); err != nil {
+			return err
+		}
+	}
+	// Capture state for the post-reboot validation. Only for servers that
+	// can reboot, and only before the install has started.
+	if !sr.Captured && sr.InstallJobID == nil && len(p.Captures) > 0 && p.Reboot != RebootNever {
+		var out strings.Builder
+		for _, ref := range p.Captures {
+			o, err := r.o.Validator.RunHook(ctx, sr.ServerID, ref)
+			fmt.Fprintf(&out, "== capture script %d v%d\n%s", ref.ScriptID, ref.Version, o)
+			if err != nil {
+				r.mu.Lock()
+				sr.CaptureOutput = out.String()
+				r.mu.Unlock()
+				return r.fail(ctx, sr, fmt.Errorf("capture script %d: %w", ref.ScriptID, err))
+			}
+		}
+		r.mu.Lock()
+		sr.Captured, sr.CaptureOutput = true, out.String()
+		r.mu.Unlock()
 		if err := r.setStage(ctx, sr, StageInstall); err != nil {
 			return err
 		}

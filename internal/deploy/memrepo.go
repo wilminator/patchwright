@@ -172,6 +172,7 @@ func (m *MemRepo) CreateScript(_ context.Context, s ValidationScript) (Validatio
 		}
 	}
 	s.ID, s.Version, s.CreatedAt, s.Versions = m.id(), 1, m.Now(), nil
+	s.Builtin = s.BuiltinKey != ""
 	m.scripts[s.ID] = []ValidationScript{clone(s)}
 	return s, nil
 }
@@ -186,6 +187,28 @@ func (m *MemRepo) AddScriptVersion(_ context.Context, s ValidationScript) (Valid
 	s.Version, s.CreatedAt, s.Versions = vs[len(vs)-1].Version+1, m.Now(), nil
 	m.scripts[s.ID] = append(vs, clone(s))
 	return s, nil
+}
+
+func (m *MemRepo) UpsertBuiltinScript(ctx context.Context, s ValidationScript) error {
+	m.mu.Lock()
+	for id, vs := range m.scripts {
+		last := vs[len(vs)-1]
+		if last.BuiltinKey != s.BuiltinKey {
+			continue
+		}
+		defer m.mu.Unlock()
+		for i := range vs {
+			vs[i].Name, vs[i].Role, vs[i].Description = s.Name, s.Role, s.Description
+		}
+		if last.Script != s.Script || last.TimeoutSec != s.TimeoutSec || last.Shell != s.Shell || last.OSFamily != s.OSFamily {
+			s.ID, s.Version, s.CreatedAt, s.Versions, s.Builtin = id, last.Version+1, m.Now(), nil, true
+			m.scripts[id] = append(vs, clone(s))
+		}
+		return nil
+	}
+	m.mu.Unlock()
+	_, err := m.CreateScript(ctx, s)
+	return err
 }
 
 func (m *MemRepo) DeleteScript(_ context.Context, id int64) error {

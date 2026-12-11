@@ -60,6 +60,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Importing servers](importing-servers.md) | CSV, Active Directory, AWS, Azure, VMware, Nutanix |
 | [Groups](groups.md) | Operator guide: shared credential, HA clusters, dependencies, deployment targets and access; create, maintain, remove, use |
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |
+| [Built-in scripts](builtin-scripts.md) | Ready-made drain, capture, validation and resume scripts |
 | [Snapshots](snapshots.md) | Snapshot providers and revert on failure |
 | [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |
 | [Windows update source](windows-update-source.md) | WSUS vs Microsoft Update per server/group, importing a KB from the Microsoft Update Catalog |

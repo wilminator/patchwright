@@ -222,6 +222,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
   const [reboot, setReboot] = useState<RebootMode>(plan?.reboot ?? "if_required");
   const [rwin, setRwin] = useState<TimeWindow | null>(plan?.reboot_window ?? null);
   const [validations, setValidations] = useState(plan?.validations ?? []);
+  const [captures, setCaptures] = useState(plan?.captures ?? []);
   const [checks, setChecks] = useState<BuiltinCheck[]>(plan?.checks ?? []);
   const [maxParallel, setMaxParallel] = useState(plan?.max_parallel ?? 2);
   const [maxFailures, setMaxFailures] = useState(plan?.max_failures ?? 0);
@@ -246,6 +247,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
         },
         reboot,
         reboot_window: rwin,
+        captures,
         validations,
         checks,
         max_parallel: maxParallel,
@@ -397,7 +399,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
         <fieldset>
           <legend>Validation</legend>
           <div className="row">
-            {(scripts.data ?? []).map((s) => (
+            {(scripts.data ?? []).filter((s) => s.role === "validation" || s.role === "").map((s) => (
               <label key={s.id} className="check">
                 <input
                   type="checkbox"
@@ -410,6 +412,21 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
               </label>
             ))}
             {(scripts.data ?? []).length === 0 && <span className="muted small">No validation scripts.</span>}
+          </div>
+          <div className="muted small">Capture scripts record services and ports on each server before the install, for a validation script to compare with after the reboot (servers that will not reboot are skipped).</div>
+          <div className="row">
+            {(scripts.data ?? []).filter((s) => s.role === "capture").map((s) => (
+              <label key={s.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={captures.some((v) => v.script_id === s.id)}
+                  onChange={(e) =>
+                    setCaptures((l) => (e.target.checked ? [...l, { script_id: s.id, version: 0 }] : l.filter((v) => v.script_id !== s.id)))
+                  }
+                />
+                capture: {String(s.name).replace(/^Built-in: /, "")}
+              </label>
+            ))}
           </div>
           {checks.map((c, i) => {
             const meta = CHECK_KINDS.find((k) => k.kind === c.kind);

@@ -151,7 +151,7 @@ export default function DeploymentDetailPage() {
                       {p.error}
                     </td>
                     <td>
-                      {p.output && (
+                      {(p.output || p.capture_output) && (
                         <button className="btn btn-small" onClick={() => setOpenOutput(openOutput === p.server_id ? null : p.server_id)}>
                           {openOutput === p.server_id ? "Hide output" : "Validation output"}
                         </button>
@@ -161,7 +161,7 @@ export default function DeploymentDetailPage() {
                   {openOutput === p.server_id && (
                     <tr>
                       <td colSpan={7}>
-                        <pre className="output">{p.output}</pre>
+                        <pre className="output">{(p.capture_output ?? "") + (p.output ?? "")}</pre>
                       </td>
                     </tr>
                   )}

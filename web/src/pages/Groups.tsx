@@ -271,6 +271,9 @@ function DeleteWarning({ g, u }: { g: Group; u: Usage }) {
 interface Script {
   id: number;
   name: string;
+  role: string;
+  os_family: string;
+  builtin: boolean;
 }
 
 function GroupDialog({
@@ -364,6 +367,7 @@ function GroupDialog({
     value: number | null,
     set: (v: number | null) => void,
     label: string,
+    role: string,
   ) => (
     <select
       value={value ?? ""}
@@ -371,11 +375,14 @@ function GroupDialog({
       aria-label={label}
     >
       <option value="">None</option>
-      {(scripts.data ?? []).map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name}
-        </option>
-      ))}
+      {(scripts.data ?? [])
+        .filter((s) => s.role === role || s.role === "")
+        .map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name.replace(/^Built-in: /, "")}
+            {s.builtin ? " (built-in)" : ""}
+          </option>
+        ))}
     </select>
   );
 
@@ -521,7 +528,7 @@ function GroupDialog({
                   <li>
                     <b>1. Drain</b> (optional script, before the reboot): move
                     roles away, enter standby.
-                    {scriptSelect(drain, setDrain, "Drain script")}
+                    {scriptSelect(drain, setDrain, "Drain script", "drain")}
                   </li>
                   <li>
                     <b>2. Reboot</b> the node (the deployment does this).
@@ -550,6 +557,7 @@ function GroupDialog({
                       validation,
                       setValidation,
                       "Cluster validation script",
+                      "validation",
                     )}
                     <span className="hint">
                       Must pass before the node counts as online. Use it to ask
@@ -560,7 +568,7 @@ function GroupDialog({
                   <li>
                     <b>5. Resume</b> (optional script, after validation): rejoin
                     the cluster.
-                    {scriptSelect(resume, setResume, "Resume script")}
+                    {scriptSelect(resume, setResume, "Resume script", "resume")}
                   </li>
                 </ol>
                 <span className="hint">
