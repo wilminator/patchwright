@@ -42,7 +42,8 @@ foreach ($v in $vms) {
     if (-not $cp) { Write-Warning "$($v.Name) has no lab-baseline checkpoint; skipped. Re-run New-PatchwrightLab.ps1 to take one."; continue }
     if (-not $PSCmdlet.ShouldProcess($v.Name, 'Restore lab-baseline')) { continue }
     Restore-VMSnapshot -VMSnapshot $cp -Confirm:$false
-    Start-VM -VM $v
+    # A checkpoint taken while running restores as running already.
+    if ((Get-VM -Name $v.Name).State -ne 'Running') { Start-VM -VM $v }
     $restored += $v
     Write-Host "$($v.Name): restored lab-baseline, starting"
 }

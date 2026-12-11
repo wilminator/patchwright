@@ -9,7 +9,7 @@
     -Verbosity 0  queue steps and failures only
     -Verbosity 1  plus the milestones of the running step (default)
     -Verbosity 2  plus every check and the last lines of the log
-  Markers: [x] done, [~] running, [ ] waiting, [!] failed.
+  Markers: [x] done, [~] running, [ ] waiting, [!] failed, [?] warning.
 .EXAMPLE
   .\Show-LabStatus.ps1 -Verbosity 2
 #>
@@ -50,7 +50,7 @@ function Read-Shared([string]$path) {
     } catch { @() }
 }
 function Write-Mark([string]$mark, [string]$text, [int]$indent = 0) {
-    $color = @{ '[x]' = 'Green'; '[~]' = 'Cyan'; '[ ]' = 'DarkGray'; '[!]' = 'Red' }[$mark]; if (-not $color) { $color = 'Gray' }
+    $color = @{ '[x]' = 'Green'; '[~]' = 'Cyan'; '[ ]' = 'DarkGray'; '[!]' = 'Red'; '[?]' = 'Yellow' }[$mark]; if (-not $color) { $color = 'Gray' }
     Write-Host ((' ' * $indent) + "$mark $text") -ForegroundColor $color
 }
 function Format-Age([datetime]$t) { $s = [int]((Get-Date) - $t).TotalSeconds; if ($s -ge 3600) { '{0}h{1:00}m' -f [int][math]::Floor($s / 3600), [int](($s % 3600) / 60) } else { '{0}m{1:00}s' -f [int][math]::Floor($s / 60), ($s % 60) } }
@@ -68,7 +68,8 @@ function Show-ActionMilestones([string]$logPath, [bool]$running) {
         elseif ($l -match '^\s+FAIL ') { $m.Fail++; $m.Bad = $true; [void]$m.Notes.Add([pscustomobject]@{ M = '[!]'; T = $l.Trim().Substring(5) }) }
         elseif ($l -match '^\s+SKIP ') { $m.Skip++; if ($Verbosity -ge 2) { [void]$m.Notes.Add([pscustomobject]@{ M = '[ ]'; T = 'skip: ' + $l.Trim().Substring(5) }) } }
         elseif ($l -match 'is ready\.|checkpoint lab-baseline taken|Created and started|Exists already') { [void]$m.Notes.Add([pscustomobject]@{ M = '[x]'; T = $l.Trim() }) }
-        elseif ($l -match '^FAILED:|^WARNING:|did not finish') { $m.Bad = $true; [void]$m.Notes.Add([pscustomobject]@{ M = '[!]'; T = $l.Trim() }) }
+        elseif ($l -match '^FAILED:|did not finish') { $m.Bad = $true; [void]$m.Notes.Add([pscustomobject]@{ M = '[!]'; T = $l.Trim() }) }
+        elseif ($l -match '^WARNING:') { [void]$m.Notes.Add([pscustomobject]@{ M = '[?]'; T = $l.Trim() }) }
     }
     for ($i = 0; $i -lt $ms.Count; $i++) {
         $m = $ms[$i]
@@ -77,7 +78,7 @@ function Show-ActionMilestones([string]$logPath, [bool]$running) {
         $counts = if ($m.Pass + $m.Fail + $m.Skip) { "  ($($m.Pass) pass, $($m.Fail) fail, $($m.Skip) skip)" } else { '' }
         Write-Mark $mark ($m.Name + $counts) 4
         $notes = @($m.Notes)
-        if ($Verbosity -lt 2) { $notes = @($notes | Where-Object { $_.M -eq '[!]' -or ($last -and $_.M -eq '[x]' -and $m.Name -notmatch '^stage ') }) }
+        if ($Verbosity -lt 2) { $notes = @($notes | Where-Object { $_.M -eq '[!]' -or $_.M -eq '[?]' -or ($last -and $_.M -eq '[x]' -and $m.Name -notmatch '^stage ') }) }
         foreach ($n in ($notes | Select-Object -Last 12)) { Write-Mark $n.M $n.T 8 }
     }
     if ($Verbosity -ge 2 -and $running) {
