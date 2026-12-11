@@ -30,6 +30,10 @@ if (Get-Command New-LocalUser -ErrorAction SilentlyContinue) {
 New-ItemProperty -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System `
     -Name LocalAccountTokenFilterPolicy -PropertyType DWord -Value 1 -Force | Out-Null
 
+# Client Windows keeps the built-in Administrator disabled even with a password
+# from the answer file; the lab (PowerShell Direct, resets) signs in with it.
+& net.exe user Administrator /active:yes | Out-Null
+
 # --- 2. WinRM over HTTPS ---------------------------------------------------
 # The network may come up as "Public" (no domain); -SkipNetworkProfileCheck
 # lets Enable-PSRemoting work anyway.

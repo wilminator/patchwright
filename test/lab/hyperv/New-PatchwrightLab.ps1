@@ -331,13 +331,14 @@ function New-LinuxVM($d) {
         # how this image's cloud-init renders network-config. On Hyper-V the
         # rendered profile never came up, and nothing works without a network.
         $nmDns = (($DnsServers | ForEach-Object { $_ }) -join ';') + ';'
+        # Matched by MAC, not interface name: at bootcmd time the NIC may not be named yet.
+        $macUpper = (Format-Mac (Get-LabMac $d.Octet) ':').ToUpper()
         $bootcmd = @"
 bootcmd:
   - |
     f=/etc/NetworkManager/system-connections/lab.nmconnection
     if [ ! -f "`$f" ]; then
-      dev=`$(ls /sys/class/net | grep -v '^lo`$' | head -n1)
-      printf '%s\n' '[connection]' 'id=lab' 'type=ethernet' "interface-name=`$dev" 'autoconnect=true' '[ipv4]' 'method=manual' 'address1=$ipEarly/24,$HostIP' 'dns=$nmDns' '[ipv6]' 'method=disabled' > "`$f"
+      printf '%s\n' '[connection]' 'id=lab' 'type=ethernet' 'autoconnect=true' 'autoconnect-priority=100' '[ethernet]' 'mac-address=$macUpper' '[ipv4]' 'method=manual' 'address1=$ipEarly/24,$HostIP' 'dns=$nmDns' '[ipv6]' 'method=disabled' > "`$f"
       chmod 600 "`$f"
       nmcli connection reload || true
       nmcli connection up lab || true
@@ -678,8 +679,10 @@ function Test-LabReady($d) {
         $so = New-PSSessionOption -SkipCACheck -SkipCNCheck -SkipRevocationCheck
         try { return [bool](Invoke-Command -ComputerName $ip -UseSSL -Port 5986 -SessionOption $so -Credential (Get-LabCred "$($d.Name)\Administrator") -ScriptBlock { Test-Path C:\Lab\setup.done } -ErrorAction Stop) } catch { return $false }
     }
-    foreach ($u in @("$($d.Name)\Administrator", "$DomainNetbios\Administrator")) {
-        try { if (Invoke-InVM $d.Name (Get-LabCred $u) { Test-Path C:\Lab\setup.done }) { return $true } } catch { }
+    # Windows 11 keeps the built-in Administrator disabled; labadmin works everywhere but a DC.
+    foreach ($u in @("$($d.Name)\Administrator", "$($d.Name)\labadmin", "$DomainNetbios\Administrator")) {
+        # Also turns the built-in Administrator on (Windows 11 keeps it off): the lab signs in with it.
+        try { if (Invoke-InVM $d.Name (Get-LabCred $u) { $ok = Test-Path C:\Lab\setup.done; if ($ok) { & net.exe user Administrator /active:yes | Out-Null }; $ok }) { return $true } } catch { }
     }
     $false
 }
@@ -738,6 +741,8 @@ function Initialize-LabDomain($dc, $members) {
         Import-Module ActiveDirectory
         # AD Web Services (what the AD cmdlets talk to) start a little after boot.
         for ($i = 0; $i -lt 60; $i++) { try { Get-ADDomain | Out-Null; break } catch { Start-Sleep -Seconds 10 } }
+        # DNS starts once AD is up; make sure it runs (an earlier run may have left it stopped).
+        for ($i = 0; $i -lt 30 -and (Get-Service DNS).Status -ne 'Running'; $i++) { try { Start-Service DNS -ErrorAction Stop } catch { Start-Sleep -Seconds 10 } }
         $sec = ConvertTo-SecureString $pw -AsPlainText -Force
         $grp = 'Patchwright Server Admins'
         if (-not (Get-ADGroup -Filter "Name -eq '$grp'")) {
@@ -773,7 +778,9 @@ function Initialize-LabDomain($dc, $members) {
             New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
                 -KeyUsage DigitalSignature, KeyEncipherment -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.1') `
                 -NotAfter (Get-Date).AddYears(5) | Out-Null
-            Restart-Service NTDS -Force   # makes AD DS pick the certificate up
+            # Ask AD DS to load the new certificate for LDAPS. Restarting NTDS instead
+            # also stops DNS, which then fails to start while AD is still coming up.
+            $rootDse = [ADSI]'LDAP://rootDSE'; $rootDse.Put('renewServerCertificate', 1); $rootDse.SetInfo()
         }
     } @($DomainName, $script:LabPassword, "$($dc.Name).$DomainName")
     Write-Note "Accounts: svc-patchwright@$DomainName (Kerberos WinRM), svc-ldap-read (AD import), $DomainNetbios\labadmin (you)."

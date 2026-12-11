@@ -33,6 +33,7 @@ if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) {
 }
 $items = @($Items | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach ($i in $items) { if ($i -notmatch '^[a-z0-9-]+$') { throw "not a VM or stage name: '$i'" } }
+if ($env:PATCHWRIGHT_LAB_RUNNER) { throw 'Invoke-LabElevated.ps1 was called from inside the elevated task; call the lab script directly instead (it would wait for itself).' }
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # One run at a time: the task ignores a start while it is running, so wait
 # for the current run to finish before writing a new request.

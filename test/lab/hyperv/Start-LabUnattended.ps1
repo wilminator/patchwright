@@ -44,6 +44,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
+$env:PATCHWRIGHT_LAB_RUNNER = '1'   # Invoke-LabElevated.ps1 refuses to run inside the task
 $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this from an elevated PowerShell (Run as administrator).'

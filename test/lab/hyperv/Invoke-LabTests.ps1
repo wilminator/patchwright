@@ -152,7 +152,11 @@ function Reset-LabVM([string[]]$names) {
     if ($NoReset) { return }
     if ($null -eq $script:CanReset) {
         $script:CanReset = $false
-        try { $script:CanReset = @(Get-VM -ErrorAction Stop | Where-Object { $_.Notes -like 'patchwright-lab:*' }).Count -gt 0 } catch { }
+        # Elevated (also when running inside the PatchwrightLab-Elevated task): reset
+        # directly. Asking the task to reset from inside the task would wait on itself.
+        $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        if ($admin) { $script:CanReset = $true }
+        else { try { $script:CanReset = @(Get-VM -ErrorAction SilentlyContinue | Where-Object { $_.Notes -like 'patchwright-lab:*' }).Count -gt 0 } catch { } }
         if (-not $script:CanReset -and (Get-ScheduledTask -TaskName PatchwrightLab-Elevated -ErrorAction SilentlyContinue)) { $script:CanReset = 'task' }
         if (-not $script:CanReset) { Write-Warning 'Cannot see the lab VMs (not elevated / not in Hyper-V Administrators) and no PatchwrightLab-Elevated task: VMs are NOT reset between stages.' }
     }
