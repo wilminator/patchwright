@@ -106,6 +106,20 @@ type Config struct {
 	StuckAfter time.Duration
 
 	Logger *slog.Logger
+
+	// WindowsUpdate is optional. It picks the update source (device
+	// configuration, Microsoft Update, Windows Update) for each Windows
+	// job and records the configuration each scan detected. Without it
+	// every Windows server uses its own configuration.
+	WindowsUpdate WindowsUpdatePolicy
+}
+
+// WindowsUpdatePolicy is implemented by internal/winupdate.
+type WindowsUpdatePolicy interface {
+	// EffectiveSource returns the source to use for srv and why.
+	EffectiveSource(ctx context.Context, srv model.Server) (model.UpdateSource, string, error)
+	// RecordDetected saves the device configuration a scan found.
+	RecordDetected(ctx context.Context, serverID int64, src osdriver.WindowsUpdateSource) error
 }
 
 func (c *Config) defaults() {

@@ -5,11 +5,10 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, qs } from "../api/client";
-import { useServers } from "../api/queries";
+import { useArtifacts, useServers } from "../api/queries";
 import type {
   AppDefinition,
   AppStatus,
-  Artifact,
   InstallParams,
   Job,
   List,
@@ -24,6 +23,7 @@ import JobsTable from "../components/JobsTable";
 import { DeployAgentDialog } from "./Agents";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
+import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
 import {
   Ago,
   Badge,
@@ -183,6 +183,8 @@ export default function ServerDetailPage() {
           {s.last_scan_status === "error" && s.last_scan_error && (
             <div className="alert alert-error">Last scan failed: {s.last_scan_error}</div>
           )}
+          {/* Linux servers have no use for it; unscanned ones might be Windows. */}
+          {s.os_family !== "linux" && <ServerUpdateSourcePanel server={s} canEdit={canOn("admin", s.group_ids)} />}
 
           <Tabs<Tab>
             active={tab}
@@ -387,11 +389,7 @@ function AppsTab({
     queryKey: ["apps"],
     queryFn: async () => (await api.get<List<AppDefinition>>("/apps")).items ?? [],
   });
-  const artifacts = useQuery({
-    queryKey: ["artifacts"],
-    queryFn: async () => (await api.get<List<Artifact>>("/artifacts")).items ?? [],
-    enabled: canAct,
-  });
+  const artifacts = useArtifacts(canAct);
   const defName = new Map((defs.data ?? []).map((d) => [d.id, d.name]));
   // Only offer artifacts built for this server's OS (if we know it).
   const matching = (artifacts.data ?? []).filter((a) => !server.os_family || a.os_family === server.os_family);

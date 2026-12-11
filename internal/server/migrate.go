@@ -18,6 +18,7 @@ import (
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
+	"github.com/wilminator/patchwright/internal/winupdate"
 )
 
 // packageMigrations lists every package that ships its own goose
@@ -39,6 +40,8 @@ var packageMigrations = []struct {
 	{"importer", importer.Migrations, importer.MigrationsTable},
 	{"agentmgmt", agentmgmt.Migrations, agentmgmt.MigrationsTable},
 	{"gmsa", gmsa.Migrations, gmsa.MigrationsTable},
+	// After artifacts: catalog imports reference the artifacts table.
+	{"winupdate", winupdate.Migrations, winupdate.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,

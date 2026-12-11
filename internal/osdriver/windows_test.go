@@ -22,11 +22,22 @@ import (
 // different answer each call (the fake always returns the same one).
 type winTestTransport struct {
 	*fake.Transport
-	mu    sync.Mutex
-	polls []string // stdout for successive polls; the last one repeats
+	mu      sync.Mutex
+	polls   []string // stdout for successive polls; the last one repeats
+	updates []string // stdout for successive updates.ps1 runs, if set
 }
 
 func (w *winTestTransport) Run(ctx context.Context, cmd transport.Command) (transport.Result, error) {
+	if len(w.updates) > 0 && strings.Contains(cmd.Script, "# pw-script: updates\n") {
+		w.Transport.Commands = append(w.Transport.Commands, cmd)
+		w.mu.Lock()
+		out := w.updates[0]
+		if len(w.updates) > 1 {
+			w.updates = w.updates[1:]
+		}
+		w.mu.Unlock()
+		return transport.Result{Stdout: []byte(out)}, nil
+	}
 	if strings.Contains(cmd.Script, "# pw-script: install-poll\n") {
 		w.Transport.Commands = append(w.Transport.Commands, cmd)
 		w.mu.Lock()
@@ -279,4 +290,82 @@ func equalFloats(a, b []float64) bool {
 
 func modelInstallParams(pkgs []string, sec bool) model.InstallParams {
 	return model.InstallParams{Packages: pkgs, SecurityOnly: sec}
+}
+
+func TestWindowsUpdatesSourceParam(t *testing.T) {
+	for src, want := range map[model.UpdateSource]string{
+		"":                                "",
+		model.UpdateSourceInherit:         "",
+		model.UpdateSourceDevice:          "",
+		model.UpdateSourceMicrosoftUpdate: "microsoft_update",
+		model.UpdateSourceWindowsUpdate:   "windows_update",
+	} {
+		ft := fake.New(transport.WinRM).
+			On("# pw-script: updates\n", fake.Response{Stdout: string(winFixture(t, "windows-2022-updates.out"))})
+		ctx := WithWindowsUpdateSource(context.Background(), src)
+		if _, err := winTestDriver().AvailableUpdates(ctx, ft); err != nil {
+			t.Fatal(err)
+		}
+		if got := winScriptParams(t, ft.Commands[0].Script)["source"]; got != want {
+			t.Errorf("%q: source param = %v, want %q", src, got, want)
+		}
+	}
+}
+
+func TestWindowsUpdatesRegistersMicrosoftUpdate(t *testing.T) {
+	wt := &winTestTransport{Transport: winInstallFake(),
+		updates: []string{winMarked(`{"needsMicrosoftUpdate":true}`), string(winFixture(t, "windows-2022-updates.out"))},
+		polls: []string{
+			winPollOut(t, "registered\r\n", 12, true, false, true, `{"registered":true,"error":""}`),
+			winPollOut(t, "", 12, true, false, true, `{"registered":true,"error":""}`),
+		},
+	}
+	var log bytes.Buffer
+	ctx := WithWindowsProgress(WithWindowsUpdateSource(context.Background(), model.UpdateSourceMicrosoftUpdate), &log)
+	ups, err := winTestDriver().AvailableUpdates(ctx, wt)
+	if err != nil || len(ups) != 4 {
+		t.Fatalf("updates: %v %d", err, len(ups))
+	}
+	if n := len(winScriptsNamed(t, wt.Commands, "updates")); n != 2 {
+		t.Errorf("updates ran %d times, want 2 (before and after registering)", n)
+	}
+	worker := wt.Files[`C:\ProgramData\Patchwright\muregister-abc123\worker.ps1`]
+	if !bytes.Contains(worker, []byte("AddService2")) || !bytes.Contains(worker, []byte("function Save-PWResult")) {
+		t.Error("registration worker not uploaded with its helpers")
+	}
+	if !strings.Contains(log.String(), "Patchwright-MURegister-abc123") {
+		t.Errorf("log = %q", log.String())
+	}
+}
+
+func TestWindowsUpdatesRegistrationFails(t *testing.T) {
+	wt := &winTestTransport{Transport: winInstallFake(),
+		updates: []string{winMarked(`{"needsMicrosoftUpdate":true}`)},
+		polls:   []string{winPollOut(t, "", 0, true, false, true, `{"registered":false,"error":"0x8024500C"}`)},
+	}
+	ctx := WithWindowsUpdateSource(context.Background(), model.UpdateSourceMicrosoftUpdate)
+	_, err := winTestDriver().AvailableUpdates(ctx, wt)
+	if err == nil || !strings.Contains(err.Error(), "0x8024500C") || !strings.Contains(err.Error(), "windows_update") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestWindowsInstallPassesSource(t *testing.T) {
+	result := string(winFixture(t, "windows-install-result.json"))
+	wt := &winTestTransport{Transport: winInstallFake(), polls: []string{winPollOut(t, "", 0, true, false, true, result)}}
+	ctx := WithWindowsUpdateSource(context.Background(), model.UpdateSourceWindowsUpdate)
+	if _, err := winTestDriver().Install(ctx, wt, modelInstallParams(nil, false)); err != nil {
+		t.Fatal(err)
+	}
+	var params map[string]any
+	if err := json.Unmarshal(wt.Files[`C:\ProgramData\Patchwright\install-abc123\params.json`], &params); err != nil {
+		t.Fatal(err)
+	}
+	if params["source"] != "windows_update" {
+		t.Errorf("params.json = %v", params)
+	}
+	worker := string(wt.Files[`C:\ProgramData\Patchwright\install-abc123\worker.ps1`])
+	if strings.Count(worker, "Set-PWServerSelection $") != 2 {
+		t.Error("worker must apply the source to both the searcher and the downloader")
+	}
 }

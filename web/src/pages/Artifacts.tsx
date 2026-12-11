@@ -1,21 +1,22 @@
 // Uploaded update packages (MSI, EXE, .deb, .rpm, scripts) that can be
-// deployed to servers from the server detail page.
+// deployed to servers from the server detail page. Windows updates can
+// also be imported straight from the Microsoft Update Catalog.
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Artifact, List } from "../api/types";
+import { useArtifacts } from "../api/queries";
+import type { Artifact } from "../api/types";
 import { useAuth } from "../auth";
 import { Ago, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, fmtBytes } from "../components/ui";
+import { CatalogImportDialog, CatalogImports } from "./MicrosoftCatalog";
 
 export default function ArtifactsPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const [uploading, setUploading] = useState(false);
-  const list = useQuery({
-    queryKey: ["artifacts"],
-    queryFn: async () => (await api.get<List<Artifact>>("/artifacts")).items ?? [],
-  });
+  const [importing, setImporting] = useState(false);
+  const list = useArtifacts();
   const del = useMutation({
     mutationFn: (id: number) => api.del(`/artifacts/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["artifacts"] }),
@@ -24,6 +25,11 @@ export default function ArtifactsPage() {
   return (
     <>
       <PageHeader title="Artifacts">
+        {can("admin") && (
+          <button className="btn" onClick={() => setImporting(true)}>
+            Import from Microsoft Update Catalog
+          </button>
+        )}
         {can("admin") && (
           <button className="btn btn-primary" onClick={() => setUploading(true)}>
             Upload artifact
@@ -88,7 +94,9 @@ export default function ArtifactsPage() {
           </tbody>
         </table>
       </QueryState>
+      <CatalogImports />
       {uploading && <UploadDialog onClose={() => setUploading(false)} />}
+      {importing && <CatalogImportDialog onClose={() => setImporting(false)} />}
     </>
   );
 }

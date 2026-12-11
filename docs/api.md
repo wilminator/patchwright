@@ -120,6 +120,24 @@ arrival and never returned.
 Only global admins change groups: a group admin who could edit membership
 could pull any server into their own scope.
 
+## Windows update source and Microsoft Update Catalog
+
+See [windows-update-source.md](windows-update-source.md). `UpdateSource` is
+`"inherit"`, `"device"`, `"microsoft_update"` or `"windows_update"`.
+
+| Method | Path | Body / query | Response |
+|---|---|---|---|
+| GET | `/servers/{id}/windows-update` [viewer] | | `{"server_id","source","detected","detected_at","groups":[{"group_id","group_name","source"}],"effective","effective_reason","warning"}` |
+| PUT | `/servers/{id}/windows-update` [admin on the server] | `{"source"}` | same as GET |
+| GET | `/windows-update/groups` [viewer] | | `{"items": [{"group_id","name","source"}]}` (your groups only, if group-scoped) |
+| GET | `/groups/{id}/windows-update` [viewer] | | `{"group_id","name","source"}` |
+| PUT | `/groups/{id}/windows-update` [global admin] | `{"source"}` | `{"group_id","name","source"}` |
+| GET | `/microsoft-catalog/search` [operator] | `?q=KB5048661` | `{"items": [{"id","title","products","classification","last_updated","version","size","kb"}]}`; 502 `upstream` if the catalog is unreachable |
+| GET | `/microsoft-catalog/updates/{update_guid}` [operator] | | `{"id","title","files":[{"url","file_name","sha256","sha1","suggested":{"name","version","install_command","notes"}}]}` |
+| POST | `/microsoft-catalog/imports` [global admin] | `{"update_id", "file_url"?, "name"?, "version"?, "install_command"?, "notes"?}` (empty fields take the suggestion; `file_url` is required when the update has several files) | `Import` 202; 409 if the artifact name+version exists |
+| GET | `/microsoft-catalog/imports` [viewer] | | `{"items": [Import]}`, newest first |
+| GET | `/microsoft-catalog/imports/{id}` [viewer] | | `Import`: `{"id","update_id","title","file_name","status"(queued/downloading/succeeded/failed),"bytes_done","bytes_total","artifact_name","artifact_version","artifact_id","error",...}` |
+
 ## Audit
 | Method | Path | Query | Response |
 |---|---|---|---|

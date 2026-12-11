@@ -2,25 +2,8 @@
 # refuses to download or install from a remote (WinRM/SSH) logon session.
 # It reads params.json, installs the selected updates one at a time, appends
 # progress lines to progress.log, and finally writes result.json.
-$dir = $PSScriptRoot
-$utf8 = New-Object Text.UTF8Encoding($false)
-$logPath = Join-Path $dir 'progress.log'
-$resultPath = Join-Path $dir 'result.json'
-
-function Write-PWLog {
-    param([string]$Message)
-    $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $Message + "`r`n"
-    [IO.File]::AppendAllText($logPath, $line, $utf8)
-}
-
-# Write to a temp file and rename so the poller never reads half a file.
-function Save-PWResult {
-    param($Object)
-    $json = ConvertTo-Json -InputObject $Object -Depth 4 -Compress
-    $tmp = $resultPath + '.tmp'
-    [IO.File]::WriteAllText($tmp, $json, $utf8)
-    Move-Item -Path $tmp -Destination $resultPath -Force
-}
+# workercommon.ps1 (included before this file) has the logging helpers.
+# params.source picks the update source (see Set-PWServerSelection).
 
 # Find-PWWanted returns the requested names that match this update: a KB
 # number (with or without the "KB" prefix) or the exact title.
@@ -46,19 +29,26 @@ $rebootRequired = $false
 $fatal = ''
 
 try {
-    $pidTmp = Join-Path $dir 'worker.pid.tmp'
-    [IO.File]::WriteAllText($pidTmp, [string]$PID, $utf8)
-    Move-Item -Path $pidTmp -Destination (Join-Path $dir 'worker.pid') -Force
+    Write-PWWorkerPid
     Write-PWLog 'Patchwright install worker started'
 
-    $params = [IO.File]::ReadAllText((Join-Path $dir 'params.json')) | ConvertFrom-Json
+    $params = Read-PWParams
     $wanted = @()
     if ($params.packages) { $wanted = @($params.packages) }
     $securityOnly = [bool]$params.securityOnly
+    $source = ''
+    if ($params.source) { $source = [string]$params.source }
+    if ($source -eq 'microsoft_update' -and -not (Test-PWMicrosoftUpdateRegistered)) {
+        # We are SYSTEM in a local session here, so registering is allowed.
+        Write-PWLog 'Registering the Microsoft Update service'
+        Register-PWMicrosoftUpdate
+    }
+    if ($source -ne '') { Write-PWLog ('Update source: ' + $source) }
 
     $session = New-Object -ComObject Microsoft.Update.Session
     $session.ClientApplicationID = 'Patchwright'
     $searcher = $session.CreateUpdateSearcher()
+    Set-PWServerSelection $searcher $source
     Write-PWLog 'Searching for updates'
     $search = $searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
 
@@ -98,6 +88,7 @@ try {
             if (-not $u.IsDownloaded) {
                 Write-PWLog ($label + ': downloading')
                 $downloader = $session.CreateUpdateDownloader()
+                Set-PWServerSelection $downloader $source
                 $downloader.Updates = $coll
                 $dr = $downloader.Download()
                 if ($dr.ResultCode -ne 2 -and $dr.ResultCode -ne 3) {

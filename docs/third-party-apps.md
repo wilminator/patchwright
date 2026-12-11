@@ -139,6 +139,9 @@ sent. The file is streamed straight to storage while its SHA-256 is
 computed; it is never held in memory.
 
 - Versions are immutable: to fix a build, upload a new version.
+- Windows updates can also be imported straight from the Microsoft
+  Update Catalog (the Patchwright server downloads and verifies them); see
+  [Windows update source](windows-update-source.md#manual-injection).
 - Size limit: 2 GiB by default (`API.MaxUploadBytes`); over the limit → 413.
 - Storage: a local directory, `PATCHWRIGHT_ARTIFACT_DIR`
   (default `/var/lib/patchwright/artifacts`; mount a volume there in

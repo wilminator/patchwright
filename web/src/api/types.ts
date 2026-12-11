@@ -451,6 +451,91 @@ export interface Deployment {
   finished_at: string | null;
 }
 
+// ---- Windows update source and Microsoft Update Catalog (internal/winupdate) ----
+
+/** Where the Windows Update Agent looks for updates (model.UpdateSource). */
+export type UpdateSource = "inherit" | "device" | "microsoft_update" | "windows_update";
+
+/** What the last scan found on the device (osdriver.WindowsUpdateSource). */
+export interface DetectedUpdateSource {
+  wsus_server: string;
+  wsus_status_server: string;
+  use_wsus: boolean;
+  no_internet: boolean;
+  default_service: string;
+  microsoft_update_registered: boolean;
+}
+
+/** GET /servers/{id}/windows-update */
+export interface ServerUpdateSource {
+  server_id: number;
+  source: UpdateSource;
+  detected: DetectedUpdateSource | null;
+  detected_at: string | null;
+  groups: { group_id: number; group_name: string; source: UpdateSource }[] | null;
+  effective: UpdateSource;
+  effective_reason: string;
+  warning?: string;
+}
+
+/** GET /windows-update/groups item. */
+export interface GroupUpdateSource {
+  group_id: number;
+  name: string;
+  source: UpdateSource;
+}
+
+/** GET /artifacts item: one artifact name with every uploaded version. */
+export interface ArtifactGroup {
+  name: string;
+  latest: string;
+  versions: Artifact[] | null;
+}
+
+/** GET /microsoft-catalog/search item. */
+export interface CatalogUpdate {
+  id: string;
+  title: string;
+  products: string;
+  classification: string;
+  last_updated: string;
+  version: string;
+  size: number;
+  kb: string;
+}
+
+export interface CatalogSuggestion {
+  name: string;
+  version: string;
+  install_command: string;
+  notes: string;
+}
+
+/** GET /microsoft-catalog/updates/{id} */
+export interface CatalogFiles {
+  id: string;
+  title: string;
+  files: { url: string; file_name: string; sha256: string; sha1: string; suggested: CatalogSuggestion }[] | null;
+}
+
+/** /microsoft-catalog/imports item. */
+export interface CatalogImport {
+  id: number;
+  update_id: string;
+  title: string;
+  file_name: string;
+  status: "queued" | "downloading" | "succeeded" | "failed";
+  bytes_done: number;
+  bytes_total: number;
+  artifact_name: string;
+  artifact_version: string;
+  artifact_id: number | null;
+  error: string;
+  requested_by: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
 // ---- WinRM HTTPS setup and check (internal/winrmhttps) ----
 
 export type WinRMFindingStatus = "ok" | "warn" | "fail" | "info";
