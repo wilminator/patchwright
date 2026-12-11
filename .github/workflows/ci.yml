@@ -55,6 +55,13 @@ jobs:
       # database tests of several packages share (and reset) one database.
       - name: go test
         run: go test -race -p 1 ./...
+      # Real MIT KDC + fake WinRM endpoint: the WinRM Kerberos client path
+      # end to end (docs/deployment/kerberos.md). No Active Directory needed.
+      - name: Kerberos integration test
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q krb5-kdc krb5-admin-server
+          test/kerberos/run.sh
       - name: Cross-compile agent
         env:
           CGO_ENABLED: "0"
