@@ -21,7 +21,8 @@ if [ -z "$STOP_SERVICES$LB_HOOK$MAINT_FILE" ]; then
   exit 0
 fi
 if [ -n "$MAINT_FILE" ]; then
-  $SUDO mkdir -p "$(dirname "$MAINT_FILE")" && $SUDO touch "$MAINT_FILE" || exit 1
+  { mkdir -p "$(dirname "$MAINT_FILE")" 2>/dev/null && touch "$MAINT_FILE" 2>/dev/null; } ||
+    { $SUDO mkdir -p "$(dirname "$MAINT_FILE")" && $SUDO touch "$MAINT_FILE"; } || exit 1
   echo "created $MAINT_FILE"
 fi
 if [ -n "$LB_HOOK" ]; then

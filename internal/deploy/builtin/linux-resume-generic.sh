@@ -27,6 +27,6 @@ if [ -n "$LB_HOOK" ]; then
   sh -c "$LB_HOOK" || { echo "resume hook failed" >&2; exit 1; }
 fi
 if [ -n "$MAINT_FILE" ]; then
-  $SUDO rm -f "$MAINT_FILE" && echo "removed $MAINT_FILE"
+  { rm -f "$MAINT_FILE" 2>/dev/null || $SUDO rm -f "$MAINT_FILE"; } && echo "removed $MAINT_FILE"
 fi
 echo "resume done"

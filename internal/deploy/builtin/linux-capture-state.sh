@@ -13,7 +13,12 @@ command -v systemctl >/dev/null 2>&1 || { echo "systemctl not found: this host d
 
 SUDO=""
 [ "$(id -u)" = 0 ] || SUDO="sudo -n"
-if $SUDO mkdir -p "$STATE_DIR" 2>/dev/null && $SUDO test -w "$STATE_DIR"; then
+# Use the state directory when we can write to it, creating it with sudo
+# (and handing it to this login) if needed; otherwise fall back.
+if [ ! -d "$STATE_DIR" ]; then
+  mkdir -p "$STATE_DIR" 2>/dev/null || { $SUDO mkdir -p "$STATE_DIR" 2>/dev/null && $SUDO chown "$(id -u)" "$STATE_DIR" 2>/dev/null; }
+fi
+if [ -d "$STATE_DIR" ] && [ -w "$STATE_DIR" ]; then
   DIR=$STATE_DIR
 else
   DIR=$FALLBACK_DIR

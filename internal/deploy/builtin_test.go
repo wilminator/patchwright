@@ -86,6 +86,7 @@ func runSh(t *testing.T, key, bin, state string, env ...string) (string, int) {
 	text := strings.ReplaceAll(string(src), "WAIT=300", "WAIT=0")
 	text = strings.ReplaceAll(text, "/var/lib/patchwright", state)
 	text = strings.ReplaceAll(text, `FALLBACK_DIR=/var/tmp/patchwright-$(id -u)`, "FALLBACK_DIR="+state+"-fb")
+	text = strings.ReplaceAll(text, `FALLBACK_DIR=/var/tmp/patchwright-$(id -u)   # survives a reboot, unlike /tmp`, "FALLBACK_DIR="+state+"-fb")
 	f := filepath.Join(t.TempDir(), "s.sh")
 	os.WriteFile(f, []byte(text), 0o755)
 	cmd := exec.Command("dash", f)

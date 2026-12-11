@@ -14,7 +14,9 @@ IGNORE_EPHEMERAL_FROM=32768    # listening ports at or above this are not compar
 
 command -v systemctl >/dev/null 2>&1 || { echo "systemctl not found" >&2; exit 1; }
 
-for d in /var/lib/patchwright "/var/tmp/patchwright-$(id -u)"; do
+STATE_DIR=/var/lib/patchwright
+FALLBACK_DIR=/var/tmp/patchwright-$(id -u)
+for d in "$STATE_DIR" "$FALLBACK_DIR"; do
   [ -d "$d/baseline" ] && BASE=$d/baseline && break
 done
 
