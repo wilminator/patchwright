@@ -206,6 +206,7 @@ action or:
 ```sh
 pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{}'
 pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{"gmsa": "CORP\\pwagent$"}'    # run as a gMSA
+pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{"gmsa_id": 1}'                 # a gMSA Patchwright manages (docs/gmsa.md)
 pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{"run_as": "system"}'          # LocalSystem
 ```
 
@@ -262,6 +263,8 @@ Directory). See [agent.md](../agent.md#windows).
   AD rotates its password; Patchwright stores none. Install adds it to the
   local Administrators group (on a DC: the domain's built-in
   Administrators, consider that carefully). Steps: [agent.md](../agent.md#domain-controllers-and-gmsa).
+  Or let Patchwright provision the gMSA and manage which hosts may use it:
+  [gmsa.md](../gmsa.md), then deploy with `{"gmsa_id": 1}`.
 
 ### Check it
 

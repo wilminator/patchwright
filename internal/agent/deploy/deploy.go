@@ -169,6 +169,14 @@ try {
   $actual = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLowerInvariant()
   if ($actual -ne $expected.ToLowerInvariant()) { throw "patchwright: checksum mismatch (got $actual, want $expected)" }
 `)
+	if p.GMSA != "" {
+		// A computer learns its group memberships from its Kerberos ticket.
+		// If it was just added to the gMSA's hosts group, its current
+		// ticket predates that and the DC would refuse the password.
+		// Purging the computer account's tickets (logon session 0x3e7 is
+		// SYSTEM) makes Windows get a fresh one with the new group.
+		b.WriteString("  & (Join-Path $env:SystemRoot 'System32\\klist.exe') -li 0x3e7 purge | Out-Null\n")
+	}
 	fmt.Fprintf(&b, "  $env:%s = %s\n", TokenEnv, psQuote(p.Token))
 	fmt.Fprintf(&b, "  & $exe install --force %s --ca-fingerprint %s%s\n", p.serverFlags(psQuote), psQuote(p.CAFingerprint), p.installFlags(psQuote))
 	b.WriteString(`  if ($LASTEXITCODE -ne 0) { throw "patchwright: install failed with exit code $LASTEXITCODE" }
