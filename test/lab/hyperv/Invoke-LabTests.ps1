@@ -1166,9 +1166,16 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "$($s.title) -> $($file.file_name)"
     }
     $null = Test-Step 'catalog: import a current .msu for Server 2025' {
-        $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=Windows%20Server%202025%20x64').items | Where-Object { $_.classification -match 'Update|Security' -and $_.size -and $_.title -notmatch 'Cumulative' }) | Select-Object -First 1
-        if (-not $s) { $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=Windows%20Server%202025%20x64').items) | Sort-Object { [double]($_.size -replace '[^\d.]', '') } | Select-Object -First 1 }
+        # server_id marks each row applies true/false for pw-win2025's scanned
+        # build (decision 58); only a row that applies may be picked.
+        $w25 = Get-ServerId 'pw-win2025'
+        $rows = @((Invoke-PwApi GET "/microsoft-catalog/search?q=Windows%20Server%202025%20x64&server_id=$w25").items)
+        $ok = @($rows | Where-Object { $_.PSObject.Properties['applies'] -and $_.applies -eq $true })
+        Assert-True $ok.Count "no row marked applies: true for pw-win2025 ($($rows.Count) rows; applies values: $((@($rows | ForEach-Object { if ($_.PSObject.Properties['applies']) { $_.applies } else { 'absent' } }) | Select-Object -Unique) -join ','))"
+        $s = @($ok | Where-Object { $_.classification -match 'Update|Security' -and $_.size -and $_.title -notmatch 'Cumulative' }) | Select-Object -First 1
+        if (-not $s) { $s = $ok | Sort-Object { [double]($_.size -replace '[^\d.]', '') } | Select-Object -First 1 }
         Assert-True $s 'nothing found'
+        Assert-True ($s.applies -eq $true) "picked a row that does not apply: $($s.title)"
         $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
         $file = @($f.files | Where-Object { $_.file_name -match '\.(msu|cab)$' })[0]
         $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
