@@ -15,6 +15,7 @@ for their OS under **Managing clients**.
 | Page | What it covers |
 |---|---|
 | [Lab deployment](deployment/lab.md) | One host, Docker Compose, all roles in one container. Start here. |
+| [Windows host (Docker Desktop, PowerShell)](deployment/windows-docker.md) | The lab setup on Windows 10/11 with Docker Desktop (WSL2): `setup.ps1` and the other PowerShell scripts, firewall, LAN access, scheduled backups, why not Windows Server |
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
@@ -24,7 +25,7 @@ for their OS under **Managing clients**.
 
 | Page | What it covers |
 |---|---|
-| [Backup and restore](maintenance/backup-restore.md) | What to back up (and what a backup is useless without), `backup.sh` / `restore.sh` |
+| [Backup and restore](maintenance/backup-restore.md) | What to back up (and what a backup is useless without), `backup.sh` / `restore.sh` (PowerShell: `backup.ps1` / `restore.ps1`) |
 | [Keys and rotation](maintenance/keys-and-rotation.md) | Master key ring and rewrap, cookie key, DB and admin passwords, gateway CA and agent certificates |
 | [Monitoring, health and logs](maintenance/monitoring-and-logs.md) | Health checks, what to alert on, where every log lives |
 | [Database maintenance](maintenance/database.md) | Growth, retention of jobs / audit / package history, vacuum |
