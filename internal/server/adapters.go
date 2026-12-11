@@ -120,8 +120,8 @@ func (c *connector) connectServer(ctx context.Context, srv model.Server) (transp
 		cred   *model.Credential
 		secret model.Secret
 	)
-	if srv.CredentialID != nil {
-		cr, err := c.store.GetCredential(ctx, *srv.CredentialID)
+	if id := srv.ConnCredentialID(); id != nil { // own credential, or a group's default
+		cr, err := c.store.GetCredential(ctx, *id)
 		if err != nil {
 			return nil, err
 		}

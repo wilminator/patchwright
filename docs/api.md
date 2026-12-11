@@ -65,9 +65,9 @@ returns 409 `conflict`.
 ## Reboot dependencies
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/reboot-dependencies` [viewer] | `?server_id=` | `{"items": [RebootDependency]}` |
-| POST | `/reboot-dependencies` [admin on both servers] | `RebootDependency` | `RebootDependency` 201; 409 if it creates a cycle |
-| DELETE | `/reboot-dependencies` [admin on both servers] | `RebootDependency` | 204 |
+| GET | `/reboot-dependencies` [viewer] | `?server_id=` (also returns rules that reach the server through its groups) | `{"items": [RebootDependency]}` |
+| POST | `/reboot-dependencies` [admin on both servers; global admin if an end is a group] | `RebootDependency`: `before_server_id` **or** `before_group_id`, and `after_server_id` **or** `after_group_id`. A group end means every current member | `RebootDependency` 201; 409 if it creates a cycle (a server on both ends counts) or duplicates a rule |
+| DELETE | `/reboot-dependencies` [same] | `RebootDependency` | 204 |
 
 ## Jobs
 | Method | Path | Query | Response |
@@ -113,8 +113,8 @@ arrival and never returned.
 |---|---|---|---|
 | GET | `/groups` [viewer] | | `{"items": [Group]}` (group-scoped users see only their groups) |
 | GET | `/groups/{id}` [viewer] | | `Group`; 404 if not one of yours |
-| POST | `/groups` [global admin] | `{"name","description","server_ids"}` | `Group` 201; 409 on duplicate name |
-| PATCH | `/groups/{id}` [global admin] | any of the POST fields; `server_ids` replaces membership | `Group` |
+| POST | `/groups` [global admin] | `{"name","description","server_ids", "default_credential_id", "ha_cluster", "redundancy", "settle_seconds", "drain_script_id", "validation_script_id", "resume_script_id"}`. `redundancy` is `N+k`, `Majority` or a plain minimum number online (default `N+1`; percent forms like `66%` also parse); `settle_seconds` defaults to 300 | `Group` 201; 409 on duplicate name; 400 on an unparsable redundancy |
+| PATCH | `/groups/{id}` [global admin] | any of the POST fields; `server_ids` replaces membership; a script id or `default_credential_id` set to `null` clears it | `Group` |
 | DELETE | `/groups/{id}` [global admin] | | 204 |
 
 Only global admins change groups: a group admin who could edit membership

@@ -29,6 +29,94 @@ export interface GroupLike {
 
 export const edgeKey = (e: Edge) => `${e.before_server_id}->${e.after_server_id}`;
 
+/**
+ * A dependency rule as the API returns it: each end is a server or a group
+ * (meaning every member of the group).
+ */
+export interface Rule {
+  before_server_id?: number;
+  after_server_id?: number;
+  before_group_id?: number;
+  after_group_id?: number;
+}
+
+/** "s12" or "g3": one end of a rule. */
+export type End = string;
+export const beforeEnd = (r: Rule): End => (r.before_group_id ? `g${r.before_group_id}` : `s${r.before_server_id}`);
+export const afterEnd = (r: Rule): End => (r.after_group_id ? `g${r.after_group_id}` : `s${r.after_server_id}`);
+export const ruleKey = (r: Rule) => `${beforeEnd(r)}>${afterEnd(r)}`;
+export const hasGroupEnd = (r: Rule) => !!(r.before_group_id || r.after_group_id);
+
+/** Builds the API body for a rule from two ends. */
+export function ruleFromEnds(before: End, after: End): Rule {
+  const r: Rule = {};
+  const id = (e: End) => Number(e.slice(1));
+  if (before.startsWith("g")) r.before_group_id = id(before);
+  else r.before_server_id = id(before);
+  if (after.startsWith("g")) r.after_group_id = id(after);
+  else r.after_server_id = id(after);
+  return r;
+}
+
+/**
+ * Turns rules into plain server -> server edges, the way the deployment
+ * planner sees them: a group end stands for each of its members, and order
+ * passes through groups (A -> group G -> B means A before every member of
+ * G, and every member of G before B).
+ *
+ * Like model.ExpandRebootDependencies in Go, it never builds the full
+ * member x member cross product. Group ends become virtual nodes (negative
+ * ids), and we then walk from each real server through virtual nodes to
+ * the next real servers, so the result has only real servers. A member on
+ * both ends of a rule comes out as a self-edge, which cycles() reports.
+ */
+export function expandRules(rules: Rule[], groups: GroupLike[]): Edge[] {
+  const members = new Map(groups.map((g) => [g.id, g.server_ids ?? []]));
+  const out = (g: number) => -2 * g; // "every member of g has rebooted"
+  const inn = (g: number) => -2 * g - 1; // "members of g may reboot"
+  const adj = new Map<number, number[]>();
+  const usedOut = new Set<number>();
+  const usedIn = new Set<number>();
+  for (const r of rules) {
+    let b = r.before_server_id ?? 0;
+    let a = r.after_server_id ?? 0;
+    if (r.before_group_id) {
+      b = out(r.before_group_id);
+      usedOut.add(r.before_group_id);
+    }
+    if (r.after_group_id) {
+      a = inn(r.after_group_id);
+      usedIn.add(r.after_group_id);
+    }
+    push(adj, b, a);
+  }
+  for (const g of usedOut) for (const m of members.get(g) ?? []) push(adj, m, out(g));
+  for (const g of usedIn) for (const m of members.get(g) ?? []) push(adj, inn(g), m);
+
+  const edges: Edge[] = [];
+  const seenPair = new Set<string>();
+  for (const s of adj.keys()) {
+    if (s < 0) continue;
+    const seen = new Set<number>();
+    const stack = [...(adj.get(s) ?? [])];
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (n >= 0) {
+        const k = `${s}->${n}`;
+        if (!seenPair.has(k)) {
+          seenPair.add(k);
+          edges.push({ before_server_id: s, after_server_id: n });
+        }
+        continue; // n's own successors are handled from n
+      }
+      for (const m of adj.get(n) ?? []) stack.push(m);
+    }
+  }
+  return edges;
+}
+
 /** Adjacency lists in both directions, built once and shared by the helpers. */
 export class DepGraph {
   readonly out = new Map<number, number[]>(); // before -> afters

@@ -112,6 +112,13 @@ function stylesheet(): StylesheetJson {
       },
     },
     { selector: "node.group", style: { "background-color": c.neutralBg, "font-weight": "bold" } },
+    // HA cluster: a double accent border, on boxes and on group nodes.
+    { selector: "node.ha", style: { "border-style": "double", "border-width": 4, "border-color": c.info, color: c.info } },
+    // A group drawn as one node (an end of a rule) when it has no box.
+    {
+      selector: "node.gpill",
+      style: { shape: "tag", "background-color": c.neutralBg, "font-weight": "bold", "border-style": "dashed" },
+    },
     { selector: "node.reboot", style: { "background-color": c.warnBg } },
     { selector: "node.unhealthy", style: { "border-color": c.danger, "border-width": 2.5 } },
     { selector: "node.blocked", style: { "border-color": c.warn, "border-style": "dashed", "border-width": 2.5 } },
@@ -134,6 +141,10 @@ function stylesheet(): StylesheetJson {
         "text-background-padding": "2px",
       },
     },
+    // A rule with a group end ("every member").
+    { selector: "edge.grouprule", style: { width: 3, "line-color": c.info, "target-arrow-color": c.info } },
+    // Groups view: a summary of server rules between two groups.
+    { selector: "edge.derived", style: { "line-style": "dashed" } },
     { selector: "edge.blocked", style: { "line-style": "dashed", "line-color": c.warn, "target-arrow-color": c.warn } },
     { selector: "edge.cycle", style: { "line-color": c.danger, "target-arrow-color": c.danger, width: 3 } },
     // Highlighting around the selection.
@@ -177,10 +188,9 @@ export default function DepGraphCanvas(props: Props) {
       boxSelectionEnabled: false,
       autoungrabify: false, // nodes can be dragged to tidy up by hand
     });
-    cy.on("tap", "node", (ev) => {
-      if (ev.target.isParent()) return; // group box: ignore
-      handlers.current.onTapNode(ev.target.id());
-    });
+    // Group boxes are taps too (ids start with "c"): they can be the end
+    // of a dependency.
+    cy.on("tap", "node", (ev) => handlers.current.onTapNode(ev.target.id()));
     cy.on("tap", "edge", (ev) => handlers.current.onTapEdge(ev.target.id()));
     cy.on("tap", (ev) => {
       if (ev.target === cy) handlers.current.onTapBackground();

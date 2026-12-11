@@ -107,11 +107,15 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 	if len(targets) == 0 {
 		return Deployment{}, ErrNoTargets
 	}
-	deps, err := o.Inventory.ListRebootDependencies(ctx, nil)
+	deps, groups, err := rebootGraph(ctx, o.Inventory)
 	if err != nil {
 		return Deployment{}, fmt.Errorf("list reboot dependencies: %w", err)
 	}
 	waves, err := PlanWaves(targets, deps, plan.MaxParallel)
+	if err != nil {
+		return Deployment{}, err
+	}
+	clusters, err := o.clusterPolicies(ctx, groups, targets)
 	if err != nil {
 		return Deployment{}, err
 	}
@@ -131,6 +135,7 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 		ScheduleID: scheduleID,
 		Waves:      waves,
 		Prereqs:    prerequisites(targets, deps),
+		Clusters:   clusters,
 	}
 	for wi, wave := range waves {
 		for _, id := range wave {
@@ -246,6 +251,7 @@ type run struct {
 	mu       sync.Mutex
 	servers  map[int64]*ServerRun
 	failures int
+	clusters clusterState
 }
 
 // Execute drives deployment id to a terminal state. The caller must hold
@@ -268,7 +274,7 @@ func (o *Orchestrator) Execute(ctx context.Context, id int64) error {
 			}
 		}
 	}
-	r := &run{o: o, d: d, servers: map[int64]*ServerRun{}}
+	r := &run{o: o, d: d, servers: map[int64]*ServerRun{}, clusters: newClusterState(d.Clusters)}
 	for i := range d.Servers {
 		sr := d.Servers[i]
 		r.servers[sr.ServerID] = &sr
@@ -591,11 +597,41 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 				}
 				return err
 			}
+			// HA clusters: wait for a free slot, give up if a peer failed,
+			// then drain the node before it goes down.
+			release, reason, err := r.enterClusters(ctx, sr.ServerID, true)
+			if err != nil {
+				return err
+			}
+			defer release()
+			if reason == "" {
+				reason = r.gate(ctx) // the wait may have been long
+			}
+			if reason != "" {
+				return r.skip(ctx, sr, reason)
+			}
+			if out, err := r.hook(ctx, sr.ServerID, "drain"); err != nil {
+				// Best effort to undo a half-done drain; the node is not
+				// rebooted and the cluster stops here.
+				rout, _ := r.hook(ctx, sr.ServerID, "resume")
+				r.mu.Lock()
+				sr.Output = out + rout
+				r.mu.Unlock()
+				return r.fail(ctx, sr, err)
+			}
 			next = StageReboot
 		}
 		if err := r.setStage(ctx, sr, next); err != nil {
 			return err
 		}
+	} else if sr.Stage == StageReboot || (sr.RebootJobID != nil && (sr.Stage == StageValidate || sr.Stage == StageRevert)) {
+		// Resumed mid-reboot after a restart: this node is already down
+		// (or coming back), so it holds its cluster slots again.
+		release, _, err := r.enterClusters(ctx, sr.ServerID, false)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	if sr.Stage == StageReboot {
 		if err := r.job(ctx, sr, &sr.RebootJobID, model.JobReboot, struct{}{}); err != nil {
@@ -607,6 +643,16 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 		if err := r.o.Validator.HealthCheck(ctx, sr.ServerID, p.HealthCheckTimeout()); err != nil {
 			return r.validationFailed(ctx, sr, "", err)
 		}
+		// HA cluster nodes must stay up a while before they count as back
+		// (a node that crashes again a minute later is not "online").
+		if d := r.settle(sr.ServerID); d > 0 {
+			if err := r.o.Sleep(ctx, d); err != nil {
+				return errAborted
+			}
+			if err := r.o.Validator.HealthCheck(ctx, sr.ServerID, p.HealthCheckTimeout()); err != nil {
+				return r.validationFailed(ctx, sr, "", fmt.Errorf("not up %s after reboot: %w", d, err))
+			}
+		}
 		if err := r.setStage(ctx, sr, StageValidate); err != nil {
 			return err
 		}
@@ -615,6 +661,26 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 		out, err := r.o.Validator.Validate(ctx, sr.ServerID, p)
 		if err != nil {
 			return r.validationFailed(ctx, sr, out, err)
+		}
+		// Cluster health check, on top of the plan's own validation.
+		if sr.RebootJobID != nil {
+			vout, err := r.hook(ctx, sr.ServerID, "validation")
+			out += vout
+			if err != nil {
+				return r.validationFailed(ctx, sr, out, err)
+			}
+		}
+		// Rejoin the cluster only after the node proved healthy. The
+		// reboot job id marks "this node was drained" across restarts.
+		if sr.RebootJobID != nil {
+			hout, err := r.hook(ctx, sr.ServerID, "resume")
+			out += hout
+			if err != nil {
+				r.mu.Lock()
+				sr.Output = out
+				r.mu.Unlock()
+				return r.fail(ctx, sr, err)
+			}
 		}
 		r.mu.Lock()
 		sr.Output = out
