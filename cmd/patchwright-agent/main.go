@@ -4,7 +4,7 @@
 //
 // Usage:
 //
-//	patchwright-agent install --server host:8443 [--server fallback:8443 ...] --token TOKEN --ca-fingerprint SHA256:...
+//	patchwright-agent install --server host:8443|srv:domain [--server fallback:8443 ...] --token TOKEN --ca-fingerprint SHA256:...
 //	    [--proxy http://[user:pass@]host:port|env]
 //	    [--run-as service|root|system] [--sudo-mode full|restricted] [--gmsa DOMAIN\name$]
 //	patchwright-agent run [--config-dir DIR]
@@ -109,7 +109,7 @@ func run(args []string) error {
 func cmdInstall(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	var servers listFlag
-	fs.Var(&servers, "server", "gateway address, host:port (required); repeat for fallback addresses, primary first")
+	fs.Var(&servers, "server", "gateway address, host:port or srv:<domain> for DNS SRV discovery (required); repeat for fallback addresses, primary first")
 	proxy := fs.String("proxy", "", `reach the gateway through this HTTP proxy: http://[user:pass@]host:port, or "env" to use HTTPS_PROXY/NO_PROXY`)
 	token := fs.String("token", "", "one-time enrollment token (or set "+deploy.TokenEnv+")")
 	caFP := fs.String("ca-fingerprint", "", "SHA256 fingerprint of the Patchwright CA (required)")

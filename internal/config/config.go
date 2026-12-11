@@ -124,7 +124,8 @@ type Gateway struct {
 	// comma-separated list of them, primary first, the rest fallbacks
 	// ("pw.example.com:8443,10.0.0.5:8443"). Every host goes into the
 	// gateway's TLS certificate. Defaults to the PublicURL host with the
-	// listen port. Once an admin saves a list on the Agents page, the
+	// listen port. An entry may also be "srv:<domain>" (DNS SRV discovery,
+	// resolved by the agents). Once an admin saves a list on the Agents page, the
 	// stored list wins over this setting (docs/agent.md).
 	PublicAddr string `yaml:"public_addr"`
 	// PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY: lifetime of agent client

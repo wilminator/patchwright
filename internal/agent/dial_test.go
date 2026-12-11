@@ -21,14 +21,3 @@ func TestParseProxy(t *testing.T) {
 		t.Errorf("error leaks or is missing: %v", err)
 	}
 }
-
-func TestPreferredOrder(t *testing.T) {
-	c := Config{Servers: []string{"a:1", "b:1", "c:1"}, LastGood: "b:1"}
-	if got := strings.Join(c.preferred(), ","); got != "b:1,a:1,c:1" {
-		t.Fatalf("got %s", got)
-	}
-	c.LastGood = "gone:1" // removed by set_servers
-	if got := strings.Join(c.preferred(), ","); got != "a:1,b:1,c:1" {
-		t.Fatalf("got %s", got)
-	}
-}

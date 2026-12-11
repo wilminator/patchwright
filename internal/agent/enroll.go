@@ -17,6 +17,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agentproto"
@@ -26,8 +27,10 @@ import (
 
 // EnrollOptions are the inputs to Enroll, normally from the install command.
 type EnrollOptions struct {
-	// Servers are the gateway addresses (host:port), primary first. Enroll
-	// uses the first one that answers; all of them go into agent.json.
+	// Servers are the gateway addresses (host:port or srv:<domain>),
+	// primary first. Enroll uses the first one that answers, with srv
+	// entries replaced by their SRV targets; the list itself (srv entries
+	// unexpanded) goes into agent.json.
 	Servers []string
 	// Server is a single address, kept for callers that predate Servers.
 	// It is used only when Servers is empty.
@@ -36,6 +39,9 @@ type EnrollOptions struct {
 	CAFingerprint string // "SHA256:<hex>" pin of the Patchwright CA
 	Dir           string // where to write the identity files
 	Proxy         string // Config.Proxy value: "", "env" or http://host:port
+	// Resolver looks up "srv:<domain>" entries in Servers; nil means
+	// net.DefaultResolver.
+	Resolver Resolver
 }
 
 // ErrReenrollRequired means the gateway will never accept this identity
@@ -119,16 +125,26 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	disc := newDiscovery(opts.Resolver, nil)
+	cands := disc.expand(ctx, servers, "", "")
+	if len(cands) == 0 {
+		return nil, fmt.Errorf("enroll: DNS discovery found no gateway for %s (check the _%s._%s SRV records): %w",
+			strings.Join(servers, ", "), agentproto.SRVService, agentproto.SRVProto, disc.lookupErrors())
+	}
 	var resp agentproto.EnrollResponse
-	var used string
-	err = eachServer(servers, func(addr string) error {
-		used = addr
+	var used candidate
+	err = eachServer(addrsOf(cands), func(addr string) error {
+		used = cands[slices.IndexFunc(cands, func(c candidate) bool { return c.addr == addr })]
 		return postJSON(ctx, pinnedTLS(addr, nil, fp), opts.Proxy, addr, agentproto.PathEnroll, agentproto.EnrollRequest{
 			Token: opts.Token, Hostname: hostname, OS: runtime.GOOS, Arch: runtime.GOARCH,
 			Version: version.Version, CSRPEM: string(csrPEM),
 		}, &resp)
 	})
 	if err != nil {
+		var ge *gatewayError
+		if lerr := disc.lookupErrors(); lerr != nil && !errors.As(err, &ge) {
+			err = errors.Join(err, lerr)
+		}
 		return nil, fmt.Errorf("enroll: %w", err)
 	}
 
@@ -141,7 +157,7 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*Config, error) {
 		return nil, err
 	}
 
-	cfg := &Config{Servers: servers, LastGood: used, Proxy: opts.Proxy, AgentID: resp.AgentID, CAFingerprint: fp, Dir: opts.Dir}
+	cfg := &Config{Servers: servers, LastGood: used.addr, LastGoodVia: used.via, Proxy: opts.Proxy, AgentID: resp.AgentID, CAFingerprint: fp, Dir: opts.Dir}
 	for _, f := range []struct {
 		name string
 		data []byte
@@ -173,13 +189,21 @@ func Enroll(ctx context.Context, opts EnrollOptions) (*Config, error) {
 //
 // It returns an error wrapping ErrReenrollRequired when the gateway says
 // this identity is finished.
+//
+// "srv:<domain>" entries are looked up with the system resolver.
 func Renew(ctx context.Context, cfg *Config) error {
+	d := newDiscovery(nil, nil)
+	return renew(ctx, cfg, addrsOf(d.expand(ctx, cfg.Servers, cfg.LastGood, cfg.LastGoodVia)))
+}
+
+// renew is Renew over an already expanded address list.
+func renew(ctx context.Context, cfg *Config, addrs []string) error {
 	na, err := cfg.certNotAfter()
 	if err != nil {
 		return err
 	}
 	expired := time.Now().After(na)
-	return eachServer(cfg.preferred(), func(addr string) error {
+	return eachServer(addrs, func(addr string) error {
 		if expired {
 			return renewExpired(ctx, cfg, addr)
 		}
@@ -292,17 +316,11 @@ func renewBefore(cert *x509.Certificate) time.Duration {
 	return min(cert.NotAfter.Sub(cert.NotBefore)/3, pki.RenewBefore)
 }
 
-// preferred returns the addresses in the order to try them: the last one
-// that worked first, then the configured order.
-func (c *Config) preferred() []string {
-	out := make([]string, 0, len(c.Servers))
-	if c.LastGood != "" && slices.Contains(c.Servers, c.LastGood) {
-		out = append(out, c.LastGood)
-	}
-	for _, s := range c.Servers {
-		if s != c.LastGood {
-			out = append(out, s)
-		}
+// addrsOf returns the addresses of cands.
+func addrsOf(cands []candidate) []string {
+	out := make([]string, len(cands))
+	for i, c := range cands {
+		out[i] = c.addr
 	}
 	return out
 }

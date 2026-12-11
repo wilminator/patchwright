@@ -42,7 +42,9 @@ func DefaultDir() string {
 type Config struct {
 	// Servers lists the gateway addresses (host:port) in order of
 	// preference: the first is the primary, the rest are fallbacks tried
-	// when it cannot be reached (see Agent.Run). The gateway can replace
+	// when it cannot be reached (see Agent.Run). An entry may also be
+	// "srv:<domain>", which stands for the gateways DNS SRV records list
+	// (see discover.go). The gateway can replace
 	// the list through the tunnel (op set_servers), which is how an admin
 	// moves a whole fleet to a new address without touching each host.
 	Servers []string `json:"servers"`
@@ -55,6 +57,12 @@ type Config struct {
 	// tries it first, so after a failover it does not keep waiting on a
 	// dead primary at every reconnect.
 	LastGood string `json:"last_good,omitempty"`
+	// LastGoodVia is the "srv:<domain>" entry LastGood was discovered
+	// through, "" if LastGood is a configured address. If that entry's
+	// DNS lookup fails before it ever succeeded in this process (say the
+	// host rebooted during a DNS outage), the agent still tries LastGood
+	// for it.
+	LastGoodVia string `json:"last_good_via,omitempty"`
 	// Proxy routes enrollment and the tunnel through an HTTP proxy:
 	//   ""                       direct connection (default)
 	//   "http://[user:pass@]host:port"  this proxy (HTTP CONNECT)

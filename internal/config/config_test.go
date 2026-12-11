@@ -66,14 +66,14 @@ func TestGatewayAddressesAndCertSettings(t *testing.T) {
 	os.WriteFile(empty, nil, 0o600)
 	c, err := LoadFrom(envMap(map[string]string{
 		"PATCHWRIGHT_CONFIG":                      empty,
-		"PATCHWRIGHT_GATEWAY_PUBLIC_ADDR":         " pw.example.com:8443, 10.0.0.5:8443 ,",
+		"PATCHWRIGHT_GATEWAY_PUBLIC_ADDR":         " pw.example.com:8443, 10.0.0.5:8443 ,srv:corp.example.com",
 		"PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY": "30d",
 		"PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE":  "off",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Gateway.PublicAddrs(); len(got) != 2 || got[0] != "pw.example.com:8443" || got[1] != "10.0.0.5:8443" {
+	if got := c.Gateway.PublicAddrs(); len(got) != 3 || got[0] != "pw.example.com:8443" || got[1] != "10.0.0.5:8443" || got[2] != "srv:corp.example.com" {
 		t.Fatalf("addrs %q", got)
 	}
 	if c.Gateway.AgentCertValidity != 30*24*time.Hour || c.Gateway.ExpiredCertGrace >= 0 {

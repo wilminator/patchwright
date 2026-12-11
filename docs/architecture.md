@@ -224,7 +224,8 @@ How it works:
 2. **Connect out.** It opens a TLS connection to the gateway (mTLS, port 443
    friendly) and keeps it open with heartbeats, multiplexed with yamux
    (decision #8). It knows a list of gateway addresses (primary plus
-   fallbacks), can reach them through an HTTP CONNECT proxy, and the server
+   fallbacks; an entry may be `srv:<domain>`, resolved by the agent through
+   DNS SRV records, decision #35), can reach them through an HTTP CONNECT proxy, and the server
    can push a new list through the tunnel; an expired certificate can be
    renewed within a grace window. See docs/agent.md, "Connecting to the
    gateway".

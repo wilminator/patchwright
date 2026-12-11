@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -87,5 +88,44 @@ func TestRejectsHugeLength(t *testing.T) {
 func TestIsTimeout(t *testing.T) {
 	if !IsTimeout([]byte(TimeoutMessage+" after 300ms")) || IsTimeout([]byte("disk full")) {
 		t.Fatal("IsTimeout")
+	}
+}
+
+func TestValidateServers(t *testing.T) {
+	for _, ok := range [][]string{
+		{"gw.example.com:8443"},
+		{"[::1]:8443", "10.0.0.5:8443"},
+		{"srv:corp.example.com"},
+		{"srv:corp.example.com.", "gw:8443"},
+		{"srv:corp", "srv:_sub.corp.example.com"},
+	} {
+		if err := ValidateServers(ok); err != nil {
+			t.Errorf("%v: %v", ok, err)
+		}
+	}
+	for _, bad := range [][]string{
+		nil,
+		{"gw.example.com"},
+		{"gw:0"},
+		{"gw:8443", "gw:8443"},
+		{"srv:corp.example.com", "srv:corp.example.com"},
+		{"srv:"},
+		{"srv:corp.example.com:8443"},
+		{"srv:10.0.0.5"},
+		{"srv:-bad.example.com"},
+		{"srv:bad..example.com"},
+		{"srv:bad example.com"},
+		{"srv:" + strings.Repeat("a", 64) + ".com"},
+		{"SRV:corp.example.com"},
+	} {
+		if err := ValidateServers(bad); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+	if d, ok := SRVDomain("srv:corp.example.com"); !ok || d != "corp.example.com" {
+		t.Errorf("SRVDomain = %q %v", d, ok)
+	}
+	if _, ok := SRVDomain("gw:8443"); ok {
+		t.Error("plain address taken for srv")
 	}
 }

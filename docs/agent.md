@@ -95,7 +95,10 @@ name, a load balancer that passes TCP through) without new certificates.
 `server` is always the first entry of `servers`. It is still written so an
 older agent binary (which only knows `server`) keeps working after a
 downgrade; a file written by an older agent, with only `server`, is read
-as a one-entry list.
+as a one-entry list. An entry can also be `srv:<domain>` instead of a
+`host:port` (see [DNS discovery](#dns-discovery)); `last_good` is then
+the resolved `host:port` that worked and `last_good_via` the `srv:` entry
+it came from.
 
 ### Fallback addresses
 
@@ -114,6 +117,125 @@ With more than one address the agent tries them in order:
 Typical lists: a DNS name plus the gateway's IP (DNS outage), an internal
 and an external address (laptops that roam), or two gateway replicas.
 
+### DNS discovery
+
+There are two ways to let DNS decide where agents connect.
+
+**The simple one: a host name.** An address like `pw.example.com:8443` is
+resolved again on **every** dial, so moving the gateway is a DNS change
+(A/AAAA or CNAME) and nothing else: agents follow at their next
+reconnect, as soon as DNS caches (the record's TTL) allow. Nothing in
+`agent.json` has to change. This is enough for one gateway, or for
+several behind one name (round-robin A records, a TCP load balancer).
+
+**SRV records: `srv:<domain>`.** For several gateways with their own
+ports, priorities and weights, an entry of the form
+
+```
+srv:corp.example.com
+```
+
+makes the agent look up the DNS SRV records
+`_patchwright._tcp.corp.example.com` and dial their targets
+(`target:port`). It works everywhere a plain address does: `agent.json`
+`servers`, the repeatable `--server` install flag, the comma-separated
+`PATCHWRIGHT_GATEWAY_PUBLIC_ADDR`, the list saved on the Agents page,
+`set_servers` and per-agent overrides. It can be mixed with plain
+addresses:
+
+```
+patchwright-agent install --server srv:corp.example.com --server 10.0.0.11:8443 \
+  --token ... --ca-fingerprint SHA256:...
+```
+
+How the agent uses it:
+
+- **Order.** Records are used in [RFC 2782](https://www.rfc-editor.org/rfc/rfc2782)
+  order: lowest priority first; among equal priorities, at random in
+  proportion to the weights (each lookup shuffles anew, which spreads a
+  fleet over equal-priority gateways). The targets take the place of the
+  `srv:` entry in the list, so `--server srv:corp.example.com --server
+  10.0.0.11:8443` tries every SRV target before `10.0.0.11:8443`. The
+  target that last worked (`last_good`) is tried first while DNS still
+  lists it.
+- **Backoff** is per resolved `host:port`, exactly as for plain addresses.
+- **Caching.** Go's resolver does not expose record TTLs, so an answer is
+  reused for **5 minutes**. When every target of an entry has failed, the
+  records are looked up again on the next pass (at most every 5 seconds),
+  because they may just have changed.
+- **Lookup failures never stop the agent.** A failed lookup is logged and
+  retried after 30 seconds; meanwhile the previous answer stays in use
+  (stale-on-error), and if there is none yet the agent tries the other
+  entries of the list. An agent that restarts during a DNS outage still
+  tries the `last_good` target it found through that entry. Targets of
+  `.` ("no service here") and port 0 are skipped; at most 16 targets per
+  entry are used.
+- **Enrollment and renewal** resolve `srv:` entries the same way.
+  `agent.json` keeps the `srv:` entry itself, never the resolved targets.
+- **Proxies.** The agent resolves the SRV records itself; the proxy only
+  ever sees `CONNECT target:port`. With `proxy: "env"`, `NO_PROXY` is
+  matched against the target name.
+- **TLS.** The agent connects to the SRV *target* and sends the target's
+  name as TLS SNI, never the `srv:` domain (the standard behaviour, and
+  the secure one: the domain is only an index into DNS). As for every
+  address, the agent then checks the gateway's certificate against the
+  pinned CA and not against a name, so the gateway certificate does
+  **not** need to list the target names. A forged SRV answer can only
+  point the agent at a host that cannot complete the handshake (it has no
+  certificate from the Patchwright CA): a failed dial, the same as with a
+  forged A record. The gateway issues its own certificate at startup for
+  the plain host names in `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` plus
+  `localhost`; to have a target name in it for other TLS tools, add that
+  `host:port` to the setting as a plain address too.
+- **Server side.** The server never resolves `srv:` entries for agents: it
+  stores and forwards them as text. A `srv:` entry is not a loopback
+  address, so the localhost guard lets it through. At startup the gateway
+  role looks the records up once and logs a warning if it cannot, or if a
+  target is a loopback name (agents use their own DNS servers, so this is
+  only a hint).
+- **Agent versions.** Agents older than DNS discovery reject a list with
+  a `srv:` entry (it shows under `failed` when pushed, and the gateway's
+  sync logs a warning each time it retries). Upgrade them first, or give
+  them a per-agent override without `srv:` entries.
+
+The domain is a plain DNS name without a port (`srv:corp.example.com`,
+optionally with a trailing dot); the prefix is lower case.
+
+**BIND zone** (`corp.example.com`): two gateways in the main site sharing
+the load 60/40, and a DR site used only when both are down:
+
+```
+$ORIGIN corp.example.com.
+; name                TTL  class SRV priority weight port target
+_patchwright._tcp     300  IN    SRV 10       60     8443 pw1.corp.example.com.
+_patchwright._tcp     300  IN    SRV 10       40     8443 pw2.corp.example.com.
+_patchwright._tcp     300  IN    SRV 20       0      443  pw-dr.corp.example.com.
+
+pw1                   300  IN    A   10.0.0.11
+pw2                   300  IN    A   10.0.0.12
+pw-dr                 300  IN    A   10.20.0.11
+```
+
+Check it with `dig +short SRV _patchwright._tcp.corp.example.com`, or
+`Resolve-DnsName -Type SRV _patchwright._tcp.corp.example.com` on
+Windows.
+
+**Windows DNS** (on the DNS server, or with the RSAT DNS module and
+`-ComputerName`):
+
+```powershell
+Add-DnsServerResourceRecord -Srv -ZoneName "corp.example.com" -Name "_patchwright._tcp" `
+    -DomainName "pw1.corp.example.com" -Priority 10 -Weight 60 -Port 8443
+Add-DnsServerResourceRecord -Srv -ZoneName "corp.example.com" -Name "_patchwright._tcp" `
+    -DomainName "pw2.corp.example.com" -Priority 10 -Weight 40 -Port 8443
+Add-DnsServerResourceRecord -Srv -ZoneName "corp.example.com" -Name "_patchwright._tcp" `
+    -DomainName "pw-dr.corp.example.com" -Priority 20 -Weight 0 -Port 443
+```
+
+Then set the address list to `srv:corp.example.com`, ideally with a plain
+address behind it as a last resort (`srv:corp.example.com,10.0.0.11:8443`).
+From then on, moving or adding gateways is a DNS change.
+
 ### Changing the address centrally
 
 The fleet-wide list lives in the database once an admin has saved it on the
@@ -126,8 +248,8 @@ Changing it updates agents that are already installed, through their
 tunnel (protocol op `set_servers`):
 
 - **Connected agents** get the new list pushed immediately (with
-  `push: true`, the default). Each one validates it (`host:port`, no
-  duplicates, at most 16), writes `agent.json` atomically, keeps its
+  `push: true`, the default). Each one validates it (`host:port` or
+  `srv:<domain>`, no duplicates, at most 16), writes `agent.json` atomically, keeps its
   current connection, and uses the new list from its next reconnect. The
   response counts `pushed`, `failed` (connected but refused, e.g. an agent
   version without `set_servers`; the reasons are listed) and `offline`.

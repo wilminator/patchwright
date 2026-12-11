@@ -50,10 +50,15 @@ type Agent struct {
 	// server falls back to SSH/WinRM. The service command sets it to
 	// ScheduleSelfUninstall; tests set a recorder.
 	OnUninstall func(UninstallRequest) error
+	// Resolver looks up the SRV records of "srv:<domain>" entries in
+	// Config.Servers; nil means net.DefaultResolver.
+	Resolver Resolver
 
 	// mu guards Config.Servers and Config.LastGood, which the set_servers
 	// handler (a stream goroutine) and the reconnect loop both touch.
 	mu sync.Mutex
+	// disc expands and caches srv entries; set up by Run.
+	disc *discovery
 }
 
 // addrState is the reconnect bookkeeping for one gateway address. Each
@@ -69,10 +74,15 @@ type addrState struct {
 // With several addresses (Config.Servers) it works like this:
 //
 //   - Addresses are tried in preference order: the last one that worked,
-//     then the configured order (primary first).
+//     then the configured order (primary first). A "srv:<domain>" entry
+//     is replaced in place by the targets of its DNS SRV records (see
+//     discovery.expand), looked up again every few minutes.
 //   - An address that fails waits before it is tried again, with
-//     exponential backoff and jitter per address. Meanwhile the next
-//     address in line is tried at once, which is what makes failover fast.
+//     exponential backoff and jitter per address (per resolved host:port
+//     for srv targets). Meanwhile the next address in line is tried at
+//     once, which is what makes failover fast.
+//   - When every target of an srv entry has failed, its records are
+//     looked up again on the next pass: they may have moved.
 //   - When every address is waiting, Run sleeps until the first is ready.
 //
 // The only error it returns is ErrReenrollRequired (wrapped): the gateway
@@ -81,9 +91,17 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.Log == nil {
 		a.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
+	a.disc = newDiscovery(a.Resolver, a.Log)
 	states := map[string]*addrState{}
 	for {
-		addr, wait := a.pick(states, time.Now())
+		cands := a.candidates(ctx)
+		c, wait := pick(cands, states, time.Now())
+		if len(cands) == 0 {
+			// Only srv entries, and none has resolved yet: wait for the
+			// next lookup.
+			wait = max(time.Until(a.disc.nextLookup()), minBackoff)
+			a.Log.Warn("no gateway address available: DNS discovery has not found any gateway yet", "retry_in", wait.Round(time.Millisecond))
+		}
 		if wait > 0 {
 			select {
 			case <-ctx.Done():
@@ -93,7 +111,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			continue
 		}
 		start := time.Now()
-		connected, err := a.session(ctx, addr)
+		connected, err := a.session(ctx, c)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -101,7 +119,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.Log.Error("agent stopped: re-enrollment required", "err", err)
 			return err
 		}
-		st := states[addr]
+		st := states[c.addr]
 		if connected && time.Since(start) > healthySession {
 			st.backoff = minBackoff
 		}
@@ -110,39 +128,65 @@ func (a *Agent) Run(ctx context.Context) error {
 		st.next = time.Now().Add(sleep)
 		st.backoff = min(st.backoff*2, maxBackoff)
 		if connected {
-			a.Log.Warn("tunnel down, reconnecting", "server", addr, "err", err)
+			a.Log.Warn("tunnel down, reconnecting", "server", c.addr, "via", c.via, "err", err)
 		} else {
-			a.Log.Warn("cannot reach gateway", "server", addr, "err", err, "retry_in", sleep.Round(time.Millisecond))
+			a.Log.Warn("cannot reach gateway", "server", c.addr, "via", c.via, "err", err, "retry_in", sleep.Round(time.Millisecond))
+		}
+		if c.via != "" && allWaiting(cands, c.via, states, time.Now()) {
+			a.disc.refreshSoon(c.via)
 		}
 	}
 }
 
+// candidates returns the addresses to try, in preference order, with srv
+// entries expanded.
+func (a *Agent) candidates(ctx context.Context) []candidate {
+	cfg := a.snapshot()
+	a.disc.forget(cfg.Servers)
+	return a.disc.expand(ctx, cfg.Servers, cfg.LastGood, cfg.LastGoodVia)
+}
+
+// allWaiting reports whether every candidate found through via is
+// backing off after a failure.
+func allWaiting(cands []candidate, via string, states map[string]*addrState, now time.Time) bool {
+	for _, c := range cands {
+		if c.via != via {
+			continue
+		}
+		if st := states[c.addr]; st == nil || !st.next.After(now) {
+			return false
+		}
+	}
+	return true
+}
+
 // pick chooses the next address to dial: the first in preference order
 // whose backoff has passed. If none is ready it returns how long to wait.
-func (a *Agent) pick(states map[string]*addrState, now time.Time) (string, time.Duration) {
-	cfg := a.snapshot()
-	order := cfg.preferred()
-	// Forget addresses that set_servers removed.
+func pick(cands []candidate, states map[string]*addrState, now time.Time) (candidate, time.Duration) {
+	// Forget addresses that set_servers or DNS removed.
 	for k := range states {
-		if !slices.Contains(order, k) {
+		if !slices.ContainsFunc(cands, func(c candidate) bool { return c.addr == k }) {
 			delete(states, k)
 		}
 	}
 	var soonest time.Time
-	for _, addr := range order {
-		st := states[addr]
+	for _, c := range cands {
+		st := states[c.addr]
 		if st == nil {
 			st = &addrState{backoff: minBackoff}
-			states[addr] = st
+			states[c.addr] = st
 		}
 		if !st.next.After(now) {
-			return addr, 0
+			return c, 0
 		}
 		if soonest.IsZero() || st.next.Before(soonest) {
 			soonest = st.next
 		}
 	}
-	return "", soonest.Sub(now)
+	if soonest.IsZero() {
+		return candidate{}, 0
+	}
+	return candidate{}, soonest.Sub(now)
 }
 
 // snapshot returns a copy of the config that is safe to read without
@@ -169,7 +213,7 @@ func (a *Agent) updateConfig(fn func(c *Config)) error {
 	// Copy back only the fields this can change: other code (and tests)
 	// read AgentID, Dir etc. without the lock, which is fine because
 	// those never change after enrollment.
-	a.Config.Servers, a.Config.Server, a.Config.LastGood = c.Servers, c.Server, c.LastGood
+	a.Config.Servers, a.Config.Server, a.Config.LastGood, a.Config.LastGoodVia = c.Servers, c.Server, c.LastGood, c.LastGoodVia
 	return nil
 }
 
@@ -183,9 +227,13 @@ func (a *Agent) SetServers(servers []string) error {
 	}
 	err := a.updateConfig(func(c *Config) {
 		c.Servers = slices.Clone(servers)
-		// Keep LastGood only if it is still in the list, so the agent
+		// Keep LastGood only if it is still in the list (directly, or
+		// through the srv entry it was discovered by), so the agent
 		// reconnects through an address it knows works.
-		if !slices.Contains(servers, c.LastGood) {
+		if !slices.Contains(servers, c.LastGoodVia) {
+			c.LastGoodVia = ""
+		}
+		if c.LastGoodVia == "" && !slices.Contains(servers, c.LastGood) {
 			c.LastGood = ""
 		}
 	})
@@ -196,10 +244,14 @@ func (a *Agent) SetServers(servers []string) error {
 	return nil
 }
 
-// session runs one tunnel connection to addr from dial to disconnect.
+// session runs one tunnel connection to c.addr from dial to disconnect.
 // connected reports whether the tunnel came up at all (for the logs and
 // the backoff).
-func (a *Agent) session(ctx context.Context, addr string) (connected bool, err error) {
+//
+// For an address found through DNS discovery, c.addr is the SRV target
+// (host:port), so the TLS SNI is the target's name, not the srv domain.
+func (a *Agent) session(ctx context.Context, c candidate) (connected bool, err error) {
+	addr := c.addr
 	if err := a.maybeRenew(ctx); errors.Is(err, ErrReenrollRequired) {
 		return false, err
 	}
@@ -240,9 +292,9 @@ func (a *Agent) session(ctx context.Context, addr string) (connected bool, err e
 		return false, err
 	}
 	defer mux.Close()
-	a.Log.Info("connected to gateway", "server", addr, "agent", cfg.AgentID)
-	if cfg.LastGood != addr {
-		if err := a.updateConfig(func(c *Config) { c.LastGood = addr }); err != nil {
+	a.Log.Info("connected to gateway", "server", addr, "via", c.via, "agent", cfg.AgentID)
+	if cfg.LastGood != addr || cfg.LastGoodVia != c.via {
+		if err := a.updateConfig(func(cf *Config) { cf.LastGood, cf.LastGoodVia = addr, c.via }); err != nil {
 			a.Log.Warn("could not record the last good gateway address", "err", err)
 		}
 	}
@@ -296,7 +348,7 @@ func (a *Agent) maybeRenew(ctx context.Context) error {
 		return nil
 	}
 	cfg := a.snapshot()
-	if err := Renew(ctx, &cfg); err != nil {
+	if err := renew(ctx, &cfg, addrsOf(a.candidates(ctx))); err != nil {
 		if errors.Is(err, ErrReenrollRequired) {
 			return fmt.Errorf("%w (%v)", ErrReenrollRequired, err)
 		}

@@ -116,7 +116,13 @@ func (g *Gateway) syncServers(ctx context.Context, agentID string, rec AgentReco
 // 127.0.1.1 on the server (Debian puts the machine's own hostname there)
 // may well resolve to the right LAN address on the agents. A literal
 // loopback address, on the other hand, is wrong for every remote agent.
+//
+// A "srv:<domain>" entry is never loopback: it names a DNS domain whose
+// SRV records only the agents resolve.
 func IsLoopbackAddr(addr string) bool {
+	if _, ok := agentproto.SRVDomain(addr); ok {
+		return false
+	}
 	host := addr
 	if h, _, err := net.SplitHostPort(addr); err == nil {
 		host = h

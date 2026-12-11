@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -463,9 +465,120 @@ func TestIsLoopbackAddr(t *testing.T) {
 		"localhost:8443": true, "LOCALHOST:1": true, "127.0.0.1:8443": true, "127.8.9.1:1": true,
 		"[::1]:8443": true, "0.0.0.0:8443": true, "pw.localhost:1": true,
 		"pw.example.com:8443": false, "10.0.0.5:8443": false, "[2001:db8::1]:1": false, "localhost.example:1": false,
+		"srv:corp.example.com": false, "srv:localhost": false,
 	} {
 		if got := gateway.IsLoopbackAddr(addr); got != want {
 			t.Errorf("IsLoopbackAddr(%q) = %v, want %v", addr, got, want)
 		}
+	}
+}
+
+// srvResolver answers SRV lookups for the DNS discovery tests.
+type srvResolver struct {
+	recs map[string][]*net.SRV
+}
+
+func (r srvResolver) LookupSRV(_ context.Context, service, proto, name string) (string, []*net.SRV, error) {
+	if recs, ok := r.recs[name]; ok && service == "patchwright" && proto == "tcp" {
+		return "_patchwright._tcp." + name + ".", recs, nil
+	}
+	return "", nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+}
+
+func portOf(t *testing.T, addr string) uint16 {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := strconv.Atoi(p)
+	return uint16(n)
+}
+
+func TestEnrollAndConnectThroughSRV(t *testing.T) {
+	e := startEnv(t, nil)
+	dead := deadAddr(t)
+	// Priority 0 is a dead gateway, priority 10 the live one, both by
+	// name: the agent must fail over between SRV targets and remember the
+	// resolved target that worked.
+	res := srvResolver{recs: map[string][]*net.SRV{"corp.test": {
+		{Target: "localhost.", Port: portOf(t, dead), Priority: 0, Weight: 10},
+		{Target: "localhost.", Port: portOf(t, e.addr), Priority: 10, Weight: 10},
+	}}}
+	live := "localhost:" + strconv.Itoa(int(portOf(t, e.addr)))
+	cfg := e.enroll(t, agent.EnrollOptions{Servers: []string{"srv:corp.test"}, Resolver: res})
+	if !slices.Equal(cfg.Servers, []string{"srv:corp.test"}) || cfg.LastGood != live || cfg.LastGoodVia != "srv:corp.test" {
+		t.Fatalf("enrolled config: servers %v last good %q via %q", cfg.Servers, cfg.LastGood, cfg.LastGoodVia)
+	}
+	// Start from a clean slate so Run has to discover the gateway itself.
+	cfg.LastGood, cfg.LastGoodVia = "", ""
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = (&agent.Agent{Config: cfg, Resolver: res}).Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	info := waitConnected(t, e.gw, cfg.AgentID)
+	if !slices.Equal(info.Servers, []string{"srv:corp.test"}) {
+		t.Fatalf("hello reported %v", info.Servers)
+	}
+	waitFor(t, "last good saved", func() bool {
+		saved, err := agent.LoadConfig(cfg.Dir)
+		return err == nil && saved.LastGood == live && saved.LastGoodVia == "srv:corp.test"
+	})
+}
+
+func TestSRVLookupFailureFallsThroughToStatic(t *testing.T) {
+	e := startEnv(t, nil)
+	res := srvResolver{} // every lookup fails
+	cfg := e.enroll(t, agent.EnrollOptions{Servers: []string{"srv:broken.test", e.addr}, Resolver: res})
+	if cfg.LastGood != e.addr || cfg.LastGoodVia != "" {
+		t.Fatalf("last good %q via %q", cfg.LastGood, cfg.LastGoodVia)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = (&agent.Agent{Config: cfg, Resolver: res}).Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	waitConnected(t, e.gw, cfg.AgentID)
+
+	// With nothing else to fall back on, enrollment explains the lookup.
+	tok, _ := e.gw.CreateEnrollmentToken(context.Background(), time.Hour, nil)
+	_, err := agent.Enroll(context.Background(), agent.EnrollOptions{Servers: []string{"srv:broken.test"}, Resolver: res,
+		Token: tok, CAFingerprint: e.gw.CAFingerprint(), Dir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "_patchwright._tcp") || !strings.Contains(err.Error(), "no such host") {
+		t.Fatalf("enroll with failing lookup: %v", err)
+	}
+}
+
+// TestSRVTargetIsTheTLSServerName checks that the agent sends the SRV
+// target's name as SNI, not the discovery domain.
+func TestSRVTargetIsTheTLSServerName(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	sni := make(chan string, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_ = tls.Server(c, &tls.Config{GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+			sni <- h.ServerName
+			return nil, errors.New("recorded")
+		}}).Handshake()
+	}()
+	res := srvResolver{recs: map[string][]*net.SRV{"corp.test": {{Target: "localhost.", Port: portOf(t, ln.Addr().String())}}}}
+	_, err = agent.Enroll(context.Background(), agent.EnrollOptions{Servers: []string{"srv:corp.test"}, Resolver: res,
+		Token: "x", CAFingerprint: "SHA256:" + strings.Repeat("ab", 32), Dir: t.TempDir()})
+	if err == nil {
+		t.Fatal("enrolled against a recorder")
+	}
+	select {
+	case got := <-sni:
+		if got != "localhost" {
+			t.Fatalf("SNI %q, want the SRV target localhost", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no TLS handshake reached the SRV target")
 	}
 }

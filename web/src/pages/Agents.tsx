@@ -614,10 +614,17 @@ function GatewayAddressesDialog({ current, onClose }: { current: GatewayAddresse
         </p>
         <label>
           Addresses
-          <textarea rows={4} className="mono" value={text} disabled={!!r} onChange={(e) => setText(e.target.value)} />
+          <textarea
+            rows={4}
+            className="mono"
+            value={text}
+            disabled={!!r}
+            placeholder={"pw.example.com:8443\nsrv:corp.example.com"}
+            onChange={(e) => setText(e.target.value)}
+          />
           <span className="hint">
             Changing the address? Add the new one first and keep the old one until every agent has been updated, then remove
-            it.
+            it. <SrvHint />
           </span>
         </label>
         <label className="check">
@@ -661,6 +668,16 @@ function GatewayAddressesDialog({ current, onClose }: { current: GatewayAddresse
   );
 }
 
+// SrvHint explains the DNS discovery entry form (docs/agent.md "DNS discovery").
+function SrvHint() {
+  return (
+    <>
+      A line <span className="mono">srv:corp.example.com</span> makes agents look up the DNS SRV records{" "}
+      <span className="mono">_patchwright._tcp.corp.example.com</span> and dial their targets.
+    </>
+  );
+}
+
 function AgentAddressesDialog({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState((agent.gateway_servers ?? []).join("\n"));
@@ -689,7 +706,17 @@ function AgentAddressesDialog({ agent, onClose }: { agent: Agent; onClose: () =>
         </p>
         <label>
           Addresses
-          <textarea rows={3} className="mono" value={text} disabled={!!r} onChange={(e) => setText(e.target.value)} />
+          <textarea
+            rows={3}
+            className="mono"
+            value={text}
+            disabled={!!r}
+            placeholder={"branch-relay.example.com:8443\nsrv:branch.example.com"}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <span className="hint">
+            <SrvHint />
+          </span>
         </label>
         <LocalhostCheckbox addrs={["localhost"]} checked={allowLocalhost} onChange={setAllowLocalhost} />
         {r && (

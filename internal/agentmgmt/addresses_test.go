@@ -31,6 +31,63 @@ func TestCheckReachable(t *testing.T) {
 	if err := CheckReachable([]string{"pw.example:8443"}, false); err != nil {
 		t.Errorf("good: %v", err)
 	}
+	// A DNS discovery entry is not a literal loopback address.
+	if err := CheckReachable([]string{"srv:corp.example.com", "pw.example:8443"}, false); err != nil {
+		t.Errorf("srv entry: %v", err)
+	}
+	if err := CheckReachable([]string{"srv:corp.example.com:8443"}, false); err == nil || !strings.Contains(err.Error(), "without a port") {
+		t.Errorf("srv entry with a port: %v", err)
+	}
+}
+
+func TestSRVEntryInListAndInstallCommand(t *testing.T) {
+	pg, core := setup(t)
+	ctx := context.Background()
+	if _, err := pg.LoadOrCreateCA(ctx, sealer(t), "ca"); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := gateway.IssueEnrollmentToken(ctx, pg, time.Hour, nil, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	online := enroll(t, pg, tok, time.Now())
+	gw := &fakeGW{connected: []string{online.ID}}
+	a := &API{M: New(Config{Store: pg, Core: core, Gateway: gw, GatewayAddrs: []string{"srv:corp.example.com", "pw.example:8443"}, DownloadBaseURL: "https://pw"})}
+	mux := http.NewServeMux()
+	a.Routes(mux)
+	admin := auth.Principal{Username: "root", Roles: []model.Role{model.RoleAdmin}}
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r = r.WithContext(auth.WithPrincipal(r.Context(), admin))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	// From the configuration (PATCHWRIGHT_GATEWAY_PUBLIC_ADDR) into the
+	// install command, unexpanded: the agent resolves it.
+	w := do("GET", "/api/v1/agents/install-command?os=linux", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `--server 'srv:corp.example.com' --server 'pw.example:8443'`) {
+		t.Fatalf("install-command: %d %s", w.Code, w.Body)
+	}
+	w = do("PUT", "/api/v1/agents/gateway-addresses", `{"servers":["srv:gw.example.net"," backup:8443 "]}`)
+	if w.Code != 200 || !slices.Equal(gw.setServers[online.ID], []string{"srv:gw.example.net", "backup:8443"}) {
+		t.Fatalf("put: %d %s %v", w.Code, w.Body, gw.setServers)
+	}
+	if w := do("GET", "/api/v1/agents/gateway-addresses", ""); !strings.Contains(w.Body.String(), `"servers":["srv:gw.example.net","backup:8443"]`) ||
+		!strings.Contains(w.Body.String(), `"loopback":[]`) {
+		t.Fatalf("get: %s", w.Body)
+	}
+	if w := do("POST", "/api/v1/agents/"+online.ID+"/set-servers", `{"servers":["srv:site-b.example.net"]}`); w.Code != 200 ||
+		!slices.Equal(gw.setServers[online.ID], []string{"srv:site-b.example.net"}) {
+		t.Fatalf("set-servers: %d %s", w.Code, w.Body)
+	}
+	if w := do("PUT", "/api/v1/agents/gateway-addresses", `{"servers":["srv:bad domain"]}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad srv entry accepted: %d", w.Code)
+	}
+	c, err := a.M.InstallCommand(ctx, "windows", "", InstallOptions{})
+	if err != nil || !strings.Contains(c, "--server 'srv:gw.example.net'") {
+		t.Fatalf("windows command: %v %s", err, c)
+	}
 }
 
 func TestInstallCommandLoopbackAndFallbacks(t *testing.T) {

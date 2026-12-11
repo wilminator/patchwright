@@ -124,11 +124,33 @@ type Header struct {
 // spend minutes dialing garbage.
 const MaxServers = 16
 
+// SRVPrefix marks a gateway address list entry that is not an address but
+// a DNS domain to discover gateways in: "srv:corp.example.com" means "look
+// up the SRV records _patchwright._tcp.corp.example.com and connect to
+// their targets" (RFC 2782 priority and weight order). Only agents resolve
+// it; the server stores and forwards it as text. See docs/agent.md
+// "DNS discovery" and decision #35.
+const SRVPrefix = "srv:"
+
+// SRVService and SRVProto name the SRV records agents look up:
+// _patchwright._tcp.<domain>.
+const (
+	SRVService = "patchwright"
+	SRVProto   = "tcp"
+)
+
+// SRVDomain returns the domain of a "srv:<domain>" entry, and false for a
+// plain host:port address.
+func SRVDomain(s string) (string, bool) {
+	return strings.CutPrefix(s, SRVPrefix)
+}
+
 // ValidateServers checks a list of gateway addresses: non-empty, at most
 // MaxServers, each one "host:port" with a non-empty host and a numeric
-// port in 1-65535, no duplicates. Both ends call it: the server before it
-// stores or sends a list, the agent before it writes one to agent.json, so
-// a bad list can never leave an agent unable to reconnect.
+// port in 1-65535, or "srv:<domain>" (see SRVPrefix), no duplicates. Both
+// ends call it: the server before it stores or sends a list, the agent
+// before it writes one to agent.json, so a bad list can never leave an
+// agent unable to reconnect.
 func ValidateServers(servers []string) error {
 	if len(servers) == 0 {
 		return errors.New("at least one gateway address is required")
@@ -149,11 +171,18 @@ func ValidateServers(servers []string) error {
 	return nil
 }
 
-// ValidateServer checks one "host:port" gateway address.
+// ValidateServer checks one gateway address: "host:port" or
+// "srv:<domain>".
 func ValidateServer(s string) error {
+	if domain, ok := SRVDomain(s); ok {
+		return validateSRVDomain(s, domain)
+	}
+	if len(s) > len(SRVPrefix) && strings.EqualFold(s[:len(SRVPrefix)], SRVPrefix) {
+		return fmt.Errorf("gateway address %q: write the DNS discovery prefix in lower case (%s<domain>)", s, SRVPrefix)
+	}
 	host, port, err := net.SplitHostPort(s)
 	if err != nil {
-		return fmt.Errorf("gateway address %q must be host:port (IPv6 as [addr]:port): %v", s, err)
+		return fmt.Errorf("gateway address %q must be host:port (IPv6 as [addr]:port) or %s<domain>: %v", s, SRVPrefix, err)
 	}
 	if host == "" || strings.ContainsAny(host, " /\\\t\r\n") {
 		return fmt.Errorf("gateway address %q has an invalid host", s)
@@ -161,6 +190,35 @@ func ValidateServer(s string) error {
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
 		return fmt.Errorf("gateway address %q has an invalid port", s)
+	}
+	return nil
+}
+
+// validateSRVDomain checks the domain of a "srv:" entry: a DNS name (one
+// or more labels of letters, digits, '-' and '_', at most 63 bytes each,
+// 253 in all, optionally with a trailing dot). There is no port: the SRV
+// records carry it.
+func validateSRVDomain(entry, domain string) error {
+	if strings.Contains(domain, ":") {
+		return fmt.Errorf("gateway address %q: a %s entry takes a DNS domain without a port (the SRV records carry the ports)", entry, SRVPrefix)
+	}
+	if net.ParseIP(domain) != nil {
+		return fmt.Errorf("gateway address %q: a %s entry takes a DNS domain, not an IP address", entry, SRVPrefix)
+	}
+	name := strings.TrimSuffix(domain, ".")
+	if name == "" || len(name) > 253 {
+		return fmt.Errorf("gateway address %q: invalid DNS domain", entry)
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return fmt.Errorf("gateway address %q: invalid DNS domain", entry)
+		}
+		for _, r := range label {
+			ok := r == '-' || r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+			if !ok {
+				return fmt.Errorf("gateway address %q: invalid DNS domain", entry)
+			}
+		}
 	}
 	return nil
 }
