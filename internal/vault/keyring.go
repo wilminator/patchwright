@@ -77,11 +77,27 @@ type ringKey struct {
 	aead cipher.AEAD
 }
 
-// KeyRing is a KeyWrapper holding one current master key, used for every
+// KeyRing is a KeyWrapper holding one current wrapping key, used for every
 // new Wrap, plus any number of previous keys that are only used to Unwrap.
+//
+// The current key is either a local master key or, in an enterprise
+// deployment, a Remote key held by a KMS/HSM (see remote.go). With a Remote,
+// every local key in the ring is unwrap-only: that is how an existing
+// installation moves its secrets from a key file into a KMS.
 type KeyRing struct {
-	current  ringKey
+	current  ringKey // zero value when remote is set
+	remote   Remote
 	previous []ringKey
+	// previousRemotes can only unwrap: a KMS being moved away from.
+	previousRemotes []Remote
+}
+
+// AddPreviousRemote adds a KMS key that is only used to unwrap, for moving
+// from one KMS to another or from a KMS back to a local master key.
+func (r *KeyRing) AddPreviousRemote(p Remote) {
+	if p != nil {
+		r.previousRemotes = append(r.previousRemotes, p)
+	}
 }
 
 // NewKeyRing builds a ring. current is required; previous keys are
@@ -121,11 +137,48 @@ func newRingKey(key []byte) (ringKey, error) {
 	return ringKey{id: KeyID(key), aead: aead}, nil
 }
 
-// CurrentKeyID is the hex id of the wrapping key, for logs.
-func (r *KeyRing) CurrentKeyID() string { return hex.EncodeToString(r.current.id) }
+// NewRemoteKeyRing builds a ring whose current key lives in a KMS. Local
+// keys (the old master key and its predecessor) may be added so data
+// wrapped before the move can still be opened until rewrap-secrets has run.
+func NewRemoteKeyRing(remote Remote, local ...[]byte) (*KeyRing, error) {
+	if remote == nil {
+		return nil, errors.New("vault: nil remote key")
+	}
+	r := &KeyRing{remote: remote}
+	for _, p := range local {
+		if len(p) == 0 {
+			continue
+		}
+		k, err := newRingKey(p)
+		if err != nil {
+			return nil, fmt.Errorf("local key: %w", err)
+		}
+		if _, dup := r.find(k.id); dup {
+			continue
+		}
+		r.previous = append(r.previous, k)
+	}
+	return r, nil
+}
 
-// Wrap encrypts a data key with the current master key (format v2).
-func (r *KeyRing) Wrap(_ context.Context, dataKey []byte) ([]byte, error) {
+// CurrentKeyID describes the wrapping key, for logs: the hex id of a local
+// key, or the KMS key reference.
+func (r *KeyRing) CurrentKeyID() string {
+	if r.remote != nil {
+		return r.remote.CurrentRef()
+	}
+	return hex.EncodeToString(r.current.id)
+}
+
+// Remote returns the KMS key the ring wraps with, or nil for a local key.
+func (r *KeyRing) Remote() Remote { return r.remote }
+
+// Wrap encrypts a data key with the current key: format v2 for a local
+// master key, v3 for a KMS key.
+func (r *KeyRing) Wrap(ctx context.Context, dataKey []byte) ([]byte, error) {
+	if r.remote != nil {
+		return wrapRemote(ctx, r.remote, dataKey)
+	}
 	aead := r.current.aead
 	head := 1 + KeyIDSize
 	out := make([]byte, head+aead.NonceSize(), head+aead.NonceSize()+len(dataKey)+aead.Overhead())
@@ -139,13 +192,15 @@ func (r *KeyRing) Wrap(_ context.Context, dataKey []byte) ([]byte, error) {
 	return aead.Seal(out, out[head:], dataKey, out[:head]), nil
 }
 
-// Unwrap opens a v2 blob with the key it names, or a v1 blob with whichever
-// key in the ring authenticates it.
-func (r *KeyRing) Unwrap(_ context.Context, wrapped []byte) ([]byte, error) {
+// Unwrap opens a v3 blob with the KMS, a v2 blob with the local key it
+// names, or a v1 blob with whichever local key authenticates it.
+func (r *KeyRing) Unwrap(ctx context.Context, wrapped []byte) ([]byte, error) {
 	if len(wrapped) == 0 {
 		return nil, ErrDecrypt
 	}
 	switch wrapped[0] {
+	case formatV3:
+		return unwrapRemote(ctx, append([]Remote{r.remote}, r.previousRemotes...), wrapped)
 	case formatV2:
 		head := 1 + KeyIDSize
 		if len(wrapped) < head {
@@ -180,6 +235,13 @@ func (r *KeyRing) Unwrap(_ context.Context, wrapped []byte) ([]byte, error) {
 // the current format. rewrap-secrets uses it to skip rows that are already
 // done, which is what makes that command idempotent and cheap to re-run.
 func (r *KeyRing) NeedsRewrap(wrapped []byte) bool {
+	if r.remote != nil {
+		ref, ct, err := parseV3(wrapped)
+		if err != nil {
+			return true // a local (v1/v2) blob, or garbage that Unwrap will reject
+		}
+		return !r.remote.IsCurrent(ref, ct)
+	}
 	if len(wrapped) < 1+KeyIDSize || wrapped[0] != formatV2 {
 		return true
 	}
@@ -215,6 +277,9 @@ func (r *KeyRing) find(id []byte) (ringKey, bool) {
 }
 
 func (r *KeyRing) all() []ringKey {
+	if r.remote != nil {
+		return r.previous
+	}
 	return append([]ringKey{r.current}, r.previous...)
 }
 
