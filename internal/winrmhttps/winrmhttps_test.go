@@ -445,6 +445,8 @@ func TestAdvise(t *testing.T) {
 			[]string{"Something else answers"}},
 		{"401", Result{Report: healthy, TLS: &good, Login: Login{Tested: true, Error: "http response error: 401 - invalid content type"}},
 			[]string{"channel binding"}},
+		{"ssh key credential", Result{Report: healthy, TLS: &good, Login: Login{Tested: true, Error: `connect srv01: winrm: credential kind "ssh_key" cannot be used for winrm`}},
+			[]string{"is an SSH key", "WinRM password, Kerberos or gMSA credential"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
