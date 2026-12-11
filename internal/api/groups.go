@@ -56,6 +56,16 @@ type groupInput struct {
 	Name        *string  `json:"name"`
 	Description *string  `json:"description"`
 	ServerIDs   *[]int64 `json:"server_ids"`
+	// HA cluster settings (docs/deployments.md "HA clusters"). The script
+	// ids use a pointer to a pointer so the client can clear one with null
+	// and leave it alone by omitting it.
+	HACluster           *bool   `json:"ha_cluster"`
+	Redundancy          *string `json:"redundancy"`
+	SettleSeconds       *int    `json:"settle_seconds"`
+	DrainScriptID       **int64 `json:"drain_script_id"`
+	ValidationScriptID  **int64 `json:"validation_script_id"`
+	ResumeScriptID      **int64 `json:"resume_script_id"`
+	DefaultCredentialID **int64 `json:"default_credential_id"`
 }
 
 func (in groupInput) apply(g *model.Group) error {
@@ -74,6 +84,45 @@ func (in groupInput) apply(g *model.Group) error {
 		}
 		slices.Sort(ids)
 		g.ServerIDs = slices.Compact(ids)
+	}
+	if in.HACluster != nil {
+		g.HACluster = *in.HACluster
+	}
+	if in.Redundancy != nil {
+		r, err := model.ParseRedundancy(*in.Redundancy)
+		if err != nil {
+			return BadRequest("%s", err.Error())
+		}
+		g.Redundancy = r.Text
+	}
+	if g.Redundancy == "" {
+		g.Redundancy = model.DefaultRedundancy
+	}
+	if in.SettleSeconds != nil {
+		if *in.SettleSeconds < 1 || *in.SettleSeconds > 86400 {
+			return BadRequest("settle_seconds must be between 1 and 86400")
+		}
+		g.SettleSeconds = *in.SettleSeconds
+	}
+	if g.SettleSeconds <= 0 {
+		g.SettleSeconds = 300
+	}
+	for _, sp := range []struct {
+		in  **int64
+		dst **int64
+	}{
+		{in.DrainScriptID, &g.DrainScriptID},
+		{in.ValidationScriptID, &g.ValidationScriptID},
+		{in.ResumeScriptID, &g.ResumeScriptID},
+		{in.DefaultCredentialID, &g.DefaultCredentialID},
+	} {
+		if sp.in == nil {
+			continue
+		}
+		if *sp.in != nil && **sp.in <= 0 {
+			return BadRequest("invalid id")
+		}
+		*sp.dst = *sp.in
 	}
 	if g.Name == "" {
 		return BadRequest("name is required")

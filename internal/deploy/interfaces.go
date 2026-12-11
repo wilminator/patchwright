@@ -58,7 +58,28 @@ type Connector interface {
 type Inventory interface {
 	GetServer(ctx context.Context, id int64) (model.Server, error)
 	GetGroup(ctx context.Context, id int64) (model.Group, error)
+	// ListGroups gives group members for dependency rules with group ends,
+	// and the HA-cluster settings.
+	ListGroups(ctx context.Context) ([]model.Group, error)
 	ListRebootDependencies(ctx context.Context, serverID *int64) ([]model.RebootDependency, error)
+}
+
+// rebootGraph returns the reboot dependency rules expanded to plain server
+// edges (group ends become their current members), plus all groups.
+func rebootGraph(ctx context.Context, inv Inventory) ([]model.RebootDependency, []model.Group, error) {
+	deps, err := inv.ListRebootDependencies(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	groups, err := inv.ListGroups(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	members := make(map[int64][]int64, len(groups))
+	for _, g := range groups {
+		members[g.ID] = g.ServerIDs
+	}
+	return model.ExpandRebootDependencies(deps, members), groups, nil
 }
 
 // Auditor records admin and operator actions. store.Store satisfies it.

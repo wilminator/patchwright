@@ -4,6 +4,7 @@ package model
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -31,14 +32,19 @@ func (r Role) Rank() int {
 
 // Server is a managed host.
 type Server struct {
-	ID                 int64    `json:"id"`
-	Name               string   `json:"name"`
-	Address            string   `json:"address"`
-	Port               int      `json:"port"`       // 0 = transport default (22 / 5986)
-	Transports         []string `json:"transports"` // ordered: "ssh", "winrm", "rpc", "agent"
-	CredentialID       *int64   `json:"credential_id"`
-	HostKeyFingerprint string   `json:"host_key_fingerprint"` // SSH SHA256:..., pinned on first use
-	HostKeyIP          string   `json:"host_key_ip"`          // IP that presented the pinned key ("" = unknown)
+	ID           int64    `json:"id"`
+	Name         string   `json:"name"`
+	Address      string   `json:"address"`
+	Port         int      `json:"port"`       // 0 = transport default (22 / 5986)
+	Transports   []string `json:"transports"` // ordered: "ssh", "winrm", "rpc", "agent"
+	CredentialID *int64   `json:"credential_id"`
+	// EffectiveCredentialID is what connections use: CredentialID, or else
+	// the default credential of the first group (by name) that sets one,
+	// named by CredentialGroupID. Read-only.
+	EffectiveCredentialID *int64 `json:"effective_credential_id"`
+	CredentialGroupID     *int64 `json:"credential_group_id"`
+	HostKeyFingerprint    string `json:"host_key_fingerprint"` // SSH SHA256:..., pinned on first use
+	HostKeyIP             string `json:"host_key_ip"`          // IP that presented the pinned key ("" = unknown)
 	// HostKeyPresented is the fingerprint the server last offered that did
 	// NOT match HostKeyFingerprint ("" = no unresolved mismatch), from
 	// HostKeyPresentedIP, recorded at HostKeyMismatchAt. Read-only;
@@ -64,6 +70,15 @@ type Server struct {
 	SecurityUpdates    int        `json:"security_updates"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+// ConnCredentialID is the credential to connect with: the server's own, or
+// the group default the store resolved into EffectiveCredentialID.
+func (s Server) ConnCredentialID() *int64 {
+	if s.CredentialID != nil {
+		return s.CredentialID
+	}
+	return s.EffectiveCredentialID
 }
 
 // CredentialKind says what a credential's secret contains.
@@ -166,9 +181,95 @@ type Job struct {
 
 // RebootDependency is an edge: After may reboot only once Before has
 // rebooted and is healthy.
+//
+// Each end is either a server or a group: exactly one of BeforeServerID /
+// BeforeGroupID is non-zero, and likewise for After. A group end means
+// "every current member of the group", so a rule follows membership
+// changes. Use ExpandRebootDependencies to turn a mixed list into plain
+// server edges for planning.
 type RebootDependency struct {
-	BeforeServerID int64 `json:"before_server_id"`
-	AfterServerID  int64 `json:"after_server_id"`
+	BeforeServerID int64 `json:"before_server_id,omitempty"`
+	AfterServerID  int64 `json:"after_server_id,omitempty"`
+	BeforeGroupID  int64 `json:"before_group_id,omitempty"`
+	AfterGroupID   int64 `json:"after_group_id,omitempty"`
+}
+
+// HasGroup reports whether either end is a group.
+func (d RebootDependency) HasGroup() bool { return d.BeforeGroupID != 0 || d.AfterGroupID != 0 }
+
+// Valid reports whether each end names exactly one server or group.
+func (d RebootDependency) Valid() bool {
+	one := func(s, g int64) bool { return (s > 0) != (g > 0) && s >= 0 && g >= 0 }
+	return one(d.BeforeServerID, d.BeforeGroupID) && one(d.AfterServerID, d.AfterGroupID)
+}
+
+// Group "ports" used by ExpandRebootDependencies. They are negative so they
+// can never collide with a real server id.
+func groupOutNode(g int64) int64 { return -2 * g }   // "every member of g has rebooted"
+func groupInNode(g int64) int64  { return -2*g - 1 } // "members of g may now reboot"
+
+// IsVirtualNode reports whether an id from ExpandRebootDependencies is a
+// group port rather than a server.
+func IsVirtualNode(id int64) bool { return id < 0 }
+
+// ExpandRebootDependencies turns server and group rules into server edges
+// the planner understands, in size linear to the input.
+//
+// A group end is not expanded into every member pair (a 100-server group
+// depending on another would be 10,000 edges). Instead each group used as
+// a "before" end gets one virtual node that all its members point to, and
+// each group used as an "after" end gets one virtual node that points to
+// all its members:
+//
+//	server  -> group : server -> in(g) -> each member
+//	group   -> server: each member -> out(g) -> server
+//	group   -> group : members(g) -> out(g) -> in(h) -> members(h)
+//
+// Virtual nodes are never deployment targets, and the planner already
+// carries order through servers that are not in a deployment, so this
+// needs no planner change. A server on both ends of a rule (say it is in
+// both groups of a group -> group rule) becomes a cycle through its own
+// virtual nodes, which the planner reports.
+func ExpandRebootDependencies(deps []RebootDependency, groups map[int64][]int64) []RebootDependency {
+	out := make([]RebootDependency, 0, len(deps))
+	usedOut := map[int64]bool{}
+	usedIn := map[int64]bool{}
+	for _, d := range deps {
+		if !d.HasGroup() {
+			out = append(out, RebootDependency{BeforeServerID: d.BeforeServerID, AfterServerID: d.AfterServerID})
+			continue
+		}
+		before, after := d.BeforeServerID, d.AfterServerID
+		if d.BeforeGroupID != 0 {
+			before = groupOutNode(d.BeforeGroupID)
+			usedOut[d.BeforeGroupID] = true
+		}
+		if d.AfterGroupID != 0 {
+			after = groupInNode(d.AfterGroupID)
+			usedIn[d.AfterGroupID] = true
+		}
+		out = append(out, RebootDependency{BeforeServerID: before, AfterServerID: after})
+	}
+	for _, g := range sortedKeys(usedOut) {
+		for _, m := range groups[g] {
+			out = append(out, RebootDependency{BeforeServerID: m, AfterServerID: groupOutNode(g)})
+		}
+	}
+	for _, g := range sortedKeys(usedIn) {
+		for _, m := range groups[g] {
+			out = append(out, RebootDependency{BeforeServerID: groupInNode(g), AfterServerID: m})
+		}
+	}
+	return out
+}
+
+func sortedKeys(m map[int64]bool) []int64 {
+	ks := make([]int64, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	slices.Sort(ks)
+	return ks
 }
 
 // User is a local, OIDC or SAML user.
@@ -208,11 +309,33 @@ type AuditEntry struct {
 // Group is a named set of servers. Groups drive RBAC scopes now and update
 // groups / scheduling in Phase 2. A server can be in many groups.
 type Group struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	ServerIDs   []int64   `json:"server_ids"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	ServerIDs   []int64 `json:"server_ids"`
+	// DefaultCredentialID is a shared setting: members without a
+	// credential of their own connect with it.
+	DefaultCredentialID *int64 `json:"default_credential_id"`
+	// HACluster marks the members as nodes of one highly available
+	// service: deployments reboot them rolling while Redundancy holds,
+	// and stop rebooting the rest once one fails.
+	HACluster bool `json:"ha_cluster"`
+	// Redundancy is how many members must stay online ("N+1", "Majority",
+	// "3"; see ParseRedundancy). Only used when HACluster.
+	Redundancy string `json:"redundancy"`
+	// SettleSeconds: a rebooted node counts as online again only after
+	// answering for this long (and passing validation). Default 300.
+	SettleSeconds int `json:"settle_seconds"`
+	// Optional validation scripts run on a node right before its reboot
+	// (drain: move roles/VMs away, enter standby) and after it validated
+	// (resume). nil = none. The latest version is pinned at deployment start.
+	DrainScriptID *int64 `json:"drain_script_id"`
+	// ValidationScriptID is the cluster health check: runs on a node after
+	// it has settled, in addition to the deployment plan's own validation,
+	// and must pass before the node counts as online.
+	ValidationScriptID *int64    `json:"validation_script_id"`
+	ResumeScriptID     *int64    `json:"resume_script_id"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // RoleBinding grants a role to a user, either globally (GroupID nil) or on

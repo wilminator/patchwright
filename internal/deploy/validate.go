@@ -22,6 +22,9 @@ type ValidationRunner interface {
 	// Validate runs every built-in check and script of the plan. It
 	// returns combined output and a non-nil error if any check failed.
 	Validate(ctx context.Context, serverID int64, plan DeploymentPlan) (output string, err error)
+	// RunHook runs one script (an HA cluster's drain or resume step) on
+	// the server; a non-zero exit is an error.
+	RunHook(ctx context.Context, serverID int64, ref ValidationRef) (output string, err error)
 }
 
 // ErrValidationFailed wraps every failed check so callers can tell a
@@ -258,6 +261,19 @@ func (v *Validator) http200(ctx context.Context, serverID int64, url string) (st
 		return msg, errors.New("expected status 200")
 	}
 	return msg, nil
+}
+
+// RunHook implements ValidationRunner.
+func (v *Validator) RunHook(ctx context.Context, serverID int64, ref ValidationRef) (string, error) {
+	s, err := v.Scripts.GetScript(ctx, ref.ScriptID, ref.Version)
+	if err != nil {
+		return "", err
+	}
+	out, err := v.runScript(ctx, serverID, s)
+	if len(out) > maxOutput {
+		out = out[:maxOutput] + "\n[truncated]\n"
+	}
+	return out, err
 }
 
 func (v *Validator) runScript(ctx context.Context, serverID int64, s ValidationScript) (string, error) {

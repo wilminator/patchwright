@@ -14,6 +14,9 @@ export interface Server {
   port: number; // 0 = transport default
   transports: Transport[];
   credential_id: number | null;
+  /** What connections use: credential_id, or a group's default (credential_group_id). */
+  effective_credential_id: number | null;
+  credential_group_id: number | null;
   host_key_fingerprint: string; // pinned SSH key, "" = trust on first use
   host_key_ip: string; // IP that presented the pinned key, "" = unknown
   // A key the server presented that did NOT match the pin ("" = none).
@@ -126,9 +129,12 @@ export interface Job {
   finished_at: string | null;
 }
 
+/** One end of each side is set: a server id or a group id (all members). */
 export interface RebootDependency {
-  before_server_id: number;
-  after_server_id: number;
+  before_server_id?: number;
+  after_server_id?: number;
+  before_group_id?: number;
+  after_group_id?: number;
 }
 
 export interface RoleBinding {
@@ -171,6 +177,18 @@ export interface Group {
   name: string;
   description: string;
   server_ids: number[] | null;
+  /** Shared setting: members without their own credential connect with it. */
+  default_credential_id: number | null;
+  /** HA cluster: deployments reboot members rolling while `redundancy` holds. */
+  ha_cluster: boolean;
+  /** "N+1", "50%+1", "3" (minimum online); see graph/redundancy.ts. */
+  redundancy: string;
+  /** A rebooted node counts as online only after this long (and validated). */
+  settle_seconds: number;
+  drain_script_id: number | null;
+  /** Cluster health check, run after settling in addition to the plan's validation. */
+  validation_script_id: number | null;
+  resume_script_id: number | null;
   created_at: string;
 }
 

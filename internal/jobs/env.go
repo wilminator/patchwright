@@ -50,8 +50,8 @@ func (e *Env) Connect(ctx context.Context, srv model.Server) (transport.Transpor
 		cred   *model.Credential
 		secret model.Secret
 	)
-	if srv.CredentialID != nil {
-		c, s, err := e.openCredential(ctx, *srv.CredentialID)
+	if id := srv.ConnCredentialID(); id != nil { // own credential, or a group's default
+		c, s, err := e.openCredential(ctx, *id)
 		if err != nil {
 			return nil, err
 		}
