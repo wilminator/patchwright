@@ -214,12 +214,24 @@ function Wait-PwJob {
       failed or was cancelled (unless -AllowFailure).
     #>
     param(
-        [Parameter(Mandatory = $true, ValueFromPipelineByPropertyName = $true)][Alias('JobId')][long]$Id,
+        # A job (from Start-PwScan etc.) piped in, or -Id. A response without an
+        # id fails with the response itself, not a pipeline binding error.
+        [Parameter(ValueFromPipeline = $true)]$InputObject,
+        [Alias('JobId')][long]$Id,
         [int]$TimeoutSec = 900,
         [switch]$AllowFailure,
         $Session = $script:Default
     )
     process {
+        if ($MyInvocation.ExpectingInput) {
+            if (-not ($InputObject -and $InputObject.PSObject.Properties['id'])) {
+                throw "expected a job, got: $(if ($null -eq $InputObject) { 'nothing' } else { $InputObject | ConvertTo-Json -Compress -Depth 4 })"
+            }
+            $Id = $InputObject.id
+        } elseif ($null -ne $InputObject -and -not $Id) {
+            $Id = if ($InputObject.PSObject.Properties['id']) { $InputObject.id } else { [long]$InputObject }
+        }
+        if (-not $Id) { throw 'Wait-PwJob: no job id' }
         $deadline = (Get-Date).AddSeconds($TimeoutSec)
         while ($true) {
             $j = Invoke-PwApi GET "/jobs/$Id" -Session $Session
