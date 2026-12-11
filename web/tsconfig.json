@@ -12,7 +12,10 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"],
+  // Unit tests run under Node and are type-checked by tsconfig.test.json.
+  "exclude": ["src/**/*.test.ts"]
 }

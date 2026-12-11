@@ -154,3 +154,22 @@ go (&deploy.Scheduler{Repo: repo, Starter: orch, Locker: repo}).Run(ctx)
 ```
 
 Migrations: `deploy.Migrations` (`migrations/00200_*.sql`).
+
+## Seeing the dependency graph
+
+**Patching → Dependencies** draws every reboot dependency as a left-to-right
+graph: an arrow A → B means B reboots only after A is back and healthy, and
+each server shows the wave the planner would put it in.
+
+- **Servers** tab: servers boxed by group (untick *Box by group* to drop the
+  boxes), or focus one group to see its servers plus anything one arrow away.
+  Click a server to highlight what must reboot before it (blue) and what waits
+  for it (orange). Servers whose last scan failed are outlined red; anything
+  downstream of them, or of a cycle, is dashed amber ("blocked").
+- **Groups** tab: one box per group; an arrow's number is how many server
+  dependencies run between the two groups.
+- Admins can add dependencies with *Draw dependency* (click the server that
+  reboots first, then the one that waits), from the side panel, or remove one
+  by clicking an arrow and pressing Delete. The UI refuses a cycle before
+  asking the server, which refuses it too.
+
