@@ -8,6 +8,7 @@ package osdriver
 import (
 	"context"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -41,10 +42,17 @@ func DetectLinux(ctx context.Context, t transport.Transport) (OSInfo, error) {
 // LC_ALL=C is exported first so that tools print untranslated, predictable
 // output; our parsers match English keywords like "Inst" or "Conflicts".
 func linuxRun(ctx context.Context, t transport.Transport, script string, sudo bool, okCodes ...int) (transport.Result, error) {
+	return linuxRunTo(ctx, t, script, sudo, nil, okCodes...)
+}
+
+// linuxRunTo is linuxRun with the command's stdout also copied to out (a
+// progress parser), when out is not nil.
+func linuxRunTo(ctx context.Context, t transport.Transport, script string, sudo bool, out io.Writer, okCodes ...int) (transport.Result, error) {
 	res, err := t.Run(ctx, transport.Command{
 		Shell:  transport.POSIX,
 		Script: "export LC_ALL=C\n" + script,
 		Sudo:   sudo,
+		Stdout: out,
 	})
 	if err != nil {
 		return res, err
@@ -166,6 +174,7 @@ func linuxInstall(ctx context.Context, t transport.Transport, d Driver, p model.
 	if err := linuxValidateNames(p.Packages); err != nil {
 		return InstallResult{}, err
 	}
+	ReportProgress(ctx, Progress{Phase: model.PhaseScanning, Percent: -1})
 	before, err := d.AvailableUpdates(ctx, t)
 	if err != nil {
 		return InstallResult{}, err
@@ -174,7 +183,11 @@ func linuxInstall(ctx context.Context, t transport.Transport, d Driver, p model.
 	var res InstallResult
 	var runErr error
 	if len(sel) > 0 {
+		// Until the package manager's output says otherwise, the total is
+		// the number of updates we selected.
+		ReportProgress(ctx, Progress{Phase: model.PhaseInstalling, Total: len(sel), Percent: -1})
 		runErr = run(ctx, t, sel)
+		ReportProgress(ctx, Progress{Phase: model.PhaseVerifying, Percent: -1})
 		after, err := d.AvailableUpdates(ctx, t)
 		if err != nil {
 			// We cannot tell what went in; report everything as failed

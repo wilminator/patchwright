@@ -44,8 +44,17 @@ export const SHOTS = [
   { name: "group-delete", path: "/groups", step: (p) => p.getByRole("row", { name: /Lab/ }).getByRole("button", { name: "Delete" }).click() },
   { name: "graph-groups", path: "/dependencies", step: tab("Groups") },
   { name: "jobs", path: "/jobs" },
+  {
+    name: "job-progress", path: "/jobs", height: 760,
+    step: then((p) => p.getByRole("row", { name: /dc-02.*running/ }).getByRole("link").first().click(), (p) => p.getByTestId("job-progress").waitFor()),
+  },
+  { name: "server-install-progress", path: `/servers/${SERVER["app-01"]}`, height: 560 },
   { name: "dependencies", path: "/dependencies" },
   { name: "deployments", path: "/deployments" },
+  {
+    name: "deployment-progress", path: "/deployments", height: 800,
+    step: then((p) => p.getByRole("link", { name: /^#\d+$/ }).first().click(), (p) => p.getByText("in this stage").first().waitFor()),
+  },
   { name: "deployment-plan-new", path: "/deployments", height: 1300, step: click(/New plan/) },
   { name: "schedules", path: "/schedules" },
   { name: "validation-scripts", path: "/validation-scripts" },

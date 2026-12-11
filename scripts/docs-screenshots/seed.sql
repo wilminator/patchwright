@@ -83,6 +83,48 @@ SELECT 'reboot', s.id, 'succeeded', '{}'::jsonb, '{"downtime": "48s"}'::jsonb, '
   now() - interval '2 days' + interval '2 minutes', now() - interval '2 days' + interval '2 minutes', now() - interval '2 days' + interval '3 minutes'
 FROM servers s WHERE s.name = 'web-01';
 
+-- Installs in progress, with the structured progress the job page, the
+-- server page and the deployment rows show: three servers: a RHEL-family one installing
+-- update 7 of 12, an Ubuntu one downloading 3 of 6 (50%) and a Windows
+-- server downloading update 2 of 5 (40%).
+INSERT INTO jobs (kind, server_id, status, params, output, requested_by, created_at, started_at, progress)
+SELECT 'install', s.id, 'running', '{"security_only": true}'::jsonb, p.output, 'pat.operator',
+  now() - p.age - interval '5 seconds', now() - p.age,
+  jsonb_strip_nulls(jsonb_build_object('phase', p.phase, 'current', p.cur, 'total', p.total, 'item', p.item, 'percent', p.pct,
+    'phase_since', now() - p.since, 'updated_at', now()))
+FROM servers s JOIN (VALUES
+ ('app-01', interval '4 minutes 12 seconds', 'installing', 7, 12, 'openssl-3.0.7-28.el9_4.x86_64', NULL, interval '1 minute 40 seconds',
+  E'Downloading Packages:\n(12/12): kernel-5.14.0-427.42.1.el9_4.x86_64.rpm  6.1 MB/s | 14 MB  00:02\n  Upgrading        : openssl-libs-3.0.7-28.el9_4.x86_64   6/12\n  Upgrading        : openssl-3.0.7-28.el9_4.x86_64        7/12'),
+ ('web-02', interval '4 minutes 12 seconds', 'downloading', 3, 6, '', 50, interval '35 seconds',
+  E'Reading package lists...\n6 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\ndlstatus:3:50.5:Retrieving file 3 of 6'),
+ ('dc-02', interval '9 minutes 3 seconds', 'downloading', 2, 5, '2024-11 Cumulative Update for Microsoft server operating system (KB5048654)', 40, interval '35 seconds',
+  E'Started scheduled task Patchwright-Install-4c1f\n2026-12-11 09:01:12 Patchwright install worker started\n2026-12-11 09:01:15 Selected 5 update(s)\n2026-12-11 09:02:40 [1/5] KB890830: installed')
+) AS p(name, age, phase, cur, total, item, pct, since, output) ON s.name = p.name;
+
+-- A deployment mid-run: two servers installing, one finished, one failed,
+-- one skipped. It only waits on the running jobs above and starts nothing.
+WITH ids AS (SELECT name, id FROM servers WHERE name IN ('web-01','web-02','app-01','db-01','db-02')),
+d AS (
+  INSERT INTO deployments (plan_id, plan, status, started_by, waves, prereqs, error, created_at, started_at)
+  SELECT (SELECT id FROM deployment_plans ORDER BY id LIMIT 1),
+    jsonb_build_object('name', 'Weekend security updates', 'target_group_ids', '[]'::jsonb,
+      'target_server_ids', (SELECT jsonb_agg(id ORDER BY id) FROM ids), 'snapshot', false, 'snapshot_required', false,
+      'install', '{"security_only": true}'::jsonb, 'reboot', 'never', 'validations', '[]'::jsonb, 'checks', '[]'::jsonb,
+      'revert_on_failure', false, 'max_parallel', 2, 'max_failures', 1, 'health_check_timeout_sec', 600),
+    'running', 'pat.operator', (SELECT jsonb_build_array(jsonb_agg(id ORDER BY id)) FROM ids), '{}'::jsonb, '',
+    now() - interval '12 minutes', now() - interval '12 minutes'
+  RETURNING id)
+INSERT INTO deployment_servers (deployment_id, server_id, position, wave, stage, install_job_id, error, updated_at)
+SELECT d.id, i.id, row_number() OVER (ORDER BY i.id), 0, r.stage,
+  CASE WHEN r.stage = 'install' THEN (SELECT j.id FROM jobs j WHERE j.server_id = i.id AND j.status = 'running') END,
+  r.error, now() - r.since
+FROM d, ids i JOIN (VALUES
+ ('web-01', 'done', '', interval '6 minutes'),
+ ('web-02', 'install', '', interval '4 minutes 12 seconds'),
+ ('app-01', 'install', '', interval '4 minutes 12 seconds'),
+ ('db-01', 'skipped', 'not started: the plan stops after 1 failed server', interval '3 minutes'),
+ ('db-02', 'failed', 'install: dpkg lock held by another process', interval '3 minutes')) AS r(name, stage, error, since) ON r.name = i.name;
+
 -- Update history for the reports.
 INSERT INTO package_history (server_id, name, arch, old_version, new_version, change, detected_at)
 SELECT s.id, h.name, 'amd64', h.old, h.new, h.change, now() - h.ago * interval '1 hour'

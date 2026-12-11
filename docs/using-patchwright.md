@@ -66,7 +66,16 @@ On the **Updates** tab:
 
 1. Tick the updates you want and click **Install selected**, or click
    **Install all**, or **Security only** to install just the security fixes.
-2. Open the **Jobs** tab to follow the job. Each job keeps its full output.
+2. Follow the job: the server page shows a banner while a job runs, and the
+   **Jobs** tab lists it with its progress. Each job keeps its full output.
+
+   ![A running install on a server's page](images/server-install-progress.png)
+
+   The banner says what the server is doing (checking for updates,
+   downloading, installing, re-scanning, rebooting), which update it is on
+   ("update 7 of 12"), the percentage where the operating system reports one,
+   and two clocks: how long the job has run in total, and how long it has
+   been in the current phase.
 3. When the server shows **reboot required**, click **Reboot...** at a time
    that suits you. Install and reboot are separate on purpose.
 4. Patchwright scans again after an install and after a reboot, so the page
@@ -102,9 +111,27 @@ may see; filter by status at the top.
 
 ![The job list with a failed scan](images/jobs.png)
 
-Click a job number to read its output and result. A failed job shows the
-error in the list as well. Operators can cancel a queued or running job from
-its page.
+The **Progress** column shows what a running job is doing and **Total time**
+how long it has run (or took). Click a job number to read its output and
+result. A failed job shows the error in the list as well. Operators can
+cancel a queued or running job from its page.
+
+![A running install on the job page](images/job-progress.png)
+
+A running job's page shows, next to its start time, the **Total time** and
+the **Progress**: the phase and how long it has lasted, the update number
+("update 2 of 5"), a progress bar when the update's download or install
+reports a percentage, and the name of the update. The page refreshes every
+two seconds, and the output below it is live.
+
+| Server type | What reports progress |
+|-------------|-----------------------|
+| Ubuntu, Debian (apt) | update count and percentage of the download or install |
+| RHEL family, Amazon Linux, Fedora (dnf, yum), SUSE (zypper) | update count; no percentage, because these tools print none |
+| Windows (any transport) | update count and the percentage of each download and install |
+
+Progress works the same whether the server is reached over SSH, WinRM, RPC
+or the agent.
 
 ### Windows servers
 

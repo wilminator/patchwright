@@ -178,19 +178,25 @@ func (s Stage) Final() bool { return s == StageDone || s == StageFailed || s == 
 // a job id already recorded, it waits for that job instead of enqueueing a
 // second install or reboot.
 type ServerRun struct {
-	ServerID     int64     `json:"server_id"`
-	Stage        Stage     `json:"stage"`
-	Wave         int       `json:"wave"` // reboot wave index from the planner
-	SnapshotID   *int64    `json:"snapshot_id"`
-	InstallJobID *int64    `json:"install_job_id"`
-	ScanJobID    *int64    `json:"scan_job_id"`
-	RebootJobID  *int64    `json:"reboot_job_id"`
-	Rebooted     bool      `json:"rebooted"`
-	Reverted     bool      `json:"reverted"`
-	Error        string    `json:"error"`
-	Output       string    `json:"output"`        // validation output, truncated
-	SnapshotNote string    `json:"snapshot_note"` // why there is no snapshot (plan snapshot_required=false)
-	UpdatedAt    time.Time `json:"updated_at"`
+	ServerID     int64  `json:"server_id"`
+	Stage        Stage  `json:"stage"`
+	Wave         int    `json:"wave"` // reboot wave index from the planner
+	SnapshotID   *int64 `json:"snapshot_id"`
+	InstallJobID *int64 `json:"install_job_id"`
+	ScanJobID    *int64 `json:"scan_job_id"`
+	RebootJobID  *int64 `json:"reboot_job_id"`
+	Rebooted     bool   `json:"rebooted"`
+	Reverted     bool   `json:"reverted"`
+	Error        string `json:"error"`
+	Output       string `json:"output"`        // validation output, truncated
+	SnapshotNote string `json:"snapshot_note"` // why there is no snapshot (plan snapshot_required=false)
+	// UpdatedAt is when the server last changed stage, so "now - UpdatedAt"
+	// is the time it has spent in the current stage.
+	UpdatedAt time.Time `json:"updated_at"`
+	// Progress is the live progress of the job behind the current stage
+	// (update 3 of 12, percent). Filled in when the deployment is read, never
+	// stored; nil when no job is running for the stage.
+	Progress *model.JobProgress `json:"progress,omitempty"`
 }
 
 // Deployment is one execution of a plan.

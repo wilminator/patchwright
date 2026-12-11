@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/transport"
 )
@@ -24,6 +25,85 @@ type Env struct {
 
 	runner *Runner
 	job    model.Job
+	prog   *progressSink // nil in tests that build an Env by hand
+}
+
+// progressSink stores a job's live progress. Reports can arrive many times
+// a second (apt prints a line per percent), so a change of phase, update
+// or item is written at once but a bare percentage change at most once a
+// second. PhaseSince moves only when the phase does.
+type progressSink struct {
+	st  store.Store
+	id  int64
+	log *slog.Logger
+	now func() time.Time
+
+	mu      sync.Mutex
+	cur     model.JobProgress
+	written model.JobProgress
+	wroteAt time.Time
+}
+
+func (p *progressSink) report(phase string, current, total int, item string, percent int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	next := model.JobProgress{Phase: phase, Current: current, Total: total, Item: item, PhaseSince: p.cur.PhaseSince, UpdatedAt: now}
+	if percent >= 0 {
+		next.Percent = &percent
+	}
+	if phase != p.cur.Phase || p.cur.PhaseSince.IsZero() {
+		next.PhaseSince = now
+	}
+	if next.Total == 0 && phase == p.cur.Phase {
+		next.Total = p.cur.Total // a later report may not repeat the total
+	}
+	p.cur = next
+	sameStep := next.Phase == p.written.Phase && next.Current == p.written.Current &&
+		next.Total == p.written.Total && next.Item == p.written.Item
+	if sameStep && now.Sub(p.wroteAt) < time.Second {
+		return
+	}
+	p.writeLocked()
+}
+
+// flush writes the latest report if it has not been written yet.
+func (p *progressSink) flush() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cur.Phase != "" && p.cur.UpdatedAt.After(p.written.UpdatedAt) {
+		p.writeLocked()
+	}
+}
+
+func (p *progressSink) writeLocked() {
+	// Progress is a nicety: a failed write must never fail the job.
+	if err := p.st.SetJobProgress(context.WithoutCancel(context.Background()), p.id, p.cur); err != nil {
+		p.log.Warn("jobs: save progress", "job", p.id, "err", err)
+		return
+	}
+	p.written, p.wroteAt = p.cur, p.now()
+}
+
+// SetPhase records what the job is doing now, without update counts
+// (for example "preparing" or "verifying").
+func (e *Env) SetPhase(phase string) {
+	if e.prog != nil {
+		e.prog.report(phase, 0, 0, "", -1)
+	}
+}
+
+// ReportProgress records a driver's progress. Pass it to
+// osdriver.WithProgress, or use Env.WithProgress.
+func (e *Env) ReportProgress(p osdriver.Progress) {
+	if e.prog != nil {
+		e.prog.report(p.Phase, p.Current, p.Total, p.Item, p.Percent)
+	}
+}
+
+// WithProgress returns ctx with drivers reporting into this job's progress.
+func (e *Env) WithProgress(ctx context.Context) context.Context {
+	return osdriver.WithProgress(ctx, e.ReportProgress)
 }
 
 // Logf writes one line to the job log.

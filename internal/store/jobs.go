@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -12,15 +13,15 @@ import (
 // jobListCols omits output: job logs can be megabytes and lists don't show
 // them. GetJob adds output separately.
 const jobListCols = `id, kind, server_id, status, params, result, error, requested_by,
-	created_at, started_at, finished_at`
+	created_at, started_at, finished_at, progress`
 
 func scanJob(row pgx.Row, withOutput bool) (model.Job, error) {
 	var (
-		j              model.Job
-		params, result []byte
+		j                        model.Job
+		params, result, progress []byte
 	)
 	dest := []any{&j.ID, &j.Kind, &j.ServerID, &j.Status, &params, &result, &j.Error,
-		&j.RequestedBy, &j.CreatedAt, &j.StartedAt, &j.FinishedAt}
+		&j.RequestedBy, &j.CreatedAt, &j.StartedAt, &j.FinishedAt, &progress}
 	if withOutput {
 		dest = append(dest, &j.Output)
 	}
@@ -28,6 +29,12 @@ func scanJob(row pgx.Row, withOutput bool) (model.Job, error) {
 		return j, mapErr(err)
 	}
 	j.Params, j.Result = params, result
+	if len(progress) > 0 {
+		var jp model.JobProgress
+		if json.Unmarshal(progress, &jp) == nil {
+			j.Progress = &jp
+		}
+	}
 	return j, nil
 }
 
@@ -155,6 +162,31 @@ func (p *PG) MarkJobRunning(ctx context.Context, id int64) error {
 // output streams in, so a user watching the job sees progress.
 func (p *PG) AppendJobOutput(ctx context.Context, id int64, chunk string) error {
 	return expectOne(p.pool.Exec(ctx, `UPDATE jobs SET output = output || $2 WHERE id = $1`, id, chunk))
+}
+
+// SetJobProgress replaces the job's live progress.
+func (p *PG) SetJobProgress(ctx context.Context, id int64, jp model.JobProgress) error {
+	b, err := json.Marshal(jp)
+	if err != nil {
+		return err
+	}
+	return expectOne(p.pool.Exec(ctx, `UPDATE jobs SET progress = $2 WHERE id = $1`, id, b))
+}
+
+// GetJobProgress returns the job's progress, or nil if it has none.
+func (p *PG) GetJobProgress(ctx context.Context, id int64) (*model.JobProgress, error) {
+	var b []byte
+	if err := p.pool.QueryRow(ctx, `SELECT progress FROM jobs WHERE id = $1`, id).Scan(&b); err != nil {
+		return nil, mapErr(err)
+	}
+	if len(b) == 0 {
+		return nil, nil
+	}
+	var jp model.JobProgress
+	if err := json.Unmarshal(b, &jp); err != nil {
+		return nil, err
+	}
+	return &jp, nil
 }
 
 // FinishJob records a terminal status. Only a queued or running job can be

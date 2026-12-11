@@ -275,7 +275,7 @@ func (d zypperDriver) Install(ctx context.Context, t transport.Transport, p mode
 			script = zypBase + "patch --category security --auto-agree-with-licenses"
 		}
 		for range 3 {
-			res, err := linuxRun(ctx, t, script, true, zypOK...)
+			res, err := linuxRunTo(ctx, t, script, true, linuxProgressWriter(ctx, "zypper", len(sel)), zypOK...)
 			if err != nil {
 				return err
 			}

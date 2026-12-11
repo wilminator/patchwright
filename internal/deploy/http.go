@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,8 +27,11 @@ type Handler struct {
 	Orch      *Orchestrator
 	Inventory Inventory
 	Audit     Auditor // optional
-	Now       func() time.Time
-	Log       *slog.Logger
+	// JobProgress, when set, lets GET /deployments/{id} show each server's
+	// live job progress. It returns nil for a job without progress.
+	JobProgress func(ctx context.Context, jobID int64) (*model.JobProgress, error)
+	Now         func() time.Time
+	Log         *slog.Logger
 }
 
 // Routes registers every endpoint on mux. The session middleware must have
@@ -304,11 +308,36 @@ func (h *Handler) getDeployment(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var d Deployment
 		if d, err = h.Repo.GetDeployment(r.Context(), id); err == nil {
+			h.addProgress(r.Context(), &d)
 			writeJSON(w, http.StatusOK, d)
 			return
 		}
 	}
 	h.fail(w, err)
+}
+
+// addProgress attaches the live progress of the job behind each running
+// stage. A lookup failure only leaves that row without progress.
+func (h *Handler) addProgress(ctx context.Context, d *Deployment) {
+	if h.JobProgress == nil || d.Status.Terminal() {
+		return
+	}
+	for i := range d.Servers {
+		s := &d.Servers[i]
+		var job *int64
+		switch s.Stage {
+		case StageInstall:
+			job = s.InstallJobID
+		case StageReboot:
+			job = s.RebootJobID
+		}
+		if job == nil {
+			continue
+		}
+		if p, err := h.JobProgress(ctx, *job); err == nil {
+			s.Progress = p
+		}
+	}
 }
 
 // mayOperate reports whether the caller holds operator on every server.

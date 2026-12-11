@@ -147,6 +147,7 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 // failure is also saved on the server (SaveScanError) so the server list
 // shows "last scan failed" without opening the job.
 func scanHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
+	env.SetPhase(model.PhaseScanning)
 	srv, err := env.Store.GetServer(ctx, job.ServerID)
 	if err != nil {
 		return nil, err
@@ -182,6 +183,7 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	env.SetPhase(model.PhasePreparing)
 	raw, err := env.Connect(ctx, srv)
 	if err != nil {
 		return nil, err
@@ -198,13 +200,14 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	}
 	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 	res := InstallJobResult{}
-	res.Install, err = d.Install(ctx, t, p)
+	res.Install, err = d.Install(env.WithProgress(ctx), t, p)
 	installErr := err
 	if ctx.Err() != nil {
 		return res, ctx.Err()
 	}
 	// Re-scan even after a failed install: some packages may have changed.
 	env.Logf("re-scanning")
+	env.SetPhase(model.PhaseVerifying)
 	after, serr := fullScan(ctx, env, srv.ID, raw)
 	res.After = after
 	if installErr != nil {
@@ -225,6 +228,7 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 // failure such as a sudo denial, and fails the job immediately.
 func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	cfg := r.cfg
+	env.SetPhase(model.PhasePreparing)
 	srv, err := env.Store.GetServer(ctx, job.ServerID)
 	if err != nil {
 		return nil, err
@@ -244,12 +248,14 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 		return nil, fmt.Errorf("read boot time: %w", err)
 	}
 	env.Logf("last boot %s; rebooting", before.Format(time.RFC3339))
+	env.SetPhase(model.PhaseRebooting)
 	issued := time.Now()
 	err = d.Reboot(ctx, env.Stream(t))
 	t.Close()
 	if err != nil {
 		return nil, fmt.Errorf("reboot: %w", err)
 	}
+	env.SetPhase(model.PhaseWaitingBoot)
 
 	deadline := time.Now().Add(cfg.RebootTimeout)
 	wait := cfg.RebootInitialWait
@@ -270,6 +276,7 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 		default:
 			defer t2.Close()
 			env.Logf("back up; booted %s", after.Format(time.RFC3339))
+			env.SetPhase(model.PhaseVerifying)
 			res := RebootJobResult{BootBefore: before, BootAfter: after, Downtime: time.Since(issued).Round(time.Second).String()}
 			sum, serr := fullScan(ctx, env, srv.ID, t2)
 			res.After = sum

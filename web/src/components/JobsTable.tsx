@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { api, qs } from "../api/client";
 import { useServerNames } from "../api/queries";
 import type { Job, List } from "../api/types";
+import { ACTIVE_JOB, jobElapsed, progressText, useNow } from "./JobProgress";
 import { Ago, JobStatusBadge, QueryState } from "./ui";
 
 export default function JobsTable({ serverId, status }: { serverId?: number; status?: string }) {
@@ -22,6 +23,7 @@ export default function JobsTable({ serverId, status }: { serverId?: number; sta
       (q.state.data?.items ?? []).some((j) => j.status === "queued" || j.status === "running") ? 3000 : false,
   });
   const items = jobs.data?.items ?? [];
+  const now = useNow(items.some((j) => ACTIVE_JOB.has(j.status)));
 
   return (
     <QueryState query={jobs}>
@@ -32,6 +34,8 @@ export default function JobsTable({ serverId, status }: { serverId?: number; sta
             <th>Kind</th>
             {serverId === undefined && <th>Server</th>}
             <th>Status</th>
+            <th>Progress</th>
+            <th>Total time</th>
             <th>Requested by</th>
             <th>Created</th>
             <th>Finished</th>
@@ -41,7 +45,7 @@ export default function JobsTable({ serverId, status }: { serverId?: number; sta
         <tbody>
           {items.length === 0 && (
             <tr>
-              <td colSpan={8} className="empty">
+              <td colSpan={10} className="empty">
                 No jobs.
               </td>
             </tr>
@@ -60,6 +64,8 @@ export default function JobsTable({ serverId, status }: { serverId?: number; sta
               <td>
                 <JobStatusBadge status={j.status} />
               </td>
+              <td className="small">{ACTIVE_JOB.has(j.status) && j.progress ? progressText(j.progress) : ""}</td>
+              <td>{j.started_at || j.status === "queued" ? jobElapsed(j, now) : "—"}</td>
               <td>{j.requested_by}</td>
               <td>
                 <Ago iso={j.created_at} />

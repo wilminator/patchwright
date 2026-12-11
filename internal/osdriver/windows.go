@@ -353,7 +353,15 @@ func (d *windowsDriver) runSystemTask(ctx context.Context, t transport.Transport
 
 // waitForWorker polls until the worker writes result.json and returns it.
 func (d *windowsDriver) waitForWorker(ctx context.Context, t transport.Transport, dir string, progress io.Writer, start time.Time) ([]byte, error) {
-	lw := &winLineWriter{w: progress}
+	// PWPROGRESS lines are for us, not for the job log: they become
+	// structured progress, and may repeat every couple of seconds.
+	lw := &winLineWriter{w: progress, onMarker: func(line string) bool {
+		p, ok := parseWinProgress(line)
+		if ok {
+			ReportProgress(ctx, p)
+		}
+		return ok
+	}}
 	defer lw.Flush()
 	var offset int64
 	pollErrs := 0
@@ -406,6 +414,15 @@ func winCancelled(ctx context.Context, dir string) error {
 type winLineWriter struct {
 	w   io.Writer
 	buf []byte
+	// onMarker, if set, sees every line first; true means it consumed it.
+	onMarker func(line string) bool
+}
+
+func (l *winLineWriter) emit(line string) {
+	if l.onMarker != nil && l.onMarker(line) {
+		return
+	}
+	fmt.Fprintf(l.w, "%s\n", line)
 }
 
 func (l *winLineWriter) Write(b []byte) {
@@ -415,8 +432,7 @@ func (l *winLineWriter) Write(b []byte) {
 		if i < 0 {
 			return
 		}
-		line := bytes.TrimRight(l.buf[:i], "\r")
-		fmt.Fprintf(l.w, "%s\n", line)
+		l.emit(string(bytes.TrimRight(l.buf[:i], "\r")))
 		l.buf = l.buf[i+1:]
 	}
 }
@@ -426,7 +442,7 @@ func (l *winLineWriter) Flush() {
 	if len(l.buf) > 0 {
 		sc := bufio.NewScanner(bytes.NewReader(l.buf))
 		for sc.Scan() {
-			fmt.Fprintf(l.w, "%s\n", strings.TrimRight(sc.Text(), "\r"))
+			l.emit(strings.TrimRight(sc.Text(), "\r"))
 		}
 		l.buf = nil
 	}

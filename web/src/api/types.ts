@@ -114,6 +114,18 @@ export interface InstallParams {
   security_only?: boolean;
 }
 
+/** Live progress of a running job (model.JobProgress). */
+export interface JobProgress {
+  phase: string;
+  current?: number;
+  total?: number;
+  item?: string;
+  /** 0-100 of the current step, when the OS reports it. */
+  percent?: number;
+  phase_since: string;
+  updated_at: string;
+}
+
 export interface Job {
   id: number;
   kind: JobKind;
@@ -123,6 +135,7 @@ export interface Job {
   result: unknown;
   error: string;
   output?: string; // only on GET /jobs/{id}
+  progress?: JobProgress;
   requested_by: string;
   created_at: string;
   started_at: string | null;
@@ -451,7 +464,10 @@ export interface ServerRun {
   output: string;
   /** Why there is no snapshot (plan snapshot_required=false). */
   snapshot_note: string;
+  /** When the server last changed stage. */
   updated_at: string;
+  /** Live progress of the job behind the current stage. */
+  progress?: JobProgress;
 }
 
 export interface Deployment {
