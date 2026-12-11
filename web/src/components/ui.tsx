@@ -51,6 +51,26 @@ const STATUS_TONE: Record<string, string> = {
   waiting: "neutral",
   skipped: "neutral",
   reverted: "warn",
+  // snapshots
+  creating: "info",
+  ready: "ok",
+  reverting: "info",
+  deleting: "info",
+  deleted: "neutral",
+  // agents
+  active: "ok",
+  stale: "warn",
+  revoked: "danger",
+  removed: "neutral",
+  // deployment stages
+  cancelling: "warn",
+  done: "ok",
+  snapshot: "info",
+  install: "info",
+  reboot: "info",
+  validate: "info",
+  revert: "warn",
+  waiting_window: "neutral",
 };
 
 export function JobStatusBadge({ status }: { status: JobStatus | string }) {
@@ -274,4 +294,32 @@ export function splitList(s: string): string[] {
     .split(",")
     .map((x) => x.trim())
     .filter(Boolean);
+}
+
+/** Copies text to the clipboard and says so for a moment. */
+export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn btn-small"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          // Clipboard API needs a secure context; fall back to a hidden textarea.
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+    >
+      {done ? "Copied" : label}
+    </button>
+  );
 }

@@ -20,6 +20,8 @@ import type {
 } from "../api/types";
 import { useAuth } from "../auth";
 import JobsTable from "../components/JobsTable";
+import { DeployAgentDialog } from "./Agents";
+import ServerSnapshotsTab from "./ServerSnapshots";
 import {
   Ago,
   Badge,
@@ -33,7 +35,7 @@ import {
   fmtTime,
 } from "../components/ui";
 
-type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot";
+type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot" | "snapshots";
 
 export default function ServerDetailPage() {
   const id = Number(useParams().id);
@@ -41,6 +43,7 @@ export default function ServerDetailPage() {
   const qc = useQueryClient();
   const { can, canOn } = useAuth();
   const [tab, setTab] = useState<Tab>("updates");
+  const [deployingAgent, setDeployingAgent] = useState(false);
 
   const server = useQuery({ queryKey: ["servers", id], queryFn: () => api.get<Server>(`/servers/${id}`) });
   const s = server.data;
@@ -106,6 +109,11 @@ export default function ServerDetailPage() {
                 onConfirm={() => startJob.mutateAsync({ path: `/servers/${id}/reboot` })}
               />
             )}
+            {isOperator && (s.transports ?? []).some((t) => t === "ssh" || t === "winrm") && (
+              <button className="btn" onClick={() => setDeployingAgent(true)}>
+                {(s.transports ?? []).includes("agent") ? "Redeploy agent" : "Deploy agent"}
+              </button>
+            )}
             {can("admin") && (
               <Link className="btn" to={`/servers/${id}/edit`}>
                 Edit
@@ -124,6 +132,7 @@ export default function ServerDetailPage() {
             )}
           </PageHeader>
           <ErrorBox error={startJob.error} />
+          {deployingAgent && <DeployAgentDialog server={s} onClose={() => setDeployingAgent(false)} />}
 
           <dl className="props props-grid">
             <dt>Address</dt>
@@ -178,6 +187,7 @@ export default function ServerDetailPage() {
               { id: "apps", label: "Third-party apps" },
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
+              { id: "snapshots", label: "Snapshots" },
             ]}
           />
           <div className="tab-panel">
@@ -195,6 +205,7 @@ export default function ServerDetailPage() {
             )}
             {tab === "jobs" && <JobsTable serverId={id} />}
             {tab === "reboot" && <RebootDepsTab server={s} canEdit={can("admin")} />}
+            {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
           </div>
         </>
       )}

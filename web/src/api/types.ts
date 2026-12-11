@@ -224,3 +224,190 @@ export interface List<T> {
 
 /** A loose record: Phase 2 shapes may gain fields we don't know about yet. */
 export type Loose = { id: number; [key: string]: unknown };
+
+// ---- Snapshots (internal/snapshot) ----
+
+/** GET /snapshot-providers item. The secret is write-only: only has_secret is returned. */
+export interface SnapshotProvider {
+  id: number;
+  name: string;
+  kind: string;
+  settings: Record<string, unknown> | null;
+  retention_hours: number; // 0 = keep until deleted by hand
+  has_secret: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** GET /snapshot-providers also lists the kinds this server build supports. */
+export interface SnapshotProviderList extends List<SnapshotProvider> {
+  kinds: string[];
+}
+
+/** POST /snapshot-providers/{id}/test: a failed check is 200 with ok=false. */
+export interface ProviderTestResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** GET/PUT /servers/{id}/snapshot-target. Field meaning depends on the provider kind. */
+export interface SnapshotTarget {
+  server_id: number;
+  provider_id: number;
+  vm_id: string;
+  vm_name: string;
+  instance_uuid: string;
+  region: string;
+  resource_group: string;
+  updated_at?: string;
+}
+
+/** POST /servers/{id}/snapshot-target/locate */
+export interface VMRef {
+  kind: string;
+  id: string;
+  name?: string;
+  region?: string;
+  extra?: Record<string, string>;
+}
+
+export type SnapshotStatus = "creating" | "ready" | "reverting" | "reverted" | "deleting" | "deleted" | "failed";
+
+export interface SnapshotRecord {
+  id: number;
+  server_id: number;
+  provider_id: number;
+  label: string;
+  status: SnapshotStatus;
+  ref: { kind: string; id: string; name: string; created_at: string; vm?: VMRef; extra?: Record<string, string> } | null;
+  error: string;
+  requested_by: string;
+  created_at: string;
+  updated_at: string;
+  reverted_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface OSMethodInfo {
+  method: string;
+  full_rollback: boolean;
+  requires_reboot: boolean;
+  detail: string;
+}
+
+/** GET /servers/{id}/os-snapshot/capabilities (502 probe_failed when unreachable). */
+export interface OSCapabilities {
+  server_id: number;
+  os_family: string;
+  methods: OSMethodInfo[] | null;
+  best: OSMethodInfo | null;
+  notes: string[] | null;
+  provider_configured: boolean;
+  has_target: boolean;
+}
+
+// ---- Agents (internal/agentmgmt) ----
+
+export type AgentStatus = "active" | "stale" | "revoked" | "removed";
+
+export interface Agent {
+  id: string;
+  server_id: number | null;
+  hostname: string;
+  os: string;
+  arch: string;
+  version: string;
+  cert_serial: string;
+  cert_not_after: string | null;
+  enrolled_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+  removed_at: string | null;
+  status: AgentStatus;
+  connected: boolean;
+  remote_addr?: string;
+}
+
+/** POST /agents/enrollment-tokens. The token is shown once. */
+export interface EnrollmentToken {
+  token: string;
+  server_id: number | null;
+  expires_at: string;
+  commands: Record<string, string>; // os -> one-liner with the token filled in
+}
+
+export interface StaleResult {
+  dry_run: boolean;
+  cutoff: string;
+  agents: Agent[] | null;
+}
+
+// ---- Deployments (internal/deploy) ----
+
+export type RebootMode = "never" | "if_required" | "always";
+
+export interface TimeWindow {
+  weekdays: number[] | null; // 0 = Sunday; empty = every day
+  start: string; // HH:MM
+  end: string;
+  tz: string;
+}
+
+export interface BuiltinCheck {
+  kind: "host_reachable" | "service_running" | "tcp_port" | "http_200";
+  arg?: string;
+}
+
+export interface DeploymentPlan {
+  id: number;
+  name: string;
+  description: string;
+  target_group_ids: number[] | null;
+  target_server_ids: number[] | null;
+  snapshot: boolean;
+  /** Omitted/null = true: a server that cannot be snapshotted fails instead of being patched unprotected. */
+  snapshot_required?: boolean | null;
+  install: InstallParams;
+  reboot: RebootMode;
+  reboot_window: TimeWindow | null;
+  validations: { script_id: number; version: number }[] | null;
+  checks: BuiltinCheck[] | null;
+  revert_on_failure: boolean;
+  max_parallel: number;
+  max_failures: number;
+  health_check_timeout_sec: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerRun {
+  server_id: number;
+  stage: string;
+  wave: number;
+  snapshot_id: number | null;
+  install_job_id: number | null;
+  scan_job_id: number | null;
+  reboot_job_id: number | null;
+  rebooted: boolean;
+  reverted: boolean;
+  error: string;
+  output: string;
+  /** Why there is no snapshot (plan snapshot_required=false). */
+  snapshot_note: string;
+  updated_at: string;
+}
+
+export interface Deployment {
+  id: number;
+  plan_id: number | null;
+  plan: DeploymentPlan;
+  status: "pending" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
+  started_by: string;
+  schedule_id: number | null;
+  waves: number[][] | null;
+  error: string;
+  servers?: ServerRun[] | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
