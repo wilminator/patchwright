@@ -100,6 +100,7 @@ function Invoke-LabAction([string]$action, [string]$list) {
         $lock.Close()
     }
     Write-Status "done  $action exit $code"
+    try { & (Join-Path $here 'Write-LabStatus.ps1') } catch { }
 }
 
 if ($Once) {

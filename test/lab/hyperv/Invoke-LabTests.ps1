@@ -127,6 +127,15 @@ function Invoke-Stage([string]$name, [string]$what, [scriptblock]$body) {
     Write-Host ''
     Write-Host "=== $name : $what" -ForegroundColor Cyan
     try { & $body } catch { Add-Result FAIL 'stage aborted' ($_.Exception.Message -replace '\s+', ' ') }
+    Save-RunResults
+}
+
+# Results so far, after every stage, and STATUS.md (Write-LabStatus.ps1).
+$script:RunFile = Join-Path (Join-Path $LabRoot 'test-results') ((Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
+function Save-RunResults {
+    New-Item -ItemType Directory -Force (Split-Path $script:RunFile) | Out-Null
+    $Results | ConvertTo-Json -Depth 3 | Set-Content -Path $script:RunFile -Encoding ascii
+    try { & (Join-Path $PSScriptRoot 'Write-LabStatus.ps1') -LabRoot $LabRoot } catch { Write-Warning "STATUS.md: $($_.Exception.Message)" }
 }
 
 function Assert-True($cond, [string]$message) { if (-not $cond) { throw $message } }
@@ -1633,8 +1642,8 @@ $Results | Group-Object Stage | ForEach-Object {
 }
 $dir = Join-Path $LabRoot 'test-results'
 New-Item -ItemType Directory -Force $dir | Out-Null
-$file = Join-Path $dir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
-$Results | ConvertTo-Json -Depth 3 | Set-Content -Path $file -Encoding ascii
+Save-RunResults
+$file = $script:RunFile
 Write-Host "  Results: $file"
 $failed = @($Results | Where-Object Status -eq 'FAIL').Count
 if ($failed) { Write-Host "  $failed check(s) FAILED" -ForegroundColor Red; exit 1 }

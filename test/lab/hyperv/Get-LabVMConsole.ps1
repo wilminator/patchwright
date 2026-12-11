@@ -48,3 +48,13 @@ foreach ($vm in $vms) {
     }
 }
 if (-not $vms) { Write-Host 'No lab VMs found.' }
+
+# Read-only inventory: every VM on this host (lab or not) and the Hyper-V
+# deletion events of the last two days, to show what the lab scripts touched.
+Write-Host ''
+Write-Host 'All VMs on this host:'
+foreach ($v in Get-VM) { Write-Host ("  {0} | {1} | lab={2} | checkpoints: {3}" -f $v.Name, $v.State, ($v.Notes -like 'patchwright-lab:*'), ((@(Get-VMSnapshot -VM $v) | ForEach-Object { $_.Name }) -join ', ')) }
+Write-Host 'Hyper-V VMMS events about deleting/removing (last 48 h):'
+Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Hyper-V-VMMS-Admin'; StartTime = (Get-Date).AddHours(-48) } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'delet|remov' } |
+    ForEach-Object { Write-Host ("  {0:yyyy-MM-dd HH:mm:ss} id {1}: {2}" -f $_.TimeCreated, $_.Id, ($_.Message -replace '\s+', ' ')) }
