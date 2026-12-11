@@ -90,6 +90,22 @@ func (o *Orchestrator) Kick() {
 	}
 }
 
+// openNow keeps the servers for which w, read in their own time zone, is open.
+func (o *Orchestrator) openNow(ctx context.Context, ids []int64, w TimeWindow) ([]int64, error) {
+	now := o.Now()
+	var out []int64
+	for _, id := range ids {
+		srv, err := o.Inventory.GetServer(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if w.ForServer(srv.Timezone).Contains(now) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
 // Start creates a pending deployment of plan planID. It freezes a copy of
 // the plan (with "latest" validation scripts resolved to concrete
 // versions), resolves groups to servers, and computes reboot waves now, so
@@ -100,9 +116,24 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 	if err != nil {
 		return Deployment{}, err
 	}
+	if scheduleID != nil {
+		// A schedule's own targets replace the plan's.
+		if sc, err := o.Repo.GetSchedule(ctx, *scheduleID); err == nil &&
+			len(sc.TargetGroupIDs)+len(sc.TargetServerIDs) > 0 {
+			plan.TargetGroupIDs, plan.TargetServerIDs = sc.TargetGroupIDs, sc.TargetServerIDs
+		}
+	}
 	targets, err := o.ResolveTargets(ctx, plan)
 	if err != nil {
 		return Deployment{}, err
+	}
+	if scheduleID != nil {
+		if sc, err := o.Repo.GetSchedule(ctx, *scheduleID); err == nil && sc.MaintenanceWindow != nil && sc.MaintenanceWindow.PerServer() {
+			// Only servers whose own local window is open right now.
+			if targets, err = o.openNow(ctx, targets, *sc.MaintenanceWindow); err != nil {
+				return Deployment{}, err
+			}
+		}
 	}
 	if len(targets) == 0 {
 		return Deployment{}, ErrNoTargets
@@ -459,6 +490,14 @@ func (r *run) installPhase(ctx context.Context) error {
 	return firstErr
 }
 
+// snapCtx carries the plan's "snapshot all" override to the Snapshotter.
+func (r *run) snapCtx(ctx context.Context) context.Context {
+	if r.d.Plan.EffectiveSnapshotMode() == SnapshotAll {
+		return WithSnapshotAll(ctx)
+	}
+	return ctx
+}
+
 func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 	p := r.d.Plan
 	if sr.Stage == StagePending {
@@ -477,7 +516,7 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 				err = fmt.Errorf("%w: no snapshot provider is configured", ErrSnapshotUnavailable)
 			} else {
 				var sid int64
-				if sid, err = r.o.Snapshots.Take(ctx, sr.ServerID, fmt.Sprintf("patchwright-deploy-%d", r.d.ID)); err == nil {
+				if sid, err = r.o.Snapshots.Take(r.snapCtx(ctx), sr.ServerID, fmt.Sprintf("patchwright-deploy-%d", r.d.ID)); err == nil {
 					r.mu.Lock()
 					sr.SnapshotID = &sid
 					r.mu.Unlock()
@@ -618,7 +657,7 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 		}
 		next := StageValidate
 		if need {
-			if err := r.waitWindow(ctx); err != nil {
+			if err := r.waitWindow(ctx, sr.ServerID); err != nil {
 				if errors.Is(err, errCancelled) {
 					return r.skip(ctx, sr, "deployment cancelled")
 				}
@@ -771,10 +810,18 @@ var errCancelled = errors.New("cancelled")
 
 // waitWindow blocks until the plan's reboot window is open. It wakes at
 // least every PollInterval to notice a cancel request.
-func (r *run) waitWindow(ctx context.Context) error {
+func (r *run) waitWindow(ctx context.Context, serverID int64) error {
 	w := r.d.Plan.RebootWindow
 	if w == nil {
 		return nil
+	}
+	if w.PerServer() {
+		srv, err := r.o.Inventory.GetServer(ctx, serverID)
+		if err != nil {
+			return fmt.Errorf("read server time zone: %w", err)
+		}
+		pinned := w.ForServer(srv.Timezone)
+		w = &pinned
 	}
 	for {
 		now := r.o.Now()

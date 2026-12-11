@@ -58,7 +58,8 @@ type Server struct {
 	OSID               string     `json:"os_id"`
 	OSVersion          string     `json:"os_version"`
 	OSName             string     `json:"os_name"`
-	Driver             string     `json:"driver"` // apt | dnf | yum | zypper | windows
+	Timezone           string     `json:"timezone"` // IANA name from the last scan, "" = unknown
+	Driver             string     `json:"driver"`   // apt | dnf | yum | zypper | windows
 	Tags               []string   `json:"tags"`
 	GroupIDs           []int64    `json:"group_ids"`
 	LastScanAt         *time.Time `json:"last_scan_at"`

@@ -20,10 +20,48 @@
 package deploy
 
 import (
+	"context"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
 )
+
+// SnapshotMode is a plan's snapshot override.
+type SnapshotMode string
+
+const (
+	SnapshotDefault SnapshotMode = "default"
+	SnapshotAll     SnapshotMode = "all"
+	SnapshotSkip    SnapshotMode = "skip"
+)
+
+// Valid reports whether m is a known mode.
+func (m SnapshotMode) Valid() bool {
+	return m == SnapshotDefault || m == SnapshotAll || m == SnapshotSkip
+}
+
+// EffectiveSnapshotMode resolves SnapshotMode, deriving it from Snapshot
+// for plans that do not set it.
+func (p DeploymentPlan) EffectiveSnapshotMode() SnapshotMode {
+	switch {
+	case p.SnapshotMode != "":
+		return p.SnapshotMode
+	case p.Snapshot:
+		return SnapshotDefault
+	}
+	return SnapshotSkip
+}
+
+type snapAllKey struct{}
+
+// WithSnapshotAll marks ctx so the Snapshotter snapshots servers whose
+// policy is none too.
+func WithSnapshotAll(ctx context.Context) context.Context {
+	return context.WithValue(ctx, snapAllKey{}, true)
+}
+
+// SnapshotAllFrom reports whether WithSnapshotAll was applied.
+func SnapshotAllFrom(ctx context.Context) bool { v, _ := ctx.Value(snapAllKey{}).(bool); return v }
 
 // RebootMode says whether servers reboot as part of a deployment.
 type RebootMode string
@@ -82,6 +120,12 @@ type DeploymentPlan struct {
 	// Snapshot takes a VM snapshot before installing, so a failed
 	// validation can be undone with RevertOnFailure.
 	Snapshot bool `json:"snapshot"`
+	// SnapshotMode is the plan's override of the per-server/group snapshot
+	// policies: "default" honours them, "all" snapshots every server even
+	// where the policy is none, "skip" takes no snapshots. Empty (plans
+	// saved before this existed) is derived from Snapshot. Saving a plan
+	// keeps Snapshot in step (true unless "skip").
+	SnapshotMode SnapshotMode `json:"snapshot_mode,omitempty"`
 	// SnapshotRequired decides what happens to a server for which no
 	// snapshot can be taken: it has no hypervisor/cloud target, and the
 	// OS-level provider is not configured or found no method on the host
@@ -275,9 +319,13 @@ type Schedule struct {
 	TZ                string      `json:"tz"`
 	Enabled           bool        `json:"enabled"`
 	MaintenanceWindow *TimeWindow `json:"maintenance_window"`
-	NextRunAt         *time.Time  `json:"next_run_at"`
-	LastRunAt         *time.Time  `json:"last_run_at"`
-	LastDeploymentID  *int64      `json:"last_deployment_id"`
-	CreatedAt         time.Time   `json:"created_at"`
-	UpdatedAt         time.Time   `json:"updated_at"`
+	// TargetGroupIDs and TargetServerIDs, when either is non-empty, replace
+	// the plan's targets for runs this schedule starts.
+	TargetGroupIDs   []int64    `json:"target_group_ids"`
+	TargetServerIDs  []int64    `json:"target_server_ids"`
+	NextRunAt        *time.Time `json:"next_run_at"`
+	LastRunAt        *time.Time `json:"last_run_at"`
+	LastDeploymentID *int64     `json:"last_deployment_id"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }

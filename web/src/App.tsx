@@ -20,6 +20,7 @@ import AppsPage from "./pages/Apps";
 import ArtifactsPage from "./pages/Artifacts";
 import DeploymentsPage from "./pages/Deployments";
 import DeploymentDetailPage from "./pages/DeploymentDetail";
+import SettingsPage from "./pages/Settings";
 import SchedulesPage from "./pages/Schedules";
 import ValidationScriptsPage from "./pages/ValidationScripts";
 import SnapshotProvidersPage from "./pages/SnapshotProviders";
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="artifacts" element={<ArtifactsPage />} />
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="schedules" element={<SchedulesPage />} />
         <Route path="validation-scripts" element={<ValidationScriptsPage />} />
         <Route path="snapshot-providers" element={<SnapshotProvidersPage />} />

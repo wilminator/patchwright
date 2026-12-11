@@ -186,6 +186,11 @@ func (h *Handler) checkPlan(r *http.Request, p *DeploymentPlan) error {
 			return badRequest("reboot_window: " + err.Error())
 		}
 	}
+	if p.SnapshotMode != "" && !p.SnapshotMode.Valid() {
+		return badRequest("snapshot_mode must be default, all or skip")
+	}
+	p.SnapshotMode = p.EffectiveSnapshotMode()
+	p.Snapshot = p.SnapshotMode != SnapshotSkip
 	if p.RevertOnFailure && !p.Snapshot {
 		return badRequest("revert_on_failure requires snapshot")
 	}
@@ -493,6 +498,8 @@ type scheduleInput struct {
 	Enabled           *bool       `json:"enabled"`
 	MaintenanceWindow *TimeWindow `json:"maintenance_window"`
 	ClearWindow       bool        `json:"clear_maintenance_window"`
+	TargetGroupIDs    []int64     `json:"target_group_ids"`
+	TargetServerIDs   []int64     `json:"target_server_ids"`
 }
 
 func (in scheduleInput) apply(s *Schedule) {
@@ -516,6 +523,12 @@ func (in scheduleInput) apply(s *Schedule) {
 	}
 	if in.ClearWindow {
 		s.MaintenanceWindow = nil
+	}
+	if in.TargetGroupIDs != nil {
+		s.TargetGroupIDs = in.TargetGroupIDs
+	}
+	if in.TargetServerIDs != nil {
+		s.TargetServerIDs = in.TargetServerIDs
 	}
 }
 

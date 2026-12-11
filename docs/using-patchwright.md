@@ -38,7 +38,13 @@ of the sidebar.
 ![The server list](images/servers.png)
 
 - Search by name, address or tag, and narrow the list by OS family, **Reboot
-  required** or **Has updates**.
+  required** or **Has updates**. The OS family menu offers **All Linux**,
+  **Windows** and each Linux distribution present in your inventory (Ubuntu,
+  Debian, RHEL, Rocky Linux and so on). Once a family is chosen, a second menu
+  narrows to a release found in that family, such as `24.04 (noble)` for
+  Ubuntu or `Windows Server 2022`.
+
+  ![Servers filtered to Ubuntu 24.04](images/servers-os-filter.png)
 - **Pending** is the number of updates found by the last scan, **Security**
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
@@ -202,6 +208,7 @@ Admins manage accounts under **Administration**.
 
   ![The Add local user dialog](images/user-add.png)
 
+- **Settings**: defaults for new deployment plans, see [Settings](#settings).
 - **Role mappings**: for SSO, which value of the login token's role claim
   grants which role ([Single sign-on](deployment/sso-oidc.md)).
 - **Audit log**: every change and every job started, with who and when.
@@ -209,3 +216,14 @@ Admins manage accounts under **Administration**.
 ![Role mappings for SSO](images/role-mappings.png)
 
 ![The audit log](images/audit.png)
+
+## Settings
+
+**Administration > Settings** holds the defaults a new deployment plan starts
+with: maximum servers in parallel, stop after N failures, the post-reboot
+health timeout, the snapshot choice, whether a snapshot is required, the
+reboot mode and security-updates-only. Everyone can read them; administrators
+change them and press **Save settings**. Plans that already exist are not
+changed.
+
+![Settings](images/settings.png)

@@ -17,7 +17,7 @@ const serverCols = `
 	s.host_key_fingerprint, s.host_key_ip, s.host_key_presented,
 	s.host_key_presented_ip, s.host_key_mismatch_at,
 	s.winrm_https, s.winrm_insecure,
-	s.os_family, s.os_id, s.os_version, s.os_name, s.driver, s.tags,
+	s.os_family, s.os_id, s.os_version, s.os_name, s.driver, s.tags, s.timezone,
 	COALESCE((SELECT array_agg(gs.group_id ORDER BY gs.group_id)
 	          FROM group_servers gs WHERE gs.server_id = s.id), '{}') AS group_ids,
 	s.last_scan_at, s.last_scan_status, s.last_scan_error,
@@ -41,7 +41,7 @@ func scanServer(row pgx.Row) (model.Server, error) {
 		&s.HostKeyFingerprint, &s.HostKeyIP, &s.HostKeyPresented,
 		&s.HostKeyPresentedIP, &s.HostKeyMismatchAt,
 		&s.WinRMHTTPS, &s.WinRMInsecure,
-		&s.OSFamily, &s.OSID, &s.OSVersion, &s.OSName, &s.Driver, &s.Tags,
+		&s.OSFamily, &s.OSID, &s.OSVersion, &s.OSName, &s.Driver, &s.Tags, &s.Timezone,
 		&s.GroupIDs,
 		&s.LastScanAt, &s.LastScanStatus, &s.LastScanError,
 		&s.RebootRequired, &s.RebootReasons, &s.PendingUpdates, &s.SecurityUpdates,
@@ -290,10 +290,11 @@ func (p *PG) SaveScanResult(ctx context.Context, serverID int64, r ScanResult) e
 			UPDATE servers SET os_family = $2, os_id = $3, os_version = $4, os_name = $5,
 				driver = $6, last_scan_at = now(), last_scan_status = 'ok', last_scan_error = '',
 				reboot_required = $7, reboot_reasons = $8, pending_updates = $9,
-				security_updates = $10, updated_at = now()
+				security_updates = $10, updated_at = now(),
+				timezone = CASE WHEN $11 <> '' THEN $11 ELSE timezone END
 			WHERE id = $1`,
 			serverID, r.OSFamily, r.OSID, r.OSVersion, r.OSName, r.Driver,
-			r.RebootRequired, strSlice(r.RebootReasons), len(r.Updates), security))
+			r.RebootRequired, strSlice(r.RebootReasons), len(r.Updates), security, r.Timezone))
 		if err != nil {
 			return err
 		}

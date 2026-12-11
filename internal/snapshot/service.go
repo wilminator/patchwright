@@ -143,6 +143,9 @@ func (s *Service) TargetFor(ctx context.Context, serverID int64) (Target, Server
 		return Target{}, ServerTarget{}, err
 	}
 	base := Target{ServerID: serverID, Hostname: srv.Name, Address: srv.Address}
+	if eff.Mode == ModeNone && forced(ctx) {
+		eff.Mode = ModeAuto
+	}
 	switch eff.Mode {
 	case ModeNone:
 		return base, ServerTarget{}, ErrDisabled

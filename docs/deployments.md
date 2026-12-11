@@ -14,7 +14,17 @@ Code: [`internal/deploy`](../internal/deploy). Architecture background:
 
 **Patching > Deployments** lists the plans (with **Start**, **Edit**, **Delete**)
 and the runs. **New plan** opens the form; the fields are described under
-[DeploymentPlan fields](#deploymentplan-fields).
+[DeploymentPlan fields](#deploymentplan-fields). A new plan starts from the
+values on the [Settings](using-patchwright.md#settings) page.
+
+In the form, **Groups** and **Individual servers** are native multi-select
+lists: Ctrl/Cmd-click picks several, Shift-click a range. Both lists are
+combined. Below them, **Maintenance windows for the selected servers** lists
+the schedules that have a maintenance window and would run on at least one of
+the selected servers, and how many of them each covers. The **Snapshots** menu
+overrides the per-server and per-group snapshot policies for this plan:
+*Use defaults*, *Snapshot all servers* (including servers set to no snapshot)
+or *Skip snapshots*.
 
 ![Deployment plans and runs](images/deployments.png)
 
@@ -105,16 +115,28 @@ hides it, but pinned versions stay readable for old plans and runs.
 
 ## Schedules
 
-**Patching > Schedules** lists them; **Add** creates one. The fields below
-are the same in the UI and the API.
+**Patching > Schedules** lists them; **New schedule** creates one. The fields
+below are the same in the UI and the API.
 
 ![The schedule list](images/schedules.png)
+
+![The New schedule dialog](images/schedule-new.png)
 
 ```json
 {"plan_id": 1, "name": "weekend", "cron": "0 22 * * 6", "tz": "Europe/Berlin",
  "maintenance_window": {"weekdays": [6, 0], "start": "21:00", "end": "05:00", "tz": "Europe/Berlin"}}
 ```
 
+- `target_group_ids` and `target_server_ids`, when either is not empty,
+  replace the plan's targets for the runs this schedule starts. Empty means
+  the plan's own targets. In the UI both are native multi-select lists.
+- A window's `tz` can be an IANA name, or `"server"` for each server's own
+  local time zone. The zone comes from the server's last scan; a server that
+  was never scanned counts as UTC. In the UI the window editor has the
+  checkboxes **Use each server's local time zone** and **Use my local time
+  zone** (the browser's zone). With `"server"` on a schedule, each firing
+  includes only the servers whose local window is open at that moment; on a
+  plan's `reboot_window` each server waits for its own window.
 - `cron` is the standard 5-field syntax, evaluated in `tz` (default UTC).
 - Firings outside the `maintenance_window` are skipped. Windows that end
   before they start cross midnight; `weekdays` (0 = Sunday) name the day the
@@ -141,7 +163,7 @@ Base `/api/v1`; minimum role in brackets. Errors follow
 | GET | `/deployments/{id}` [viewer] | | `Deployment` with `servers` stages; a server in `install` or `reboot` also has `progress` (the job's `JobProgress`) |
 | POST | `/deployments/{id}/cancel` [operator] | | `Deployment`; 409 if finished |
 | GET | `/schedules` [viewer] | | `{"items": [Schedule]}` |
-| POST | `/schedules` [admin] | `{"plan_id","name","cron","tz","enabled","maintenance_window"}` | 201 |
+| POST | `/schedules` [admin] | `{"plan_id","name","cron","tz","enabled","maintenance_window","target_group_ids","target_server_ids"}` | 201 |
 | GET | `/schedules/{id}` [viewer] | | `Schedule` |
 | PATCH | `/schedules/{id}` [admin] | any of the above, `"clear_maintenance_window": true` | `Schedule` |
 | DELETE | `/schedules/{id}` [admin] | | 204 |
@@ -160,6 +182,7 @@ target server is in one of their groups.
 | Field | Meaning |
 |---|---|
 | `target_group_ids`, `target_server_ids` | union of both |
+| `snapshot_mode` | `default` (each server's or group's [snapshot policy](snapshots.md#snapshot-policy) applies), `all` (snapshot every server, also those whose policy is `none`) or `skip`. `snapshot` follows it: `true` unless `skip` |
 | `snapshot` | take a snapshot before installing, as each server's [snapshot policy](snapshots.md#snapshot-policy) says (servers whose policy is `none` are not snapshotted) |
 | `snapshot_required` | default `true`: a server with no snapshot source (no hypervisor/cloud target and no usable [OS-level method](snapshots.md#os-level-snapshots)) fails before installing. `false`: install anyway and record why in the server's `snapshot_note`. Servers whose policy is `none` are never failed by this option |
 | `install` | `InstallParams`: `packages`, `security_only` |

@@ -9,8 +9,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useGroups, useServers } from "../api/queries";
-import type { BuiltinCheck, Deployment, DeploymentPlan, List, Loose, RebootMode, TimeWindow } from "../api/types";
+import type { BuiltinCheck, Deployment, DeploymentPlan, List, Loose, RebootMode, PlanSnapshotMode, TimeWindow } from "../api/types";
 import { useAuth } from "../auth";
+import { MultiSelect } from "../components/MultiSelect";
+import { WindowEditor, newWindow } from "../components/WindowEditor";
+import { expandTargets, windowsFor } from "../lib/maintenance";
+import { SNAPSHOT_MODES, useSettings } from "./Settings";
+import { useSchedules } from "./Schedules";
 import { Ago, Badge, ConfirmButton, ErrorBox, JobStatusBadge, Modal, PageHeader, QueryState } from "../components/ui";
 
 export function usePlans() {
@@ -97,7 +102,7 @@ export default function DeploymentsPage() {
                 <td>
                   {p.snapshot ? (
                     <>
-                      <Badge tone="info">yes</Badge>{" "}
+                      <Badge tone="info">{p.snapshot_mode === "all" ? "all servers" : "per policy"}</Badge>{" "}
                       {snapshotRequired(p) ? <Badge tone="ok">required</Badge> : <Badge tone="warn">best effort</Badge>}
                       {p.revert_on_failure && <Badge tone="warn">auto-revert</Badge>}
                     </>
@@ -193,7 +198,6 @@ export default function DeploymentsPage() {
   );
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const CHECK_KINDS: { kind: BuiltinCheck["kind"]; label: string; arg?: string }[] = [
   { kind: "host_reachable", label: "Host reachable" },
   { kind: "service_running", label: "Service running", arg: "service name" },
@@ -214,7 +218,11 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
   const [description, setDescription] = useState(plan?.description ?? "");
   const [groupIds, setGroupIds] = useState<number[]>(plan?.target_group_ids ?? []);
   const [serverIds, setServerIds] = useState<number[]>(plan?.target_server_ids ?? []);
-  const [snapshot, setSnapshot] = useState(plan?.snapshot ?? false);
+  const defaults = useSettings().data?.plan_defaults;
+  // A new plan starts from the Settings page defaults (once they have loaded).
+  const [seeded, setSeeded] = useState(false);
+  const [snapMode, setSnapMode] = useState<PlanSnapshotMode>(plan ? (plan.snapshot_mode ?? (plan.snapshot ? "default" : "skip")) : "default");
+  const snapshot = snapMode !== "skip";
   const [snapReq, setSnapReq] = useState(plan ? snapshotRequired(plan) : true);
   const [revert, setRevert] = useState(plan?.revert_on_failure ?? false);
   const [securityOnly, setSecurityOnly] = useState(plan?.install?.security_only ?? false);
@@ -227,6 +235,20 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
   const [maxParallel, setMaxParallel] = useState(plan?.max_parallel ?? 2);
   const [maxFailures, setMaxFailures] = useState(plan?.max_failures ?? 0);
   const [hcTimeout, setHcTimeout] = useState(plan?.health_check_timeout_sec ?? 0);
+  if (!plan && !seeded && defaults) {
+    setSeeded(true);
+    setMaxParallel(defaults.max_parallel);
+    setMaxFailures(defaults.max_failures);
+    setHcTimeout(defaults.health_check_timeout_sec);
+    setSnapMode(defaults.snapshot_mode);
+    setSnapReq(defaults.snapshot_required);
+    setReboot(defaults.reboot);
+    setSecurityOnly(defaults.security_only);
+  }
+  const schedules = useSchedules();
+  const allPlans = usePlans();
+  const selected = expandTargets(groupIds, serverIds, groups.data ?? []);
+  const windows = windowsFor(selected, schedules.data ?? [], allPlans.data ?? [], groups.data ?? []);
 
   const save = useMutation({
     mutationFn: () => {
@@ -236,6 +258,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
         target_group_ids: groupIds,
         target_server_ids: serverIds,
         snapshot,
+        snapshot_mode: snapMode,
         snapshot_required: snapReq,
         revert_on_failure: snapshot && revert,
         install: {
@@ -262,8 +285,6 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
     },
   });
 
-  const toggle = (list: number[], id: number, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id));
-
   return (
     <Modal title={plan ? `Edit plan "${plan.name}"` : "New deployment plan"} onClose={onClose} wide>
       <form
@@ -283,37 +304,66 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
         </label>
         <fieldset>
           <legend>Targets</legend>
-          <div className="row">
-            {(groups.data ?? []).map((g) => (
-              <label key={g.id} className="check">
-                <input type="checkbox" checked={groupIds.includes(g.id)} onChange={(e) => setGroupIds((l) => toggle(l, g.id, e.target.checked))} />
-                {g.name} ({(g.server_ids ?? []).length})
-              </label>
-            ))}
+          <MultiSelect
+            label="Groups"
+            options={(groups.data ?? []).map((g) => ({ id: g.id, label: `${g.name} (${(g.server_ids ?? []).length})` }))}
+            value={groupIds}
+            onChange={setGroupIds}
+          />
+          <MultiSelect
+            label="Individual servers"
+            options={(servers.data ?? []).map((s) => ({ id: s.id, label: s.name }))}
+            value={serverIds}
+            onChange={setServerIds}
+          />
+          <span className="hint">
+            Groups and servers are combined: {selected.size} server{selected.size === 1 ? "" : "s"} in total.
+          </span>
+          <div>
+            <b>Maintenance windows for the selected servers</b>
+            {selected.size === 0 ? (
+              <div className="muted small">Pick groups or servers to see their maintenance windows.</div>
+            ) : windows.length === 0 ? (
+              <div className="muted small">No schedule with a maintenance window covers these servers.</div>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Schedule</th>
+                    <th>Plan</th>
+                    <th>Window</th>
+                    <th>Covers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {windows.map((w) => (
+                    <tr key={w.schedule}>
+                      <td>{w.schedule}</td>
+                      <td>{w.plan}</td>
+                      <td>{w.window}</td>
+                      <td>
+                        {w.covers} of {selected.size}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
-          <label>
-            Individual servers
-            <select
-              multiple
-              size={Math.min(6, Math.max(3, (servers.data ?? []).length))}
-              value={serverIds.map(String)}
-              onChange={(e) => setServerIds(Array.from(e.target.selectedOptions, (o) => Number(o.value)))}
-            >
-              {(servers.data ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <span className="hint">Ctrl/Cmd-click to pick several. Groups and servers are combined.</span>
-          </label>
         </fieldset>
 
         <fieldset>
           <legend>Snapshot</legend>
-          <label className="check">
-            <input type="checkbox" checked={snapshot} onChange={(e) => setSnapshot(e.target.checked)} />
-            Snapshot each server before installing (per-server policy: Snapshots tab, group defaults: Groups page)
+          <label>
+            Snapshots
+            <select value={snapMode} onChange={(e) => setSnapMode(e.target.value as PlanSnapshotMode)}>
+              {SNAPSHOT_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <span className="hint">Per-server policy: Snapshots tab on the server. Group defaults: Groups page.</span>
           </label>
           {snapshot && (
             <>
@@ -370,28 +420,11 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
                 <input
                   type="checkbox"
                   checked={rwin !== null}
-                  onChange={(e) => setRwin(e.target.checked ? { weekdays: [], start: "22:00", end: "04:00", tz: "" } : null)}
+                  onChange={(e) => setRwin(e.target.checked ? newWindow() : null)}
                 />
                 Hold reboots until a maintenance window
               </label>
-              {rwin && (
-                <div className="row">
-                  {WEEKDAYS.map((d, i) => (
-                    <label key={d} className="check">
-                      <input
-                        type="checkbox"
-                        checked={(rwin.weekdays ?? []).includes(i)}
-                        onChange={(e) => setRwin({ ...rwin, weekdays: toggle(rwin.weekdays ?? [], i, e.target.checked) })}
-                      />
-                      {d}
-                    </label>
-                  ))}
-                  <input type="time" value={rwin.start} onChange={(e) => setRwin({ ...rwin, start: e.target.value })} />
-                  –
-                  <input type="time" value={rwin.end} onChange={(e) => setRwin({ ...rwin, end: e.target.value })} />
-                  <input value={rwin.tz} placeholder="Time zone (UTC)" onChange={(e) => setRwin({ ...rwin, tz: e.target.value })} />
-                </div>
-              )}
+              {rwin && <WindowEditor value={rwin} onChange={setRwin} />}
             </>
           )}
         </fieldset>

@@ -1,0 +1,112 @@
+// Settings: defaults that new deployment plans start from.
+
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type { PlanDefaults, RebootMode, Settings, PlanSnapshotMode } from "../api/types";
+import { useAuth } from "../auth";
+import { ErrorBox, PageHeader, QueryState } from "../components/ui";
+
+export function useSettings() {
+  return useQuery({ queryKey: ["settings"], queryFn: () => api.get<Settings>("/settings") });
+}
+
+export const SNAPSHOT_MODES: { value: PlanSnapshotMode; label: string }[] = [
+  { value: "default", label: "Use defaults (each server's or group's snapshot policy)" },
+  { value: "all", label: "Snapshot all servers (even those set to no snapshot)" },
+  { value: "skip", label: "Skip snapshots" },
+];
+
+export default function SettingsPage() {
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const settings = useSettings();
+  const [d, setD] = useState<PlanDefaults | null>(null);
+  useEffect(() => {
+    if (settings.data) setD(settings.data.plan_defaults);
+  }, [settings.data]);
+  const save = useMutation({
+    mutationFn: (v: PlanDefaults) => api.put<Settings>("/settings", { plan_defaults: v }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
+  });
+  const edit = can("admin");
+  const set = <K extends keyof PlanDefaults>(k: K, v: PlanDefaults[K]) => setD((p) => (p ? { ...p, [k]: v } : p));
+
+  return (
+    <>
+      <PageHeader title="Settings" />
+      <QueryState query={settings}>
+        {d && (
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save.mutate(d);
+            }}
+          >
+            <fieldset disabled={!edit}>
+              <legend>Deployment plan defaults</legend>
+              <span className="hint">New plans start with these values. Existing plans are not changed.</span>
+              <div className="row">
+                <label>
+                  Max servers in parallel (0 = unlimited)
+                  <input type="number" min={0} value={d.max_parallel} onChange={(e) => set("max_parallel", Number(e.target.value))} />
+                </label>
+                <label>
+                  Stop after N failures (0 = never)
+                  <input type="number" min={0} value={d.max_failures} onChange={(e) => set("max_failures", Number(e.target.value))} />
+                </label>
+                <label>
+                  Post-reboot health timeout (s, 0 = 600)
+                  <input
+                    type="number"
+                    min={0}
+                    value={d.health_check_timeout_sec}
+                    onChange={(e) => set("health_check_timeout_sec", Number(e.target.value))}
+                  />
+                </label>
+              </div>
+              <label>
+                Snapshots
+                <select value={d.snapshot_mode} onChange={(e) => set("snapshot_mode", e.target.value as PlanSnapshotMode)}>
+                  {SNAPSHOT_MODES.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={d.snapshot_required} onChange={(e) => set("snapshot_required", e.target.checked)} />
+                Snapshot required (skip a server that cannot be snapshotted instead of patching it unprotected)
+              </label>
+              <label>
+                Reboot
+                <select value={d.reboot} onChange={(e) => set("reboot", e.target.value as RebootMode)}>
+                  <option value="if_required">Only servers that report "reboot required"</option>
+                  <option value="always">Always</option>
+                  <option value="never">Never (install only)</option>
+                </select>
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={d.security_only} onChange={(e) => set("security_only", e.target.checked)} />
+                Security updates only
+              </label>
+            </fieldset>
+            <ErrorBox error={save.error} />
+            {edit ? (
+              <div className="row-right">
+                <button className="btn btn-primary" disabled={save.isPending}>
+                  Save settings
+                </button>
+                {save.isSuccess && <span className="muted small">Saved.</span>}
+              </div>
+            ) : (
+              <span className="muted small">Only administrators can change settings.</span>
+            )}
+          </form>
+        )}
+      </QueryState>
+    </>
+  );
+}

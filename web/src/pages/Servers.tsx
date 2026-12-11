@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import { useServers } from "../api/queries";
 import type { Job, List } from "../api/types";
 import { useAuth } from "../auth";
+import { familyChoices, matchesOS, releaseChoices } from "../lib/osFilter";
 import { Ago, Badge, ErrorBox, PageHeader, QueryState, SearchBox, TriCheckbox } from "../components/ui";
 
 export default function ServersPage() {
@@ -32,8 +33,18 @@ export default function ServersPage() {
     [setParams],
   );
 
-  const servers = useServers({ q, os_family: osFamily, reboot_required: reboot, has_updates: hasUpdates });
-  const rows = useMemo(() => servers.data ?? [], [servers.data]);
+  const osRelease = params.get("os_release") ?? "";
+  // The OS filters are applied here (not by the API) so the dropdowns can be
+  // built from the whole inventory and offer only families/releases that exist.
+  const servers = useServers({ q, reboot_required: reboot, has_updates: hasUpdates });
+  const everyone = useServers();
+  const all = useMemo(() => everyone.data ?? [], [everyone.data]);
+  const families = useMemo(() => familyChoices(all), [all]);
+  const releases = useMemo(() => (osFamily ? releaseChoices(all, osFamily) : []), [all, osFamily]);
+  const rows = useMemo(
+    () => (servers.data ?? []).filter((s) => matchesOS(s, osFamily, osRelease)),
+    [servers.data, osFamily, osRelease],
+  );
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const visibleSelected = rows.filter((s) => selected.has(s.id));
@@ -80,11 +91,34 @@ export default function ServersPage() {
 
       <div className="toolbar">
         <SearchBox value={q} onChange={(v) => setParam("q", v)} placeholder="Search name, address, tag…" />
-        <select value={osFamily} onChange={(e) => setParam("os_family", e.target.value)}>
+        <select
+          aria-label="OS family"
+          value={osFamily}
+          onChange={(e) =>
+            setParams(
+              (p) => {
+                if (e.target.value) p.set("os_family", e.target.value);
+                else p.delete("os_family");
+                p.delete("os_release"); // releases belong to the family
+                return p;
+              },
+              { replace: true },
+            )
+          }
+        >
           <option value="">All OS families</option>
-          <option value="linux">Linux</option>
-          <option value="windows">Windows</option>
+          {families.map((f) => (
+            <option key={f.value} value={f.value}>{f.label}</option>
+          ))}
         </select>
+        {releases.length > 0 && (
+          <select aria-label="OS release" value={osRelease} onChange={(e) => setParam("os_release", e.target.value)}>
+            <option value="">All releases</option>
+            {releases.map((r) => (
+              <option key={r} value={r}>{r}</option>
+            ))}
+          </select>
+        )}
         <label className="check">
           <input type="checkbox" checked={reboot} onChange={(e) => setParam("reboot_required", e.target.checked ? "true" : "")} />
           Reboot required

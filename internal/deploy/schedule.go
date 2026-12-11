@@ -58,7 +58,7 @@ func NextRun(s Schedule, after time.Time) (time.Time, error) {
 		if t.IsZero() {
 			break
 		}
-		if s.MaintenanceWindow == nil || s.MaintenanceWindow.Contains(t) {
+		if s.MaintenanceWindow == nil || s.MaintenanceWindow.PerServer() || s.MaintenanceWindow.Contains(t) {
 			return t, nil
 		}
 	}
@@ -163,7 +163,8 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		if next, err := NextRun(sc, now); err == nil {
 			nextPtr = &next
 		}
-		if sc.MaintenanceWindow != nil && !sc.MaintenanceWindow.Contains(now) {
+		// A per-server window is applied to each server when the run starts.
+		if sc.MaintenanceWindow != nil && !sc.MaintenanceWindow.PerServer() && !sc.MaintenanceWindow.Contains(now) {
 			// Overdue, but the window has closed meanwhile: wait for the next one.
 			if err := s.Repo.MarkScheduleRun(ctx, sc.ID, now, sc.LastDeploymentID, nextPtr); err != nil {
 				return err
