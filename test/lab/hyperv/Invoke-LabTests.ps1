@@ -15,6 +15,8 @@
     ssh-windows       scan pw-win2025 over OpenSSH (administrators_authorized_keys)
     winrm-ntlm        scan pw-win2025 over WinRM HTTPS with a local account (NTLM)
     winrm-kerberos    scan pw-win2025 and pw-dc over WinRM with a domain account (Kerberos)
+    winrm-https       the WinRM HTTPS tool: check / preview / apply / switch through Patchwright,
+                      the downloadable winrm-https.ps1 by hand, a GPO-owned setting left alone
     rpc               RPC over SMB 445 with WinRM off: local/domain NTLM, Kerberos, fallback,
                       cancel cleanup, agent deploy, no leftover service, Defender
     agent             agent deployed with local accounts only (pw-win11 in a workgroup over
@@ -58,7 +60,7 @@ param(
     [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = (Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password'),
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent', 'agent-removal', 'gmsa',
+    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
@@ -69,7 +71,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
-$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent', 'agent-removal', 'gmsa',
+$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
@@ -408,6 +410,142 @@ Invoke-Stage 'winrm-kerberos' 'agentless WinRM with a domain account (Kerberos)'
         Remove-PwServer -Id $ipSrv.id
         Assert-True ($j.status -eq 'failed') "status $($j.status)"
         ($j.error -replace '\s+', ' ').Substring(0, [Math]::Min(120, $j.error.Length))
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'winrm-https' 'WinRM HTTPS check / configure tool (decision 41, docs/clients/winrm-https.md)' {
+    # A) Through Patchwright on a VM that only has WinRM over HTTP: check,
+    #    preview, apply, check again, switch the server to HTTPS, scan.
+    # B) The downloadable winrm-https.ps1 run by hand on another VM.
+    # C) A GPO-owned WinRM setting on the domain member: reported as GPO,
+    #    never overwritten.
+    $vmA = if (Get-PwServer -Name 'pw-win11') { 'pw-win11' } else { 'pw-win2025' }
+    $vmB = if ($vmA -eq 'pw-win11') { 'pw-win2025' } else { $null }
+    Reset-LabVM @(@($vmA, $vmB) | Where-Object { $_ })
+    $stripHttps = {
+        # Take the lab's HTTPS listener away and make sure WinRM over HTTP works.
+        Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTPS' } | Remove-Item -Recurse -Force
+        Get-NetFirewallRule -Name 'PW-Lab-WinRM-HTTPS*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        if (-not (Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTP' })) { winrm quickconfig -q | Out-Null }
+        Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$env:COMPUTERNAME" } | Remove-Item
+    }
+    $port5986 = {
+        param($ip) $c = New-Object System.Net.Sockets.TcpClient; $o = $false
+        try { $o = $c.ConnectAsync($ip, 5986).Wait(3000) } catch { }; $c.Close(); $o
+    }
+    $finding = { param($res, $id) @($res.report.findings | Where-Object { $_.id -eq $id }) | Select-Object -First 1 }
+
+    # ---- A: through Patchwright
+    $id = Get-ServerId $vmA
+    $null = Test-Step "$vmA`: HTTPS listener removed, only HTTP 5985 left" {
+        Invoke-Direct $vmA $stripHttps
+        Assert-True (-not (& $port5986 $Ip[$vmA])) '5986 still answers'; $true
+    }
+    # The check runs over whatever works: SSH here (WinRM HTTPS is gone).
+    $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $script:Cred['lab-ssh-win'].id; winrm_insecure = $true; winrm_https = $false; port = 0 }
+    $null = Test-Step "$vmA`: check reports HTTPS not configured, not ready" {
+        $r = Invoke-PwApi GET "/servers/$id/winrm-https"
+        $f = & $finding $r 'listener.https'
+        Assert-True (-not $r.ready) 'ready although there is no HTTPS listener'
+        Assert-True ($f -and $f.status -ne 'ok') "listener.https: $($f.status)"
+        "via $($r.transport_used); listener.https=$($f.status): $($f.message)"
+    }
+    $cfg = @{ port = 5986; create_self_signed = $true; open_firewall = $true; firewall_remote_address = @("$SubnetPrefix.0/24") }
+    $null = Test-Step "$vmA`: preview (what_if) lists the changes and changes nothing" {
+        $r = Invoke-PwApi POST "/servers/$id/winrm-https/configure" ($cfg + @{ what_if = $true })
+        Assert-True (@($r.report.actions).Count -gt 0) 'no planned actions'
+        Assert-True (-not (& $port5986 $Ip[$vmA])) '5986 answers after a preview'
+        (@($r.report.actions | ForEach-Object { "$($_.action)=$($_.status)" }) -join ' ')
+    }
+    $null = Test-Step "$vmA`: apply creates the listener, certificate and firewall rule" {
+        $r = Invoke-PwApi POST "/servers/$id/winrm-https/configure" $cfg
+        $failed = @($r.report.actions | Where-Object { $_.status -eq 'failed' })
+        Assert-True ($failed.Count -eq 0) (($failed | ForEach-Object { "$($_.action): $($_.detail)" }) -join '; ')
+        Assert-True (& $port5986 $Ip[$vmA]) '5986 does not answer'
+        (@($r.report.actions | ForEach-Object { "$($_.action)=$($_.status)" }) -join ' ')
+    }
+    $res = $null
+    $null = Test-Step "$vmA`: check again: HTTPS listener ok, TLS probe and HTTPS login work, ready" {
+        $script:res = Invoke-PwApi GET "/servers/$id/winrm-https?port=5986"
+        $r = $script:res
+        Assert-True ((& $finding $r 'listener.https').status -eq 'ok') "listener.https: $((& $finding $r 'listener.https').message)"
+        Assert-True ($r.tls.reachable) "TLS probe: $($r.tls.error)"
+        Assert-True ($r.login.ok) "login: $($r.login.error)"
+        Assert-True $r.ready ('not ready: ' + (@($r.advice | ForEach-Object { $_.message }) -join ' | '))
+        "cert $($r.tls.subject), names $(@($r.tls.dns_names) -join ',') $(@($r.tls.ip_addresses) -join ','); name_match $($r.tls.name_match), trusted $($r.tls.trusted) (self-signed: expected false)"
+    }
+    $null = Test-Step "$vmA`: switch to HTTPS (as the UI does) and scan over WinRM HTTPS only" {
+        $null = Set-PwServer $id @{ winrm_https = $true; transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; port = 0 }
+        Invoke-Direct $vmA { Stop-Service sshd -ErrorAction SilentlyContinue }   # proves the scan did not use SSH
+        $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+        $s = Get-PwServer -Id $id
+        Assert-True ($s.winrm_https -and $s.last_scan_status -eq 'ok') "winrm_https $($s.winrm_https), scan $($s.last_scan_status)"
+        "job $($j.id)"
+    }
+
+    # ---- B: the downloadable script by hand
+    if ($vmB) {
+        $null = Test-Step "$vmB`: GET /winrm-https/script downloads the tool" {
+            $script:toolText = Invoke-PwApi GET /winrm-https/script -Raw
+            Assert-True ($script:toolText -match 'Mode') 'not the script'; "$($script:toolText.Length) bytes"
+        }
+        $null = Test-Step "$vmB`: by hand: -Mode Configure -CreateSelfSigned -OpenFirewall, then a check says ok" {
+            $r = Invoke-Direct $vmB {
+                param($text, $net, $strip)
+                & ([scriptblock]::Create($strip))
+                $f = 'C:\Lab\winrm-https.ps1'; [IO.File]::WriteAllText($f, $text)
+                $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $f -Mode Configure -CreateSelfSigned -OpenFirewall -FirewallRemoteAddress $net -Json
+                (& powershell -NoProfile -ExecutionPolicy Bypass -File $f -Json) -join "`n"
+            } @($script:toolText, "$SubnetPrefix.0/24", $stripHttps.ToString())
+            $j = $r | ConvertFrom-Json
+            $h = @($j.findings | Where-Object { $_.id -eq 'listener.https' })[0]
+            Assert-True ($h.status -eq 'ok') "listener.https $($h.status): $($h.message)"
+            Assert-True (& $port5986 $Ip[$vmB]) '5986 does not answer'
+            "summary: $($j.summary | ConvertTo-Json -Compress)"
+        }
+        $null = Test-Step "$vmB`: Patchwright's own check agrees (TLS probe + HTTPS login)" {
+            $vid = Get-ServerId $vmB
+            $null = Set-PwServer $vid @{ transports = @('winrm'); winrm_https = $true; winrm_insecure = $true; credential_id = $script:Cred['lab-windows'].id; port = 0 }
+            $r = Invoke-PwApi GET "/servers/$vid/winrm-https"
+            Assert-True ($r.tls.reachable -and $r.login.ok) "tls $($r.tls.error) login $($r.login.error)"; "ready $($r.ready)"
+        }
+    }
+
+    # ---- C: a setting Group Policy owns
+    if (-not (Get-PwServer -Name 'pw-dc')) { Add-Result SKIP 'GPO-owned WinRM setting' 'pw-dc is not in the lab'; return }
+    $gpo = 'Patchwright Lab WinRM test'
+    $vid = Get-ServerId 'pw-win2025'
+    try {
+        $null = Test-Step 'pw-dc: GPO linked to the domain sets WinRM Service AllowBasic = 1; pw-win2025 gpupdate' {
+            Invoke-Direct 'pw-dc' {
+                param($name, $dn)
+                if (-not (Get-GPO -Name $name -ErrorAction SilentlyContinue)) { $null = New-GPO -Name $name }
+                $null = Set-GPRegistryValue -Name $name -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service' -ValueName AllowBasic -Type DWord -Value 1
+                $null = New-GPLink -Name $name -Target $dn -ErrorAction SilentlyContinue
+            } @($gpo, ('DC=' + ($DomainName -replace '\.', ',DC=')))
+            $v = Invoke-Direct 'pw-win2025' { gpupdate /target:computer /force | Out-Null; (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service' -ErrorAction SilentlyContinue).AllowBasic }
+            Assert-True ($v -eq 1) "policy value on pw-win2025: '$v'"; $true
+        }
+        $null = Test-Step 'pw-win2025: check reports auth.basic as set by Group Policy' {
+            $r = Invoke-PwApi GET "/servers/$vid/winrm-https"
+            $f = & $finding $r 'auth.basic'
+            Assert-True ($f -and $f.source -match '(?i)gpo') "auth.basic: status $($f.status), source '$($f.source)'"
+            "auth.basic $($f.status), source $($f.source)"
+        }
+        $null = Test-Step 'pw-win2025: configure with harden_auth leaves it alone and says blocked' {
+            $r = Invoke-PwApi POST "/servers/$vid/winrm-https/configure" @{ port = 5986; harden_auth = $true }
+            $b = @($r.report.actions | Where-Object { $_.status -eq 'blocked' -and $_.action -match 'basic' })
+            Assert-True ($b.Count -gt 0) ('no blocked action for Basic: ' + (@($r.report.actions | ForEach-Object { "$($_.action)=$($_.status)" }) -join ' '))
+            $v = Invoke-Direct 'pw-win2025' { (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service').AllowBasic }
+            Assert-True ($v -eq 1) "policy value changed to '$v'"
+            $b[0].detail
+        }
+    } finally {
+        try {
+            Invoke-Direct 'pw-dc' { param($name) Remove-GPO -Name $name -ErrorAction SilentlyContinue } @($gpo)
+            Invoke-Direct 'pw-win2025' { gpupdate /target:computer /force | Out-Null }
+        } catch { Write-Warning "GPO cleanup: $($_.Exception.Message)" }
     }
 }
 
