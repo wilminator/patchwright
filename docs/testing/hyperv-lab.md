@@ -106,9 +106,15 @@ Run selected stages:
 The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `winrm-ntlm`, `winrm-kerberos`, `winrm-https`, `rpc`, `agent`, `agent-removal`,
 `gmsa`, `windows-update-source`, `older-windows`, `patching`, `os-snapshots`,
-`hyperv-snapshots`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
+`hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
+
+`host-checks` runs Patchwright's built-in capture and validation scripts and the
+lab's own scripts in `test\lab\hyperv\host-checks\` against the same reboots of
+pw-ubuntu, pw-rocky, pw-win11 and pw-win2025. After a clean reboot every
+script must pass. After a reboot that loses a service (cron on Linux, Spooler on
+Windows), every script must fail and name that service.
 
 Options:
 

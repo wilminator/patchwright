@@ -39,6 +39,7 @@
     patching          install updates, reboot (boot id changes), update history
     os-snapshots      os provider: capabilities, snapshot, change, revert, delete
     hyperv-snapshots  hyperv provider on the nested host pw-hv: import, snapshot, revert
+    host-checks       built-in capture/validate scripts and the lab's own, side by side, through real reboots
     deployments       validation scripts (versioned), reboot ordering, a plan
                       that succeeds, one that fails validation and reverts, schedules
     artifacts         upload + deploy a Linux sh and a Windows ps1 artifact
@@ -70,7 +71,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -86,7 +87,7 @@ if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
@@ -1583,6 +1584,167 @@ Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
             Assert-True ($n -eq 'lab: before snapshot') "Notes are '$n'"; "Notes back to '$n'"
         }
         $null = Test-Step 'pw-nested: checkpoint deleted' { $null = Remove-PwSnapshot $script:snap.id; $true }
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own host checks, side by side, through real reboots' {
+    # Two script sets judge the same reboot: Patchwright's built-ins (from
+    # GET /validation-scripts) and the lab's own (host-checks\). After a clean
+    # reboot both must pass; after a reboot that loses a service, both must
+    # fail and name it. Where they disagree the check says which one.
+    $mine = Join-Path $PSScriptRoot 'host-checks'
+    $all = @(Get-PwItems /validation-scripts)
+    function Get-Builtin([string]$name) {
+        $s = @($all | Where-Object { $_.builtin -and $_.name -eq $name })[0]
+        if (-not $s) { throw "built-in script '$name' not found" }
+        if ($s.PSObject.Properties['script'] -and $s.script) { return [string]$s.script }
+        [string](Invoke-PwApi GET "/validation-scripts/$($s.id)").script
+    }
+    function Get-Mine([string]$file) { [IO.File]::ReadAllText((Join-Path $mine $file)) }
+    function Set-Line([string]$text, [string]$pattern, [string]$line) { [regex]::Replace($text, "(?m)^$pattern.*$", $line.Replace('$', '$$')) }
+
+    function Invoke-LinuxScript([string]$ip, [string]$text) {
+        $f = Join-Path $env:TEMP ("pw-hc-{0}.sh" -f [guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($f, ($text -replace "`r`n", "`n"))
+        try {
+            $out = & cmd.exe /c "ssh -F NUL -i `"$KeyPath`" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR pwremote@$ip `"sh -s`" < `"$f`" 2>&1"
+            [pscustomobject]@{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { [string]$_ }) -join ' ').Trim() }
+        } finally { Remove-Item $f -ErrorAction SilentlyContinue }
+    }
+    function Invoke-WindowsScript([string]$vm, [string]$text) {
+        Invoke-Direct $vm {
+            param($t)
+            $p = Join-Path $env:TEMP ('pw-hc-' + [guid]::NewGuid().ToString('N') + '.ps1')
+            [IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding($true)))
+            $o = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $p 2>&1
+            $code = $LASTEXITCODE
+            Remove-Item $p -ErrorAction SilentlyContinue
+            [pscustomobject]@{ Code = $code; Text = (($o | ForEach-Object { [string]$_ }) -join ' ').Trim() }
+        } @($text)
+    }
+    function Restart-LinuxAndWait([string]$ip) {
+        $before = (Invoke-LabSsh $ip 'pwremote' 'cat /proc/sys/kernel/random/boot_id').Text
+        $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'sleep 1; systemctl reboot' >/dev/null 2>&1 &"
+        $t0 = Get-Date
+        do {
+            Start-Sleep -Seconds 10
+            $now = (Invoke-LabSsh $ip 'pwremote' 'cat /proc/sys/kernel/random/boot_id').Text
+        } while (($now -eq $before -or $now -notmatch '^[0-9a-f-]{36}$') -and ((Get-Date) - $t0).TotalMinutes -lt 10)
+        if ($now -eq $before -or $now -notmatch '^[0-9a-f-]{36}$') { throw "$ip did not come back from the reboot" }
+    }
+    function Restart-WindowsAndWait([string]$vm) {
+        $before = Invoke-Direct $vm { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
+        try { $null = Invoke-Direct $vm { Restart-Computer -Force } } catch { }
+        $t0 = Get-Date; $now = $before
+        do {
+            Start-Sleep -Seconds 15
+            try { $now = Invoke-Direct $vm { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } } catch { }
+        } while ($now -eq $before -and ((Get-Date) - $t0).TotalMinutes -lt 15)
+        if ($now -eq $before) { throw "$vm did not come back from the reboot" }
+    }
+    # Each validator: name, set ("built-in"/"lab"), text. Returns the line of
+    # results and whether every one gave the expected exit code.
+    function Test-Validators([string]$target, [object[]]$validators, [bool]$expectPass) {
+        $rows = @(); $wrong = @()
+        foreach ($v in $validators) {
+            $r = if ($target -like 'pw-*') { Invoke-WindowsScript $target $v.Text } else { Invoke-LinuxScript $target $v.Text }
+            $ok = if ($expectPass) { $r.Code -eq 0 } else { $r.Code -ne 0 }
+            $rows += "$($v.Name)=exit $($r.Code)"
+            if (-not $ok) { $wrong += "$($v.Name) ($($v.Set)) exit $($r.Code): $($r.Text.Substring(0, [Math]::Min(200, $r.Text.Length)))" }
+        }
+        Assert-True ($wrong.Count -eq 0) ($wrong -join ' | ')
+        $rows -join ', '
+    }
+
+    # ---- Linux ------------------------------------------------------------
+    foreach ($vm in @('pw-ubuntu', 'pw-rocky')) {
+        $ip = $Ip[$vm]
+        if ((Invoke-LabSsh $ip 'pwremote' 'echo ok').Text -ne 'ok') { Add-Result SKIP "$vm host checks" "$vm does not answer over SSH"; continue }
+        Reset-LabVM @($vm)
+        $cron = if ($vm -eq 'pw-rocky') { 'crond' } else { 'cron' }
+        $ssh = if ($vm -eq 'pw-rocky') { 'sshd' } else { 'ssh' }
+        $bCapture = Get-Builtin 'Linux - capture state before reboot'
+        $bCaptured = Get-Builtin 'Linux - validate against captured state'
+        $bExpected = Get-Builtin 'Linux - validate expected services and ports'
+        $bExpected = Set-Line $bExpected 'SERVICES=' "SERVICES=`"$ssh $cron`""
+        $bExpected = Set-Line $bExpected 'TCP_PORTS=' 'TCP_PORTS="22"'
+        $mExpect = Set-Line (Get-Mine 'linux-expect.sh') 'REQUIRED_SERVICES=' "REQUIRED_SERVICES=`"$ssh $cron`""
+        $mExpect = Set-Line $mExpect 'REQUIRED_PORTS=' 'REQUIRED_PORTS="22"'
+        $validators = @(
+            @{ Name = 'built-in captured'; Set = 'built-in'; Text = $bCaptured },
+            @{ Name = 'built-in expected'; Set = 'built-in'; Text = $bExpected },
+            @{ Name = 'lab validate'; Set = 'lab'; Text = (Get-Mine 'linux-validate.sh') },
+            @{ Name = 'lab expect'; Set = 'lab'; Text = $mExpect })
+
+        $null = Test-Step "$vm`: capture with both sets, clean reboot, all four validators pass" {
+            $c1 = Invoke-LinuxScript $ip $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code): $($c1.Text)"
+            $c2 = Invoke-LinuxScript $ip (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code): $($c2.Text)"
+            Restart-LinuxAndWait $ip
+            Test-Validators $ip $validators $true
+        }
+        $null = Test-Step "$vm`: $cron running at capture but disabled, reboot: all four validators fail and name it" {
+            $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'systemctl disable $cron'"
+            try {
+                $c1 = Invoke-LinuxScript $ip $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
+                $c2 = Invoke-LinuxScript $ip (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
+                Restart-LinuxAndWait $ip
+                # Short waits: the failure is certain, no need to wait 5 minutes each.
+                $short = @($validators | ForEach-Object {
+                    $t = $_.Text -replace '(?m)^WAIT=\d+', 'WAIT=30' -replace '(?m)^WAIT_SECONDS=\d+', 'WAIT_SECONDS=30'
+                    @{ Name = $_.Name; Set = $_.Set; Text = $t } })
+                $r = Test-Validators $ip $short $false
+                foreach ($v in $short) {
+                    $o = Invoke-LinuxScript $ip $v.Text
+                    Assert-True ($o.Text -match [regex]::Escape($cron)) "$($v.Name) ($($v.Set)) failed without naming $cron`: $($o.Text)"
+                }
+                $r
+            } finally {
+                $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'systemctl enable --now $cron'"
+            }
+        }
+    }
+
+    # ---- Windows ----------------------------------------------------------
+    foreach ($vm in @('pw-win11', 'pw-win2025')) {
+        try { $null = Invoke-Direct $vm { 1 } } catch { Add-Result SKIP "$vm host checks" "$vm does not answer: $($_.Exception.Message)"; continue }
+        Reset-LabVM @($vm)
+        $bCapture = Get-Builtin 'Windows - capture state before reboot'
+        $bAfter = Get-Builtin 'Windows - validate after reboot'
+        $bExpected = Set-Line (Get-Builtin 'Windows - validate expected services and ports') '\$Services\s*=' '$Services = @(''Spooler'', ''WinRM'')'
+        $bExpected = Set-Line $bExpected '\$TcpPorts\s*=' '$TcpPorts = @(5986)'
+        $mExpect = Set-Line (Get-Mine 'windows-expect.ps1') '\$RequiredServices\s*=' '$RequiredServices = @(''Spooler'', ''WinRM'')'
+        $mExpect = Set-Line $mExpect '\$RequiredPorts\s*=' '$RequiredPorts = @(5986)'
+        $validators = @(
+            @{ Name = 'built-in after-reboot'; Set = 'built-in'; Text = $bAfter },
+            @{ Name = 'built-in expected'; Set = 'built-in'; Text = $bExpected },
+            @{ Name = 'lab validate'; Set = 'lab'; Text = (Get-Mine 'windows-validate.ps1') },
+            @{ Name = 'lab expect'; Set = 'lab'; Text = $mExpect })
+
+        $null = Test-Step "$vm`: capture with both sets, clean reboot, all four validators pass" {
+            $c1 = Invoke-WindowsScript $vm $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code): $($c1.Text)"
+            $c2 = Invoke-WindowsScript $vm (Get-Mine 'windows-drain.ps1'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code): $($c2.Text)"
+            Restart-WindowsAndWait $vm
+            Test-Validators $vm $validators $true
+        }
+        $null = Test-Step "$vm`: Spooler running at capture but set to Manual, reboot: all four validators fail and name it" {
+            $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Manual }
+            try {
+                $c1 = Invoke-WindowsScript $vm $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
+                $c2 = Invoke-WindowsScript $vm (Get-Mine 'windows-drain.ps1'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
+                Restart-WindowsAndWait $vm
+                $short = @($validators | ForEach-Object {
+                    @{ Name = $_.Name; Set = $_.Set; Text = ($_.Text -replace '(?m)^\$WaitSeconds\s*=\s*\d+', '$WaitSeconds = 45') } })
+                $r = Test-Validators $vm $short $false
+                foreach ($v in $short) {
+                    $o = Invoke-WindowsScript $vm $v.Text
+                    Assert-True ($o.Text -match 'Spooler') "$($v.Name) ($($v.Set)) failed without naming Spooler: $($o.Text)"
+                }
+                $r
+            } finally {
+                $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Automatic; Start-Service Spooler }
+            }
+        }
     }
 }
 
