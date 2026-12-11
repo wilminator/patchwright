@@ -432,8 +432,10 @@ root processes that sudo starts from it.
   `RestrictSUIDSGID` all break real package scripts (modprobe/depmod,
   `sysctl --system`, setuid binaries such as `passwd`).
 
-`LockPersonality` and `RestrictRealtime` are kept because no package manager
-needs them.
+`LockPersonality` and `RestrictRealtime` are set only when the agent runs as root.
+With `User=patchwright`, systemd 252 and older (RHEL 9, Rocky 9) treat either one
+as `NoNewPrivileges=yes`, even next to `NoNewPrivileges=no`, and sudo then fails
+with *The "no new privileges" flag is set*.
 
 ### Elevation: sudo
 

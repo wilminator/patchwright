@@ -72,9 +72,6 @@ NoNewPrivileges=no
 ProtectSystem=no
 ProtectHome=no
 PrivateTmp=no
-# Safe: nothing a package manager does depends on these.
-LockPersonality=yes
-RestrictRealtime=yes
 
 [Install]
 WantedBy=multi-user.target
