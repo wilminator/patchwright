@@ -178,7 +178,7 @@ operator guide is [groups.md](groups.md).
 
 ## Seeing the dependency graph
 
-![The Servers view of the reboot dependency graph](images/groups/graph-servers.png)
+![The Servers view of the reboot dependency graph](images/dependencies.png)
 
 **Patching → Dependencies** draws every reboot dependency as a left-to-right
 graph: an arrow A → B means B reboots only after A is back and healthy, and

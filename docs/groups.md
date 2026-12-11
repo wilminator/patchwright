@@ -26,9 +26,9 @@ the groups they hold a role on.
 4. Optionally set a default credential and the HA cluster options below.
 5. **Save**.
 
-![The Groups page: each group with its Used-for badges](images/groups/groups-list.png)
+![The Groups page: each group with its Used-for badges](images/groups-list.png)
 
-![The Add group dialog](images/groups/new-group.png)
+![The Add group dialog](images/new-group.png)
 
 Plan the groups around how you patch, not around how you draw your
 network. Typical sets: `web-prod`, `db-prod` (an HA cluster), `domain-controllers`,
@@ -37,7 +37,7 @@ HA rules, make two groups.
 
 ## Shared settings: the default credential
 
-![Shared settings in the group dialog](images/groups/group-shared-settings.png)
+![Shared settings in the group dialog](images/group-shared-settings.png)
 
 Pick a **Default credential** and every member that has no credential of
 its own uses it. A server's own credential always wins. Setting the default
@@ -62,11 +62,11 @@ replica set).
 
 ### The redundancy rule
 
-![HA cluster section: Majority, with the five steps for each node](images/groups/group-ha-cluster.png)
+![HA cluster section: Majority, with the five steps for each node](images/group-ha-cluster.png)
 
 The same dialog with *Minimum online* and its dial:
 
-![HA cluster section: Minimum online with a dial](images/groups/group-ha-minimum.png)
+![HA cluster section: Minimum online with a dial](images/group-ha-minimum.png)
 
 In the group dialog pick a mode from the **Redundancy** dropdown. Two of the
 modes have a number box (the dial):
@@ -141,7 +141,7 @@ means no web server reboots until every database node has finished.
 
 ## Dependencies on groups
 
-![The Groups view of the dependency graph: Databases reboot before Web tier](images/groups/graph-groups.png)
+![The Groups view of the dependency graph: Databases reboot before Web tier](images/graph-groups.png)
 
 A reboot dependency has two ends, and each end is a **server or a group**:
 
@@ -186,7 +186,7 @@ server page lists server-to-server rules; the graph shows all rules.
 
 ## Delete a group
 
-![The delete confirmation lists what will change](images/groups/group-delete.png)
+![The delete confirmation lists what will change](images/group-delete.png)
 
 *Delete* asks first and lists what will change. Deleting a group:
 
