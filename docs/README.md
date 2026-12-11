@@ -18,6 +18,7 @@ for their OS under **Managing clients**.
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
+| [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
 | [Upgrading](deployment/upgrading.md) | Moving to a new release, migrations, rollback |
 
 ## Maintaining Patchwright

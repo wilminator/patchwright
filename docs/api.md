@@ -98,7 +98,8 @@ reboot -> `{"boot_before","boot_after","downtime","after": <scan result>}`.
 OIDC users' roles are recomputed from claims at each login; config-file
 mappings and DB mappings are both applied (union).
 
-`Secret` is `{"password"}` for `ssh_password` / `winrm_password` and
+`Secret` is `{"password"}` for `ssh_password` / `winrm_password` /
+`winrm_kerberos` and
 `{"private_key","passphrase"}` for `ssh_key`. It is sealed by the vault on
 arrival and never returned.
 

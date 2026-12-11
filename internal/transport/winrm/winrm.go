@@ -1,10 +1,12 @@
 // Package winrm implements transport.Transport over WinRM (WS-Management),
 // the remote management protocol built into every Windows Server.
 //
-// We authenticate with NTLM, which works for both local accounts and domain
-// accounts without joining Patchwright to the domain. Over HTTP, NTLM
-// message sealing still encrypts the payload; HTTPS (the default) adds
-// server authentication through the certificate.
+// By default we authenticate with NTLM, which works for both local
+// accounts and domain accounts without joining Patchwright to the domain.
+// Domain accounts can use Kerberos instead (Config.Auth, see kerberos.go).
+// Over HTTP, NTLM sealing or Kerberos message encryption still encrypts
+// the payload; HTTPS (the default) adds server authentication through the
+// certificate.
 //
 // WinRM has no file transfer, so Put streams the file as base64 text
 // through ordinary commands (see put.go).
@@ -16,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,8 +63,19 @@ type Config struct {
 	CACert []byte
 
 	// Username is "DOMAIN\user", "user@domain.example" or a local "user".
+	// Kerberos needs the DNS domain: "user@corp.example.com".
 	Username string
 	Password string
+
+	// Auth is AuthNTLM (zero value) or AuthKerberos.
+	Auth AuthMethod
+	// Kerberos only. Realm overrides the realm taken from Username.
+	// Krb5Conf is the path of a krb5.conf; empty means generate one that
+	// finds domain controllers through DNS. SPN overrides the default
+	// "HTTP/<Address>" (needed when Address is an alias).
+	Realm    string
+	Krb5Conf string
+	SPN      string
 
 	DialTimeout      time.Duration // 0 means DefaultDialTimeout
 	OperationTimeout time.Duration // 0 means DefaultOperationTimeout
@@ -114,16 +128,76 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 		Timeout: cfg.OperationTimeout + 30*time.Second,
 	}
 	params := winrm.NewParameters(isoDuration(cfg.OperationTimeout), "en-US", 153600)
-	params.TransportDecorator = func() winrm.Transporter { return &winrm.ClientNTLM{} }
+	decorator, err := transportFor(cfg)
+	if err != nil {
+		return nil, err
+	}
+	params.TransportDecorator = decorator
 	wc, err := winrm.NewClientWithParameters(endpoint, cfg.Username, cfg.Password, params)
 	if err != nil {
 		return nil, fmt.Errorf("winrm: %w", err)
 	}
 	c := &Client{cfg: cfg, r: libRemote{c: wc}}
 	if err := c.probe(ctx); err != nil {
+		if cfg.Auth == AuthKerberos {
+			err = kerberosHint(err)
+		}
 		return nil, err
 	}
 	return c, nil
+}
+
+// transportFor picks the WinRM library's authentication transport.
+func transportFor(cfg Config) (func() winrm.Transporter, error) {
+	switch cfg.Auth {
+	case AuthNTLM:
+		return func() winrm.Transporter { return &winrm.ClientNTLM{} }, nil
+	case AuthKerberos:
+		kc, err := kerberosClient(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return func() winrm.Transporter { return kc }, nil
+	default:
+		return nil, fmt.Errorf("winrm: unknown auth method %q", cfg.Auth)
+	}
+}
+
+// kerberosClient builds the library's Kerberos transport. Over HTTP it
+// turns on message encryption, so plain-HTTP Kerberos is as private as
+// plain-HTTP NTLM (whose sealing the library always does); over HTTPS TLS
+// already encrypts and a second layer would only cost CPU.
+func kerberosClient(cfg Config) (*winrm.ClientKerberos, error) {
+	if err := checkKerberosHost(cfg.Address); err != nil {
+		return nil, err
+	}
+	user, realm, err := kerberosPrincipal(cfg.Username, cfg.Realm)
+	if err != nil {
+		return nil, err
+	}
+	conf, err := krb5ConfPath(cfg.Krb5Conf, realm)
+	if err != nil {
+		return nil, err
+	}
+	spn := cfg.SPN
+	if spn == "" {
+		spn = spnFor(cfg.Address)
+	}
+	proto := "https"
+	if cfg.UseHTTP {
+		proto = "http"
+	}
+	return &winrm.ClientKerberos{
+		Username:          user,
+		Password:          cfg.Password,
+		Realm:             realm,
+		Hostname:          cfg.Address,
+		Port:              cfg.Port,
+		Proto:             proto,
+		KrbConf:           conf,
+		SPN:               spn,
+		MessageEncryption: cfg.UseHTTP,
+	}, nil
 }
 
 func withDefaults(cfg Config) (Config, error) {
@@ -132,6 +206,12 @@ func withDefaults(cfg Config) (Config, error) {
 	}
 	if cfg.Username == "" {
 		return cfg, errors.New("winrm: no username")
+	}
+	if cfg.Auth == AuthKerberos {
+		// Kerberos is picky about names: "Server1.Corp.Example.com." and
+		// "server1.corp.example.com" are the same host but a trailing dot
+		// produces an SPN that does not exist.
+		cfg.Address = strings.TrimSuffix(cfg.Address, ".")
 	}
 	if cfg.Port == 0 {
 		cfg.Port = DefaultHTTPSPort
