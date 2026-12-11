@@ -604,10 +604,10 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 			if reason != "" {
 				return r.skip(ctx, sr, reason)
 			}
-			if out, err := r.hook(ctx, sr.ServerID, false); err != nil {
+			if out, err := r.hook(ctx, sr.ServerID, "drain"); err != nil {
 				// Best effort to undo a half-done drain; the node is not
 				// rebooted and the cluster stops here.
-				rout, _ := r.hook(ctx, sr.ServerID, true)
+				rout, _ := r.hook(ctx, sr.ServerID, "resume")
 				r.mu.Lock()
 				sr.Output = out + rout
 				r.mu.Unlock()
@@ -656,10 +656,18 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 		if err != nil {
 			return r.validationFailed(ctx, sr, out, err)
 		}
+		// Cluster health check, on top of the plan's own validation.
+		if sr.RebootJobID != nil {
+			vout, err := r.hook(ctx, sr.ServerID, "validation")
+			out += vout
+			if err != nil {
+				return r.validationFailed(ctx, sr, out, err)
+			}
+		}
 		// Rejoin the cluster only after the node proved healthy. The
 		// reboot job id marks "this node was drained" across restarts.
 		if sr.RebootJobID != nil {
-			hout, err := r.hook(ctx, sr.ServerID, true)
+			hout, err := r.hook(ctx, sr.ServerID, "resume")
 			out += hout
 			if err != nil {
 				r.mu.Lock()

@@ -34,7 +34,7 @@ import {
   type End,
   type Rule,
 } from "../graph/depGraph";
-import { haSummary } from "../graph/redundancy";
+import { haSummary, redundancyLabel } from "../graph/redundancy";
 
 type View = "servers" | "groups";
 type Sel = { kind: "group"; id: number } | { kind: "rule"; key: string } | { kind: "summary"; b: number; a: number } | null;
@@ -270,7 +270,7 @@ function Explorer({ servers, groups, rules }: { servers: Server[]; groups: Group
         .filter((x) => usedClusters.has(x.id))
         .map((x) => ({
           id: cId(x.id),
-          label: x.ha_cluster ? `${x.name} · HA ${x.redundancy}` : x.name,
+          label: x.ha_cluster ? `${x.name} · HA ${redundancyLabel(x.redundancy)}` : x.name,
           classes: x.ha_cluster ? "ha" : "",
         }));
 
@@ -282,7 +282,7 @@ function Explorer({ servers, groups, rules }: { servers: Server[]; groups: Group
           const x = groupById.get(gid);
           pills.set(gid, {
             id: pId(gid),
-            label: `group ${x?.name ?? gid}${x?.ha_cluster ? ` (HA ${x.redundancy})` : ""}\n${(x?.server_ids ?? []).length} servers`,
+            label: `group ${x?.name ?? gid}${x?.ha_cluster ? ` (HA ${redundancyLabel(x.redundancy)})` : ""}\n${(x?.server_ids ?? []).length} servers`,
             classes: `gpill${x?.ha_cluster ? " ha" : ""}`,
             width: 180,
             height: 46,
@@ -330,7 +330,7 @@ function Explorer({ servers, groups, rules }: { servers: Server[]; groups: Group
         const lines = [
           x.name,
           `${n} server${n === 1 ? "" : "s"}${i ? ` · ${i} inside` : ""}${b ? ` · ${b} blocked` : ""}`,
-          x.ha_cluster ? `HA ${x.redundancy}` : "",
+          x.ha_cluster ? `HA ${redundancyLabel(x.redundancy)}` : "",
         ];
         return {
           id: gId(x.id),
@@ -757,7 +757,7 @@ function ServerPanel(
         {p.blockedWhy.length > 0 && <Badge tone="warn">blocked</Badge>}
         {ha.map((x) => (
           <Badge key={x.id} tone="info">
-            HA {x.redundancy}: {x.name}
+            HA {redundancyLabel(x.redundancy)}: {x.name}
           </Badge>
         ))}
       </div>
@@ -888,7 +888,7 @@ function GroupPanel(
   return (
     <div className="card">
       <h3>
-        {p.grp.name} {p.grp.ha_cluster && <Badge tone="info">HA {p.grp.redundancy}</Badge>}
+        {p.grp.name} {p.grp.ha_cluster && <Badge tone="info">HA {redundancyLabel(p.grp.redundancy)}</Badge>}
       </h3>
       <p className="small muted">
         {members.length} servers{nBlocked > 0 && ` · ${nBlocked} blocked`}

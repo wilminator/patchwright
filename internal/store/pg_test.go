@@ -426,7 +426,7 @@ func TestGroupRebootDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dbs.HACluster || dbs.Redundancy != "50%+1" || dbs.SettleSeconds != 300 || apps.Redundancy != "N+1" {
+	if !dbs.HACluster || dbs.Redundancy != "Majority" || dbs.SettleSeconds != 300 || apps.Redundancy != "N+1" {
 		t.Fatalf("ha fields %+v %+v", dbs, apps)
 	}
 	gg := model.RebootDependency{BeforeGroupID: dbs.ID, AfterGroupID: apps.ID}

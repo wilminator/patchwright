@@ -186,6 +186,8 @@ export interface Group {
   /** A rebooted node counts as online only after this long (and validated). */
   settle_seconds: number;
   drain_script_id: number | null;
+  /** Cluster health check, run after settling in addition to the plan's validation. */
+  validation_script_id: number | null;
   resume_script_id: number | null;
   created_at: string;
 }

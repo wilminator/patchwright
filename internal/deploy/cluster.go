@@ -8,7 +8,7 @@ package deploy
 // outage even when nothing else depends on them, so during the reboot
 // phase:
 //
-//   - the group's redundancy rule ("N+1", "50%+1", "3"; model.Redundancy)
+//   - the group's redundancy rule ("N+1", "Majority", "3"; model.Redundancy)
 //     says how many members must stay online. Members already offline at
 //     start (last scan failed) use up that budget. What is left is how many
 //     may be between "about to reboot" and "back online" at any moment (a
@@ -56,6 +56,7 @@ type ClusterPolicy struct {
 	SettleSec int            `json:"settle_sec"`
 	Members   []int64        `json:"members"` // deployment targets in the group, sorted
 	Drain     *ValidationRef `json:"drain,omitempty"`
+	Validate  *ValidationRef `json:"validate,omitempty"` // cluster health check, after settling
 	Resume    *ValidationRef `json:"resume,omitempty"`
 }
 
@@ -113,6 +114,9 @@ func (o *Orchestrator) clusterPolicies(ctx context.Context, groups []model.Group
 			AlreadyDown: down, MaxDown: red.MaxDown(len(g.ServerIDs), down), SettleSec: settle, Members: members,
 		}
 		if cp.Drain, err = pin(g.DrainScriptID, "drain", g); err != nil {
+			return nil, err
+		}
+		if cp.Validate, err = pin(g.ValidationScriptID, "validation", g); err != nil {
 			return nil, err
 		}
 		if cp.Resume, err = pin(g.ResumeScriptID, "resume", g); err != nil {
@@ -210,22 +214,26 @@ func (r *run) settle(id int64) time.Duration {
 	return time.Duration(d) * time.Second
 }
 
-// hook runs every cluster's drain (or resume) script for the server and
-// returns their combined output.
-func (r *run) hook(ctx context.Context, id int64, resume bool) (string, error) {
+// hook runs every cluster's drain, validation or resume script for the
+// server and returns their combined output. kind is "drain", "validation"
+// or "resume".
+func (r *run) hook(ctx context.Context, id int64, kind string) (string, error) {
 	var out strings.Builder
 	for _, cp := range r.clusters.of[id] {
-		ref, what := cp.Drain, "drain"
-		if resume {
-			ref, what = cp.Resume, "resume"
+		ref := cp.Drain
+		switch kind {
+		case "validation":
+			ref = cp.Validate
+		case "resume":
+			ref = cp.Resume
 		}
 		if ref == nil {
 			continue
 		}
 		o, err := r.o.Validator.RunHook(ctx, id, *ref)
-		fmt.Fprintf(&out, "== %s (cluster %q)\n%s", what, cp.Name, o)
+		fmt.Fprintf(&out, "== %s (cluster %q)\n%s", kind, cp.Name, o)
 		if err != nil {
-			return out.String(), fmt.Errorf("cluster %q %s script: %w", cp.Name, what, err)
+			return out.String(), fmt.Errorf("cluster %q %s script: %w", cp.Name, kind, err)
 		}
 	}
 	return out.String(), nil

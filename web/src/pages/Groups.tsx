@@ -11,10 +11,31 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useCredentials, useGroups, useServers } from "../api/queries";
-import type { DeploymentPlan, Group, List, RebootDependency, User } from "../api/types";
+import type {
+  DeploymentPlan,
+  Group,
+  List,
+  RebootDependency,
+  User,
+} from "../api/types";
 import { useAuth } from "../auth";
-import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, SearchBox } from "../components/ui";
-import { haSummary, parseRedundancy } from "../graph/redundancy";
+import {
+  Badge,
+  ConfirmButton,
+  ErrorBox,
+  Modal,
+  PageHeader,
+  QueryState,
+  SearchBox,
+} from "../components/ui";
+import {
+  haSummary,
+  parseRedundancy,
+  redundancyLabel,
+  redundancyParts,
+  redundancyRule,
+  type RedundancyMode,
+} from "../graph/redundancy";
 
 interface Usage {
   rules: number;
@@ -29,15 +50,21 @@ export default function GroupsPage() {
   const groups = useGroups();
   const servers = useServers();
   const creds = useCredentials(isAdmin);
-  const byId = useMemo(() => new Map((servers.data ?? []).map((s) => [s.id, s])), [servers.data]);
+  const byId = useMemo(
+    () => new Map((servers.data ?? []).map((s) => [s.id, s])),
+    [servers.data],
+  );
   const credName = new Map((creds.data ?? []).map((c) => [c.id, c.name]));
   const deps = useQuery({
     queryKey: ["reboot-deps", "all"],
-    queryFn: async () => (await api.get<List<RebootDependency>>("/reboot-dependencies")).items ?? [],
+    queryFn: async () =>
+      (await api.get<List<RebootDependency>>("/reboot-dependencies")).items ??
+      [],
   });
   const plans = useQuery({
     queryKey: ["deployment-plans"],
-    queryFn: async () => (await api.get<List<DeploymentPlan>>("/deployment-plans")).items ?? [],
+    queryFn: async () =>
+      (await api.get<List<DeploymentPlan>>("/deployment-plans")).items ?? [],
   });
   const users = useQuery({
     queryKey: ["users"],
@@ -45,9 +72,15 @@ export default function GroupsPage() {
     enabled: isAdmin,
   });
   const usage = (g: Group): Usage => ({
-    rules: (deps.data ?? []).filter((d) => d.before_group_id === g.id || d.after_group_id === g.id).length,
-    plans: (plans.data ?? []).filter((p) => (p.target_group_ids ?? []).includes(g.id)).map((p) => p.name),
-    users: (users.data ?? []).filter((u) => (u.group_roles ?? []).some((b) => b.group_id === g.id)).length,
+    rules: (deps.data ?? []).filter(
+      (d) => d.before_group_id === g.id || d.after_group_id === g.id,
+    ).length,
+    plans: (plans.data ?? [])
+      .filter((p) => (p.target_group_ids ?? []).includes(g.id))
+      .map((p) => p.name),
+    users: (users.data ?? []).filter((u) =>
+      (u.group_roles ?? []).some((b) => b.group_id === g.id),
+    ).length,
   });
   const [editing, setEditing] = useState<Group | "new" | null>(null);
   const del = useMutation({
@@ -72,8 +105,9 @@ export default function GroupsPage() {
         )}
       </PageHeader>
       <p className="intro muted">
-        A group is a named set of servers. The same group can share settings, be an HA cluster, be an end of reboot
-        dependencies, and be a deployment target or access scope. See the operator guide (docs/groups.md).
+        A group is a named set of servers. The same group can share settings, be
+        an HA cluster, be an end of reboot dependencies, and be a deployment
+        target or access scope. See the operator guide (docs/groups.md).
       </p>
       <ErrorBox error={del.error} />
       <QueryState query={groups}>
@@ -106,17 +140,24 @@ export default function GroupsPage() {
                     {(g.server_ids ?? []).map((id, i) => (
                       <span key={id}>
                         {i > 0 && ", "}
-                        <Link to={`/servers/${id}`}>{byId.get(id)?.name ?? id}</Link>
+                        <Link to={`/servers/${id}`}>
+                          {byId.get(id)?.name ?? id}
+                        </Link>
                       </span>
                     ))}
                   </td>
                   <td className="badges">
                     {g.default_credential_id && (
-                      <Badge tone="neutral">credential: {credName.get(g.default_credential_id) ?? "set"}</Badge>
+                      <Badge tone="neutral">
+                        credential:{" "}
+                        {credName.get(g.default_credential_id) ?? "set"}
+                      </Badge>
                     )}
                     {ha && (
                       <span title={ha.text}>
-                        <Badge tone={ha.maxDown > 0 ? "info" : "warn"}>HA {g.redundancy}</Badge>
+                        <Badge tone={ha.maxDown > 0 ? "info" : "warn"}>
+                          HA {redundancyLabel(g.redundancy)}
+                        </Badge>
                       </span>
                     )}
                     {u.rules > 0 && (
@@ -142,7 +183,10 @@ export default function GroupsPage() {
                   <td className="row-actions">
                     {isAdmin && (
                       <>
-                        <button className="btn btn-small" onClick={() => setEditing(g)}>
+                        <button
+                          className="btn btn-small"
+                          onClick={() => setEditing(g)}
+                        >
                           Edit
                         </button>
                         <ConfirmButton
@@ -163,19 +207,28 @@ export default function GroupsPage() {
           </tbody>
         </table>
       </QueryState>
-      {editing && <GroupDialog group={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <GroupDialog
+          group={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }
 
 function DeleteWarning({ g, u }: { g: Group; u: Usage }) {
   const items = [
-    u.rules > 0 && `${u.rules} reboot dependenc${u.rules === 1 ? "y" : "ies"} on this group will be deleted.`,
+    u.rules > 0 &&
+      `${u.rules} reboot dependenc${u.rules === 1 ? "y" : "ies"} on this group will be deleted.`,
     u.plans.length > 0 &&
       `Deployment plan${u.plans.length === 1 ? "" : "s"} ${u.plans.join(", ")} target${u.plans.length === 1 ? "s" : ""} it and will fail to start until edited.`,
-    u.users > 0 && `${u.users} user${u.users === 1 ? " loses" : "s lose"} the access granted through it.`,
-    g.default_credential_id && "Members without their own credential lose the shared credential.",
-    g.ha_cluster && "Its members stop being treated as an HA cluster (they may reboot together).",
+    u.users > 0 &&
+      `${u.users} user${u.users === 1 ? " loses" : "s lose"} the access granted through it.`,
+    g.default_credential_id &&
+      "Members without their own credential lose the shared credential.",
+    g.ha_cluster &&
+      "Its members stop being treated as an HA cluster (they may reboot together).",
   ].filter(Boolean) as string[];
   return (
     <>
@@ -196,24 +249,47 @@ interface Script {
   name: string;
 }
 
-function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => void }) {
+function GroupDialog({
+  group,
+  onClose,
+}: {
+  group: Group | null;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const servers = useServers();
   const creds = useCredentials();
   const scripts = useQuery({
     queryKey: ["validation-scripts"],
-    queryFn: async () => (await api.get<List<Script>>("/validation-scripts")).items ?? [],
+    queryFn: async () =>
+      (await api.get<List<Script>>("/validation-scripts")).items ?? [],
   });
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
-  const [members, setMembers] = useState<Set<number>>(new Set(group?.server_ids ?? []));
+  const [members, setMembers] = useState<Set<number>>(
+    new Set(group?.server_ids ?? []),
+  );
   const [filter, setFilter] = useState("");
-  const [cred, setCred] = useState<number | null>(group?.default_credential_id ?? null);
+  const [cred, setCred] = useState<number | null>(
+    group?.default_credential_id ?? null,
+  );
   const [ha, setHa] = useState(group?.ha_cluster ?? false);
-  const [redundancy, setRedundancy] = useState(group?.redundancy ?? "N+1");
-  const [settleMin, setSettleMin] = useState(String((group?.settle_seconds ?? 300) / 60));
-  const [drain, setDrain] = useState<number | null>(group?.drain_script_id ?? null);
-  const [resume, setResume] = useState<number | null>(group?.resume_script_id ?? null);
+  const initial = redundancyParts(group?.redundancy ?? "N+1");
+  const [mode, setMode] = useState<RedundancyMode>(initial.mode);
+  const [dial, setDial] = useState(initial.n);
+  const redundancy = redundancyRule(mode, dial);
+  const [settleMin, setSettleMin] = useState(
+    String((group?.settle_seconds ?? 300) / 60),
+  );
+  const [drain, setDrain] = useState<number | null>(
+    group?.drain_script_id ?? null,
+  );
+  const [validation, setValidation] = useState<number | null>(
+    group?.validation_script_id ?? null,
+  );
+  const [resume, setResume] = useState<number | null>(
+    group?.resume_script_id ?? null,
+  );
 
   const red = parseRedundancy(redundancy);
   const byId = new Map((servers.data ?? []).map((s) => [s.id, s]));
@@ -225,6 +301,7 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
             redundancy: red.text,
             settle_seconds: Number(settleMin) * 60,
             drain_script_id: drain,
+            validation_script_id: validation,
             resume_script_id: resume,
           },
           byId,
@@ -242,9 +319,12 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
         redundancy: typeof red === "string" ? redundancy : red.text,
         settle_seconds: Math.max(1, Math.round(Number(settleMin) * 60)),
         drain_script_id: drain,
+        validation_script_id: validation,
         resume_script_id: resume,
       };
-      return group ? api.patch(`/groups/${group.id}`, body) : api.post("/groups", body);
+      return group
+        ? api.patch(`/groups/${group.id}`, body)
+        : api.post("/groups", body);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["groups"] });
@@ -253,9 +333,19 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
     },
   });
 
-  const visible = (servers.data ?? []).filter((s) => s.name.toLowerCase().includes(filter.toLowerCase()));
-  const scriptSelect = (value: number | null, set: (v: number | null) => void) => (
-    <select value={value ?? ""} onChange={(e) => set(e.target.value ? Number(e.target.value) : null)}>
+  const visible = (servers.data ?? []).filter((s) =>
+    s.name.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const scriptSelect = (
+    value: number | null,
+    set: (v: number | null) => void,
+    label: string,
+  ) => (
+    <select
+      value={value ?? ""}
+      onChange={(e) => set(e.target.value ? Number(e.target.value) : null)}
+      aria-label={label}
+    >
       <option value="">None</option>
       {(scripts.data ?? []).map((s) => (
         <option key={s.id} value={s.id}>
@@ -266,7 +356,11 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
   );
 
   return (
-    <Modal title={group ? `Edit ${group.name}` : "Add group"} onClose={onClose} wide>
+    <Modal
+      title={group ? `Edit ${group.name}` : "Add group"}
+      onClose={onClose}
+      wide
+    >
       <form
         className="form"
         onSubmit={(e) => {
@@ -276,15 +370,26 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
       >
         <label>
           Name
-          <input value={name} onChange={(e) => setName(e.target.value)} required />
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
         </label>
         <label>
           Description
-          <input value={description} onChange={(e) => setDescription(e.target.value)} />
+          <input
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
         </label>
         <div className="field">
           <span className="field-label">Servers ({members.size} selected)</span>
-          <SearchBox value={filter} onChange={setFilter} placeholder="Filter servers…" />
+          <SearchBox
+            value={filter}
+            onChange={setFilter}
+            placeholder="Filter servers…"
+          />
           <div className="check-grid scroll-box">
             {visible.map((s) => (
               <label key={s.id} className="check">
@@ -310,7 +415,12 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
           <legend>Shared settings</legend>
           <label>
             Default credential
-            <select value={cred ?? ""} onChange={(e) => setCred(e.target.value ? Number(e.target.value) : null)}>
+            <select
+              value={cred ?? ""}
+              onChange={(e) =>
+                setCred(e.target.value ? Number(e.target.value) : null)
+              }
+            >
               <option value="">None</option>
               {(creds.data ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
@@ -319,8 +429,9 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
               ))}
             </select>
             <span className="hint">
-              Used by members that have no credential of their own. If a server is in several groups with a default,
-              the first group by name wins; the server page shows which one.
+              Used by members that have no credential of their own. If a server
+              is in several groups with a default, the first group by name wins;
+              the server page shows which one.
             </span>
           </label>
         </fieldset>
@@ -328,36 +439,126 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
         <fieldset>
           <legend>HA cluster</legend>
           <label className="check">
-            <input type="checkbox" checked={ha} onChange={(e) => setHa(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={ha}
+              onChange={(e) => setHa(e.target.checked)}
+            />
             These servers are nodes of one highly available service
           </label>
           {ha && (
             <>
-              <label>
-                Redundancy
-                <input value={redundancy} onChange={(e) => setRedundancy(e.target.value)} placeholder="N+1" />
+              <div className="field">
+                <span className="field-label">Redundancy</span>
+                <div className="row">
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as RedundancyMode)}
+                    aria-label="Redundancy mode"
+                  >
+                    <option value="spares">N+ (spare members)</option>
+                    <option value="majority">Majority</option>
+                    <option value="minimum">Minimum online</option>
+                  </select>
+                  {mode !== "majority" && (
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      className="dial"
+                      value={dial}
+                      onChange={(e) =>
+                        setDial(
+                          Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        )
+                      }
+                      aria-label={
+                        mode === "spares"
+                          ? "Spare members"
+                          : "Minimum members online"
+                      }
+                    />
+                  )}
+                </div>
                 <span className="hint">
-                  N+1 = one spare (one node down at a time), N+2 = two spares, 50%+1 = keep a majority online, 3 = keep at
-                  least 3 online.
+                  {mode === "spares" &&
+                    `N+${dial}: ${dial} spare${dial === 1 ? "" : "s"}, so at most ${dial} member${dial === 1 ? "" : "s"} down at a time.`}
+                  {mode === "majority" &&
+                    "Majority: more than half of the members stay online (quorum), for example 2 of 3 or 3 of 5."}
+                  {mode === "minimum" &&
+                    `At least ${dial} member${dial === 1 ? "" : "s"} must stay online, however many there are.`}
                 </span>
-              </label>
-              <label>
-                Minutes up before a node counts as online
-                <input type="number" min="0.1" step="any" value={settleMin} onChange={(e) => setSettleMin(e.target.value)} />
-              </label>
-              <label>
-                Drain script (runs on the node before its reboot)
-                {scriptSelect(drain, setDrain)}
-              </label>
-              <label>
-                Resume script (runs after the node validated)
-                {scriptSelect(resume, setResume)}
-              </label>
+              </div>
+              <div className="field">
+                <span className="field-label">
+                  What happens to each node, in order
+                </span>
+                <ol className="steps">
+                  <li>
+                    <b>1. Drain</b> (optional script, before the reboot): move
+                    roles away, enter standby.
+                    {scriptSelect(drain, setDrain, "Drain script")}
+                  </li>
+                  <li>
+                    <b>2. Reboot</b> the node (the deployment does this).
+                  </li>
+                  <li>
+                    <b>3. Settle:</b> the node must stay up for
+                    <input
+                      type="number"
+                      min="0.1"
+                      step="any"
+                      className="dial"
+                      value={settleMin}
+                      onChange={(e) => setSettleMin(e.target.value)}
+                      aria-label="Minutes up before a node counts as online"
+                    />
+                    minutes.
+                  </li>
+                  <li>
+                    <b>4. Validate:</b>{" "}
+                    <span>
+                      the deployment plan&apos;s own checks always run (see{" "}
+                      <Link to="/deployments">Deployments</Link>). Optionally
+                      add a cluster health check:
+                    </span>
+                    {scriptSelect(
+                      validation,
+                      setValidation,
+                      "Cluster validation script",
+                    )}
+                    <span className="hint">
+                      Must pass before the node counts as online. Use it to ask
+                      the cluster itself, for example &ldquo;node is Up and
+                      resynchronized&rdquo;.
+                    </span>
+                  </li>
+                  <li>
+                    <b>5. Resume</b> (optional script, after validation): rejoin
+                    the cluster.
+                    {scriptSelect(resume, setResume, "Resume script")}
+                  </li>
+                </ol>
+                <span className="hint">
+                  Only then does the node count as online and the next one may
+                  start. Scripts come from{" "}
+                  <Link to="/validation-scripts">Validation scripts</Link> and
+                  exit 0 on success.
+                </span>
+              </div>
               {typeof red === "string" ? (
                 <div className="alert alert-error">{red}</div>
               ) : (
                 preview && (
-                  <div className={preview.maxDown > 0 ? "alert alert-info" : "alert alert-warn"}>{preview.text}</div>
+                  <div
+                    className={
+                      preview.maxDown > 0
+                        ? "alert alert-info"
+                        : "alert alert-warn"
+                    }
+                  >
+                    {preview.text}
+                  </div>
                 )
               )}
             </>
@@ -369,7 +570,10 @@ function GroupDialog({ group, onClose }: { group: Group | null; onClose: () => v
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={save.isPending || (ha && typeof red === "string")}>
+          <button
+            className="btn btn-primary"
+            disabled={save.isPending || (ha && typeof red === "string")}
+          >
             Save
           </button>
         </div>

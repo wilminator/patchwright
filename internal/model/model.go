@@ -320,7 +320,7 @@ type Group struct {
 	// service: deployments reboot them rolling while Redundancy holds,
 	// and stop rebooting the rest once one fails.
 	HACluster bool `json:"ha_cluster"`
-	// Redundancy is how many members must stay online ("N+1", "50%+1",
+	// Redundancy is how many members must stay online ("N+1", "Majority",
 	// "3"; see ParseRedundancy). Only used when HACluster.
 	Redundancy string `json:"redundancy"`
 	// SettleSeconds: a rebooted node counts as online again only after
@@ -329,9 +329,13 @@ type Group struct {
 	// Optional validation scripts run on a node right before its reboot
 	// (drain: move roles/VMs away, enter standby) and after it validated
 	// (resume). nil = none. The latest version is pinned at deployment start.
-	DrainScriptID  *int64    `json:"drain_script_id"`
-	ResumeScriptID *int64    `json:"resume_script_id"`
-	CreatedAt      time.Time `json:"created_at"`
+	DrainScriptID *int64 `json:"drain_script_id"`
+	// ValidationScriptID is the cluster health check: runs on a node after
+	// it has settled, in addition to the deployment plan's own validation,
+	// and must pass before the node counts as online.
+	ValidationScriptID *int64    `json:"validation_script_id"`
+	ResumeScriptID     *int64    `json:"resume_script_id"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // RoleBinding grants a role to a user, either globally (GroupID nil) or on

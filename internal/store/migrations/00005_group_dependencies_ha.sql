@@ -25,9 +25,9 @@ CREATE INDEX reboot_dependencies_before_group_idx ON reboot_dependencies (before
 CREATE INDEX reboot_dependencies_after_group_idx ON reboot_dependencies (after_group_id) WHERE after_group_id IS NOT NULL;
 
 -- HA cluster: members reboot rolling while the redundancy rule holds
--- (model.Redundancy: "N+1", "50%+1", "3"); a rebooted node counts as
+-- (model.Redundancy: "N+1", "Majority", "3"); a rebooted node counts as
 -- online again settle_seconds after it answers, once validated. Optional
--- drain/resume scripts are validation_scripts ids (latest version pinned
+-- drain/validation/resume scripts are validation_scripts ids (latest version pinned
 -- when a deployment starts; no FK, they live in the deploy schema).
 --
 -- default_credential_id: shared setting for members that have no
@@ -37,13 +37,14 @@ ALTER TABLE groups
     ADD COLUMN redundancy            text    NOT NULL DEFAULT 'N+1',
     ADD COLUMN settle_seconds        integer NOT NULL DEFAULT 300 CHECK (settle_seconds >= 0),
     ADD COLUMN drain_script_id       bigint,
+    ADD COLUMN validation_script_id  bigint,
     ADD COLUMN resume_script_id      bigint,
     ADD COLUMN default_credential_id bigint REFERENCES credentials (id) ON DELETE SET NULL;
 
 -- +goose Down
 ALTER TABLE groups
     DROP COLUMN ha_cluster, DROP COLUMN redundancy, DROP COLUMN settle_seconds,
-    DROP COLUMN drain_script_id, DROP COLUMN resume_script_id, DROP COLUMN default_credential_id;
+    DROP COLUMN drain_script_id, DROP COLUMN validation_script_id, DROP COLUMN resume_script_id, DROP COLUMN default_credential_id;
 DELETE FROM reboot_dependencies WHERE before_server_id IS NULL OR after_server_id IS NULL;
 DROP INDEX reboot_dependencies_edge_uq;
 ALTER TABLE reboot_dependencies

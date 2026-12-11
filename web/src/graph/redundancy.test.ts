@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { haSummary, parseRedundancy } from "./redundancy.ts";
+import { haSummary, parseRedundancy, redundancyParts, redundancyRule } from "./redundancy.ts";
 
 test("parseRedundancy matches the Go rules", () => {
   const cases: [string, string, number, number][] = [
     ["", "N+1", 4, 3],
     ["n + 2", "N+2", 5, 3],
     ["N", "N", 3, 3],
-    ["50%+1", "50%+1", 4, 3],
-    ["50%+1", "50%+1", 3, 2],
-    ["50%+1", "50%+1", 5, 3],
+    ["Majority", "Majority", 4, 3],
+    ["majority", "Majority", 3, 2],
+    ["50%+1", "Majority", 5, 3],
     ["50%", "50%", 4, 2],
     ["66%", "66%", 3, 2],
     ["2", "2", 5, 2],
@@ -31,7 +31,15 @@ test("haSummary counts offline members against the budget", () => {
     [2, { last_scan_status: "ok" }],
     [3, { last_scan_status: "error" }],
   ]);
-  const g = { server_ids: [1, 2, 3], redundancy: "N+1", settle_seconds: 300, drain_script_id: null, resume_script_id: null };
+  const g = { server_ids: [1, 2, 3], redundancy: "N+1", settle_seconds: 300, drain_script_id: null, validation_script_id: null, resume_script_id: null };
   assert.equal(haSummary(g, servers).maxDown, 0);
   assert.equal(haSummary({ ...g, redundancy: "1" }, servers).maxDown, 1);
+});
+
+test("dropdown parts round-trip", () => {
+  for (const rule of ["N+1", "N+2", "N", "Majority", "3", "0"]) {
+    const { mode, n } = redundancyParts(rule);
+    assert.equal(redundancyRule(mode, n), rule, rule);
+  }
+  assert.deepEqual(redundancyParts("50%+1"), { mode: "majority", n: 1 });
 });

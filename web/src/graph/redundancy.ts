@@ -1,8 +1,10 @@
 // HA-cluster redundancy rules, mirroring internal/model/redundancy.go so
 // the UI can explain a rule before it is saved:
-//   N+k    k spares: at most k members down at a time ("N" = none)
-//   P%+k   at least ceil(P% of members) + k online (50%+1 = quorum)
-//   k      at least k members online
+//   N+k       k spares: at most k members down at a time ("N" = none)
+//   Majority  a strict majority online (quorum): floor(size/2) + 1
+//   k         at least k members online ("Minimum")
+// Percent forms (66%, 50%+1) are still accepted from the API but the UI
+// offers only the three modes above.
 
 export interface Redundancy {
   text: string;
@@ -11,9 +13,10 @@ export interface Redundancy {
 
 export function parseRedundancy(input: string): Redundancy | string {
   const t = input.replace(/\s+/g, "").toUpperCase() || "N+1";
-  const bad = `"${input}": use N+k (spares), P%+k (percent online, e.g. 50%+1) or a minimum number online`;
+  const bad = `"${input}": use N+k (spares), Majority, or a minimum number online`;
   const clamp = (m: number, size: number) => Math.min(Math.max(m, 0), size);
   let m: RegExpMatchArray | null;
+  if (t === "MAJORITY" || t === "50%+1") return { text: "Majority", minOnline: (size) => clamp(Math.floor(size / 2) + 1, size) };
   if ((m = t.match(/^N(?:\+(\d+))?$/))) {
     const k = Number(m[1] ?? 0);
     return { text: k ? `N+${k}` : "N", minOnline: (size) => clamp(size - k, size) };
@@ -40,6 +43,7 @@ interface GroupLike {
   redundancy: string;
   settle_seconds: number;
   drain_script_id: number | null;
+  validation_script_id: number | null;
   resume_script_id: number | null;
 }
 
@@ -64,7 +68,37 @@ export function haSummary(
       : ", so deployments cannot reboot any member right now (they are skipped).",
     ` A node counts as back after ${mins} min up and passing validation; a failed node stops the rest.`,
     g.drain_script_id ? " Drain script runs before each reboot." : "",
+    g.validation_script_id ? " Cluster validation script must pass." : "",
     g.resume_script_id ? " Resume script runs after validation." : "",
   ];
   return { maxDown, text: parts.join("") };
+}
+
+export type RedundancyMode = "spares" | "majority" | "minimum";
+
+/** Splits a stored rule into the dropdown mode and the dial value. */
+export function redundancyParts(rule: string): { mode: RedundancyMode; n: number } {
+  const t = rule.replace(/\s+/g, "").toUpperCase();
+  if (t === "MAJORITY" || t === "50%+1") return { mode: "majority", n: 1 };
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/^N(?:\+(\d+))?$/))) return { mode: "spares", n: Number(m[1] ?? 0) };
+  if (/^\d+$/.test(t)) return { mode: "minimum", n: Number(t) };
+  // Percent forms have no dropdown entry; show them as the closest mode.
+  return { mode: "spares", n: 1 };
+}
+
+/** Builds the stored rule from the dropdown mode and dial value. */
+export function redundancyRule(mode: RedundancyMode, n: number): string {
+  if (mode === "majority") return "Majority";
+  if (mode === "minimum") return String(Math.max(0, Math.floor(n)));
+  return n > 0 ? `N+${Math.floor(n)}` : "N";
+}
+
+/** Short label for badges: "N+1", "Majority", "min 3". */
+export function redundancyLabel(rule: string): string {
+  const { mode, n } = redundancyParts(rule);
+  const t = rule.replace(/\s+/g, "");
+  if (mode === "minimum") return `min ${n}`;
+  if (mode === "spares" && /%/.test(t)) return t; // legacy percent form
+  return redundancyRule(mode, n);
 }

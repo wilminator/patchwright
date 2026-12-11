@@ -108,19 +108,50 @@ func TestClusterStopsAfterFailedNode(t *testing.T) {
 	}
 }
 
-func TestClusterDrainAndResume(t *testing.T) {
+func TestClusterDrainValidateResumeOrder(t *testing.T) {
 	h := newHarness(2)
-	drain, resume := h.script(t, "drain"), h.script(t, "resume")
+	drain, check, resume := h.script(t, "drain"), h.script(t, "check"), h.script(t, "resume")
 	h.cluster("N+1", drain, resume, 1, 2)
+	g := h.inv.groups[2]
+	g.ValidationScriptID = check
+	h.inv.groups[2] = g
 	d := h.startAndRun(t, h.plan(t, DeploymentPlan{}))
 	if d.Status != DeploySucceeded {
 		t.Fatal(d.Status, d.Error)
 	}
-	// One node at a time: drain, (reboot, validate), resume, then the next.
-	if len(h.val.hooks) != 4 || h.val.hooks[0][:7] != "script1" || h.val.hooks[1][:7] != "script2" ||
-		h.val.hooks[2][:7] != "script1" || h.val.hooks[3][:7] != "script2" ||
-		h.val.hooks[0][8:] != h.val.hooks[1][8:] {
+	// One node at a time: drain -> (reboot, settle, plan validation) ->
+	// cluster validation -> resume, then the next node.
+	want := []string{"script1:", "script2:", "script3:", "script1:", "script2:", "script3:"}
+	if len(h.val.hooks) != 6 {
 		t.Fatalf("hooks %v", h.val.hooks)
+	}
+	for i, w := range want {
+		if h.val.hooks[i][:len(w)] != w {
+			t.Fatalf("hook %d = %s, want %s*: %v", i, h.val.hooks[i], w, h.val.hooks)
+		}
+	}
+	if h.val.hooks[0][8:] != h.val.hooks[2][8:] || h.val.hooks[3][8:] != h.val.hooks[5][8:] {
+		t.Fatalf("a node's three scripts must run together: %v", h.val.hooks)
+	}
+}
+
+func TestClusterValidationFailureFailsNode(t *testing.T) {
+	h := newHarness(2)
+	check := h.script(t, "check")
+	resume := h.script(t, "resume")
+	h.cluster("N+1", nil, resume, 1, 2)
+	g := h.inv.groups[2]
+	g.ValidationScriptID = check
+	h.inv.groups[2] = g
+	h.val.hookFail[1], h.val.hookFail[2] = true, true
+	d := h.startAndRun(t, h.plan(t, DeploymentPlan{}))
+	if d.Status != DeployFailed {
+		t.Fatal(d.Status)
+	}
+	for _, hk := range h.val.hooks {
+		if hk[:7] == "script2" { // resume must not run after a failed validation
+			t.Fatalf("resume ran: %v", h.val.hooks)
+		}
 	}
 }
 

@@ -11,13 +11,13 @@ import (
 const groupCols = `g.id, g.name, g.description,
 	COALESCE((SELECT array_agg(gs.server_id ORDER BY gs.server_id)
 	          FROM group_servers gs WHERE gs.group_id = g.id), '{}'),
-	g.default_credential_id, g.ha_cluster, g.redundancy, g.settle_seconds, g.drain_script_id, g.resume_script_id,
+	g.default_credential_id, g.ha_cluster, g.redundancy, g.settle_seconds, g.drain_script_id, g.validation_script_id, g.resume_script_id,
 	g.created_at`
 
 func scanGroup(row pgx.Row) (model.Group, error) {
 	var g model.Group
 	err := row.Scan(&g.ID, &g.Name, &g.Description, &g.ServerIDs,
-		&g.DefaultCredentialID, &g.HACluster, &g.Redundancy, &g.SettleSeconds, &g.DrainScriptID, &g.ResumeScriptID, &g.CreatedAt)
+		&g.DefaultCredentialID, &g.HACluster, &g.Redundancy, &g.SettleSeconds, &g.DrainScriptID, &g.ValidationScriptID, &g.ResumeScriptID, &g.CreatedAt)
 	return g, mapErr(err)
 }
 
@@ -52,10 +52,10 @@ func (p *PG) CreateGroup(ctx context.Context, g model.Group) (model.Group, error
 		var id int64
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO groups (name, description, default_credential_id, ha_cluster, redundancy, settle_seconds,
-			                    drain_script_id, resume_script_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			                    drain_script_id, validation_script_id, resume_script_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
 			g.Name, g.Description, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
-			g.DrainScriptID, g.ResumeScriptID).Scan(&id); err != nil {
+			g.DrainScriptID, g.ValidationScriptID, g.ResumeScriptID).Scan(&id); err != nil {
 			if isFKViolation(err) {
 				return fmt.Errorf("%w: unknown credential", ErrNotFound)
 			}
@@ -77,9 +77,9 @@ func (p *PG) UpdateGroup(ctx context.Context, g model.Group) (model.Group, error
 	err := p.inTx(ctx, func(tx pgx.Tx) error {
 		if err := expectOne(tx.Exec(ctx,
 			`UPDATE groups SET name = $2, description = $3, default_credential_id = $4, ha_cluster = $5,
-			        redundancy = $6, settle_seconds = $7, drain_script_id = $8, resume_script_id = $9 WHERE id = $1`,
+			        redundancy = $6, settle_seconds = $7, drain_script_id = $8, validation_script_id = $9, resume_script_id = $10 WHERE id = $1`,
 			g.ID, g.Name, g.Description, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
-			g.DrainScriptID, g.ResumeScriptID)); err != nil {
+			g.DrainScriptID, g.ValidationScriptID, g.ResumeScriptID)); err != nil {
 			if isFKViolation(err) {
 				return fmt.Errorf("%w: unknown credential", ErrNotFound)
 			}

@@ -63,6 +63,7 @@ type groupInput struct {
 	Redundancy          *string `json:"redundancy"`
 	SettleSeconds       *int    `json:"settle_seconds"`
 	DrainScriptID       **int64 `json:"drain_script_id"`
+	ValidationScriptID  **int64 `json:"validation_script_id"`
 	ResumeScriptID      **int64 `json:"resume_script_id"`
 	DefaultCredentialID **int64 `json:"default_credential_id"`
 }
@@ -111,6 +112,7 @@ func (in groupInput) apply(g *model.Group) error {
 		dst **int64
 	}{
 		{in.DrainScriptID, &g.DrainScriptID},
+		{in.ValidationScriptID, &g.ValidationScriptID},
 		{in.ResumeScriptID, &g.ResumeScriptID},
 		{in.DefaultCredentialID, &g.DefaultCredentialID},
 	} {

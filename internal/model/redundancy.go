@@ -12,7 +12,7 @@ import (
 // are usually described:
 //
 //	N+1     one spare: at most 1 member down at a time (N+2: 2, N: none)
-//	50%+1   a majority (quorum): at least half the members plus one online
+//	Majority a strict majority online (quorum); same as 50%+1
 //	66%     at least two thirds online (rounded up)
 //	3       at least 3 members online
 //
@@ -25,7 +25,7 @@ type Redundancy struct {
 	Percent float64 // "P%[+k]": P; 0 when not used
 	Plus    int     // "P%+k": k
 	Min     int     // plain number: minimum online; -1 when not used
-	Text    string  // normalized form, e.g. "N+1", "50%+1"
+	Text    string  // normalized form, e.g. "N+1", "Majority", "3"
 }
 
 // DefaultRedundancy is N+1: one node at a time.
@@ -38,8 +38,10 @@ func ParseRedundancy(s string) (Redundancy, error) {
 		t = DefaultRedundancy
 	}
 	r := Redundancy{Spares: -1, Min: -1}
-	bad := fmt.Errorf("redundancy %q: use N+k (spares), P%%+k (percent online, e.g. 50%%+1) or a minimum number online", s)
+	bad := fmt.Errorf("redundancy %q: use N+k (spares), Majority, or a minimum number online (percent forms like 66%% or 50%%+1 also work)", s)
 	switch {
+	case t == "MAJORITY":
+		r.Percent, r.Plus = 50, 1 // strict majority, the same as 50%+1
 	case strings.HasPrefix(t, "N"):
 		rest := strings.TrimPrefix(t, "N")
 		if rest == "" {
@@ -89,6 +91,8 @@ func (r Redundancy) String() string {
 			return "N"
 		}
 		return fmt.Sprintf("N+%d", r.Spares)
+	case r.Percent == 50 && r.Plus == 1:
+		return "Majority"
 	case r.Percent > 0:
 		p := strconv.FormatFloat(r.Percent, 'f', -1, 64)
 		if r.Plus > 0 {
