@@ -137,10 +137,18 @@ NoNewPrivileges=no
 ProtectSystem=no
 ProtectHome=no
 PrivateTmp=no
-# Safe: nothing a package manager does depends on these.
+`)
+	if o.RunAs == RunAsRoot {
+		// With User= set, systemd 252 and older (RHEL 9, Rocky 9) treat
+		// these two as implying NoNewPrivileges=yes, even next to an explicit
+		// NoNewPrivileges=no, and sudo stops working. So only the root unit
+		// keeps them.
+		b.WriteString(`# Safe: nothing a package manager does depends on these.
 LockPersonality=yes
 RestrictRealtime=yes
-
+`)
+	}
+	b.WriteString(`
 [Install]
 WantedBy=multi-user.target
 `)

@@ -113,7 +113,14 @@ checked on the server, and the install command runs.
    ![Searching the Microsoft Update Catalog for a KB number](images/artifact-catalog-search.png)
 
 2. Search for the KB number (the server's *Updates* tab shows it) or title
-   words, and choose the row for the right product and architecture.
+   words, and choose the row for the right product and architecture. The
+   catalog's search is a plain text match across **every** Windows product,
+   so a loose term such as a cumulative-update title returns Windows 10 rows
+   beside Server 2025 ones. Pick the server in the dialog ("For
+   *name*") and rows whose *Products* do not cover its Windows (by scanned
+   build) are hidden, or shown dimmed with "other Windows version" when you
+   untick the box. Servers that were never scanned, or have an unrecognised
+   build, are not filtered.
 3. Pick the file if there are several. Check the suggested artifact:
    - **Name**: the KB plus the architecture from the file name, for
      example `KB5048661-x64` (two architectures of one KB are different

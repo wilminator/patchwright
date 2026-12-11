@@ -578,6 +578,8 @@ export interface CatalogUpdate {
   version: string;
   size: number;
   kb: string;
+  /** Only when searching for a server: does this row cover its Windows? Absent = unknown. */
+  applies?: boolean;
 }
 
 export interface CatalogSuggestion {
