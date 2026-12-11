@@ -58,17 +58,21 @@
 [CmdletBinding()]
 param(
     [string]$BaseUrl = 'http://localhost:18080',
-    [string]$AdminPasswordFile = (Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password'),
+    [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
+    # Skip the UI screenshots (Capture-LabScreenshots.ps1, headless Edge).
+    [switch]$NoScreenshots,
     [string]$SubnetPrefix = '192.168.250',
     [string]$DomainName = 'pwlab.test'
 )
 $ErrorActionPreference = 'Stop'
+# ($PSScriptRoot is empty in parameter defaults under Windows PowerShell -File.)
+if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa',
@@ -196,6 +200,14 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
         if ((Get-Date) -gt $deadline) { throw "deployment $id still $($d.status) after ${timeoutSec}s" }
         Start-Sleep -Seconds 10
     }
+}
+
+# UI screenshots into one folder per run ($LabRoot\screenshots\<time>).
+$script:ShotDir = Join-Path $LabRoot ('screenshots\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+function Save-Shots([hashtable[]]$shots) {
+    if ($NoScreenshots) { return }
+    try { $null = & (Join-Path $PSScriptRoot 'Capture-LabScreenshots.ps1') -BaseUrl $BaseUrl -AdminPasswordFile $AdminPasswordFile -OutDir $script:ShotDir -Shots $shots }
+    catch { Write-Warning "screenshots: $($_.Exception.Message)" }
 }
 
 function Get-OrCreateOsProvider {
@@ -1121,6 +1133,18 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         $null = Invoke-PwApi POST /reboot-dependencies @{ before_server_id = $rocky; after_server_id = $ubuntu } -ExpectStatus 409
         $true
     }
+    # A fuller graph for the Dependencies page: the DC reboots before its
+    # members, the members before the Hyper-V host (where they exist).
+    foreach ($pair in @(@('pw-dc', 'pw-win2025'), @('pw-dc', 'pw-win11'), @('pw-win2025', 'pw-hv'), @('pw-rocky', 'pw-hv'))) {
+        if ((Get-PwServer -Name $pair[0]) -and (Get-PwServer -Name $pair[1])) {
+            try { $null = Invoke-PwApi POST /reboot-dependencies @{ before_server_id = (Get-ServerId $pair[0]); after_server_id = (Get-ServerId $pair[1]) } } catch { }
+        }
+    }
+    Save-Shots @(@{ Name = '10-dependencies-servers'; Path = '/dependencies?view=servers&all=1'; Wait = 6 },
+        @{ Name = '11-dependencies-selected-rocky'; Path = "/dependencies?view=servers&all=1&server=$rocky"; Wait = 6 },
+        @{ Name = '12-dependencies-groups'; Path = '/dependencies?view=groups'; Wait = 6 },
+        @{ Name = '13-dependencies-no-boxes'; Path = '/dependencies?view=servers&boxes=0'; Wait = 6 },
+        @{ Name = '14-server-ubuntu-updates'; Path = "/servers/$ubuntu"; Wait = 4 })
     $plan = $null
     if (Test-Step 'plan lab-plan-ok saved' {
         $script:plan = Invoke-PwApi POST /deployment-plans @{
@@ -1134,7 +1158,14 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     }) {
         $null = Test-Step 'deployment lab-plan-ok succeeds, reboots in two waves (ubuntu before rocky)' {
             $d = Invoke-PwApi POST /deployments @{ plan_id = $script:plan.id }
+            # Mid-flight pictures: one early (snapshots), one once a server is past install.
+            Start-Sleep -Seconds 20
+            Save-Shots @(@{ Name = '20-deployment-running-early'; Path = "/deployments/$($d.id)"; Wait = 4 })
+            $t0 = Get-Date
+            do { Start-Sleep -Seconds 10; $x = Invoke-PwApi GET "/deployments/$($d.id)" } while ($x.status -eq 'running' -and -not (@($x.servers | Where-Object { @('rebooting', 'checking', 'validating') -contains $_.stage }).Count) -and ((Get-Date) - $t0).TotalMinutes -lt 30)
+            Save-Shots @(@{ Name = '21-deployment-running-reboot-waves'; Path = "/deployments/$($d.id)"; Wait = 4 }, @{ Name = '22-dependencies-during-deployment'; Path = '/dependencies?view=servers&all=1'; Wait = 6 })
             $d = Wait-PwDeployment $d.id
+            Save-Shots @(@{ Name = '23-deployment-succeeded'; Path = "/deployments/$($d.id)"; Wait = 4 }, @{ Name = '24-deployments-list'; Path = '/deployments'; Wait = 4 })
             $stages = ($d.servers | ForEach-Object { "$($_.server_id)=$($_.stage)/w$($_.wave)" }) -join ' '
             Assert-True ($d.status -eq 'succeeded') "status $($d.status) $($d.error) [$stages]"
             $wu = @($d.servers | Where-Object { $_.server_id -eq $ubuntu })[0].wave
@@ -1161,6 +1192,7 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
             revert_on_failure = $true; max_parallel = 1; max_failures = 0; health_check_timeout_sec = 900 }
         $d = Invoke-PwApi POST /deployments @{ plan_id = $p.id }
         $d = Wait-PwDeployment $d.id
+        Save-Shots @(@{ Name = '30-deployment-failed-reverted'; Path = "/deployments/$($d.id)"; Wait = 4 })
         $sv = @($d.servers)[0]
         Assert-True ($d.status -eq 'failed') "deployment $($d.status)"
         Assert-True ($sv.stage -eq 'failed' -and $sv.reverted) "stage $($sv.stage), reverted $($sv.reverted), error $($sv.error)"
@@ -1322,6 +1354,9 @@ Invoke-Stage 'audit' 'audit log records who did what' {
 # ===========================================================================
 Write-Host ''
 Write-Host '=== Summary' -ForegroundColor Cyan
+# The main pages as the run leaves them.
+Save-Shots @(@{ Name = '90-servers'; Path = '/servers' }, @{ Name = '91-agents'; Path = '/agents' }, @{ Name = '92-jobs'; Path = '/jobs' }, @{ Name = '93-reports'; Path = '/reports' }, @{ Name = '94-audit'; Path = '/audit' }, @{ Name = '95-dependencies-final'; Path = '/dependencies?view=servers&all=1'; Wait = 6 })
+
 $Results | Group-Object Stage | ForEach-Object {
     $p = @($_.Group | Where-Object Status -eq 'PASS').Count
     $f = @($_.Group | Where-Object Status -eq 'FAIL').Count

@@ -110,6 +110,14 @@ lab machine, not something to leave on a shared or production one.
 for an unattended run: it waits for ISO downloads to finish, builds,
 optionally runs the suite (`-RunTests`), then serves requests for `-Hours`.
 
+## Screenshots
+
+The suite saves screenshots of the web UI to `C:\PatchwrightLab\screenshots\<time>\` (`-NoScreenshots` turns them off): the reboot-dependency graph with the lab's dependencies (servers, a selected server, groups), a server's updates, a deployment while it runs and once it has finished, the deployment that failed validation and reverted, and the main pages at the end. `Capture-LabScreenshots.ps1` needs neither Node nor Playwright: it starts the Microsoft Edge that comes with Windows headless, hands it the session cookie from an API login, and saves each page through Edge's DevTools protocol at 1600x1000, 2x. It works against any Patchwright:
+
+```powershell
+.\Capture-LabScreenshots.ps1 -BaseUrl http://localhost:18080 -OutDir C:\temp\pw-shots
+```
+
 ## How Patchwright is run for the lab
 
 `Start-LabStack.ps1` starts the normal stack (`deploy/compose.yaml`) with
