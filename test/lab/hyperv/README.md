@@ -42,7 +42,7 @@ Downloads go to `D:\ISOs`; everything else to `C:\PatchwrightLab`.
 
 ```powershell
 # once, in WSL (asks for your WSL password):
-wsl sudo sh -c "apt-get update && apt-get install -y qemu-utils cloud-image-utils"
+wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"   # another distro: wsl -d <name> -- ..., then -WslDistro <name>
 
 # elevated Windows PowerShell, from this folder:
 powershell -ExecutionPolicy Bypass -File .\New-PatchwrightLab.ps1                 # ubuntu, rocky, dc, winserver

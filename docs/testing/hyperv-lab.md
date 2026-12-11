@@ -13,7 +13,7 @@ Quick reference (files, commands): [test/lab/hyperv/README.md](../../test/lab/hy
 - Windows 10/11 Pro, Enterprise or Education (Hyper-V), 16 GB RAM or more
   (the default lab starts with 6 GB, grows to 11 GB), ~100 GB disk.
 - WSL with an Ubuntu distro, and in it `qemu-utils` and `cloud-image-utils`
-  (`wsl sudo sh -c "apt-get update && apt-get install -y qemu-utils cloud-image-utils"`).
+  (`wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"`; for a distro other than the default, use `wsl -d <name> -- ...` and pass `-WslDistro <name>` to the build script).
 - Docker Desktop ([Windows host guide](../deployment/windows-docker.md)).
 - The Windows Server 2025 evaluation ISO (the script downloads it, 8 GB).
 

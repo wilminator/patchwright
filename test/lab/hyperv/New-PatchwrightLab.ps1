@@ -223,6 +223,13 @@ function Initialize-Wsl {
     $wa = Get-WslArgs
     & wsl.exe @wa -e true 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'WSL is not working. Install a distro (wsl --install -d Ubuntu) and try again.' }
+    # The tools must already be there: installing them needs sudo, which
+    # would sit waiting for a password in this (elevated) window.
+    & wsl.exe @wa -e sh -c 'command -v qemu-img >/dev/null && command -v cloud-localds >/dev/null' 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        $d = if ($WslDistro) { "-d $WslDistro " } else { '' }
+        throw "qemu-img / cloud-localds are missing in WSL. In a normal PowerShell run:  wsl $d-- sh -c `"sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils`"  (then run this script again; -WslDistro picks another distro)"
+    }
     # Copy the helper into WSL with Windows line endings removed: a CRLF in a
     # bash script breaks it ("$'\r': command not found").
     $src = ConvertTo-WslPath (Join-Path $PSScriptRoot 'linux-image.sh')
