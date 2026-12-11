@@ -22,6 +22,25 @@ function Find-PWWanted {
     return ,$hits
 }
 
+# Start-PWAsync starts BeginDownload/BeginInstall so the percent can be
+# polled. Some Windows Update Agent builds reject the null callbacks through
+# PowerShell's COM adapter (type mismatch), so a second try goes through
+# late-bound InvokeMember. Returns $null, after logging why, when both fail;
+# the caller then uses the synchronous call and the job shows no percent.
+function Start-PWAsync {
+    param($Com, [string]$Method, [string]$Label)
+    $first = ''
+    try {
+        return $Com.$Method($null, $null, $null)
+    } catch { $first = $_.Exception.Message }
+    try {
+        return [System.__ComObject].InvokeMember($Method, [Reflection.BindingFlags]::InvokeMethod, $null, $Com, @($null, $null, $null))
+    } catch {
+        Write-PWLog ($Label + ': progress: sync fallback, ' + $Method + ' failed (' + $first + '; late-bound: ' + $_.Exception.Message + ')')
+    }
+    return $null
+}
+
 $installed = New-Object System.Collections.ArrayList
 $failed = New-Object System.Collections.ArrayList
 $notFound = New-Object System.Collections.ArrayList
@@ -92,17 +111,17 @@ try {
                 Set-PWServerSelection $downloader $source
                 $downloader.Updates = $coll
                 Write-PWProgress 'downloading' $i $selected.Count $info.title 0
-                $dr = $null; $dj = $null
-                try {
-                    # Asynchronous, so the job's percent can be read while it runs.
-                    $dj = $downloader.BeginDownload($null, $null, $null)
+                # Asynchronous, so the job's percent can be read while it runs.
+                $dj = Start-PWAsync $downloader 'BeginDownload' $label
+                if ($null -eq $dj) {
+                    $dr = $downloader.Download()
+                } else {
+                    Write-PWLog ($label + ': progress: async download')
                     while (-not $dj.IsCompleted) {
                         Start-Sleep -Seconds 2
                         Write-PWProgress 'downloading' $i $selected.Count $info.title ($dj.GetProgress().PercentComplete)
                     }
                     $dr = $downloader.EndDownload($dj)
-                } catch {
-                    if ($null -eq $dj) { $dr = $downloader.Download() } else { throw }
                 }
                 if ($dr.ResultCode -ne 2 -and $dr.ResultCode -ne 3) {
                     $info.error = 'download failed, result code ' + [int]$dr.ResultCode + ', hresult ' + ('0x{0:X8}' -f $dr.HResult)
@@ -116,16 +135,16 @@ try {
             try { $installer.ForceQuiet = $true } catch { }
             $installer.Updates = $coll
             Write-PWProgress 'installing' $i $selected.Count $info.title 0
-            $ir = $null; $ij = $null
-            try {
-                $ij = $installer.BeginInstall($null, $null, $null)
+            $ij = Start-PWAsync $installer 'BeginInstall' $label
+            if ($null -eq $ij) {
+                $ir = $installer.Install()
+            } else {
+                Write-PWLog ($label + ': progress: async install')
                 while (-not $ij.IsCompleted) {
                     Start-Sleep -Seconds 2
                     Write-PWProgress 'installing' $i $selected.Count $info.title ($ij.GetProgress().PercentComplete)
                 }
                 $ir = $installer.EndInstall($ij)
-            } catch {
-                if ($null -eq $ij) { $ir = $installer.Install() } else { throw }
             }
             $ur = $ir.GetUpdateResult(0)
             $info.resultCode = [int]$ur.ResultCode
