@@ -164,18 +164,21 @@ func migrate(_ []string) error {
 
 // rewrapSecrets is step 2 of a master key rotation (see
 // internal/vault/keyring.go): run it with the new key as
-// PATCHWRIGHT_MASTER_KEY and the old one as PATCHWRIGHT_MASTER_KEY_PREVIOUS.
+// PATCHWRIGHT_MASTER_KEY and the old one as PATCHWRIGHT_MASTER_KEY_PREVIOUS,
+// or with PATCHWRIGHT_KMS set to move every secret onto the KMS key (and
+// onto its newest key version after a rotation inside the KMS).
 func rewrapSecrets(_ []string) error {
 	cfg, _, err := loadConfig(os.Stderr)
 	if err != nil {
 		return err
 	}
-	ring, err := cfg.KeyRing()
+	ctx, stop := signalContext()
+	defer stop()
+	ring, err := cfg.KeyRing(ctx)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signalContext()
-	defer stop()
+	fmt.Printf("wrapping with %s\n", ring.CurrentKeyID())
 	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err

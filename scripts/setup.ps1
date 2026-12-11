@@ -115,6 +115,10 @@ Write-PwSecret 'patchwright_master_key_previous' ''   # must exist, may be empty
 Write-PwSecret 'patchwright_cookie_key' (New-PwKey)
 Write-PwSecret 'patchwright_admin_password' (New-PwPassword)
 Write-PwSecret 'patchwright_db_password' (New-PwPassword)
+# Placeholders for deploy\compose.kms.yaml (enterprise KMS); empty = unused.
+foreach ($n in 'patchwright_kms_transit_token', 'patchwright_kms_transit_secret_id', 'patchwright_kms_azure_client_secret') {
+    if (-not (Test-Path -LiteralPath (Join-Path $script:SecretsDir $n))) { Write-PwSecret $n '' }
+}
 
 # --- 4. deploy\.env -----------------------------------------------------------
 # Copy the example and replace the values of the keys we know. Every other

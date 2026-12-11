@@ -18,6 +18,9 @@
 #   db-password     the Postgres password of role "patchwright". Changes it
 #                   in Postgres (ALTER ROLE), then in the secret file, then
 #                   restarts the app.
+#   rewrap          only run `patchwright rewrap-secrets`: after rotating a
+#                   KMS key (Vault/AWS/Azure), after moving onto a KMS, or
+#                   to finish an interrupted master rotation.
 #   admin-password  the local "admin" user's password: new random password,
 #                   written to deploy/secrets/patchwright_admin_password and
 #                   set with `patchwright reset-admin-password`. Also unlocks
@@ -39,7 +42,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --yes | -y) ASSUME_YES=1; shift ;;
     -h | --help) usage 0 ;;
-    master | cookie | db-password | admin-password)
+    master | cookie | db-password | admin-password | rewrap)
       [[ -z "$WHAT" ]] || die "rotate one thing at a time"
       WHAT="$1"; shift ;;
     *) warn "unknown argument: $1"; usage 1 ;;
@@ -59,8 +62,21 @@ check_docker
 [[ -d "$SECRETS_DIR" ]] || die "no deploy/secrets/; run scripts/setup.sh first"
 [[ "$DRY_RUN" == 1 ]] && info "DRY RUN: nothing will be changed"
 
+# kms_provider prints PATCHWRIGHT_KMS as compose resolves it ("" = none).
+kms_provider() {
+  compose config --format json 2>/dev/null |
+    sed -n 's/.*"PATCHWRIGHT_KMS": *"\([^"]*\)".*/\1/p' | head -n1
+}
+
 # --- master key ---------------------------------------------------------------
 rotate_master() {
+  local kms
+  kms="$(kms_provider)"
+  if [[ -n "$kms" ]]; then
+    die "PATCHWRIGHT_KMS=$kms: data keys are wrapped by the KMS, not by the master key file.
+       Rotate the key in the KMS instead (docs/maintenance/keys-and-rotation.md,
+       \"Rotating a KMS key\"), then run:  scripts/rotate-keys.sh rewrap"
+  fi
   local prev_content
   prev_content="$(read_secret patchwright_master_key_previous)"
   if [[ -n "$prev_content" ]]; then
@@ -178,8 +194,18 @@ rotate_admin_password() {
   info "Admin password changed. It is in deploy/secrets/patchwright_admin_password"
 }
 
+# --- rewrap only -----------------------------------------------------------------
+rewrap_only() {
+  local kms
+  kms="$(kms_provider || true)"
+  info "Re-wrapping every stored data key with the current key (${kms:-local master key})"
+  pw rewrap-secrets || die "rewrap-secrets failed; nothing was lost, fix the cause and run it again"
+  info "Done. Every stored secret now uses the current key."
+}
+
 case "$WHAT" in
   master) rotate_master ;;
+  rewrap) rewrap_only ;;
   cookie) rotate_cookie ;;
   db-password) rotate_db_password ;;
   admin-password) rotate_admin_password ;;

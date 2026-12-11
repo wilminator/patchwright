@@ -168,12 +168,12 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 
 	// 2. Vault: the key ring decrypts with any configured key and encrypts
 	// with the current one (see vault/keyring.go for rotation).
-	ring, err := cfg.KeyRing()
+	ring, err := cfg.KeyRing(ctx)
 	if err != nil {
 		return nil, err
 	}
 	sealer := vault.New(ring)
-	a.log.Info("vault ready", "key_id", ring.CurrentKeyID(), "previous_key", len(cfg.PreviousMasterKey) > 0)
+	a.log.Info("vault ready", "key_id", ring.CurrentKeyID(), "kms", cfg.KMS.Provider, "previous_key", len(cfg.PreviousMasterKey) > 0, "previous_kms", cfg.KMS.Previous)
 
 	// 3. Authentication, and the first admin account on an empty database.
 	a.Auth, err = auth.New(st, auth.Config{
