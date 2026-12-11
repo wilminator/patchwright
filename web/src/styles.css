@@ -264,3 +264,7 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .chart-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .chart-empty { padding: 12px; }
 @media (forced-colors: active) { .chart-swatch { forced-color-adjust: none; } }
+
+/* SSH host key panel (components/HostKeyPanel.tsx) */
+.hostkey-box { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+.hostkey-box pre, .alert pre { white-space: pre-wrap; margin: 4px 0; }

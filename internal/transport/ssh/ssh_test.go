@@ -139,7 +139,13 @@ func TestHostKeyTOFUAndMismatch(t *testing.T) {
 
 	var seen string
 	c, err := dialTest(t, s, func(cfg *Config) {
-		cfg.OnNewHostKey = func(fp string) error { seen = fp; return nil }
+		cfg.OnNewHostKey = func(fp, ip string) error {
+			seen = fp
+			if ip != "127.0.0.1" {
+				t.Errorf("TOFU ip = %q, want 127.0.0.1", ip)
+			}
+			return nil
+		}
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +157,7 @@ func TestHostKeyTOFUAndMismatch(t *testing.T) {
 	// Pinned and matching: OnNewHostKey must not be called.
 	if _, err := dialTest(t, s, func(cfg *Config) {
 		cfg.HostKeyFingerprint = s.fingerprint
-		cfg.OnNewHostKey = func(string) error { t.Error("called for pinned key"); return nil }
+		cfg.OnNewHostKey = func(string, string) error { t.Error("called for pinned key"); return nil }
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +167,14 @@ func TestHostKeyTOFUAndMismatch(t *testing.T) {
 	if !errors.Is(err, ErrHostKeyMismatch) {
 		t.Fatalf("err = %v, want ErrHostKeyMismatch", err)
 	}
+	var mm *HostKeyMismatchError
+	if !errors.As(err, &mm) || mm.Pinned != "SHA256:not-the-key" || mm.Presented != s.fingerprint || mm.RemoteIP != "127.0.0.1" {
+		t.Fatalf("mismatch details = %+v, want pinned SHA256:not-the-key presented %s", mm, s.fingerprint)
+	}
 
 	// TOFU callback rejects.
 	reject := errors.New("no thanks")
-	_, err = dialTest(t, s, func(cfg *Config) { cfg.OnNewHostKey = func(string) error { return reject } })
+	_, err = dialTest(t, s, func(cfg *Config) { cfg.OnNewHostKey = func(string, string) error { return reject } })
 	if !errors.Is(err, reject) {
 		t.Fatalf("err = %v, want rejection", err)
 	}
@@ -286,5 +296,31 @@ func TestRunPowerShell(t *testing.T) {
 	// The temporary script was removed.
 	if m, _ := filepath.Glob(filepath.Join(s.home, ".patchwright-*")); len(m) != 0 {
 		t.Errorf("leftover temp files: %v", m)
+	}
+}
+
+func TestNormalizeFingerprint(t *testing.T) {
+	const fp = "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU" // sha256("")
+	for _, in := range []string{
+		fp,
+		"  " + fp + "\n",
+		fp + "=",
+		"256 " + fp + " root@web1 (ED25519)",
+	} {
+		got, err := NormalizeFingerprint(in)
+		if err != nil || got != fp {
+			t.Errorf("NormalizeFingerprint(%q) = %q, %v; want %q", in, got, err, fp)
+		}
+	}
+	for _, in := range []string{
+		"",
+		"SHA256:short",
+		"SHA256:not base64!",
+		"MD5:aa:bb:cc",
+		"2048 aa:bb:cc:dd root@x (RSA)",
+	} {
+		if got, err := NormalizeFingerprint(in); err == nil {
+			t.Errorf("NormalizeFingerprint(%q) = %q, want error", in, got)
+		}
 	}
 }

@@ -38,7 +38,8 @@ func (e *Env) Logf(format string, args ...any) {
 // is handed straight to Dial. Each use is audit logged.
 //
 // If the server has no pinned SSH host key, the first key seen is pinned
-// (TOFU, decisions.md #10). If Dial reports that the server must be reached
+// (TOFU, decisions.md #10); a changed key fails the dial and is recorded
+// for an admin to review (docs/maintenance/ssh-host-keys.md). If Dial reports that the server must be reached
 // through its agent, the agent tunnel is used instead.
 func (e *Env) Connect(ctx context.Context, srv model.Server) (transport.Transport, error) {
 	cfg := e.runner.cfg
@@ -56,16 +57,13 @@ func (e *Env) Connect(ctx context.Context, srv model.Server) (transport.Transpor
 		}
 		cred, secret = &c, s
 	}
-	onNewHostKey := func(fp string) error {
-		e.Logf("pinning new host key %s (trust on first use)", fp)
-		return e.Store.SetHostKeyFingerprint(context.WithoutCancel(ctx), srv.ID, fp)
-	}
-	t, err := cfg.Dial(ctx, srv, cred, secret, onNewHostKey)
+	t, err := cfg.Dial(ctx, srv, cred, secret, PinHostKey(ctx, e.Store, srv, e.Logf))
 	if err != nil && cfg.IsAgentErr != nil && cfg.AgentTransport != nil && cfg.IsAgentErr(err) {
 		e.Logf("using agent tunnel")
 		return cfg.AgentTransport(srv.ID)
 	}
 	if err != nil {
+		NoteHostKeyMismatch(ctx, e.Store, srv, err, e.Logf)
 		return nil, fmt.Errorf("connect to %s: %w", srv.Name, err)
 	}
 	return t, nil
