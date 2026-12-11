@@ -106,6 +106,7 @@ export type JobKind =
   | "deploy_agent"
   | "app_check"
   | "deploy_artifact"
+  | "discovery_scan"
   | (string & {}); // allow future kinds without breaking the build
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";

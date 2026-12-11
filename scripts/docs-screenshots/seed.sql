@@ -157,3 +157,32 @@ SELECT id, 'inherit',
   now() - interval '20 minutes'
 FROM servers WHERE name = 'dc-01'
 ON CONFLICT (server_id) DO UPDATE SET detected = EXCLUDED.detected, detected_at = EXCLUDED.detected_at;
+
+-- Programs a discovery scan found (internal/discovery). Built-in
+-- definitions are seeded at server start, so they are looked up by key.
+INSERT INTO discovery_findings (server_id, definition_id, path, real_path, version, version_from, sha256, size_bytes,
+                                modified_at, managed_by, managed_name, first_seen, last_seen)
+SELECT s.name_id, d.id, f.path, f.path, f.version, f.vfrom, f.sha, f.size,
+       now() - f.age * interval '1 day', f.mby, f.mname, now() - interval '9 day', now() - interval '3 hour'
+FROM (SELECT id AS name_id, name FROM servers) s
+JOIN (VALUES
+ ('web-01',   'java',        '/opt/jdk-17.0.9+9/bin/java',                      '17.0.9',   'release_file', '5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a', 12648,  410, 'none',      ''),
+ ('web-01',   'java',        '/usr/lib/jvm/java-17-openjdk-amd64/bin/java',     '17.0.12',  'release_file', '9b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a0', 12648,  60,  'dpkg',      'openjdk-17-jre-headless'),
+ ('web-01',   'log4j-core',  '/srv/shop/lib/log4j-core-2.14.1.jar',             '2.14.1',   'filename',     'c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5', 1724000, 1240, 'none',      ''),
+ ('web-02',   'java',        '/opt/jdk-17.0.9+9/bin/java',                      '17.0.9',   'release_file', '5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a', 12648,  410, 'none',      ''),
+ ('web-02',   'openssl-libs','/usr/lib/x86_64-linux-gnu/libssl.so.3',           '3.0.13',   'binary_strings','e2f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3', 698000, 45,  'dpkg',      'libssl3t64'),
+ ('app-01',   'java',        '/opt/tomcat/jre/bin/java',                        '1.8.0_292','release_file', '7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d', 8920,   1900, 'none',      ''),
+ ('app-01',   'tomcat',      '/opt/tomcat/lib/catalina.jar',                    '9.0.65',   'jar_manifest', 'a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4', 1830000, 1480, 'none',      ''),
+ ('db-01',    'python',      '/opt/tools/python3.9/bin/python3.9',              '3.9.18',   'command',      'f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2', 6013000, 210, 'none',      ''),
+ ('db-01',    'curl',        '/usr/bin/curl',                                   '7.76.1',   'command',      '0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d', 233000, 120,  'rpm',       'curl'),
+ ('dc-01',    'putty',       'C:\Users\Public\Tools\putty.exe',                 '0.78',     'file_version', '3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e', 1432000, 520, 'none',      ''),
+ ('dc-01',    '7zip',        'C:\Program Files\7-Zip\7z.exe',                   '23.01',    'file_version', 'd0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1', 580000, 300,  'installer', '7-Zip 23.01 (x64)'),
+ ('file-01',  'java',        'C:\Apps\Legacy\jre1.8.0_202\bin\java.exe',        '8.0.2020.8','file_version','8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4a62b8c1d0e9f7a6b5c4d3e2f1a09b', 206000, 2050, 'none',      ''),
+ ('file-01',  'winscp',      'D:\Portable\WinSCP\WinSCP.exe',                   '6.1.2',    'file_version', 'b8c1d0e9f7a6b5c4d3e2f1a09b8c7d6e5f4a3b2c1d0e9f8a5a1f0c9d7e3b4a62', 20300000, 700, 'none',      '')
+) AS f(srv, key, path, version, vfrom, sha, size, age, mby, mname) ON f.srv = s.name
+JOIN discovery_definitions d ON d.key = f.key;
+
+INSERT INTO discovery_scans (server_id, finished_at, complete, definition_ids, files_matched, elapsed_ms)
+SELECT s.id, now() - interval '3 hour', true,
+       (SELECT array_agg(id) FROM discovery_definitions WHERE built_in), 14, 41200
+FROM servers s WHERE s.name IN ('web-01','web-02','app-01','db-01','dc-01','file-01');

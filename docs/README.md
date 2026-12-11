@@ -63,6 +63,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Built-in scripts](builtin-scripts.md) | Ready-made drain, capture, validation and resume scripts |
 | [Snapshots](snapshots.md) | Snapshot providers and revert on failure |
 | [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |
+| [Discover apps](discovery.md) | Find programs no installer or package manager owns (a JDK unzipped into /opt, portable PuTTY, stray jars) and read their versions |
 | [Windows update source](windows-update-source.md) | WSUS vs Microsoft Update per server/group, importing a KB from the Microsoft Update Catalog |
 | [Architecture](architecture.md) | How the pieces fit together |
 | [Using Patchwright](using-patchwright.md) | The web UI: servers, install and reboot, jobs, reports, users |

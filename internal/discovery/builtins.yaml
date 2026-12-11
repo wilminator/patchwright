@@ -1,0 +1,310 @@
+# Built-in discovery definitions, seeded at every start (admins can disable
+# any of them or add their own; see docs/discovery.md).
+#
+# patterns: base-file-name globs (case-insensitive on Windows).
+# version_methods: tried in order, the first that yields a version wins.
+#   file_version   Windows file version resource (arg: ProductVersion|FileVersion)
+#   release_file   text file next to the program, "|"-separated relative paths
+#   command        run the file with these arguments (only trusted files by default)
+#   jar_manifest   META-INF/MANIFEST.MF of a jar (arg: attribute, default Implementation-Version)
+#   binary_strings regex (POSIX ERE subset) over the file's bytes
+#   filename       regex over the file name
+# Regexes are Go (RE2); group 1 is the version.
+
+- key: java
+  name: Java (JRE/JDK)
+  os_family: any
+  category: Runtime
+  description: java and javaw from any JRE or JDK, including archives unpacked by hand. Reads the release file of JDK 9+ and many JRE builds, then the Windows file version, then java -version.
+  patterns: [java, java.exe, javaw.exe]
+  version_methods:
+    - {kind: release_file, arg: "../release|../../release", regex: 'JAVA_VERSION="([^"]+)"'}
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "-version", regex: 'version "([^"]+)"'}
+
+- key: python
+  name: Python
+  os_family: any
+  category: Runtime
+  description: Python interpreters, including embeddable zips and portable installs.
+  patterns: [python, python3, "python3.[0-9]*", "python[0-9].[0-9]*", python.exe, pythonw.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "--version", regex: 'Python (\d+\.\d+\.\d+\S*)'}
+
+- key: nodejs
+  name: Node.js
+  os_family: any
+  category: Runtime
+  description: Node.js binaries from tarballs and zips.
+  patterns: [node, node.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "--version", regex: 'v(\d+\.\d+\.\d+)'}
+
+- key: dotnet-host
+  name: .NET host (dotnet)
+  os_family: any
+  category: Runtime
+  description: dotnet from an unpacked SDK or runtime archive.
+  patterns: [dotnet, dotnet.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "--version"}
+
+- key: php
+  name: PHP
+  os_family: any
+  category: Runtime
+  description: PHP command line binaries.
+  patterns: [php, php.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "-v", regex: 'PHP (\d+\.\d+\.\d+\S*)'}
+
+- key: tomcat
+  name: Apache Tomcat
+  os_family: any
+  category: Server
+  description: Tomcat unpacked from a zip or tarball, found through catalina.jar.
+  patterns: [catalina.jar]
+  version_methods:
+    - {kind: jar_manifest, arg: Implementation-Version}
+
+- key: apache-httpd
+  name: Apache HTTP Server
+  os_family: any
+  category: Server
+  description: httpd and apache2 binaries outside a package.
+  patterns: [httpd, httpd.exe, apache2]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "-v", regex: 'Apache/(\d+\.\d+\.\d+)'}
+
+- key: nginx
+  name: nginx
+  os_family: any
+  category: Server
+  description: nginx binaries outside a package.
+  patterns: [nginx, nginx.exe]
+  version_methods:
+    - {kind: command, arg: "-v", regex: 'nginx/(\S+)'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: log4j-core
+  name: Log4j 2 (log4j-core jar)
+  os_family: any
+  category: Java library
+  description: log4j-core jars (Log4Shell, CVE-2021-44228). Standalone jars only; copies bundled inside a larger jar are not seen.
+  patterns: ["log4j-core-*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'log4j-core-(\d+(?:\.\d+)+(?:-[A-Za-z0-9]+)?)\.jar'}
+    - {kind: jar_manifest, arg: Implementation-Version}
+
+- key: log4j-1x
+  name: Log4j 1.x jar
+  os_family: any
+  category: Java library
+  description: The end-of-life Log4j 1.x line (CVE-2019-17571 and others).
+  patterns: ["log4j-1.*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'log4j-(1\.\d+(?:\.\d+)*)\.jar'}
+
+- key: spring-core
+  name: Spring Framework (spring-core jar)
+  os_family: any
+  category: Java library
+  description: spring-core jars (Spring4Shell, CVE-2022-22965, and others).
+  patterns: ["spring-core-*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'spring-core-(\d+(?:\.\d+)+(?:[.-][A-Za-z0-9]+)?)\.jar'}
+
+- key: struts2
+  name: Apache Struts 2 (struts2-core jar)
+  os_family: any
+  category: Java library
+  description: struts2-core jars (many remote code execution CVEs).
+  patterns: ["struts2-core-*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'struts2-core-(\d+(?:\.\d+)+)\.jar'}
+
+- key: commons-text
+  name: Apache Commons Text jar
+  os_family: any
+  category: Java library
+  description: commons-text jars (Text4Shell, CVE-2022-42889).
+  patterns: ["commons-text-*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'commons-text-(\d+(?:\.\d+)+)\.jar'}
+
+- key: jackson-databind
+  name: Jackson databind jar
+  os_family: any
+  category: Java library
+  description: jackson-databind jars (a long list of deserialization CVEs).
+  patterns: ["jackson-databind-*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'jackson-databind-(\d+(?:\.\d+)+)\.jar'}
+
+- key: snakeyaml
+  name: SnakeYAML jar
+  os_family: any
+  category: Java library
+  description: snakeyaml jars (CVE-2022-1471 and others).
+  patterns: ["snakeyaml-*.jar"]
+  version_methods:
+    - {kind: filename, regex: 'snakeyaml-(\d+(?:\.\d+)+)\.jar'}
+
+- key: openssl-binary
+  name: OpenSSL command line
+  os_family: any
+  category: Crypto library
+  description: openssl binaries, including those bundled with other products.
+  patterns: [openssl, openssl.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "version", regex: 'OpenSSL (\S+)'}
+
+- key: openssl-libs
+  name: OpenSSL libraries
+  os_family: any
+  category: Crypto library
+  description: libssl and libcrypto (and the old ssleay32 and libeay32 DLLs) outside a package. The version is read from the text inside the library.
+  patterns: ["libssl.so*", "libcrypto.so*", "libssl-*.dll", "libcrypto-*.dll", ssleay32.dll, libeay32.dll]
+  version_methods:
+    - {kind: binary_strings, regex: 'OpenSSL ([0-9]+\.[0-9]+\.[0-9]+[a-z]*)'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: curl
+  name: curl
+  os_family: any
+  category: Network tool
+  description: curl binaries, including those shipped inside other products.
+  patterns: [curl, curl.exe]
+  version_methods:
+    - {kind: command, arg: "--version", regex: 'curl (\d+\.\d+\.\d+)'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: libcurl
+  name: libcurl
+  os_family: any
+  category: Network tool
+  description: libcurl shared libraries outside a package.
+  patterns: ["libcurl.so*", "libcurl*.dll"]
+  version_methods:
+    - {kind: binary_strings, regex: 'libcurl/([0-9]+\.[0-9]+\.[0-9]+)'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: git
+  name: Git
+  os_family: any
+  category: Developer tool
+  description: git binaries, including Git for Windows copies and portable builds.
+  patterns: [git, git.exe]
+  version_methods:
+    - {kind: command, arg: "--version", regex: 'git version (\S+)'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: openssh-client
+  name: OpenSSH client
+  os_family: any
+  category: Network tool
+  description: ssh binaries outside a package (for example bundled with Git).
+  patterns: [ssh, ssh.exe]
+  version_methods:
+    - {kind: command, arg: "-V", regex: 'OpenSSH_(\S+?)[,\s]'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: putty
+  name: PuTTY
+  os_family: any
+  category: Network tool
+  description: PuTTY, PSCP, PSFTP, Plink and PuTTYgen, usually copied around as single executables.
+  patterns: [putty.exe, plink.exe, pscp.exe, psftp.exe, puttygen.exe, putty, puttygen]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "--version", regex: 'Release (\S+)'}
+
+- key: winscp
+  name: WinSCP
+  os_family: windows
+  category: Network tool
+  description: WinSCP, including the portable edition.
+  patterns: [WinSCP.exe, WinSCP.com]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+
+- key: filezilla
+  name: FileZilla
+  os_family: windows
+  category: Network tool
+  description: FileZilla client, including the portable edition.
+  patterns: [filezilla.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+
+- key: wireshark
+  name: Wireshark
+  os_family: windows
+  category: Network tool
+  description: Wireshark and its command line tools, including portable builds.
+  patterns: [Wireshark.exe, tshark.exe, dumpcap.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+
+- key: 7zip
+  name: 7-Zip
+  os_family: any
+  category: Archiver
+  description: 7-Zip and p7zip, including portable copies.
+  patterns: [7z.exe, 7zFM.exe, 7za.exe, 7zr.exe, 7z, 7za, 7zr, 7zz]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+    - {kind: command, arg: "", regex: '7-Zip[^0-9]*(\d+\.\d+)'}
+
+- key: winrar
+  name: WinRAR
+  os_family: windows
+  category: Archiver
+  description: WinRAR, RAR and UnRAR (CVE-2023-38831 and others).
+  patterns: [WinRAR.exe, Rar.exe, UnRAR.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+
+- key: notepad-plus-plus
+  name: Notepad++
+  os_family: windows
+  category: Editor
+  description: Notepad++, including the portable edition.
+  patterns: ["notepad++.exe"]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+
+- key: vlc
+  name: VLC media player
+  os_family: windows
+  category: Media
+  description: VLC, including the portable edition.
+  patterns: [vlc.exe]
+  version_methods:
+    - {kind: file_version, arg: ProductVersion}
+
+- key: ffmpeg
+  name: FFmpeg
+  os_family: any
+  category: Media
+  description: ffmpeg binaries from static builds.
+  patterns: [ffmpeg, ffmpeg.exe]
+  version_methods:
+    - {kind: command, arg: "-version", regex: 'ffmpeg version (\S+)'}
+    - {kind: file_version, arg: ProductVersion}
+
+- key: sqlite3
+  name: SQLite command line
+  os_family: any
+  category: Database
+  description: sqlite3 shell binaries.
+  patterns: [sqlite3, sqlite3.exe]
+  version_methods:
+    - {kind: command, arg: "--version", regex: '(\d+\.\d+\.\d+)'}
+    - {kind: file_version, arg: ProductVersion}

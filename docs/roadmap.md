@@ -17,6 +17,7 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 | Key storage | GCP KMS and PKCS#11 providers | Vault/OpenBao, AWS KMS and Azure Key Vault exist (decision 32) |
 | OS support | Image-based Linux: SLE Micro, openSUSE MicroOS / Leap Micro, Fedora CoreOS / Silverblue / IoT | Refused with `ErrImageBased` ([supported-platforms.md](supported-platforms.md)) |
 | Snapshots | `zectl` / `bectl` for ZFS boot environments | Plain ZFS commands are used |
+| Discovery | Scheduled discovery scans; comparing findings with a CVE feed; finding libraries bundled inside fat jars; per-user installs on Windows (HKU) | Scans are started by hand ([discovery.md](discovery.md)) |
 
 ## Verified only against fakes
 
@@ -33,6 +34,9 @@ real system yet. Reports from a real run, good or bad, are welcome.
   ([kerberos.md](deployment/kerberos.md)); NTLM over RPC is tested against
   Samba in CI.
 - Creating and deleting gMSAs in a real domain ([gmsa.md](gmsa.md)).
+- Discovery on Windows ([discovery.md](discovery.md)): the PowerShell 4
+  walk and inspection scripts only pass the PS 4 lint. The Linux scripts run
+  against a real shell and file tree in the tests.
 
 The Hyper-V lab scripts in the project's shared files are how the Windows
 parts are meant to be checked end to end.
