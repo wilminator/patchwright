@@ -6,6 +6,10 @@ API, job workers, agent gateway). It is the right setup for trying
 Patchwright, for a home lab, and for small sites with up to a few hundred
 machines. [Production deployment](production.md) builds on it.
 
+On a Windows 10/11 machine with Docker Desktop, follow
+[Windows host: Docker Desktop and PowerShell](windows-docker.md) instead:
+same stack, PowerShell versions of the scripts.
+
 ## What you need
 
 - A Linux host (2 vCPU, 4 GB RAM, 20 GB disk is plenty for a lab) with

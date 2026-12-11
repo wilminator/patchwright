@@ -1,8 +1,16 @@
 # Deployment scripts and CI workflows
 
-All scripts are bash and work on Linux and under WSL. They need Docker with
-the Compose v2 plugin (`docker compose`). Run them from anywhere; they find
-the repository themselves. Every script has `--help`.
+The deployment scripts come in two sets that do the same things to the
+same files:
+
+- **bash** (`*.sh`): Linux and WSL. Every script has `--help`.
+- **PowerShell** (`*.ps1`): Windows PowerShell 5.1 and PowerShell 7+, for
+  Windows with Docker Desktop. See
+  [docs/deployment/windows-docker.md](../docs/deployment/windows-docker.md)
+  and the [PowerShell section](#powershell-scripts) below.
+
+Both need Docker with the Compose v2 plugin (`docker compose`). Run them
+from anywhere; they find the repository themselves.
 
 ## First deployment
 
@@ -48,6 +56,47 @@ scripts/restore.sh backups/<time> # stops the app, pg_restore --clean, artifacts
 Backups do not contain the keys. `restore.sh` checks that the current (or
 previous) master key matches the one recorded (as a fingerprint) in the
 backup's manifest.
+
+## PowerShell scripts
+
+> **Not yet run.** `setup.ps1`, `rotate-keys.ps1`, `backup.ps1`,
+> `restore.ps1` and `lib.ps1` mirror the bash scripts step by step but have
+> only been checked statically (syntax, ASCII only, no PowerShell 6+
+> syntax). They have not been executed against a real deployment yet.
+> Start with `-WhatIf` and try them on a lab first.
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass   # or: Get-ChildItem .\scripts\*.ps1 | Unblock-File
+.\scripts\setup.ps1 [-PublicUrl URL] [-GatewayAddr H:P] [-ImageTag TAG] [-Force] [-CI] [-SkipDockerCheck] [-WhatIf]
+.\scripts\rotate-keys.ps1 master|cookie|db-password|admin-password [-Yes] [-WhatIf]
+.\scripts\backup.ps1 [OUTPUT_DIR] [-WhatIf]
+.\scripts\restore.ps1 BACKUP_DIR [-Yes] [-WhatIf]
+Get-Help .\scripts\setup.ps1 -Detailed
+```
+
+`-WhatIf` is the dry run (`--dry-run`), `-Yes` is `--yes`; the other
+flags map one to one (`--public-url` is `-PublicUrl` and so on).
+
+Differences from the bash scripts, all because of Windows:
+
+- Keys and passwords come from .NET's `RandomNumberGenerator` (no
+  openssl). Same formats: 32 bytes base64 for keys, 32 letters and digits
+  for passwords.
+- Secret files are written with no byte order mark and no trailing
+  newline; never save them from Notepad. `deploy\.env` is written with LF
+  line endings.
+- `deploy\secrets\` and `deploy\.env` get an access list with only the
+  current user, SYSTEM and Administrators (inheritance removed) instead of
+  `chmod 700` / `0600`. When PowerShell 7 runs on Linux, the scripts use
+  chmod with the same modes as the bash scripts.
+- `backup.ps1` / `restore.ps1` move the database dump with `docker cp`
+  and the artifacts tarball through a bind mount of the backup directory,
+  instead of stdin/stdout pipes, which corrupt binary data in Windows
+  PowerShell 5.1. The backup layout and the master key fingerprint in
+  `manifest.txt` are identical, so backups restore with either set.
+
+The files are pure ASCII on purpose: Windows PowerShell 5.1 reads a UTF-8
+file without a BOM in the ANSI code page. Keep them that way when editing.
 
 ## CI workflows (`.github/workflows/`)
 
