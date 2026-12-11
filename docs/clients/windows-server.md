@@ -142,7 +142,9 @@ Invoke-Command -ComputerName srv01.corp.example.com -UseSSL -Credential (Get-Cre
 ```
 
 In Patchwright create a `winrm_password` credential (`CORP\svc-patchwright`
-or `.\pwremote`) and the server:
+or `.\pwremote`), or for domain accounts a `winrm_kerberos` credential
+(`svc-patchwright@corp.example.com`, see [Kerberos](../deployment/kerberos.md)),
+and the server:
 
 ```sh
 pw -X POST $PW/api/v1/servers -d '{"name": "srv01", "address": "srv01.corp.example.com", "port": 5986,
@@ -407,7 +409,8 @@ For OpenSSH, delete the Patchwright line from
   (`0x80070bc2`). Reboot first.
 - **Application control / EDR** may block the SYSTEM task's PowerShell.
   Allow `C:\ProgramData\Patchwright\install-*\worker.ps1`.
-- **NTLM restricted** by policy breaks WinRM auth (Kerberos is not
-  supported yet); use OpenSSH with keys or the agent there.
+- **NTLM restricted** by policy breaks WinRM auth with `winrm_password`;
+  use a `winrm_kerberos` credential ([Kerberos](../deployment/kerberos.md)),
+  OpenSSH with keys, or the agent there.
 - **Server Core** has no Windows Update UI; use `sconfig` to check the
   update source works locally.
