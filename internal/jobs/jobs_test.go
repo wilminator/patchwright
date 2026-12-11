@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/fake"
+	"github.com/wilminator/patchwright/internal/transport/ssh"
 )
 
 type harness struct {
@@ -35,11 +37,11 @@ func newHarness(t *testing.T, mod func(*Config)) *harness {
 	cfg := Config{
 		Store: h.st, Sealer: xorSealer{}, Detect: ubuntuDetect,
 		OutputFlush: 10 * time.Millisecond,
-		Dial: func(_ context.Context, _ model.Server, _ *model.Credential, s model.Secret, onKey func(string) error) (transport.Transport, error) {
+		Dial: func(_ context.Context, _ model.Server, _ *model.Credential, s model.Secret, onKey func(string, string) error) (transport.Transport, error) {
 			h.mu.Lock()
 			h.dialed = append(h.dialed, s)
 			h.mu.Unlock()
-			if err := onKey("SHA256:abc"); err != nil {
+			if err := onKey("SHA256:abc", "192.0.2.10"); err != nil {
 				return nil, err
 			}
 			return h.fakeT, nil
@@ -83,18 +85,66 @@ func TestScanSuccess(t *testing.T) {
 	if len(h.dialed) != 1 || h.dialed[0].Password != "hunter2" {
 		t.Fatalf("dial secret %+v", h.dialed)
 	}
-	if len(h.st.audits) != 1 || h.st.audits[0].Action != "credential.use" || h.st.audits[0].Actor != "alice" {
+	// ...and the TOFU pin is audited as a system action, with the IP.
+	if len(h.st.audits) != 2 || h.st.audits[0].Action != "credential.use" || h.st.audits[0].Actor != "alice" ||
+		h.st.audits[1].Action != "server.host_key_pin" || h.st.audits[1].Actor != "system" ||
+		!contains(string(h.st.audits[1].Details), "192.0.2.10") {
 		t.Fatalf("audits %+v", h.st.audits)
 	}
-	// TOFU pin stored.
-	if h.st.pinned[1] != "SHA256:abc" {
-		t.Fatalf("pinned %q", h.st.pinned[1])
+	// TOFU pin stored with the IP that presented it.
+	if h.st.pinned[1] != "SHA256:abc" || h.st.pinnedIP[1] != "192.0.2.10" {
+		t.Fatalf("pinned %q from %q", h.st.pinned[1], h.st.pinnedIP[1])
+	}
+}
+
+// A changed host key fails the job, is recorded on the server (so an
+// admin can accept exactly that key) and is audited once, with both IPs.
+func TestHostKeyMismatchRecordedAndAuditedOnce(t *testing.T) {
+	h := newHarness(t, func(c *Config) {
+		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string, string) error) (transport.Transport, error) {
+			return nil, fmt.Errorf("connect web1: %w", errors.Join(fmt.Errorf("ssh: %w",
+				&ssh.HostKeyMismatchError{Pinned: "SHA256:old", Presented: "SHA256:new", RemoteIP: "192.0.2.99"})))
+		}
+	})
+	srv := h.st.servers[1]
+	srv.HostKeyFingerprint, srv.HostKeyIP = "SHA256:old", "192.0.2.10"
+	h.st.servers[1] = srv
+
+	for i := 0; i < 2; i++ {
+		j := h.run(t, context.Background(), model.JobScan, nil)
+		if j.Status != model.JobFailed || !contains(j.Error, "host key fingerprint mismatch") {
+			t.Fatalf("job %+v", j)
+		}
+		if !contains(j.Output, "192.0.2.10") || !contains(j.Output, "192.0.2.99") {
+			t.Fatalf("job log should name both IPs: %q", j.Output)
+		}
+	}
+	if h.st.pinned[1] != "" {
+		t.Fatalf("a mismatch must never re-pin, got %q", h.st.pinned[1])
+	}
+	if h.st.mismatch[1] != [2]string{"SHA256:new", "192.0.2.99"} {
+		t.Fatalf("recorded mismatch %v", h.st.mismatch[1])
+	}
+	var mm []model.AuditEntry
+	for _, a := range h.st.audits {
+		if a.Action == "server.host_key_mismatch" {
+			mm = append(mm, a)
+		}
+	}
+	if len(mm) != 1 || mm[0].Actor != "system" || mm[0].Target != "server:1" {
+		t.Fatalf("mismatch audits %+v", mm)
+	}
+	var d map[string]any
+	_ = json.Unmarshal(mm[0].Details, &d)
+	if d["pinned_ip"] != "192.0.2.10" || d["presented_ip"] != "192.0.2.99" || d["ip_changed"] != true ||
+		d["pinned"] != "SHA256:old" || d["presented"] != "SHA256:new" {
+		t.Fatalf("mismatch audit details %v", d)
 	}
 }
 
 func TestScanConnectErrorSavesScanError(t *testing.T) {
 	h := newHarness(t, func(c *Config) {
-		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string) error) (transport.Transport, error) {
+		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string, string) error) (transport.Transport, error) {
 			return nil, errors.New("connection refused")
 		}
 	})
@@ -112,7 +162,7 @@ var errAgent = errors.New("use agent")
 func TestAgentFallback(t *testing.T) {
 	agentT := fake.New(transport.Agent).On("dpkg-query", fake.Response{})
 	h := newHarness(t, func(c *Config) {
-		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string) error) (transport.Transport, error) {
+		c.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string, string) error) (transport.Transport, error) {
 			return nil, errors.Join(errors.New("ssh: no route"), errAgent)
 		}
 		c.IsAgentErr = func(err error) bool { return errors.Is(err, errAgent) }
@@ -166,7 +216,7 @@ func TestReboot(t *testing.T) {
 	h.r.cfg.RebootInitialWait = time.Millisecond
 	h.r.cfg.RebootPollMin = time.Millisecond
 	h.r.cfg.RebootPollMax = 2 * time.Millisecond
-	h.r.cfg.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string) error) (transport.Transport, error) {
+	h.r.cfg.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string, string) error) (transport.Transport, error) {
 		calls++
 		ft := fake.New(transport.SSH).On("dpkg-query", fake.Response{}).On("shutdown", fake.Response{})
 		switch calls {

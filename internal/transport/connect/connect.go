@@ -69,17 +69,17 @@ var (
 //
 // onNewHostKey is called when SSH sees a server with no pinned host key
 // fingerprint, so the caller can store it (trust on first use).
-func Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp string) error) (transport.Transport, error) {
+func Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error) (transport.Transport, error) {
 	return dial(ctx, srv, cred, secret, onNewHostKey, false)
 }
 
 // DialDirect is Dial but skips "agent" entries. Use it as the fallback
 // when the gateway reports that the server's agent is not connected.
-func DialDirect(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp string) error) (transport.Transport, error) {
+func DialDirect(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error) (transport.Transport, error) {
 	return dial(ctx, srv, cred, secret, onNewHostKey, true)
 }
 
-func dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(string) error, skipAgent bool) (transport.Transport, error) {
+func dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error, skipAgent bool) (transport.Transport, error) {
 	kinds := transportOrder(srv, cred)
 	if len(kinds) == 0 {
 		return nil, fmt.Errorf("connect %s: no transports configured and none can be inferred", srv.Name)
@@ -181,7 +181,7 @@ func portFor(srv model.Server, first bool) int {
 // OpenSSH authenticates with the same Windows account and password, so a
 // Windows server listing [ssh, winrm] needs only one credential. (SSH logs
 // in with the password here; the Kerberos part applies to WinRM only.)
-func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, port int, onNewHostKey func(string) error) (ssh.Config, error) {
+func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, port int, onNewHostKey func(fp, ip string) error) (ssh.Config, error) {
 	if cred == nil {
 		return ssh.Config{}, ErrNoCredential
 	}

@@ -14,7 +14,9 @@ import (
 // single query returns the server together with its group memberships.
 const serverCols = `
 	s.id, s.name, s.address, s.port, s.transports, s.credential_id,
-	s.host_key_fingerprint, s.winrm_https, s.winrm_insecure,
+	s.host_key_fingerprint, s.host_key_ip, s.host_key_presented,
+	s.host_key_presented_ip, s.host_key_mismatch_at,
+	s.winrm_https, s.winrm_insecure,
 	s.os_family, s.os_id, s.os_version, s.os_name, s.driver, s.tags,
 	COALESCE((SELECT array_agg(gs.group_id ORDER BY gs.group_id)
 	          FROM group_servers gs WHERE gs.server_id = s.id), '{}') AS group_ids,
@@ -26,7 +28,9 @@ func scanServer(row pgx.Row) (model.Server, error) {
 	var s model.Server
 	err := row.Scan(
 		&s.ID, &s.Name, &s.Address, &s.Port, &s.Transports, &s.CredentialID,
-		&s.HostKeyFingerprint, &s.WinRMHTTPS, &s.WinRMInsecure,
+		&s.HostKeyFingerprint, &s.HostKeyIP, &s.HostKeyPresented,
+		&s.HostKeyPresentedIP, &s.HostKeyMismatchAt,
+		&s.WinRMHTTPS, &s.WinRMInsecure,
 		&s.OSFamily, &s.OSID, &s.OSVersion, &s.OSName, &s.Driver, &s.Tags,
 		&s.GroupIDs,
 		&s.LastScanAt, &s.LastScanStatus, &s.LastScanError,
@@ -140,19 +144,21 @@ func (p *PG) CreateServer(ctx context.Context, s model.Server) (model.Server, er
 }
 
 // UpdateServer replaces the user-editable fields (name, address, port,
-// transports, credential, host key pin, WinRM options, tags). Scan-derived
-// fields are left alone. Group membership is replaced only when GroupIDs is
+// transports, credential, WinRM options, tags). Scan-derived fields and
+// the SSH host key pin are left alone: the pin changes only through
+// SetHostKeyFingerprint / ReplaceHostKeyFingerprint, so every change is
+// deliberate and audited, and a concurrent edit cannot undo a TOFU pin. Group membership is replaced only when GroupIDs is
 // non-nil, so a caller that does not care about groups can pass nil.
 func (p *PG) UpdateServer(ctx context.Context, s model.Server) (model.Server, error) {
 	var out model.Server
 	err := p.inTx(ctx, func(tx pgx.Tx) error {
 		err := expectOne(tx.Exec(ctx, `
 			UPDATE servers SET name = $2, address = $3, port = $4, transports = $5,
-				credential_id = $6, host_key_fingerprint = $7, winrm_https = $8,
-				winrm_insecure = $9, tags = $10, updated_at = now()
+				credential_id = $6, winrm_https = $7,
+				winrm_insecure = $8, tags = $9, updated_at = now()
 			WHERE id = $1`,
 			s.ID, s.Name, s.Address, s.Port, strSlice(s.Transports), s.CredentialID,
-			s.HostKeyFingerprint, s.WinRMHTTPS, s.WinRMInsecure, strSlice(s.Tags)))
+			s.WinRMHTTPS, s.WinRMInsecure, strSlice(s.Tags)))
 		if err != nil {
 			return err
 		}
@@ -189,10 +195,59 @@ func (p *PG) DeleteServer(ctx context.Context, id int64) error {
 	return expectOne(p.pool.Exec(ctx, `DELETE FROM servers WHERE id = $1`, id))
 }
 
-// SetHostKeyFingerprint pins (or, with "", resets) the SSH host key.
-func (p *PG) SetHostKeyFingerprint(ctx context.Context, id int64, fp string) error {
+// SetHostKeyFingerprint pins (or, with "", resets) the SSH host key,
+// remembers the IP that presented it ("" if unknown) and clears any
+// recorded mismatch.
+func (p *PG) SetHostKeyFingerprint(ctx context.Context, id int64, fp, ip string) error {
 	return expectOne(p.pool.Exec(ctx,
-		`UPDATE servers SET host_key_fingerprint = $2, updated_at = now() WHERE id = $1`, id, fp))
+		`UPDATE servers SET host_key_fingerprint = $2, host_key_ip = $3,
+		        host_key_presented = '', host_key_presented_ip = '',
+		        host_key_mismatch_at = NULL, updated_at = now()
+		 WHERE id = $1`, id, fp, ip))
+}
+
+// ReplaceHostKeyFingerprint pins fp only if the current pin is still
+// previous (compare-and-swap), and clears any recorded mismatch. A
+// different current pin returns ErrConflict: someone else changed it
+// since the caller looked, so the caller's decision may be stale.
+func (p *PG) ReplaceHostKeyFingerprint(ctx context.Context, id int64, previous, fp, ip string) error {
+	tag, err := p.pool.Exec(ctx,
+		`UPDATE servers SET host_key_fingerprint = $3, host_key_ip = $4,
+		        host_key_presented = '', host_key_presented_ip = '',
+		        host_key_mismatch_at = NULL, updated_at = now()
+		 WHERE id = $1 AND host_key_fingerprint = $2`, id, previous, fp, ip)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	if _, err := p.GetServer(ctx, id); err != nil {
+		return err // ErrNotFound
+	}
+	return fmt.Errorf("%w: the pinned host key changed since it was read", ErrConflict)
+}
+
+// RecordHostKeyMismatch remembers the fingerprint a server presented that
+// did not match its pin, and the IP it came from. The pin itself is
+// never touched. isNew reports whether this fingerprint/IP pair was not
+// already recorded, so callers audit a mismatch once rather than on every
+// failed job.
+func (p *PG) RecordHostKeyMismatch(ctx context.Context, id int64, presented, ip string) (isNew bool, err error) {
+	tag, err := p.pool.Exec(ctx,
+		`UPDATE servers SET host_key_presented = $2, host_key_presented_ip = $3,
+		        host_key_mismatch_at = now()
+		 WHERE id = $1 AND (host_key_presented <> $2 OR host_key_presented_ip <> $3)`, id, presented, ip)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+	if _, err := p.GetServer(ctx, id); err != nil {
+		return false, err
+	}
+	return false, nil
 }
 
 // SaveScanResult atomically replaces a server's packages and updates and
