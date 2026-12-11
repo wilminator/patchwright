@@ -1,6 +1,7 @@
 // Client-side routes. The Go server returns index.html for any unknown
 // non-API path, so deep links like /servers/12 work on reload.
 
+import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./auth";
 import Layout from "./components/Layout";
@@ -25,6 +26,10 @@ import SnapshotProvidersPage from "./pages/SnapshotProviders";
 import AgentsPage from "./pages/Agents";
 import { ReportPage, ReportsIndexPage } from "./pages/Reports";
 
+// The dependency graph pulls in Cytoscape and ELK (~1 MB), so it is split
+// into its own chunk that only loads when someone opens the page.
+const DependenciesPage = lazy(() => import("./pages/Dependencies"));
+
 export default function App() {
   return (
     <Routes>
@@ -41,6 +46,14 @@ export default function App() {
         <Route path="servers/new" element={<ServerFormPage />} />
         <Route path="servers/:id" element={<ServerDetailPage />} />
         <Route path="servers/:id/edit" element={<ServerFormPage />} />
+        <Route
+          path="dependencies"
+          element={
+            <Suspense fallback={<div className="page-loading">Loading graph…</div>}>
+              <DependenciesPage />
+            </Suspense>
+          }
+        />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route path="credentials" element={<CredentialsPage />} />
