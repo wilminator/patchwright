@@ -519,7 +519,8 @@ function Get-WindowsBaseDisk($d) {
     if (Test-Path $base) { return $base }
 
     $isoPath = Get-WindowsIso $d
-    $tmp = "$base.building"
+    # New-VHD insists on a .vhdx extension, also for the temporary file.
+    $tmp = Join-Path $images "$edition.building.vhdx"
     if (Test-Path $tmp) { Remove-Item $tmp -Force }   # leftover from a failed run
     Write-Note "Mounting $isoPath"
     $isoImg = Mount-DiskImage -ImagePath $isoPath -PassThru
@@ -872,7 +873,8 @@ function Initialize-NestedHost($d) {
 function Set-LabBaseline($d, [switch]$Replace) {
     $old = Get-VMSnapshot -VMName $d.Name -Name 'lab-baseline' -ErrorAction SilentlyContinue
     if ($old -and -not $Replace) { return }
-    if ($old) { $old | Remove-VMSnapshot -Confirm:$false; while ((Get-VM -Name $d.Name).Status -match 'Merging') { Start-Sleep -Seconds 2 } }
+    if ((Get-VM -Name $d.Name).Notes -notlike 'patchwright-lab:*') { Write-Warning "REFUSED checkpoint change on $($d.Name): not a lab VM"; return }
+    if ($old) { Write-Host "DELETE checkpoint $($d.Name)/lab-baseline (replaced)"; $old | Remove-VMSnapshot -Confirm:$false; while ((Get-VM -Name $d.Name).Status -match 'Merging') { Start-Sleep -Seconds 2 } }
     Checkpoint-VM -Name $d.Name -SnapshotName 'lab-baseline'
     Write-Note "$($d.Name): checkpoint lab-baseline taken."
 }
@@ -917,7 +919,9 @@ Write-Note ("VMs start with {0:N1} GB RAM in total; {1:N1} GB is free now." -f (
 $created = @()
 foreach ($d in $want) {
     Write-Step "$($d.Name): $($d.Os)"
-    if (Get-VM -Name $d.Name -ErrorAction SilentlyContinue) { Write-Note 'Exists already; skipped.'; continue }
+    $have = Get-VM -Name $d.Name -ErrorAction SilentlyContinue
+    if ($have -and $have.Notes -notlike 'patchwright-lab:*') { throw "A VM named $($d.Name) exists that is not a lab VM; rename or remove it yourself." }
+    if ($have) { Write-Note 'Exists already; skipped.'; continue }
     if ($d.Kind -eq 'linux') { New-LinuxVM $d } else { New-WindowsVM $d }
     $created += $d
     Write-Note 'Created and started.'
