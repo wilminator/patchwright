@@ -101,7 +101,7 @@ func (in serverInput) apply(s *model.Server) {
 	// way as the dedicated endpoints.
 }
 
-var validTransports = []string{"ssh", "winrm", "agent"}
+var validTransports = []string{"ssh", "winrm", "rpc", "agent"}
 
 func (a *API) validateServer(ctx context.Context, s *model.Server) error {
 	if s.Name == "" {
@@ -119,7 +119,7 @@ func (a *API) validateServer(ctx context.Context, s *model.Server) error {
 	seen := map[string]bool{}
 	for _, t := range s.Transports {
 		if !slices.Contains(validTransports, t) {
-			return BadRequest("unknown transport %q (want ssh, winrm or agent)", t)
+			return BadRequest("unknown transport %q (want ssh, winrm, rpc or agent)", t)
 		}
 		if seen[t] {
 			return BadRequest("transport %q listed twice", t)

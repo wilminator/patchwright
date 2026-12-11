@@ -75,12 +75,12 @@ func (d *dialer) agentTransport(ctx context.Context, serverID int64) (transport.
 	return d.gw.Transport(a.ID)
 }
 
-// detectOS implements jobs.DetectFunc. WinRM only reaches Windows, so we
+// detectOS implements jobs.DetectFunc. WinRM and RPC only reach Windows, so we
 // ask Windows directly. SSH and agent may reach either (OpenSSH runs on
 // Windows too); Linux is far more common there, so try it first and fall
 // back to Windows.
 func detectOS(ctx context.Context, t transport.Transport) (osdriver.OSInfo, error) {
-	if t.Kind() == transport.WinRM {
+	if t.Kind().WindowsOnly() {
 		return osdriver.DetectWindows(ctx, t)
 	}
 	info, lerr := osdriver.DetectLinux(ctx, t)

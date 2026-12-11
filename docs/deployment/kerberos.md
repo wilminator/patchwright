@@ -156,6 +156,18 @@ can use it). A password in the vault lets gokrb5 get fresh tickets on its
 own, with nothing to renew. A keytab or ticket-cache option can be added
 later if a site forbids storing the password.
 
+## Kerberos over RPC (SMB)
+
+The same `winrm_kerberos` credential works for the `rpc` transport. The
+flow is the same, with two differences: the service ticket is for
+`cifs/<fqdn>` (every domain computer has it through `HOST/`, so no
+`setspn`), and it is presented in the SMB session setup instead of an
+HTTP header. SMB 3 then signs and encrypts the session with keys derived
+from the ticket. DNS, clock and FQDN rules are identical. Kerberos over
+RPC is implemented by go-msrpc's own Kerberos client (a gokrb5 fork) and
+has not yet been tested against a KDC; NTLM over RPC is tested against
+Samba in CI (`test/smb/run.sh`).
+
 ## What has and has not been tested
 
 - **Tested in CI-style runs:** the full client flow against a real MIT

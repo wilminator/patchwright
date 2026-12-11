@@ -159,7 +159,7 @@ func (s *Service) ValidateSource(ctx context.Context, cfg SourceConfig) error {
 func validateOptions(o ApplyOptions) error {
 	for _, t := range o.Transports {
 		if !validTransports[t] {
-			return fmt.Errorf("unknown transport %q (use ssh, winrm or agent)", t)
+			return fmt.Errorf("unknown transport %q (use ssh, winrm, rpc or agent)", t)
 		}
 	}
 	return nil

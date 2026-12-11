@@ -95,7 +95,7 @@ type State struct {
 }
 
 // validTransports are the transport names model.Server accepts.
-var validTransports = map[string]bool{"ssh": true, "winrm": true, "agent": true}
+var validTransports = map[string]bool{"ssh": true, "winrm": true, "rpc": true, "agent": true}
 
 // Diff labels each candidate. scope is the saved source the candidates
 // came from (nil for CSV); servers linked to that source but absent from
@@ -194,7 +194,7 @@ func validate(c Candidate, credNames map[string]bool) []string {
 	}
 	for _, t := range c.Transports {
 		if !validTransports[t] {
-			errs = append(errs, fmt.Sprintf("unknown transport %q (use ssh, winrm or agent)", t))
+			errs = append(errs, fmt.Sprintf("unknown transport %q (use ssh, winrm, rpc or agent)", t))
 		}
 	}
 	if c.Credential != "" && !credNames[strings.ToLower(c.Credential)] {

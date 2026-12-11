@@ -4,8 +4,8 @@
 export type Role = "viewer" | "operator" | "admin";
 export const ROLES: Role[] = ["viewer", "operator", "admin"];
 
-export type Transport = "ssh" | "winrm" | "agent";
-export const TRANSPORTS: Transport[] = ["ssh", "winrm", "agent"];
+export type Transport = "ssh" | "winrm" | "rpc" | "agent";
+export const TRANSPORTS: Transport[] = ["ssh", "winrm", "rpc", "agent"];
 
 export interface Server {
   id: number;
