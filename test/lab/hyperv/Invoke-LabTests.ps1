@@ -531,6 +531,9 @@ Invoke-Stage 'winrm-https' 'WinRM HTTPS check / configure tool (decision 41, doc
         Assert-True (& $port5986 $Ip[$vmA]) '5986 does not answer'
         (@($r.report.actions | ForEach-Object { "$($_.action)=$($_.status)" }) -join ' ')
     }
+    # The HTTPS login test logs on with the server's credential. An SSH key
+    # cannot do that, so give the server its WinRM password credential.
+    $null = Set-PwServer $id @{ credential_id = $script:Cred['lab-windows'].id }
     $res = $null
     $null = Test-Step "$vmA`: check again: HTTPS listener ok, TLS probe and HTTPS login work, ready" {
         $script:res = Invoke-PwApi GET "/servers/$id/winrm-https?port=5986"
