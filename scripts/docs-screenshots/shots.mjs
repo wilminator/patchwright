@@ -12,6 +12,7 @@ export const SERVER = { "web-01": 1, "web-02": 2, "app-01": 3, "db-01": 4, "db-0
 
 // Serve a canned JSON answer for matching requests (see fixtures.mjs).
 const mock = (glob, body) => (p) => p.route(glob, (r) => r.fulfill({ json: typeof body === "function" ? body() : body }));
+const editGroup = (name) => (p) => p.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: "Edit" }).click();
 const then = (...steps) => async (p) => { for (const s of steps) await s(p); };
 
 /** @type {{name: string, path: string, step?: (p: import("playwright").Page) => Promise<void>, height?: number}[]} */
@@ -32,6 +33,16 @@ export const SHOTS = [
   },
   { name: "credentials", path: "/credentials" },
   { name: "credential-add", path: "/credentials", step: click("Add credential") },
+  { name: "groups-list", path: "/groups" },
+  { name: "new-group", path: "/groups", height: 1000, step: click("Add group") },
+  { name: "group-shared-settings", path: "/groups", height: 1000, step: editGroup("Web tier") },
+  { name: "group-ha-cluster", path: "/groups", height: 1300, step: editGroup("Databases") },
+  {
+    name: "group-ha-minimum", path: "/groups", height: 1300,
+    step: then(editGroup("Databases"), (p) => p.getByLabel("Redundancy mode").selectOption("minimum")),
+  },
+  { name: "group-delete", path: "/groups", step: (p) => p.getByRole("row", { name: /Lab/ }).getByRole("button", { name: "Delete" }).click() },
+  { name: "graph-groups", path: "/dependencies", step: tab("Groups") },
   { name: "jobs", path: "/jobs" },
   { name: "dependencies", path: "/dependencies" },
   { name: "deployments", path: "/deployments" },
