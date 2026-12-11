@@ -562,8 +562,17 @@ function Get-WindowsBaseDisk($d) {
         Expand-WindowsImage -ImagePath $wim -Index $img.ImageIndex -ApplyPath "${osL}:\" | Out-Null
 
         # Boot files onto the EFI partition, then give it its real type.
-        & bcdboot.exe "${osL}:\Windows" /s "${espL}:" /f UEFI | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'bcdboot failed.' }
+        if (-not $espL) {
+            # New-Partition -AssignDriveLetter sometimes leaves FAT32 without a letter.
+            Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -AssignDriveLetter
+            $espL = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber).DriveLetter
+        }
+        # The host's bcdboot first; if it refuses this image, the image's own.
+        $bcdOut = & bcdboot.exe "${osL}:\Windows" /s "${espL}:" /f UEFI 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) {
+            $bcdOut += & "${osL}:\Windows\System32\bcdboot.exe" "${osL}:\Windows" /s "${espL}:" /f UEFI 2>&1 | Out-String
+        }
+        if ($LASTEXITCODE -ne 0) { throw "bcdboot failed (Windows on ${osL}:, EFI partition on '${espL}:'): $($bcdOut.Trim() -replace '\s+', ' ')" }
         Remove-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -AccessPath "${espL}:\"
         $dp = Join-Path $env:TEMP 'pw-lab-diskpart.txt'
         Set-Content -Path $dp -Encoding ascii -Value @(

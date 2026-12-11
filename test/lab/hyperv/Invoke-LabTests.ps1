@@ -350,6 +350,15 @@ Invoke-Stage 'health' 'Patchwright answers and admin can log in' {
     $null = Test-Step 'GET /healthz is ok' {
         $h = $null
         for ($i = 0; $i -lt 30; $i++) { try { $h = Invoke-RestMethod "$BaseUrl/healthz" -TimeoutSec 5; break } catch { Start-Sleep -Seconds 2 } }
+        if (-not $h) {
+            # Not answering (e.g. Docker Desktop not started after a restart): bring the lab stack up once.
+            Write-Host '  .... Patchwright does not answer; starting the lab stack (Start-LabStack.ps1)'
+            $dd = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+            if ((Test-Path $dd) -and -not (Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue)) { Start-Process $dd }
+            for ($i = 0; $i -lt 60; $i++) { & docker.exe info *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 5 }
+            try { & (Join-Path $PSScriptRoot 'Start-LabStack.ps1') *> $null } catch { }
+            for ($i = 0; $i -lt 60; $i++) { try { $h = Invoke-RestMethod "$BaseUrl/healthz" -TimeoutSec 5; break } catch { Start-Sleep -Seconds 5 } }
+        }
         Assert-True ($h -and $h.status -eq 'ok') 'healthz did not answer ok'
         "version $($h.version)"
     }

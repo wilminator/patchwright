@@ -59,7 +59,7 @@ while ($true) {
         if ($text.Length -gt $shown) { Write-Host -NoNewline $text.Substring($shown); $shown = $text.Length }
     }
     $done = $new | Where-Object { $_ -match " done  $Action exit (\d+)" } | Select-Object -First 1
-    if ($done) { $code = [int]([regex]::Match($done, 'exit (\d+)').Groups[1].Value); Write-Host ''; return $code }
+    if ($done) { $code = [int]([regex]::Match($done, 'exit (\d+)').Groups[1].Value); Write-Host ''; exit $code }
     if ($new -match 'ignored|busy:') { throw ($new -join "`n") }
     if ((Get-Date) -gt $deadline) { throw "no result after $TimeoutMinutes minutes; see $status" }
     Start-Sleep -Seconds 5
