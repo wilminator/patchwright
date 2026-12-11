@@ -210,6 +210,9 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
     }
     if ($osId) { $null = Test-Step "$label`: os_id $osId" { Assert-True ($s.os_id -eq $osId) "got '$($s.os_id)'"; $true } }
     $null = Test-Step "$label`: last_scan_status ok" { Assert-True ($s.last_scan_status -eq 'ok') "$($s.last_scan_status): $($s.last_scan_error)"; $true }
+    $null = Test-Step "$label`: time zone detected" {
+        Assert-True ($s.timezone) 'timezone is empty after the scan'; $s.timezone
+    }
     $null = Test-Step "$label`: packages and updates listed" {
         $n = @((Invoke-PwApi GET "/servers/$id/packages").items).Count
         $u = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
