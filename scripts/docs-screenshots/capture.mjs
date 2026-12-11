@@ -43,7 +43,6 @@ for (const s of SHOTS) {
     if (s.step) await s.step(page);
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(700); // layout (the dependency graph) settles
-    mkdirSync(dirname(resolve(out, s.name)), { recursive: true });
     await page.screenshot({ path: resolve(out, s.name + ".png") });
     console.log("ok  ", s.name);
   } catch (e) {

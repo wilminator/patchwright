@@ -70,7 +70,7 @@ for (const f of files) {
   if (!used.has(join(imagesDir, f))) problems.push(`docs/images/${f}: not used by any doc`);
   if (!NAMES.includes(f.replace(/\.png$/, ""))) problems.push(`docs/images/${f}: no entry in scripts/docs-screenshots/shots.mjs, so it cannot be regenerated`);
 }
-for (const n of NAMES) if (!(n.includes("/") ? existsSync(join(imagesDir, n + ".png")) : files.includes(n + ".png"))) problems.push(`docs/images/${n}.png: listed in shots.mjs but missing; run scripts/docs-screenshots/run.sh`);
+for (const n of NAMES) if (!files.includes(n + ".png")) problems.push(`docs/images/${n}.png: listed in shots.mjs but missing; run scripts/docs-screenshots/run.sh`);
 
 if (problems.length) {
   console.error(problems.join("\n"));

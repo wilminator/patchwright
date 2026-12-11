@@ -71,11 +71,11 @@ for (const [name, address, transports, cred, tags] of defs) {
   id[name] = s.id;
 }
 
-// Groups.
-const mk = (name, description, names) =>
-  call("POST", "/groups", { name, description, server_ids: names.map((n) => id[n]) });
-const gWeb = await mk("Web tier", "Public web servers", ["web-01", "web-02"]);
-const gDb = await mk("Databases", "Production databases", ["db-01", "db-02"]);
+// Groups. Web tier shares one credential; Databases is a two-node HA cluster.
+const mk = (name, description, names, extra = {}) =>
+  call("POST", "/groups", { name, description, server_ids: names.map((n) => id[n]), ...extra });
+const gWeb = await mk("Web tier", "Public web servers", ["web-01", "web-02"], { default_credential_id: key.id });
+const gDb = await mk("Databases", "Production databases", ["db-01", "db-02"], { ha_cluster: true, redundancy: "majority" });
 await mk("Identity", "Domain controllers", ["dc-01", "dc-02"]);
 await mk("Lab", "Everything else", ["amzn-01", "build-01", "file-01", "app-01"]);
 
@@ -83,6 +83,9 @@ await mk("Lab", "Everything else", ["amzn-01", "build-01", "file-01", "app-01"])
 for (const [a, b] of [["db-01", "app-01"], ["db-02", "app-01"], ["app-01", "web-01"], ["app-01", "web-02"], ["dc-01", "dc-02"]]) {
   await call("POST", "/reboot-dependencies", { before_server_id: id[a], after_server_id: id[b] });
 }
+
+// Group to group: every database node reboots before any web server.
+await call("POST", "/reboot-dependencies", { before_group_id: gDb.id, after_group_id: gWeb.id });
 
 // People.
 await call("POST", "/users", { username: "pat.operator", display_name: "Pat Operator", email: "pat@lab.example", password: "demo-operator-pw-1", roles: ["operator"] });
