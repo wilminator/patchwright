@@ -855,6 +855,16 @@ function Initialize-NestedHost($d) {
         Start-VM -Name $d.Name
         Wait-InVM $d.Name $cred { $null -ne (Get-Command Get-VM -ErrorAction SilentlyContinue) -and (Get-Service vmms).Status -eq 'Running' } 20 'the Hyper-V role'
     }
+    # The role is only usable once the hypervisor runs, which can take one
+    # more restart after the feature install finished (vmms alone runs earlier).
+    $hvReady = { try { $null -ne (Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService -ErrorAction Stop) } catch { $false } }
+    for ($try = 1; -not (Invoke-InVM $d.Name $cred $hvReady); $try++) {
+        if ($try -gt 2) { throw "Hyper-V inside $($d.Name) does not start (check nested virtualization: Get-VMProcessor $($d.Name) | Select ExposeVirtualizationExtensions)" }
+        Write-Note "Hyper-V inside $($d.Name) is not running yet; restarting it ($try/2)..."
+        try { Invoke-InVM $d.Name $cred { Restart-Computer -Force } } catch { }
+        Start-Sleep -Seconds 30
+        Wait-InVM $d.Name $cred { (Get-Service vmms).Status -eq 'Running' } 15 'the restart with Hyper-V'
+    }
     # pw-nested has no OS: snapshots don't care what is inside. Its Notes
     # field is part of every checkpoint, which the tests use to prove that a
     # revert really happened. 256 MB, 1 GB disk, no network.
