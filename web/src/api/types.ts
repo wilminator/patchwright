@@ -330,8 +330,41 @@ export interface Agent {
   revoked_at: string | null;
   removed_at: string | null;
   status: AgentStatus;
+  /** This agent's own gateway address list; null = follows the fleet-wide list. */
+  gateway_servers: string[] | null;
   connected: boolean;
   remote_addr?: string;
+  /** The list the connected agent reports having (absent for old agents). */
+  agent_servers?: string[];
+}
+
+/** GET /agents/gateway-addresses */
+export interface GatewayAddresses {
+  servers: string[]; // what agents get now, primary first
+  source: "stored" | "config";
+  defaults: string[]; // from PATCHWRIGHT_GATEWAY_PUBLIC_ADDR / PUBLIC_URL
+  loopback: string[]; // entries of servers that point at localhost
+}
+
+/** PUT /agents/gateway-addresses */
+export interface GatewayPushResult {
+  servers: string[];
+  pushed: number;
+  failed: number;
+  offline: number;
+  skipped: number;
+  failures: { agent_id: string; hostname: string; error: string }[];
+  note?: string;
+}
+
+/** POST /agents/{id}/set-servers */
+export interface AgentPushResult {
+  agent_id: string;
+  servers: string[];
+  override: boolean;
+  connected: boolean;
+  pushed: boolean;
+  error?: string;
 }
 
 /** POST /agents/enrollment-tokens. The token is shown once. */

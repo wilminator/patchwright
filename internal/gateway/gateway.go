@@ -68,6 +68,19 @@ type Config struct {
 	HeartbeatInterval time.Duration
 	// AgentCertValidity defaults to pki.AgentValidity (90 days).
 	AgentCertValidity time.Duration
+	// ExpiredCertGrace is how long after its certificate expired an agent
+	// may still renew it (by proof of key possession, see
+	// handleRenewExpired). It covers machines that were switched off for
+	// longer than a certificate lifetime: a laptop in a drawer, a DR
+	// server powered on twice a year. Default 180 days; negative disables
+	// expired renewal entirely (such agents must be re-enrolled).
+	ExpiredCertGrace time.Duration
+	// DefaultServers returns the fleet-wide list of gateway addresses
+	// agents should have (primary first). An agent whose own list (from
+	// its Hello) differs is sent set_servers after it connects, unless its
+	// AgentRecord carries a per-agent override, which wins. nil disables
+	// the sync. Results are cached for serversCacheTTL.
+	DefaultServers func(ctx context.Context) ([]string, error)
 	// SeenEvery is how often a connected agent's last-seen time is written
 	// to the store (when it implements SeenRecorder). Default 5 minutes:
 	// fresh enough for "stale agent" detection measured in days, cheap
@@ -78,12 +91,15 @@ type Config struct {
 
 // AgentInfo describes a connected agent.
 type AgentInfo struct {
-	ID          string    `json:"id"`
-	Hostname    string    `json:"hostname"`
-	OS          string    `json:"os"`
-	Arch        string    `json:"arch"`
-	Version     string    `json:"version"`
-	RemoteAddr  string    `json:"remote_addr"`
+	ID         string `json:"id"`
+	Hostname   string `json:"hostname"`
+	OS         string `json:"os"`
+	Arch       string `json:"arch"`
+	Version    string `json:"version"`
+	RemoteAddr string `json:"remote_addr"`
+	// Servers is the agent's list of gateway addresses as last reported
+	// or successfully set. nil for agents too old to report it.
+	Servers     []string  `json:"servers,omitempty"`
 	ConnectedAt time.Time `json:"connected_at"`
 	LastSeen    time.Time `json:"last_seen"`
 }
@@ -99,6 +115,13 @@ type Gateway struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session // by agent ID; at most one per agent
+
+	// nonceKey signs renew-expired challenges (see nonce.go).
+	nonceKey []byte
+
+	serversMu      sync.Mutex
+	serversCache   []string
+	serversFetched time.Time
 }
 
 // session is one live tunnel.
@@ -121,6 +144,9 @@ func New(cfg Config) (*Gateway, error) {
 	if cfg.AgentCertValidity <= 0 {
 		cfg.AgentCertValidity = pki.AgentValidity
 	}
+	if cfg.ExpiredCertGrace == 0 {
+		cfg.ExpiredCertGrace = DefaultExpiredCertGrace
+	}
 	if cfg.SeenEvery <= 0 {
 		cfg.SeenEvery = 5 * time.Minute
 	}
@@ -141,7 +167,11 @@ func New(cfg Config) (*Gateway, error) {
 		}
 		cfg.ServerCert = &c
 	}
-	g := &Gateway{cfg: cfg, log: cfg.Logger, sessions: map[string]*session{}}
+	nk, err := deriveNonceKey(cfg.CA)
+	if err != nil {
+		return nil, err
+	}
+	g := &Gateway{cfg: cfg, log: cfg.Logger, sessions: map[string]*session{}, nonceKey: nk}
 	g.tlsCfg = &tls.Config{
 		MinVersion:   tls.VersionTLS13, // no legacy ciphers to configure or audit
 		Certificates: []tls.Certificate{*cfg.ServerCert},
@@ -167,6 +197,8 @@ func (g *Gateway) Serve(ctx context.Context, ln net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+agentproto.PathEnroll, g.handleEnroll)
 	mux.HandleFunc("POST "+agentproto.PathRenew, g.handleRenew)
+	mux.HandleFunc("POST "+agentproto.PathRenewChallenge, g.handleRenewChallenge)
+	mux.HandleFunc("POST "+agentproto.PathRenewExpired, g.handleRenewExpired)
 	if g.cfg.DownloadDir != "" {
 		mux.Handle("GET "+agentproto.PathDownload+"{os}/{arch}", DownloadHandler(g.cfg.DownloadDir))
 	}
@@ -243,7 +275,7 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 	s := &session{mux: mux, info: AgentInfo{
 		ID: agentID, Hostname: hello.Hostname, OS: hello.OS, Arch: hello.Arch,
 		Version: hello.Version, RemoteAddr: c.RemoteAddr().String(),
-		ConnectedAt: now, LastSeen: now,
+		ConnectedAt: now, LastSeen: now, Servers: hello.Servers,
 	}}
 
 	// A new session for the same agent replaces the old one. The usual cause
@@ -261,6 +293,10 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 	if err := g.cfg.Store.SaveAgent(ctx, rec); err != nil {
 		g.log.Warn("save agent", "agent", agentID, "err", err)
 	}
+	// Catch up on a central address change the agent missed while it was
+	// offline. In a goroutine so a slow agent cannot delay the heartbeat
+	// loop below.
+	go g.syncServers(ctx, agentID, rec)
 
 	// Heartbeat: yamux's own keepalive tears down dead connections; this
 	// loop additionally records LastSeen for the UI.
@@ -292,10 +328,16 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 			// Revocation is checked on connect; re-check now and then
 			// too, because the API that revoked the agent may run in
 			// another process and could not close this tunnel itself.
-			if cur, err := g.cfg.Store.GetAgent(ctx, agentID); err == nil && cur.Revoked {
+			cur, err := g.cfg.Store.GetAgent(ctx, agentID)
+			if err == nil && cur.Revoked {
 				g.log.Warn("closing tunnel: agent was revoked", "agent", agentID)
 				_ = mux.Close()
 				continue
+			}
+			// Re-check the address list too: an admin may have changed it
+			// through an API process that has no access to this tunnel.
+			if err == nil {
+				go g.syncServers(ctx, agentID, cur)
 			}
 			if sr, ok := g.cfg.Store.(SeenRecorder); ok {
 				if err := sr.TouchAgent(ctx, agentID, seen); err != nil {

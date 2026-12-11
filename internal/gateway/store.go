@@ -45,6 +45,10 @@ type AgentRecord struct {
 	// Revoked agents are refused on connect and on renewal, even with a
 	// still-valid certificate. This is our "revocation list".
 	Revoked bool
+	// Servers, when non-empty, overrides the fleet-wide gateway address
+	// list for this one agent (Config.DefaultServers). The gateway never
+	// writes it; SaveAgent implementations must keep the stored value.
+	Servers []string
 }
 
 // EnrollmentStore is the persistence the gateway needs. The production

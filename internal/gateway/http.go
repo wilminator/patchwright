@@ -1,7 +1,11 @@
 package gateway
 
 import (
+	"crypto/ecdsa"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -74,9 +78,8 @@ func (g *Gateway) handleRenew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agentID := r.TLS.PeerCertificates[0].Subject.CommonName
-	rec, err := g.cfg.Store.GetAgent(r.Context(), agentID)
-	if err != nil || rec.Revoked || g.certRevoked(r.Context(), r.TLS.PeerCertificates[0].SerialNumber.Text(16)) {
-		writeErr(w, http.StatusForbidden, "agent unknown or revoked")
+	rec, ok := g.renewableAgent(w, r, agentID, r.TLS.PeerCertificates[0].SerialNumber.Text(16))
+	if !ok {
 		return
 	}
 	var req agentproto.RenewRequest
@@ -84,7 +87,32 @@ func (g *Gateway) handleRenew(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad request body")
 		return
 	}
-	cert, err := g.cfg.CA.SignAgentCSR([]byte(req.CSRPEM), agentID, g.cfg.AgentCertValidity)
+	g.issueRenewal(w, r, rec, []byte(req.CSRPEM), "renewed")
+}
+
+// renewableAgent loads the agent record and refuses (writing the reply)
+// unknown and revoked agents and revoked certificates. Those refusals carry
+// CodeReenrollRequired: the agent stops retrying and exits with a clear
+// message, because no amount of retrying will bring the identity back.
+// A database error is a 503 instead, which the agent simply retries.
+func (g *Gateway) renewableAgent(w http.ResponseWriter, r *http.Request, agentID, serialHex string) (AgentRecord, bool) {
+	rec, err := g.cfg.Store.GetAgent(r.Context(), agentID)
+	if err != nil && !errors.Is(err, ErrAgentNotFound) {
+		g.log.Warn("renew: load agent", "agent", agentID, "err", err)
+		writeErr(w, http.StatusServiceUnavailable, "temporarily unavailable")
+		return rec, false
+	}
+	if err != nil || rec.Revoked || g.certRevoked(r.Context(), serialHex) {
+		g.log.Warn("renew refused: unknown or revoked agent", "agent", agentID, "remote", r.RemoteAddr)
+		writeErrCode(w, http.StatusForbidden, "agent unknown or revoked", agentproto.CodeReenrollRequired)
+		return rec, false
+	}
+	return rec, true
+}
+
+// issueRenewal signs csrPEM for rec, records the new serial and replies.
+func (g *Gateway) issueRenewal(w http.ResponseWriter, r *http.Request, rec AgentRecord, csrPEM []byte, how string) {
+	cert, err := g.cfg.CA.SignAgentCSR(csrPEM, rec.ID, g.cfg.AgentCertValidity)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid csr: "+err.Error())
 		return
@@ -94,12 +122,113 @@ func (g *Gateway) handleRenew(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "save agent")
 		return
 	}
-	g.log.Info("agent certificate renewed", "agent", agentID, "not_after", cert.NotAfter)
+	g.log.Info("agent certificate "+how, "agent", rec.ID, "not_after", cert.NotAfter)
 	writeJSON(w, agentproto.EnrollResponse{
-		AgentID: agentID,
+		AgentID: rec.ID,
 		CertPEM: string(pki.EncodeCertPEM(cert.Raw)),
 		CAPEM:   string(g.cfg.CA.CertPEM()),
 	})
+}
+
+// DefaultExpiredCertGrace is Config.ExpiredCertGrace's default.
+const DefaultExpiredCertGrace = 180 * 24 * time.Hour
+
+// handleRenewChallenge hands out a nonce for handleRenewExpired. It needs
+// no authentication: a nonce on its own grants nothing.
+func (g *Gateway) handleRenewChallenge(w http.ResponseWriter, _ *http.Request) {
+	n, err := g.newNonce(time.Now())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, agentproto.RenewChallenge{Nonce: n})
+}
+
+// handleRenewExpired renews the certificate of an agent whose certificate
+// has expired, typically a machine that was switched off for longer than
+// the certificate lifetime. Without this, such an agent could never
+// connect again (TLS rejects the expired certificate, and normal renewal
+// needs a valid one), and someone would have to log in and re-enroll it.
+//
+// What is checked, in order (see agentproto.RenewExpiredRequest):
+//
+//  1. the nonce is ours and fresh (stops replays of old requests);
+//  2. the certificate chains to our CA with the client-auth usage, judged
+//     at its own expiry time (so "expired" alone is not a failure);
+//  3. it expired no more than ExpiredCertGrace ago;
+//  4. the signature over nonce+CSR verifies with the certificate's public
+//     key: the caller holds the private key, i.e. it IS that agent, not
+//     someone who copied the (public) certificate;
+//  5. the CSR is for that same key (no swapping in a new key this way);
+//  6. the agent exists, is not revoked, the certificate's serial is not
+//     revoked and is the newest one issued to it (an old, superseded
+//     certificate cannot be revived).
+//
+// Failures of 3 and 6 carry CodeReenrollRequired so the agent stops.
+func (g *Gateway) handleRenewExpired(w http.ResponseWriter, r *http.Request) {
+	if g.cfg.ExpiredCertGrace < 0 {
+		writeErrCode(w, http.StatusForbidden, "renewal of expired certificates is disabled on this gateway", agentproto.CodeReenrollRequired)
+		return
+	}
+	var req agentproto.RenewExpiredRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request body")
+		return
+	}
+	now := time.Now()
+	if err := g.checkNonce(req.Nonce, now); err != nil {
+		writeErr(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	cert, err := pki.ParseCertPEM([]byte(req.CertPEM))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid certificate")
+		return
+	}
+	if _, err := cert.Verify(x509.VerifyOptions{
+		Roots:       g.cfg.CA.Pool(),
+		KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		CurrentTime: cert.NotAfter, // validity is checked separately below
+	}); err != nil {
+		writeErr(w, http.StatusUnauthorized, "certificate was not issued by this gateway")
+		return
+	}
+	agentID := cert.Subject.CommonName
+	if since := now.Sub(cert.NotAfter); since > g.cfg.ExpiredCertGrace {
+		g.log.Warn("expired renewal refused: beyond grace window", "agent", agentID, "expired", cert.NotAfter, "grace", g.cfg.ExpiredCertGrace)
+		writeErrCode(w, http.StatusForbidden, fmt.Sprintf("certificate expired %s ago, beyond the %s grace window", since.Round(time.Hour), g.cfg.ExpiredCertGrace), agentproto.CodeReenrollRequired)
+		return
+	}
+	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "unsupported key type")
+		return
+	}
+	digest := sha256.Sum256(agentproto.RenewExpiredSigningInput(req.Nonce, req.CSRPEM))
+	if !ecdsa.VerifyASN1(pub, digest[:], req.Signature) {
+		writeErr(w, http.StatusUnauthorized, "signature does not match the certificate's key")
+		return
+	}
+	csr, err := pki.ParseCSR([]byte(req.CSRPEM))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid csr: "+err.Error())
+		return
+	}
+	if cpub, ok := csr.PublicKey.(*ecdsa.PublicKey); !ok || !cpub.Equal(pub) {
+		writeErr(w, http.StatusBadRequest, "csr must be for the same key as the expired certificate")
+		return
+	}
+	serial := cert.SerialNumber.Text(16)
+	rec, ok := g.renewableAgent(w, r, agentID, serial)
+	if !ok {
+		return
+	}
+	if rec.CertSerial != "" && rec.CertSerial != serial {
+		g.log.Warn("expired renewal refused: superseded certificate", "agent", agentID, "serial", serial)
+		writeErrCode(w, http.StatusForbidden, "this certificate was superseded by a newer one", agentproto.CodeReenrollRequired)
+		return
+	}
+	g.issueRenewal(w, r, rec, []byte(req.CSRPEM), "renewed after expiry")
 }
 
 // DownloadHandler serves agent binaries from dir for the route
@@ -157,8 +286,10 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeErr(w http.ResponseWriter, code int, msg string) {
+func writeErr(w http.ResponseWriter, code int, msg string) { writeErrCode(w, code, msg, "") }
+
+func writeErrCode(w http.ResponseWriter, status int, msg, code string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(agentproto.ErrorResponse{Error: msg})
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(agentproto.ErrorResponse{Error: msg, Code: code})
 }
