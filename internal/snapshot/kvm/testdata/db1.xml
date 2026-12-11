@@ -1,0 +1,20 @@
+<domain type='kvm' id='4'>
+  <name>db1</name>
+  <uuid>9f1c0b6e-2a7d-4c55-8e3b-1d2f3a4b5c6d</uuid>
+  <devices>
+    <disk type='block' device='disk'>
+      <driver name='qemu' type='raw' cache='none' io='native'/>
+      <source dev='/dev/zvol/tank/vm/db1-root'/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <disk type='block' device='disk'>
+      <driver name='qemu' type='raw' cache='none' io='native'/>
+      <source dev='/dev/vg0/db1-data'/>
+      <target dev='vdb' bus='virtio'/>
+    </disk>
+    <interface type='bridge'>
+      <mac address='52:54:00:aa:bb:01'/>
+      <source bridge='br0'/>
+    </interface>
+  </devices>
+</domain>

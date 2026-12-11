@@ -1,0 +1,17 @@
+<domain type='kvm'>
+  <name>old-win</name>
+  <uuid>11111111-2222-3333-4444-555555555555</uuid>
+  <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='raw'/>
+      <source file='/srv/vms/old-win.img'/>
+      <target dev='sda' bus='sata'/>
+    </disk>
+    <interface type='network'>
+      <mac address='52:54:00:cc:dd:ee'/>
+    </interface>
+    <channel type='unix'>
+      <target type='virtio' name='org.qemu.guest_agent.0'/>
+    </channel>
+  </devices>
+</domain>
