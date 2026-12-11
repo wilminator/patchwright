@@ -21,6 +21,7 @@
 package config
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/wilminator/patchwright/internal/vault"
+	"github.com/wilminator/patchwright/internal/vault/kms"
 )
 
 // SecretsDir is where Docker mounts secrets.
@@ -80,6 +82,12 @@ type Config struct {
 	// means use /etc/krb5.conf if it exists, otherwise generate one per
 	// realm that finds domain controllers through DNS SRV records.
 	Krb5Conf string `yaml:"krb5_conf"`
+
+	// KMS (enterprise): when KMS.Provider is set, data keys are wrapped by
+	// a key in HashiCorp Vault/OpenBao Transit, AWS KMS or Azure Key
+	// Vault instead of the local master key (decisions.md #12, #32;
+	// docs/maintenance/keys-and-rotation.md).
+	KMS kms.Settings `yaml:"kms"`
 
 	// The secrets below are deliberately not read from YAML: a config file
 	// tends to be copied around, committed and backed up; keys should not
@@ -190,6 +198,28 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.AdminPassword, "PATCHWRIGHT_ADMIN_PASSWORD", "patchwright_admin_password")
 	l.str(&c.GitHubToken, "GITHUB_TOKEN", "")
 
+	l.str(&c.KMS.Provider, "PATCHWRIGHT_KMS", "")
+	l.str(&c.KMS.Previous, "PATCHWRIGHT_KMS_PREVIOUS", "")
+	l.str(&c.KMS.Transit.Address, "PATCHWRIGHT_KMS_TRANSIT_ADDR", "")
+	l.str(&c.KMS.Transit.Mount, "PATCHWRIGHT_KMS_TRANSIT_MOUNT", "")
+	l.str(&c.KMS.Transit.Key, "PATCHWRIGHT_KMS_TRANSIT_KEY", "")
+	l.str(&c.KMS.Transit.Namespace, "PATCHWRIGHT_KMS_TRANSIT_NAMESPACE", "")
+	l.str(&c.KMS.Transit.CACert, "PATCHWRIGHT_KMS_TRANSIT_CACERT", "")
+	l.str(&c.KMS.Transit.AuthMount, "PATCHWRIGHT_KMS_TRANSIT_AUTH_MOUNT", "")
+	l.str(&c.KMS.Transit.RoleID, "PATCHWRIGHT_KMS_TRANSIT_ROLE_ID", "")
+	l.str(&c.KMS.Transit.Token, "PATCHWRIGHT_KMS_TRANSIT_TOKEN", "patchwright_kms_transit_token")
+	l.str(&c.KMS.Transit.SecretID, "PATCHWRIGHT_KMS_TRANSIT_SECRET_ID", "patchwright_kms_transit_secret_id")
+	l.str(&c.KMS.AWS.KeyID, "PATCHWRIGHT_KMS_AWS_KEY_ID", "")
+	l.str(&c.KMS.AWS.Region, "PATCHWRIGHT_KMS_AWS_REGION", "")
+	l.str(&c.KMS.AWS.Endpoint, "PATCHWRIGHT_KMS_AWS_ENDPOINT", "")
+	l.str(&c.KMS.Azure.KeyURL, "PATCHWRIGHT_KMS_AZURE_KEY_URL", "")
+	l.str(&c.KMS.Azure.Algorithm, "PATCHWRIGHT_KMS_AZURE_ALGORITHM", "")
+	l.str(&c.KMS.Azure.TenantID, "PATCHWRIGHT_KMS_AZURE_TENANT_ID", "")
+	l.str(&c.KMS.Azure.ClientID, "PATCHWRIGHT_KMS_AZURE_CLIENT_ID", "")
+	l.str(&c.KMS.Azure.ClientSecret, "PATCHWRIGHT_KMS_AZURE_CLIENT_SECRET", "patchwright_kms_azure_client_secret")
+	c.KMS.Transit.Token = strings.TrimSpace(c.KMS.Transit.Token)
+	c.KMS.Transit.SecretID = strings.TrimSpace(c.KMS.Transit.SecretID)
+
 	var mk, prev, ck string
 	l.raw(&mk, "PATCHWRIGHT_MASTER_KEY", "patchwright_master_key")
 	l.raw(&prev, "PATCHWRIGHT_MASTER_KEY_PREVIOUS", "patchwright_master_key_previous")
@@ -197,8 +227,11 @@ func LoadFrom(env Env) (*Config, error) {
 	if l.err != nil {
 		return nil, l.err
 	}
+	if err := c.KMS.Validate(); err != nil {
+		return nil, err
+	}
 	var err error
-	if mk != "" {
+	if strings.TrimSpace(mk) != "" {
 		if c.MasterKey, err = vault.ParseMasterKey([]byte(mk), "PATCHWRIGHT_MASTER_KEY"); err != nil {
 			return nil, err
 		}
@@ -299,22 +332,52 @@ func (c *Config) SlogLevel() slog.Level {
 	return l
 }
 
-// RequireMasterKey returns an error when no master key is configured.
-// Patchwright refuses to start without one (decisions.md #12): generating
-// one silently would make every stored secret unreadable after a restart.
+// RequireMasterKey returns an error when neither a master key nor a KMS
+// is configured. Patchwright refuses to start without one (decisions.md
+// #12): generating one silently would make every stored secret unreadable
+// after a restart.
 func (c *Config) RequireMasterKey() error {
-	if len(c.MasterKey) == 0 {
+	if len(c.MasterKey) == 0 && !c.KMS.Enabled() {
 		return errors.New("config: no master key: set PATCHWRIGHT_MASTER_KEY or PATCHWRIGHT_MASTER_KEY_FILE (or mount the patchwright_master_key secret); create one with `patchwright gen-key`")
 	}
 	return nil
 }
 
-// KeyRing builds the vault key ring from the current and previous keys.
-func (c *Config) KeyRing() (*vault.KeyRing, error) {
+// KeyRing builds the vault key ring.
+//
+// Without a KMS: current = master key, previous = previous master key.
+// With a KMS: current = the KMS key; the master key and previous master
+// key, if still configured, only unwrap (moving from a key file to a KMS).
+// PATCHWRIGHT_KMS_PREVIOUS adds a second KMS that only unwraps. Each KMS
+// is probed with a test wrap, so a misconfiguration stops the start.
+func (c *Config) KeyRing(ctx context.Context) (*vault.KeyRing, error) {
 	if err := c.RequireMasterKey(); err != nil {
 		return nil, err
 	}
-	return vault.NewKeyRing(c.MasterKey, c.PreviousMasterKey)
+	var (
+		ring *vault.KeyRing
+		err  error
+	)
+	if c.KMS.Enabled() {
+		remote, err := kms.Open(ctx, c.KMS.Provider, c.KMS)
+		if err != nil {
+			return nil, err
+		}
+		ring, err = vault.NewRemoteKeyRing(remote, c.MasterKey, c.PreviousMasterKey)
+		if err != nil {
+			return nil, err
+		}
+	} else if ring, err = vault.NewKeyRing(c.MasterKey, c.PreviousMasterKey); err != nil {
+		return nil, err
+	}
+	if c.KMS.Previous != "" {
+		prev, err := kms.Open(ctx, c.KMS.Previous, c.KMS)
+		if err != nil {
+			return nil, fmt.Errorf("previous KMS: %w", err)
+		}
+		ring.AddPreviousRemote(prev)
+	}
+	return ring, nil
 }
 
 // loader applies one environment variable at a time and remembers the

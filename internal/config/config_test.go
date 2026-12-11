@@ -59,3 +59,30 @@ func TestBadCookieKey(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestKMSSettings(t *testing.T) {
+	dir := t.TempDir()
+	sid := filepath.Join(dir, "sid")
+	os.WriteFile(sid, []byte("secret-id\n"), 0o600)
+	cfgPath := filepath.Join(dir, "c.yaml")
+	os.WriteFile(cfgPath, []byte("kms:\n  provider: transit\n  transit:\n    address: https://vault:8200\n    key: pw\n"), 0o600)
+	c, err := LoadFrom(envMap(map[string]string{
+		"PATCHWRIGHT_CONFIG":                     cfgPath,
+		"PATCHWRIGHT_KMS_TRANSIT_ROLE_ID":        "role",
+		"PATCHWRIGHT_KMS_TRANSIT_SECRET_ID_FILE": sid,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := c.KMS.Transit
+	if !c.KMS.Enabled() || tr.Address != "https://vault:8200" || tr.Key != "pw" || tr.RoleID != "role" || tr.SecretID != "secret-id" {
+		t.Fatalf("%+v", c.KMS)
+	}
+	// A KMS replaces the master key requirement.
+	if err := c.RequireMasterKey(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFrom(envMap(map[string]string{"PATCHWRIGHT_CONFIG": "", "PATCHWRIGHT_KMS": "gcp"})); err == nil {
+		t.Fatal("unknown KMS accepted")
+	}
+}
