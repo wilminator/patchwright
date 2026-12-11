@@ -22,7 +22,8 @@
     6. Waits until every VM answers on SSH/WinRM.
     7. With pw-dc in the set: promotes it to the domain controller of a new
        lab-only Active Directory domain (pwlab.test), creates the Kerberos
-       service account Patchwright uses, and joins pw-win2025 (and pw-win11)
+       service account Patchwright uses, and joins pw-win2025. pw-win11 stays in a
+  workgroup on purpose (agent and agentless tests without any domain account)
        to the domain. All of it through PowerShell Direct (Invoke-Command
        -VMName), which talks to the VM over Hyper-V's VMBus, not the network.
     8. Writes a CSV that Patchwright's CSV import accepts.
@@ -34,7 +35,7 @@
     pw-rocky    Rocky Linux 9              .12    1-2 GB         20 GB
     pw-dc       Windows Server 2025 (DC)   .20    2-3 GB         40 GB
     pw-win2025  Windows Server 2025 Std    .21    2-4 GB         40 GB
-    pw-win11    Windows 11 Enterprise      .22    4 GB           64 GB   (only with -VM ...,win11)
+    pw-win11    Windows 11 Enterprise      .22    4 GB           64 GB   (workgroup, never joined)
     pw-hv       Server 2025, Hyper-V host  .30    3 GB static    40 GB   (only with -VM ...,hv)
 
   pw-hv is a Hyper-V host *inside* a VM (nested virtualization) holding one
@@ -51,7 +52,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv')]
-    [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver'),
+    [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
     [string]$DomainName = 'pwlab.test',
@@ -92,7 +93,7 @@ $Defs = [ordered]@{
     winserver = @{ Name = 'pw-win2025'; Kind = 'windows'; Octet = 21; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2025'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false }
     win11     = @{ Name = 'pw-win11';   Kind = 'windows'; Octet = 22; Cpu = 2; Start = 4GB; Min = 2GB; Max = 4GB; Disk = 64GB; Os = 'Windows 11 Enterprise'
-                   IsoPattern = '*CLIENTENTERPRISEEVAL*.iso'; IsoFile = 'Windows11-Enterprise-Eval.iso'; IsoUrl = $Windows11IsoUrl; Tpm = $true }
+                   IsoPattern = '*CLIENTENTERPRISEEVAL*.iso'; IsoFile = 'Windows11-Enterprise-Eval.iso'; IsoUrl = $Windows11IsoUrl; Tpm = $true; Workgroup = $true }
 }
 
 function Write-Step($text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Cyan }
@@ -714,6 +715,35 @@ function Initialize-LabDomain($dc, $members) {
     } @($DomainName, $script:LabPassword, "$($dc.Name).$DomainName")
     Write-Note "Accounts: svc-patchwright@$DomainName (Kerberos WinRM), svc-ldap-read (AD import), $DomainNetbios\labadmin (you)."
 
+    # gMSA prerequisites (docs/gmsa.md): a KDS root key, two OUs, and the AD
+    # integration account with exactly the delegation the repo's script
+    # grants. Patchwright itself creates the gMSA and its group (the gmsa
+    # test stage), so neither exists yet.
+    $delegation = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\..\scripts\gmsa\Set-PatchwrightGmsaDelegation.ps1'))
+    Invoke-InVM $dc.Name $domainAdmin {
+        param($pw, $scriptText)
+        Import-Module ActiveDirectory
+        # A real forest waits 10 hours for the key to replicate; a one-DC lab
+        # may back-date it so gMSAs work at once.
+        if (-not (Get-KdsRootKey)) { Add-KdsRootKey -EffectiveTime ((Get-Date).AddHours(-10)) | Out-Null }
+        $base = (Get-ADDomain).DistinguishedName
+        foreach ($ou in 'Patchwright gMSA', 'Patchwright Hosts') {
+            if (-not (Get-ADOrganizationalUnit -Filter "Name -eq '$ou'")) {
+                New-ADOrganizationalUnit -Name $ou -Path $base -ProtectedFromAccidentalDeletion $false
+            }
+        }
+        if (-not (Get-ADUser -Filter "SamAccountName -eq 'svc-pw-gmsa'")) {
+            New-ADUser -Name svc-pw-gmsa -SamAccountName svc-pw-gmsa -AccountPassword (ConvertTo-SecureString $pw -AsPlainText -Force) `
+                -Enabled $true -PasswordNeverExpires $true -Description 'Patchwright: manages Patchwright gMSAs and their host groups'
+            Set-ADAccountControl svc-pw-gmsa -AccountNotDelegated $true
+        }
+        $file = Join-Path $env:TEMP 'Set-PatchwrightGmsaDelegation.ps1'
+        [IO.File]::WriteAllText($file, $scriptText)
+        & $file -Account svc-pw-gmsa -GmsaOU "OU=Patchwright gMSA,$base" -GroupOU "OU=Patchwright Hosts,$base" -KdsRead | Out-Null
+        Remove-Item $file
+    } @($script:LabPassword, $delegation)
+    Write-Note "gMSA: KDS root key, OUs 'Patchwright gMSA' and 'Patchwright Hosts', $DomainNetbios\svc-pw-gmsa delegated by scripts\gmsa."
+
     foreach ($m in $members) {
         $cred = Get-LabCred "$($m.Name)\Administrator"
         $joined = Invoke-InVM $m.Name $cred { (Get-CimInstance Win32_ComputerSystem).PartOfDomain }
@@ -734,6 +764,8 @@ function Initialize-LabDomain($dc, $members) {
         Invoke-InVM $m.Name $cred {
             param($grp)
             Add-LocalGroupMember -SID S-1-5-32-544 -Member $grp -ErrorAction SilentlyContinue
+            # Test-ADServiceAccount (the gmsa stage) comes with RSAT's AD module.
+            if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) { Install-WindowsFeature RSAT-AD-PowerShell | Out-Null }
         } @("$DomainNetbios\Patchwright Server Admins")
         Write-Note "$($m.Name) is a member of $DomainName; Patchwright Server Admins are its local admins."
     }
@@ -827,7 +859,7 @@ foreach ($d in $want) {
 if ($WaitMinutes -gt 0) {
     $ready = Wait-Lab $want
     $dc = $ready | Where-Object { $_.Dc }
-    $joiners = @($ready | Where-Object { $_.Kind -eq 'windows' -and -not $_.Dc -and -not $_.NestedHyperV })
+    $joiners = @($ready | Where-Object { $_.Kind -eq 'windows' -and -not $_.Dc -and -not $_.NestedHyperV -and -not $_.Workgroup })
     $hv = $ready | Where-Object { $_.NestedHyperV }
     if ($dc) { Initialize-LabDomain $dc $joiners }
     elseif ($joiners -and (Get-VM -Name 'pw-dc' -ErrorAction SilentlyContinue)) { Write-Warning 'pw-dc exists but was not in -VM; new Windows VMs were not joined to the domain.' }

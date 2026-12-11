@@ -251,6 +251,10 @@ function Install-PwAgent {
         [string]$DownloadUrl,
         [ValidateSet('', 'service', 'root', 'system')][string]$RunAs = '',
         [ValidateSet('', 'full', 'restricted')][string]$SudoMode = '',
+        # Windows: run the service as this group managed service account, e.g. 'CORP\pwagent$'.
+        [string]$Gmsa = '',
+        # Windows: a gMSA profile Patchwright manages (docs/gmsa.md); the job adds the host to its group.
+        [long]$GmsaId = 0,
         [int]$WaitMinutes = 5,
         $Session = $script:Default
     )
@@ -259,6 +263,8 @@ function Install-PwAgent {
     if ($DownloadUrl) { $b.download_url = $DownloadUrl }
     if ($RunAs) { $b.run_as = $RunAs }
     if ($SudoMode) { $b.sudo_mode = $SudoMode }
+    if ($Gmsa) { $b.gmsa = $Gmsa }
+    if ($GmsaId) { $b.gmsa_id = $GmsaId }
     Invoke-PwApi POST "/servers/$ServerId/deploy-agent" $b -Session $Session
 }
 

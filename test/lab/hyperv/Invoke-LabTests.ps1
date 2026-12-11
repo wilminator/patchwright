@@ -17,7 +17,14 @@
     winrm-kerberos    scan pw-win2025 and pw-dc over WinRM with a domain account (Kerberos)
     rpc               RPC over SMB 445 with WinRM off: local/domain NTLM, Kerberos, fallback,
                       cancel cleanup, agent deploy, no leftover service, Defender
-    agent             deploy the agent over SSH/WinRM, scan through it, remove it
+    agent             agent deployed with local accounts only (pw-win11 in a workgroup over
+                      WinRM, SSH and RPC; pw-win2025 with .\pwremote): scan, install, reboot,
+                      remote removal, then a direct check that nothing is left
+    agent-removal     remote removal in every mode (graceful, purge+keep_account, agent
+                      offline so the server falls back, force + manual uninstall), each
+                      checked over ssh.exe / PowerShell Direct, not through Patchwright
+    gmsa              Patchwright creates a gMSA (pw-dc), deploys the agent as it on
+                      pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
     os-snapshots      os provider: capabilities, snapshot, change, revert, delete
     hyperv-snapshots  hyperv provider on the nested host pw-hv: import, snapshot, revert
@@ -51,7 +58,7 @@ param(
     [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = (Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password'),
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent',
+    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent', 'agent-removal', 'gmsa',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
@@ -62,7 +69,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
-$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent',
+$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent', 'agent-removal', 'gmsa',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
@@ -70,7 +77,7 @@ $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
 $LabPassword = [IO.File]::ReadAllText((Join-Path $LabRoot 'keys\lab-password.txt')).Trim()
 $Gateway = "$SubnetPrefix.1:18443"
 $Download = "http://$SubnetPrefix.1:18080"
-$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-hv' = "$SubnetPrefix.30" }
+$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30" }
 
 # ---------------------------------------------------------------------------
 # Tiny test harness: every check is one result row; a failed check does not
@@ -185,6 +192,104 @@ function Get-OrCreateOsProvider {
     $p = @((Invoke-PwApi GET /snapshot-providers).items | Where-Object { $_.kind -eq 'os' }) | Select-Object -First 1
     if ($p) { return $p }
     Invoke-PwApi POST /snapshot-providers @{ name = 'lab-os'; kind = 'os'; retention_hours = 24; settings = @{} }
+}
+
+
+# ---------------------------------------------------------------------------
+# Looking at a VM without Patchwright: PowerShell Direct (Windows, through
+# the Hyper-V VM bus, no network) and ssh.exe as labadmin (Linux). These are
+# how the agent tests confirm on the host itself what the API claims.
+# ---------------------------------------------------------------------------
+function Get-VmCred([string]$vm) {
+    $user = if ($vm -eq 'pw-dc') { 'PWLAB\Administrator' } else { "$vm\Administrator" }
+    New-Object System.Management.Automation.PSCredential($user, (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
+}
+function Invoke-Direct([string]$vm, [scriptblock]$block, [object[]]$arguments = @()) {
+    Invoke-Command -VMName $vm -Credential (Get-VmCred $vm) -ScriptBlock $block -ArgumentList $arguments -ErrorAction Stop
+}
+function Test-IsLinuxVM([string]$vm) { @('pw-ubuntu', 'pw-rocky') -contains $vm }
+
+# What of the agent is on the host right now. Windows: the service and its
+# account, files, logon rights and Administrators entries for the account's
+# SID, processes and connections to the gateway port. Linux: unit, binary,
+# sudoers, shims, account, config, process, connection.
+function Get-AgentFootprint([string]$vm, [string]$sid = '') {
+    if (Test-IsLinuxVM $vm) {
+        $cmd = 'sudo -n sh -c ''for p in /etc/systemd/system/patchwright-agent.service /usr/local/bin/patchwright-agent /etc/sudoers.d/patchwright /usr/local/lib/patchwright-agent /etc/patchwright-agent /var/lib/patchwright-agent; do [ -e "$p" ] && echo "path $p"; done; id -u patchwright >/dev/null 2>&1 && echo account; pgrep -x patchwright-agent >/dev/null && echo process; ss -tn 2>/dev/null | grep -q ":18443 " && echo connection; true'''
+        $r = Invoke-LabSsh $Ip[$vm] 'labadmin' $cmd
+        if ($r.Code -ne 0) { throw "ssh to $vm failed: $($r.Text)" }
+        $l = @($r.Text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        return [pscustomobject]@{
+            Service = $l -contains 'path /etc/systemd/system/patchwright-agent.service'
+            Binary = $l -contains 'path /usr/local/bin/patchwright-agent'
+            Elevation = ($l -contains 'path /etc/sudoers.d/patchwright') -or ($l -contains 'path /usr/local/lib/patchwright-agent')
+            Account = $l -contains 'account'
+            Config = $l -contains 'path /etc/patchwright-agent'
+            Process = $l -contains 'process'
+            Connection = $l -contains 'connection'
+            RunAs = ''; Sid = ''
+            Raw = ($l -join '; ')
+        }
+    }
+    Invoke-Direct $vm {
+        param($sidBefore)
+        $svc = Get-CimInstance Win32_Service -Filter "Name='PatchwrightAgent'"
+        $runAs = if ($svc) { $svc.StartName } else { '' }
+        $sid = $sidBefore
+        if ($runAs -and -not $sid) {
+            $n = $runAs -replace '^\.\\', "$env:COMPUTERNAME\"
+            try { $sid = (New-Object Security.Principal.NTAccount($n)).Translate([Security.Principal.SecurityIdentifier]).Value } catch { }
+        }
+        $rights = @()
+        if ($sid) {
+            $inf = Join-Path $env:TEMP 'pw-rights.inf'
+            secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
+            $rights = @(Get-Content $inf | Where-Object { $_ -match "\*$sid(,|$)" } | ForEach-Object { ($_ -split '=')[0].Trim() })
+            Remove-Item $inf -ErrorAction SilentlyContinue
+        }
+        $admin = $false
+        if ($sid -and -not ((Get-CimInstance Win32_ComputerSystem).DomainRole -ge 4)) {
+            $admin = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -eq $sid }).Count -gt 0
+        }
+        $procs = @(Get-Process -Name patchwright-agent -ErrorAction SilentlyContinue)
+        $conn = @(Get-NetTCPConnection -RemotePort 18443 -State Established -ErrorAction SilentlyContinue)
+        [pscustomobject]@{
+            Service = [bool]$svc
+            Binary = Test-Path 'C:\Program Files\Patchwright\patchwright-agent.exe'
+            Elevation = ($rights.Count -gt 0) -or $admin
+            Account = [bool](Get-LocalUser -Name patchwright-svc -ErrorAction SilentlyContinue)
+            Config = Test-Path 'C:\ProgramData\Patchwright\agent'
+            Process = $procs.Count -gt 0
+            Connection = $conn.Count -gt 0
+            RunAs = $runAs; Sid = $sid
+            Raw = "service=$([bool]$svc) runas=$runAs rights=$($rights -join ',') admin=$admin"
+        }
+    } @($sid)
+}
+
+# Deploys the agent and waits until it is active and connected. Returns the agent.
+function Install-LabAgent([string]$vm, [string[]]$transports, [string]$cred, [hashtable]$extra = @{}) {
+    $id = Get-ServerId $vm
+    if (-not $script:Cred.ContainsKey($cred)) { Update-CredMap }
+    $null = Set-PwServer $id @{ transports = @($transports); credential_id = $script:Cred[$cred].id; winrm_insecure = $true }
+    if (-not (Get-PwServer -Id $id).os_family) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 }
+    $null = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download @extra | Wait-PwJob -TimeoutSec 1200
+    $deadline = (Get-Date).AddMinutes(3)
+    do {
+        $a = @(Get-PwAgent -ServerId $id | Where-Object { $_.status -eq 'active' }) | Select-Object -First 1
+        if ($a -and $a.connected) { return $a }
+        Start-Sleep -Seconds 5
+    } while ((Get-Date) -lt $deadline)
+    throw "no connected agent on $vm"
+}
+
+# The API side after a removal: agent removed/revoked, agent transport gone.
+function Assert-AgentRemovedInApi([string]$vm, $agent) {
+    $after = Get-PwAgent -Id $agent.id
+    $s = Get-PwServer -Id (Get-ServerId $vm)
+    Assert-True (@('removed', 'revoked') -contains $after.status) "agent status $($after.status)"
+    Assert-True (-not ($s.transports -contains 'agent')) "transports still list agent: $($s.transports -join ',')"
+    "agent $($after.status); transports $($s.transports -join ',')"
 }
 
 # ===========================================================================
@@ -432,57 +537,273 @@ Invoke-Stage 'rpc' 'RPC over SMB (TCP 445) with WinRM switched off' {
 }
 
 # ===========================================================================
-Invoke-Stage 'agent' 'agent deployed over SSH/WinRM, used, then removed' {
-    Reset-LabVM @('pw-ubuntu', 'pw-rocky', 'pw-win2025')
+Invoke-Stage 'agent' 'agent deployed centrally with local accounts only, used, then removed' {
+    # No domain account anywhere in this stage: pw-win11 is in a workgroup, and
+    # pw-win2025 (a domain member) is reached with its LOCAL .\pwremote
+    # account. Install creates its own local service account (patchwright-svc).
+    $vms = @('pw-ubuntu', 'pw-rocky', 'pw-win2025')
+    if (Get-PwServer -Name 'pw-win11') { $vms += 'pw-win11' } else { Add-Result SKIP 'workgroup Windows 11 (pw-win11)' 'not in the lab' }
+    Reset-LabVM $vms
     $plan = @(
         @{ Name = 'pw-ubuntu'; T = @('ssh'); C = 'lab-ssh-key'; F = 'linux'; D = 'apt' },
         @{ Name = 'pw-rocky'; T = @('ssh'); C = 'lab-ssh-key'; F = 'linux'; D = 'dnf' },
-        @{ Name = 'pw-win2025'; T = @('winrm'); C = 'lab-windows'; F = 'windows'; D = 'windows' }
-    )
+        @{ Name = 'pw-win2025'; T = @('winrm'); C = 'lab-windows'; F = 'windows'; D = 'windows' },
+        @{ Name = 'pw-win11'; T = @('winrm'); C = 'lab-windows'; F = 'windows'; D = 'windows' },
+        @{ Name = 'pw-win11'; T = @('ssh'); C = 'lab-ssh-win'; F = 'windows'; D = 'windows' },
+        @{ Name = 'pw-win11'; T = @('rpc'); C = 'lab-windows'; F = 'windows'; D = 'windows' }
+    ) | Where-Object { $vms -contains $_.Name }
     foreach ($p in $plan) {
         $id = Get-ServerId $p.Name
-        $null = Set-PwServer $id @{ transports = $p.T; credential_id = $script:Cred[$p.C].id; winrm_insecure = $true }
-        # The agent installer runs per OS; Patchwright needs to know which.
-        $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200
-        if (-not (Test-Step "$($p.Name): deploy_agent job installs and enrolls the agent" {
-            $j = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download | Wait-PwJob -TimeoutSec 1200
-            "job $($j.id)"
-        })) { continue }
+        $label = "$($p.Name) via $($p.T -join '+')"
         $agent = $null
-        $null = Test-Step "$($p.Name): agent is active and connected" {
-            $script:agent = @(Get-PwAgent -ServerId $id | Where-Object { $_.status -eq 'active' }) | Select-Object -First 1
-            Assert-True ($script:agent -and $script:agent.connected) 'no connected agent'
+        if (-not (Test-Step "$label`: deploy_agent installs, enrolls and connects (credential $($p.C))" {
+            $script:agent = Install-LabAgent $p.Name $p.T $p.C
             "agent $($script:agent.id), $($script:agent.os)/$($script:agent.arch) $($script:agent.version)"
-        }
-        $null = Test-Step "$($p.Name): transports now start with agent" {
+        })) { continue }
+        $agent = $script:agent
+        $null = Test-Step "$label`: transports now start with agent" {
             $s = Get-PwServer -Id $id; Assert-True ($s.transports[0] -eq 'agent') "transports $($s.transports -join ',')"; ($s.transports -join ',')
         }
-        # Agent only: proves the scan really went through the tunnel.
+        $null = Test-Step "$label`: on the host, the service runs as the account install created" {
+            $f = Get-AgentFootprint $p.Name
+            if ($p.F -eq 'linux') {
+                $r = Invoke-LabSsh $Ip[$p.Name] 'labadmin' 'ps -o user= -C patchwright-agent | sort -u'
+                Assert-True ($r.Text -match 'patchwright') "ps says: $($r.Text)"; return "process user $($r.Text)"
+            }
+            Assert-True ($f.RunAs -match '^(\.|[^\\]+)\\patchwright-svc$') "service runs as '$($f.RunAs)'"
+            Assert-True $f.Account 'local account patchwright-svc missing'
+            Assert-True $f.Elevation 'no logon rights / Administrators entry for the account'
+            $f.Raw
+        }
+        # Agent only from here: proves each job really went through the tunnel.
         $null = Set-PwServer $id @{ transports = @('agent') }
-        $Srv[$p.Name] = Get-PwServer -Id $id
-        $null = Test-Step "$($p.Name): scan through the agent only" {
-            $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200
+        $null = Test-Step "$label`: scan through the agent only" {
+            $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
             $s = Get-PwServer -Id $id
             Assert-True ($s.os_family -eq $p.F -and $s.driver -eq $p.D) "os_family $($s.os_family), driver $($s.driver)"
             "job $($j.id)"
         }
-        $null = Set-PwServer $id @{ transports = @('agent') + $p.T }
-        if ($p.F -eq 'linux') {
-            $null = Test-Step "$($p.Name): agent runs as the patchwright account, not root" {
-                $r = Invoke-LabSsh $Ip[$p.Name] 'labadmin' 'ps -o user= -C patchwright-agent | sort -u'
-                Assert-True ($r.Text -match 'patchwright') "ps says: $($r.Text)"; $r.Text
+        if ($p.T[0] -eq 'winrm' -or $p.F -eq 'linux') {
+            # Once per VM (the other pw-win11 passes only check deploy + removal).
+            $null = Test-Step "$label`: install through the agent" {
+                if ($p.F -eq 'linux') { $j = Install-PwUpdates $id -SecurityOnly | Wait-PwJob -TimeoutSec 3600; return "updates job $($j.id)" }
+                $tmp = Join-Path $env:TEMP 'pwlab-artifacts'; New-Item -ItemType Directory -Force $tmp | Out-Null
+                $ver = 'agent.' + (Get-Date -Format 'yyyyMMddHHmmss')
+                $ps = Join-Path $tmp 'lab-agent.ps1'
+                [IO.File]::WriteAllText($ps, "Set-Content -Path C:\Lab\pw-agent.txt -Value '$ver'`r`n")
+                $a = Send-PwArtifact -Name lab-agent-windows -Version $ver -OSFamily windows -File $ps -InstallCommand 'powershell -NoProfile -ExecutionPolicy Bypass -File {file}'
+                $null = Install-PwArtifact $id -ArtifactId $a.id | Wait-PwJob -TimeoutSec 900
+                $t = Invoke-Direct $p.Name { Get-Content C:\Lab\pw-agent.txt }
+                Assert-True ($t -eq $ver) "file says '$t'"
+                if ($IncludeWindowsUpdates) { $null = Install-PwUpdates $id -SecurityOnly | Wait-PwJob -TimeoutSec 7200 }
+                "artifact $ver installed"
+            }
+            $null = Test-Step "$label`: reboot through the agent; the agent reconnects" {
+                $j = Restart-PwServer $id | Wait-PwJob -TimeoutSec 1800
+                $deadline = (Get-Date).AddMinutes(10)
+                do { Start-Sleep -Seconds 10; $a = Get-PwAgent -Id $agent.id } while (-not $a.connected -and (Get-Date) -lt $deadline)
+                Assert-True $a.connected 'agent did not reconnect after the reboot'
+                "job $($j.id)"
             }
         }
-        $null = Test-Step "$($p.Name): remove_agent uninstalls it and drops the agent transport" {
-            $a = @(Get-PwAgent -ServerId $id | Where-Object { $_.status -eq 'active' }) | Select-Object -First 1
-            $r = Remove-PwAgent $a.id -Purge
+        $null = Set-PwServer $id @{ transports = @('agent') + $p.T }
+        $sid = (Get-AgentFootprint $p.Name).Sid
+        $null = Test-Step "$label`: remote removal (graceful, purge) drops the agent in the API" {
+            $r = Remove-PwAgent $agent.id -Purge
             if ($r.PSObject.Properties['kind']) { $null = Wait-PwJob $r.id -TimeoutSec 900 }
-            $after = Get-PwAgent -Id $a.id
-            $s = Get-PwServer -Id $id
-            Assert-True ($after.status -eq 'removed') "agent status $($after.status)"
-            Assert-True (-not ($s.transports -contains 'agent')) "transports $($s.transports -join ',')"
-            "transports $($s.transports -join ',')"
+            Assert-AgentRemovedInApi $p.Name $agent
         }
+        $null = Test-Step "$label`: connecting directly, nothing of the agent is left" {
+            $f = Get-AgentFootprint $p.Name $sid
+            Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection)) "left: $($f.Raw)"
+            'service, binary, rights, account, config, process, connection: all gone'
+        }
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the host' {
+    # docs/agent.md "Removing the agent". Every case deploys a fresh agent,
+    # removes it remotely, then connects WITHOUT the agent (ssh.exe as
+    # labadmin, PowerShell Direct) and checks what is left.
+    $vms = @('pw-ubuntu', 'pw-rocky', 'pw-win2025')
+    if (Get-PwServer -Name 'pw-win11') { $vms += 'pw-win11' }
+    Reset-LabVM $vms
+    $cases = @(
+        @{ Case = 'graceful'; Mode = 'graceful'; Purge = $false; Keep = $false; Offline = $false },
+        @{ Case = 'graceful, purge, keep_account'; Mode = 'graceful'; Purge = $true; Keep = $true; Offline = $false },
+        @{ Case = 'agent offline (server falls back to SSH/WinRM/RPC), purge'; Mode = 'graceful'; Purge = $true; Keep = $false; Offline = $true },
+        @{ Case = 'force (revoke only), then uninstall by hand'; Mode = 'force'; Purge = $true; Keep = $false; Offline = $false }
+    )
+    foreach ($vm in $vms) {
+        $linux = Test-IsLinuxVM $vm
+        # Windows: vary the deploy transport so the offline fallback also
+        # runs over SSH and RPC, not only WinRM.
+        $how = if ($linux) { @(, @('ssh', 'lab-ssh-key')) * 4 } else {
+            @(@('winrm', 'lab-windows'), @('ssh', 'lab-ssh-win'), @('rpc', 'lab-windows'), @('winrm', 'lab-windows'))
+        }
+        for ($i = 0; $i -lt $cases.Count; $i++) {
+            $c = $cases[$i]; $t = $how[$i][0]; $cred = $how[$i][1]
+            $label = "$vm, $($c.Case) [deployed via $t]"
+            $agent = $null
+            if (-not (Test-Step "$label`: agent deployed and connected" { $script:agent = Install-LabAgent $vm @($t) $cred; "agent $($script:agent.id)" })) { continue }
+            $agent = $script:agent
+            $sid = (Get-AgentFootprint $vm).Sid
+            if ($c.Offline) {
+                $null = Test-Step "$label`: agent service stopped on the host" {
+                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'labadmin' 'sudo -n systemctl stop patchwright-agent'; Assert-True ($r.Code -eq 0) $r.Text }
+                    else { Invoke-Direct $vm { Stop-Service PatchwrightAgent -Force } }
+                    $deadline = (Get-Date).AddMinutes(2)
+                    do { Start-Sleep -Seconds 5; $a = Get-PwAgent -Id $agent.id } while ($a.connected -and (Get-Date) -lt $deadline)
+                    Assert-True (-not $a.connected) 'API still shows the agent connected'; $true
+                }
+            }
+            $null = Test-Step "$label`: POST /agents/{id}/remove succeeds" {
+                $r = Remove-PwAgent $agent.id -Mode $c.Mode -Purge:$c.Purge -KeepAccount:$c.Keep
+                if ($r.PSObject.Properties['kind']) { $j = Wait-PwJob $r.id -TimeoutSec 900; return "job $($j.id) $($j.status)" }
+                'no job (revoke only)'
+            }
+            $null = Test-Step "$label`: API shows it removed/revoked, no agent transport" { Assert-AgentRemovedInApi $vm $agent }
+            if ($c.Mode -eq 'force') {
+                $null = Test-Step "$label`: force left the host untouched (as documented)" {
+                    $f = Get-AgentFootprint $vm $sid; Assert-True ($f.Binary -and $f.Service) "expected the agent still installed: $($f.Raw)"; $f.Raw
+                }
+                $null = Test-Step "$label`: a revoked agent stops connecting" {
+                    Start-Sleep -Seconds 30
+                    $a = Get-PwAgent -Id $agent.id; Assert-True (-not $a.connected) 'revoked agent still connected'; $true
+                }
+                $null = Test-Step "$label`: 'patchwright-agent uninstall --purge' on the host cleans up" {
+                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'labadmin' 'sudo -n /usr/local/bin/patchwright-agent uninstall --purge'; Assert-True ($r.Code -eq 0) $r.Text }
+                    else { Invoke-Direct $vm { & 'C:\Program Files\Patchwright\patchwright-agent.exe' uninstall --purge; if ($LASTEXITCODE) { throw "exit $LASTEXITCODE" } } }
+                    $true
+                }
+            }
+            $null = Test-Step "$label`: connecting directly, the host is clean" {
+                $f = Get-AgentFootprint $vm $sid
+                $left = @()
+                foreach ($k in 'Service', 'Binary', 'Elevation', 'Process', 'Connection') { if ($f.$k) { $left += $k } }
+                if ($c.Keep) { if (-not $f.Account) { $left += 'account DELETED although keep_account' } } elseif ($f.Account) { $left += 'Account' }
+                if ($c.Purge) { if ($f.Config) { $left += 'Config (purge)' } } elseif (-not $f.Config) { $left += 'config DELETED without purge' }
+                Assert-True ($left.Count -eq 0) ("wrong: $($left -join ', ') [$($f.Raw)]")
+                "account $(if ($f.Account) { 'kept' } else { 'deleted' }), config $(if ($f.Config) { 'kept' } else { 'purged' })"
+            }
+            # Leave the next case a clean host: drop a kept account / config.
+            if ($c.Keep -or -not $c.Purge) {
+                if ($linux) { $null = Invoke-LabSsh $Ip[$vm] 'labadmin' 'sudo -n sh -c "userdel -r patchwright 2>/dev/null; groupdel patchwright 2>/dev/null; rm -rf /etc/patchwright-agent /var/lib/patchwright-agent"' }
+                else { Invoke-Direct $vm { Remove-LocalUser -Name patchwright-svc -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force 'C:\ProgramData\Patchwright' -ErrorAction SilentlyContinue } }
+            }
+        }
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent as it' {
+    # docs/gmsa.md. The lab build delegated OU=Patchwright gMSA and
+    # OU=Patchwright Hosts to PWLAB\svc-pw-gmsa and created a KDS root key.
+    if (-not (Get-PwServer -Name 'pw-dc')) { Add-Result SKIP 'gMSA' 'pw-dc is not in the lab'; return }
+    Reset-LabVM @('pw-dc', 'pw-win2025')
+    $dn = 'DC=' + ($DomainName -replace '\.', ',DC=')
+    foreach ($g in @((Invoke-PwApi GET /gmsa).items) | Where-Object { $_.name -eq 'pwlabagent' }) {
+        try { $null = Invoke-PwApi POST "/gmsa/$($g.id)/teardown" @{ force = $true } } catch { }
+        try { $null = Invoke-PwApi DELETE "/gmsa/$($g.id)" } catch { }
+    }
+    $credId = (New-PwCredential -Name lab-gmsa-ad -Kind winrm_password -Username "PWLAB\svc-pw-gmsa" -Password $LabPassword).id
+    $gprof = $null
+    if (-not (Test-Step 'gMSA profile created (nothing in AD yet)' {
+        $script:gprof = Invoke-PwApi POST /gmsa @{
+            name = 'pwlabagent'; credential_id = $credId
+            ldap = @{ url = "ldaps://pw-dc.$DomainName"; insecure = $true }
+            account_ou = "OU=Patchwright gMSA,$dn"; group_ou = "OU=Patchwright Hosts,$dn"
+            description = 'Patchwright lab test'
+        }
+        "profile $($script:gprof.id), state $($script:gprof.state)"
+    })) { return }
+    $gid = $script:gprof.id
+    $null = Test-Step 'check: preflight passes (domain, DC level, schema, KDS key, delegation)' {
+        $r = Invoke-PwApi POST "/gmsa/$gid/check"
+        $bad = @($r.checks | Where-Object { $_.status -eq 'fail' })
+        Assert-True ($bad.Count -eq 0) (($bad | ForEach-Object { "$($_.name): $($_.detail)" }) -join '; ')
+        ($r.checks | ForEach-Object { "$($_.name)=$($_.status)" }) -join ' '
+    }
+    if (-not (Test-Step 'provision creates the gMSA and the hosts group in AD' {
+        $p = Invoke-PwApi POST "/gmsa/$gid/provision"
+        Assert-True ($p.created_account -and $p.created_group) "created_account $($p.created_account), created_group $($p.created_group)"
+        "$($p.domain)\pwlabagent`$ state $($p.state)"
+    })) { return }
+    $null = Test-Step 'on pw-dc: gMSA exists, only the hosts group may read its password' {
+        $r = Invoke-Direct 'pw-dc' {
+            $a = Get-ADServiceAccount pwlabagent -Properties PrincipalsAllowedToRetrieveManagedPassword, DNSHostName
+            [pscustomobject]@{ Allowed = @($a.PrincipalsAllowedToRetrieveManagedPassword); Dns = $a.DNSHostName; Group = [bool](Get-ADGroup -Filter "Name -eq 'pwlabagent-hosts'") }
+        }
+        Assert-True $r.Group 'group pwlabagent-hosts missing'
+        Assert-True (@($r.Allowed).Count -eq 1 -and $r.Allowed[0] -like 'CN=pwlabagent-hosts,*') "allowed: $($r.Allowed -join '; ')"
+        "dns $($r.Dns); allowed $($r.Allowed[0])"
+    }
+    $null = Test-Step 'a domain controller is refused as a gMSA host' {
+        $null = Invoke-PwApi POST "/gmsa/$gid/hosts" @{ server_id = (Get-ServerId 'pw-dc') } -ExpectStatus 400, 409, 422; $true
+    }
+    $id = Get-ServerId 'pw-win2025'
+    $agent = $null
+    if (-not (Test-Step 'deploy the agent on pw-win2025 with gmsa_id (local .\pwremote over WinRM)' {
+        $script:agent = Install-LabAgent 'pw-win2025' @('winrm') 'lab-windows' @{ GmsaId = $gid }
+        "agent $($script:agent.id)"
+    })) { return }
+    $agent = $script:agent
+    $null = Test-Step 'on pw-dc: pw-win2025 was added to pwlabagent-hosts' {
+        $m = Invoke-Direct 'pw-dc' { @(Get-ADGroupMember pwlabagent-hosts | ForEach-Object { $_.SamAccountName }) }
+        Assert-True (@($m) -contains 'PW-WIN2025$') "members: $($m -join ', ')"; ($m -join ', ')
+    }
+    $null = Test-Step 'on pw-win2025: Test-ADServiceAccount pwlabagent is True' {
+        $ok = Invoke-Direct 'pw-win2025' { Test-ADServiceAccount pwlabagent }
+        Assert-True $ok 'Test-ADServiceAccount returned False'; $true
+    }
+    $sid = $null
+    $null = Test-Step 'on pw-win2025: the service runs as PWLAB\pwlabagent$, no local account was created' {
+        $f = Get-AgentFootprint 'pw-win2025'
+        $script:sid = $f.Sid
+        Assert-True ($f.RunAs -eq 'PWLAB\pwlabagent$') "service runs as '$($f.RunAs)'"
+        Assert-True (-not $f.Account) 'a local patchwright-svc account exists'
+        Assert-True $f.Elevation 'gMSA has no logon right / admin entry'
+        $f.Raw
+    }
+    $sid = $script:sid
+    $null = Set-PwServer $id @{ transports = @('agent') }
+    $null = Test-Step 'scan through the gMSA agent' { $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500; "job $($j.id)" }
+    $null = Test-Step 'install through the gMSA agent (artifact as the agent account)' {
+        $tmp = Join-Path $env:TEMP 'pwlab-artifacts'; New-Item -ItemType Directory -Force $tmp | Out-Null
+        $ver = 'gmsa.' + (Get-Date -Format 'yyyyMMddHHmmss')
+        $ps = Join-Path $tmp 'lab-gmsa.ps1'
+        [IO.File]::WriteAllText($ps, "Set-Content -Path C:\Lab\pw-gmsa.txt -Value ('$ver ' + [Security.Principal.WindowsIdentity]::GetCurrent().Name)`r`n")
+        $a = Send-PwArtifact -Name lab-gmsa-windows -Version $ver -OSFamily windows -File $ps -InstallCommand 'powershell -NoProfile -ExecutionPolicy Bypass -File {file}'
+        $null = Install-PwArtifact $id -ArtifactId $a.id | Wait-PwJob -TimeoutSec 900
+        $t = Invoke-Direct 'pw-win2025' { Get-Content C:\Lab\pw-gmsa.txt }
+        Assert-True ($t -match [regex]::Escape($ver)) "file says '$t'"; "ran as: $(($t -split ' ', 2)[1])"
+    }
+    $null = Set-PwServer $id @{ transports = @('agent', 'winrm') }
+    $null = Test-Step 'remote removal (graceful, purge)' {
+        $r = Remove-PwAgent $agent.id -Purge
+        if ($r.PSObject.Properties['kind']) { $null = Wait-PwJob $r.id -TimeoutSec 900 }
+        Assert-AgentRemovedInApi 'pw-win2025' $agent
+    }
+    $null = Test-Step 'connecting directly: agent gone, gMSA rights removed' {
+        $f = Get-AgentFootprint 'pw-win2025' $sid
+        Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Config -or $f.Process)) "left: $($f.Raw)"; $true
+    }
+    $null = Test-Step 'on pw-dc: host taken out of the group, the gMSA itself kept' {
+        $r = Invoke-Direct 'pw-dc' { [pscustomobject]@{ M = @(Get-ADGroupMember pwlabagent-hosts | ForEach-Object { $_.SamAccountName }); G = [bool](Get-ADServiceAccount -Filter "Name -eq 'pwlabagent'") } }
+        Assert-True (-not (@($r.M) -contains 'PW-WIN2025$')) "still a member: $($r.M -join ', ')"
+        Assert-True $r.G 'the gMSA was deleted by the agent removal'; $true
+    }
+    $null = Test-Step 'teardown deletes the gMSA and the group from AD; profile deleted' {
+        $null = Invoke-PwApi POST "/gmsa/$gid/teardown" @{ force = $false }
+        $r = Invoke-Direct 'pw-dc' { [pscustomobject]@{ G = [bool](Get-ADServiceAccount -Filter "Name -eq 'pwlabagent'"); H = [bool](Get-ADGroup -Filter "Name -eq 'pwlabagent-hosts'") } }
+        Assert-True (-not $r.G -and -not $r.H) "still in AD: gMSA $($r.G), group $($r.H)"
+        $null = Invoke-PwApi DELETE "/gmsa/$gid"; $true
+    }
+    $null = Test-Step 'the gmsa.* changes are in the audit log' {
+        $acts = @((Invoke-PwApi GET '/audit?limit=500').items | ForEach-Object { $_.action } | Where-Object { $_ -like 'gmsa.*' } | Sort-Object -Unique)
+        foreach ($x in 'gmsa.create', 'gmsa.provision', 'gmsa.add_host', 'gmsa.remove_host', 'gmsa.teardown') { Assert-True ($acts -contains $x) "missing $x (have: $($acts -join ', '))" }
+        ($acts -join ', ')
     }
 }
 
