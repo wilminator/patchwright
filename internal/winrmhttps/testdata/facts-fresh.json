@@ -1,0 +1,28 @@
+{
+  "port": 5986,
+  "names": ["ws01.corp.example.com"],
+  "ipNames": ["10.0.0.21"],
+  "errors": [],
+  "computer": {"name": "WS01", "fqdn": "ws01.corp.example.com", "domain": "corp.example.com", "partOfDomain": true, "os": "Microsoft Windows 11 Enterprise", "version": "10.0.26100", "productType": 1, "psVersion": "5.1.26100.1"},
+  "service": {"status": "Stopped", "startMode": "Manual"},
+  "policy": {"service": {"AllowAutoConfig": 1}, "winrs": {}, "client": {}},
+  "listenerSource": "registry",
+  "listeners": [
+    {"name": "*+HTTP", "address": "*", "transport": "HTTP", "port": 5985, "hostname": "", "enabled": true, "thumbprint": "", "source": "registry", "listeningOn": ""}
+  ],
+  "config": {},
+  "certificates": [
+    {"thumbprint": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "subject": "CN=ws01.corp.example.com", "commonName": "ws01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": "ws01.corp.example.com", "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2027-01-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "Template=Computer", "chainOk": true, "chainStatus": ""},
+    {"thumbprint": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", "subject": "CN=ws01.corp.example.com", "commonName": "ws01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": [], "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2028-01-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "", "chainOk": true, "chainStatus": ""}
+  ],
+  "sslBindings": [],
+  "listening": false,
+  "firewall": {"available": true, "error": "", "activeProfiles": ["Domain"],
+    "profiles": [
+      {"name": "Domain", "enabled": true, "defaultInbound": "Block", "allowLocalRules": false}
+    ],
+    "rules": []},
+  "autoEnrollment": {"aePolicy": null},
+  "localAccountTokenFilterPolicy": null,
+  "renewalTask": false
+}

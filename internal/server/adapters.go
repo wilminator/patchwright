@@ -109,6 +109,13 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 	if err != nil {
 		return nil, srv, err
 	}
+	t, err := c.connectServer(ctx, srv)
+	return t, srv, err
+}
+
+// connectServer dials srv as given, which may differ from the stored
+// record (LoginHTTPS tries a transport the server does not use yet).
+func (c *connector) connectServer(ctx context.Context, srv model.Server) (transport.Transport, error) {
 	var (
 		cred   *model.Credential
 		secret model.Secret
@@ -116,14 +123,14 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 	if srv.CredentialID != nil {
 		cr, err := c.store.GetCredential(ctx, *srv.CredentialID)
 		if err != nil {
-			return nil, srv, err
+			return nil, err
 		}
 		ct, wk, err := c.store.GetCredentialSecret(ctx, cr.ID)
 		if err != nil {
-			return nil, srv, err
+			return nil, err
 		}
 		if secret, err = vault.OpenSecret(ctx, c.sealer, ct, wk); err != nil {
-			return nil, srv, err
+			return nil, err
 		}
 		cred = &cr
 	}
@@ -131,7 +138,26 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 	if err != nil {
 		jobs.NoteHostKeyMismatch(ctx, c.store, srv, err, nil)
 	}
-	return t, srv, err
+	return t, err
+}
+
+// LoginHTTPS implements winrmhttps.Connector: log on with the server's
+// credential over WinRM HTTPS on port, as jobs would once the server is
+// switched to HTTPS. Only the copy in memory is changed.
+func (c *connector) LoginHTTPS(ctx context.Context, serverID int64, port int, insecure bool) error {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	srv.Transports = []string{string(transport.WinRM)}
+	srv.WinRMHTTPS = true
+	srv.WinRMInsecure = insecure
+	srv.Port = port
+	t, err := c.connectServer(ctx, srv)
+	if err != nil {
+		return err
+	}
+	return t.Close()
 }
 
 // jobWaiter adds Wait to jobs.Runner so it satisfies deploy.JobRunner.

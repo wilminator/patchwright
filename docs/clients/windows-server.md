@@ -163,7 +163,16 @@ Components > Windows Remote Management > WinRM Service*: enable *Allow
 remote server management through WinRM*; open 5986 with a firewall
 policy; deploy certificates by autoenrollment; and run the listener
 command from a startup script, since GPO alone only creates HTTP
-listeners.
+listeners. [WinRM over HTTPS: setup and check tool](winrm-https.md) has
+the complete GPO, a certificate template, and the script to run from it.
+
+### Check it with the WinRM HTTPS tool
+
+Steps 2 to 4 above can be checked, and the local parts done, from the
+server page in Patchwright (**WinRM HTTPS** tab) or with the downloadable
+`winrm-https.ps1`. It shows which settings Group Policy owns, tests the
+listener from Patchwright itself, and switches the server to HTTPS once a
+real login works. See [winrm-https.md](winrm-https.md).
 
 ## Agentless alternative: OpenSSH Server
 

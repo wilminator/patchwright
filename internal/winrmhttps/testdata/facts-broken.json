@@ -1,0 +1,35 @@
+{
+  "port": 5986,
+  "names": ["srv02.corp.example.com"],
+  "ipNames": [],
+  "errors": [],
+  "computer": {"name": "SRV02", "fqdn": "srv02.corp.example.com", "domain": "corp.example.com", "partOfDomain": true, "os": "Microsoft Windows Server 2012 R2 Standard", "version": "6.3.9600", "productType": 3, "psVersion": "4.0"},
+  "service": {"status": "Running", "startMode": "Auto"},
+  "policy": {"service": {"AllowBasic": 1, "AllowNegotiate": 0}, "winrs": {"AllowRemoteShellAccess": 0}, "client": {"TrustedHostsList": "*"}},
+  "listenerSource": "wsman",
+  "listeners": [
+    {"name": "Listener_9", "address": "*", "transport": "HTTPS", "port": 5986, "hostname": "srv02.corp.example.com", "enabled": true, "thumbprint": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", "source": "", "listeningOn": ""}
+  ],
+  "config": {
+    "allowUnencrypted": {"value": "true", "source": ""},
+    "basic": {"value": "true", "source": "GPO"},
+    "kerberos": {"value": "true", "source": ""},
+    "negotiate": {"value": "false", "source": "GPO"},
+    "cbtHardeningLevel": {"value": "Strict", "source": ""},
+    "trustedHosts": {"value": "*", "source": "GPO"}
+  },
+  "certificates": [
+    {"thumbprint": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE", "subject": "CN=srv02.corp.example.com", "commonName": "srv02.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": ["srv02.corp.example.com"], "notBefore": "2026-11-01T00:00:00Z", "notAfter": "2027-11-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "", "chainOk": true, "chainStatus": ""}
+  ],
+  "sslBindings": [{"ipport": "0.0.0.0:5986", "thumbprint": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"}],
+  "listening": true,
+  "firewall": {"available": true, "error": "", "activeProfiles": ["Domain"],
+    "profiles": [{"name": "Domain", "enabled": true, "defaultInbound": "Block", "allowLocalRules": true}],
+    "rules": [
+      {"name": "block", "displayName": "Block remote management", "enabled": true, "action": "Block", "profiles": "Any", "remoteAddress": ["Any"], "sourceType": "GroupPolicy", "source": "x", "localPorts": ["5985-5986"]},
+      {"name": "allow", "displayName": "WinRM HTTPS", "enabled": true, "action": "Allow", "profiles": "Any", "remoteAddress": ["Any"], "sourceType": "Local", "source": "PersistentStore", "localPorts": ["5986"]}
+    ]},
+  "autoEnrollment": {"aePolicy": 32768},
+  "localAccountTokenFilterPolicy": 1,
+  "renewalTask": false
+}

@@ -1,0 +1,41 @@
+{
+  "port": 5986,
+  "names": ["srv01.corp.example.com"],
+  "ipNames": [],
+  "errors": [],
+  "computer": {"name": "SRV01", "fqdn": "srv01.corp.example.com", "domain": "corp.example.com", "partOfDomain": true, "os": "Microsoft Windows Server 2022 Standard", "version": "10.0.20348", "productType": 3, "psVersion": "5.1.20348.2849"},
+  "service": {"status": "Running", "startMode": "Auto"},
+  "policy": {"service": {"AllowAutoConfig": 1, "IPv4Filter": "*", "IPv6Filter": "*"}, "winrs": {}, "client": {}},
+  "listenerSource": "wsman",
+  "listeners": [
+    {"name": "Listener_1", "address": "*", "transport": "HTTP", "port": 5985, "hostname": "", "enabled": true, "thumbprint": "", "source": "GPO", "listeningOn": ""},
+    {"name": "Listener_2", "address": "*", "transport": "HTTPS", "port": 5986, "hostname": "srv01.corp.example.com", "enabled": true, "thumbprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "source": "", "listeningOn": ""}
+  ],
+  "config": {
+    "allowUnencrypted": {"value": "false", "source": ""},
+    "basic": {"value": "false", "source": ""},
+    "kerberos": {"value": "true", "source": ""},
+    "negotiate": {"value": "true", "source": ""},
+    "cbtHardeningLevel": {"value": "Relaxed", "source": ""},
+    "ipv4Filter": {"value": "*", "source": "GPO"},
+    "ipv6Filter": {"value": "*", "source": "GPO"},
+    "trustedHosts": {"value": "", "source": ""}
+  },
+  "certificates": [
+    {"thumbprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "subject": "CN=srv01.corp.example.com", "commonName": "srv01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": ["srv01.corp.example.com", "srv01"], "notBefore": "2026-06-01T00:00:00Z", "notAfter": "2027-06-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "Template=WinRM HTTPS(1.3.6.1.4.1.311.21.8.1)", "chainOk": true, "chainStatus": ""}
+  ],
+  "sslBindings": [{"ipport": "0.0.0.0:5986", "thumbprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}],
+  "listening": true,
+  "firewall": {"available": true, "error": "", "activeProfiles": ["Domain"],
+    "profiles": [
+      {"name": "Domain", "enabled": true, "defaultInbound": "Block", "allowLocalRules": false},
+      {"name": "Private", "enabled": true, "defaultInbound": "Block", "allowLocalRules": true},
+      {"name": "Public", "enabled": true, "defaultInbound": "Block", "allowLocalRules": true}
+    ],
+    "rules": [
+      {"name": "{GUID}", "displayName": "WinRM HTTPS from Patchwright", "enabled": true, "action": "Allow", "profiles": "Domain", "remoteAddress": ["10.0.5.0/255.255.255.0"], "sourceType": "GroupPolicy", "source": "corp.example.com\\Servers - WinRM", "localPorts": ["5986"]}
+    ]},
+  "autoEnrollment": {"aePolicy": 7},
+  "localAccountTokenFilterPolicy": null,
+  "renewalTask": true
+}

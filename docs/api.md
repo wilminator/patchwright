@@ -47,6 +47,9 @@ with 400.
 | PATCH | `/servers/{id}` [admin] | any POST fields (group membership is changed via `/groups`). `host_key_fingerprint`: `""` = reset, a value = accept; prefer the endpoints below | `Server` |
 | POST | `/servers/{id}/host-key/accept` [admin] | `{"fingerprint": "SHA256:..." (or a whole ssh-keygen -lf line), "previous": "SHA256:..." (optional; 409 if the pin changed since)}` pins that key, clears a recorded mismatch, audited `server.host_key_accept` | `Server` |
 | DELETE | `/servers/{id}/host-key` [admin] | forget the pin; next connection trusts on first use; audited `server.host_key_reset` | `Server` |
+| GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
+| POST | `/servers/{id}/winrm-https/configure` [admin] | `{"thumbprint","create_self_signed","open_firewall","firewall_remote_address","harden_auth","install_renewal_task","remove_renewal_task","what_if","port"}`; audited `server.winrm_https.configure` unless `what_if` | WinRM HTTPS result |
+| GET | `/winrm-https/script` [viewer] | | `winrm-https.ps1` |
 | DELETE | `/servers/{id}` [admin] | | 204 |
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
 | GET | `/servers/{id}/updates` [viewer] | | `{"items": [Update]}` |
