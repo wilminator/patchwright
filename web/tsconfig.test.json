@@ -1,0 +1,8 @@
+{
+  // Type-checks the unit tests (src/**/*.test.ts), which run under Node's
+  // test runner rather than in the browser, so they get Node's types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"], "lib": ["ES2022"] },
+  "include": ["src/**/*.test.ts"],
+  "exclude": []
+}
