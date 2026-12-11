@@ -397,7 +397,7 @@ ethernets:
     set-name: eth0
     addresses: [$ip/24]
     routes:
-      - to: default
+      - to: 0.0.0.0/0   # not "default": Rocky's cloud-init rejects it and renders no network
         via: $HostIP
     nameservers:
       addresses: [$dns]

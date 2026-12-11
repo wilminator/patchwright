@@ -34,7 +34,9 @@ if ($Unregister) {
 $runner = Join-Path $PSScriptRoot 'Start-LabUnattended.ps1'
 $arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`" -Once"
 if ($WslDistro) { $arg += " -WslDistro $WslDistro" }
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg -WorkingDirectory $PSScriptRoot
+# conhost --headless: no window at all. -WindowStyle Hidden alone still shows one
+# when Windows Terminal is the default console.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe $arg" -WorkingDirectory $PSScriptRoot
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings -Force `
@@ -43,7 +45,7 @@ Write-Host "Registered $name. Start it with: schtasks /run /tn $name"
 # PatchwrightLab-Queue: NOT elevated, on demand. Runs Start-LabQueue.ps1 with
 # C:\PatchwrightLab\queue.txt as its own process tree, so a queue keeps going
 # whatever started it (a terminal or an assistant session that ends).
-$qa = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory $PSScriptRoot -Argument ("-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"" + (Join-Path $PSScriptRoot 'Start-LabQueue.ps1') + "`" -StepsFile C:\PatchwrightLab\queue.txt")
+$qa = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory $PSScriptRoot -Argument ("--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"" + (Join-Path $PSScriptRoot 'Start-LabQueue.ps1') + "`" -StepsFile C:\PatchwrightLab\queue.txt")
 $qp = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 $qs = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Days 2) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName 'PatchwrightLab-Queue' -Action $qa -Principal $qp -Settings $qs -Force -Description 'Patchwright Hyper-V lab: runs the steps in C:\PatchwrightLab\queue.txt (Start-LabQueue.ps1), not elevated.' | Out-Null
