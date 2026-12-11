@@ -207,4 +207,4 @@ behind NAT or strict firewalls.
   SSO and keep `admin` as a break-glass account with a long password
   stored offline.
 - Use group-scoped roles so teams only see their servers.
-- Review the audit log (Settings > Audit, or `/api/v1/audit`) regularly.
+- Review the audit log (**Administration > Audit log**, or `/api/v1/audit`) regularly.

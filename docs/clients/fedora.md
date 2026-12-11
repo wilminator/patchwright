@@ -239,7 +239,9 @@ journalctl -u patchwright-agent -n 50
 sudo -l -U patchwright
 ```
 
-In Patchwright the agent shows `connected: true` under **Agents**.
+In Patchwright the agent shows `connected: true` under **Administration > Agents**.
+
+![The agent list](../images/agents.png)
 
 ## Day-to-day management
 

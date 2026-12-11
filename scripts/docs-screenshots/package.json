@@ -1,0 +1,9 @@
+{
+  "name": "patchwright-docs-screenshots",
+  "private": true,
+  "type": "module",
+  "description": "Regenerates the screenshots in docs/images (see README.md)",
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

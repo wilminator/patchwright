@@ -2,7 +2,7 @@
 
 Postgres holds everything Patchwright knows. It needs little care, but a
 few tables grow without limit, and **Patchwright does not prune them
-automatically** (yet). This page shows how to keep them in check.
+automatically**. This page shows how to keep them in check.
 
 Run SQL with:
 

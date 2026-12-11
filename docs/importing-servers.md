@@ -9,7 +9,7 @@ can import them from three kinds of places:
 | Active Directory | every domain-joined Windows (and AD-joined Linux) server | `objectGUID` |
 | Cloud / hypervisor: AWS EC2, Azure, VMware vSphere, Nutanix AHV | VMs, with snapshot targets filled in | instance id / resource id / instance UUID / extId |
 
-Only global admins can import (Settings > Import, or the API in
+Only global admins can import (through the API in
 `docs/api.md`, "Discovery").
 
 ## How an import works

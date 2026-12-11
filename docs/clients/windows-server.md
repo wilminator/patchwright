@@ -315,8 +315,10 @@ log), waits for the agent to connect and sets the transports to
 
 ### Manual install
 
-Get a token (**Agents** page, or `POST /api/v1/agents/enrollment-tokens`
+Get a token (**Administration > Agents > Get install command**, or `POST /api/v1/agents/enrollment-tokens`
 `{"server_id": <id>}`), then in an **elevated** PowerShell:
+
+![The Install the agent by hand dialog](../images/agent-install-command.png)
 
 ```powershell
 $f = Join-Path $env:TEMP 'patchwright-agent.exe'

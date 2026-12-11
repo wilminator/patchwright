@@ -8,7 +8,8 @@ plus Postgres) and reaches machines over SSH, WinRM, RPC over SMB or its own opt
 agent.
 
 Start with **Deploying Patchwright**, then add machines with the guide
-for their OS under **Managing clients**.
+for their OS under **Managing clients**. Day to day, see
+[Using Patchwright](using-patchwright.md): a tour of the web UI.
 
 ## Deploying Patchwright
 
@@ -62,4 +63,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |
 | [Windows update source](windows-update-source.md) | WSUS vs Microsoft Update per server/group, importing a KB from the Microsoft Update Catalog |
 | [Architecture](architecture.md) | How the pieces fit together |
+| [Using Patchwright](using-patchwright.md) | The web UI: servers, install and reboot, jobs, reports, users |
 | [Decision log](decisions.md) | Why things are the way they are |
+| [Writing the documentation](writing-docs.md) | Rules for the docs and how the screenshots are regenerated |
+| [Roadmap and history](roadmap.md) | What is planned, what has only been tested against fakes, how the project was built |

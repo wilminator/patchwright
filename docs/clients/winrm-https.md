@@ -63,6 +63,8 @@ The script can only see the server. The UI (and the API) then add:
 
 ## Using it in the UI
 
+![The WinRM HTTPS tab after a check: ready, with two warnings](../images/server-winrm-https.png)
+
 1. Open the server, tab **WinRM HTTPS**, **Run check** (operator role on
    the server). It runs over whatever transport works today, as SYSTEM
    through a one-shot scheduled task (changing WinRM from inside a WinRM
