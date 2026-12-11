@@ -843,7 +843,7 @@ Confirm-Secrets
 
 # Build in a fixed order: the DC before the machines that join it.
 $want = @($Defs.Keys | Where-Object { $VM -contains $_ } | ForEach-Object { $Defs[$_] })
-$startTotal = ($want | Measure-Object -Property Start -Sum).Sum
+$startTotal = ($want | ForEach-Object { $_.Start } | Measure-Object -Sum).Sum   # hashtables: no -Property
 $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
 Write-Note ("VMs start with {0:N1} GB RAM in total; {1:N1} GB is free now." -f ($startTotal / 1GB), ($free / 1GB))
 
