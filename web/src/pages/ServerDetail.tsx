@@ -19,6 +19,7 @@ import type {
   Update,
 } from "../api/types";
 import { useAuth } from "../auth";
+import HostKeyPanel from "../components/HostKeyPanel";
 import JobsTable from "../components/JobsTable";
 import { DeployAgentDialog } from "./Agents";
 import ServerSnapshotsTab from "./ServerSnapshots";
@@ -158,7 +159,10 @@ export default function ServerDetailPage() {
             {s.host_key_fingerprint && (
               <>
                 <dt>SSH host key</dt>
-                <dd className="mono small">{s.host_key_fingerprint}</dd>
+                <dd className="mono small">
+                  {s.host_key_fingerprint}
+                  {s.host_key_ip && <span className="muted"> (from {s.host_key_ip})</span>}
+                </dd>
               </>
             )}
             {(s.tags ?? []).length > 0 && (
@@ -174,6 +178,7 @@ export default function ServerDetailPage() {
               </>
             )}
           </dl>
+          <HostKeyPanel server={s} canAdmin={canOn("admin", s.group_ids)} />
           {s.last_scan_status === "error" && s.last_scan_error && (
             <div className="alert alert-error">Last scan failed: {s.last_scan_error}</div>
           )}

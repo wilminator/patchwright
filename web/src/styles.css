@@ -265,6 +265,9 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .chart-empty { padding: 12px; }
 @media (forced-colors: active) { .chart-swatch { forced-color-adjust: none; } }
 
+/* SSH host key panel (components/HostKeyPanel.tsx) */
+.hostkey-box { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+.hostkey-box pre, .alert pre { white-space: pre-wrap; margin: 4px 0; }
 /* ---- Reboot dependency graph (pages/Dependencies.tsx) ---- */
 .graph-page .tabs { margin-top: 0; border-bottom: none; }
 .graph-layout { display: flex; gap: 12px; align-items: stretch; height: calc(100vh - 210px); min-height: 420px; }

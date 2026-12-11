@@ -48,7 +48,7 @@ type dialer struct {
 	agents *agentmgmt.PG
 }
 
-func (d *dialer) Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp string) error) (transport.Transport, error) {
+func (d *dialer) Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error) (transport.Transport, error) {
 	t, err := connect.Dial(ctx, srv, cred, secret, onNewHostKey)
 	if err == nil || !errors.Is(err, connect.ErrAgentTransport) {
 		return t, err
@@ -127,10 +127,10 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 		}
 		cred = &cr
 	}
-	pin := func(fp string) error {
-		return c.store.SetHostKeyFingerprint(context.WithoutCancel(ctx), srv.ID, fp)
+	t, err := c.dial(ctx, srv, cred, secret, jobs.PinHostKey(ctx, c.store, srv, nil))
+	if err != nil {
+		jobs.NoteHostKeyMismatch(ctx, c.store, srv, err, nil)
 	}
-	t, err := c.dial(ctx, srv, cred, secret, pin)
 	return t, srv, err
 }
 

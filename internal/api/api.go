@@ -93,6 +93,8 @@ func (a *API) Routes(mux *http.ServeMux) {
 	anyScope("GET "+v+"/servers/{id}", model.RoleViewer, a.getServer)
 	anyScope("PATCH "+v+"/servers/{id}", model.RoleAdmin, a.updateServer)
 	anyScope("DELETE "+v+"/servers/{id}", model.RoleAdmin, a.deleteServer)
+	anyScope("POST "+v+"/servers/{id}/host-key/accept", model.RoleAdmin, a.acceptHostKey)
+	anyScope("DELETE "+v+"/servers/{id}/host-key", model.RoleAdmin, a.resetHostKey)
 	anyScope("GET "+v+"/servers/{id}/packages", model.RoleViewer, a.listPackages)
 	anyScope("GET "+v+"/servers/{id}/updates", model.RoleViewer, a.listUpdates)
 	anyScope("POST "+v+"/servers/{id}/scan", model.RoleOperator, a.jobOnServer(model.JobScan))

@@ -137,6 +137,10 @@ fingerprint it shows on the server page with the one on the machine:
 for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$k"; done
 ```
 
+If the key changes later (reinstall, rebuild, regenerated keys), jobs stop
+until an admin verifies and accepts the new key: see
+[SSH host keys](../maintenance/ssh-host-keys.md).
+
 ## Agent deployment
 
 The agent is an alternative (or addition) to SSH. It dials out to the

@@ -38,7 +38,6 @@ export default function ServerFormPage() {
   const [form, setForm] = useState<ServerInput>(EMPTY);
   const [tagText, setTagText] = useState("");
   const [groupIds, setGroupIds] = useState<Set<number>>(new Set());
-  const [resetPin, setResetPin] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,7 +82,6 @@ export default function ServerFormPage() {
     setBusy(true);
     try {
       const body: ServerInput = { ...form, tags: splitList(tagText) };
-      if (resetPin) body.host_key_fingerprint = "";
       const saved = editing
         ? await api.patch<Server>(`/servers/${id}`, body)
         : await api.post<Server>("/servers", body);
@@ -224,11 +222,10 @@ export default function ServerFormPage() {
           </>
         )}
 
-        {editing && existing.data?.host_key_fingerprint && (
-          <label className="check">
-            <input type="checkbox" checked={resetPin} onChange={(e) => setResetPin(e.target.checked)} />
-            Reset pinned SSH host key ({existing.data.host_key_fingerprint})
-          </label>
+        {editing && (
+          <p className="hint">
+            The pinned SSH host key is managed on the server page (accept a rotated key, pin a new one, or reset).
+          </p>
         )}
       </fieldset>
 
