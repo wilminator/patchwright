@@ -16,8 +16,13 @@ type Kind string
 const (
 	SSH   Kind = "ssh"   // Linux, and Windows with OpenSSH Server
 	WinRM Kind = "winrm" // Windows
+	RPC   Kind = "rpc"   // Windows: SMB 445 + Service Control Manager RPC
 	Agent Kind = "agent" // outbound tunnel from patchwright-agent
 )
+
+// WindowsOnly reports whether a transport can only reach Windows, so a
+// server reached through it needs no Linux-or-Windows detection.
+func (k Kind) WindowsOnly() bool { return k == WinRM || k == RPC }
 
 // Shell tells the transport how to wrap a script.
 type Shell string

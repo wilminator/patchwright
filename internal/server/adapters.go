@@ -48,7 +48,7 @@ type dialer struct {
 	agents *agentmgmt.PG
 }
 
-func (d *dialer) Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp string) error) (transport.Transport, error) {
+func (d *dialer) Dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error) (transport.Transport, error) {
 	t, err := connect.Dial(ctx, srv, cred, secret, onNewHostKey)
 	if err == nil || !errors.Is(err, connect.ErrAgentTransport) {
 		return t, err
@@ -75,12 +75,12 @@ func (d *dialer) agentTransport(ctx context.Context, serverID int64) (transport.
 	return d.gw.Transport(a.ID)
 }
 
-// detectOS implements jobs.DetectFunc. WinRM only reaches Windows, so we
+// detectOS implements jobs.DetectFunc. WinRM and RPC only reach Windows, so we
 // ask Windows directly. SSH and agent may reach either (OpenSSH runs on
 // Windows too); Linux is far more common there, so try it first and fall
 // back to Windows.
 func detectOS(ctx context.Context, t transport.Transport) (osdriver.OSInfo, error) {
-	if t.Kind() == transport.WinRM {
+	if t.Kind().WindowsOnly() {
 		return osdriver.DetectWindows(ctx, t)
 	}
 	info, lerr := osdriver.DetectLinux(ctx, t)
@@ -109,6 +109,13 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 	if err != nil {
 		return nil, srv, err
 	}
+	t, err := c.connectServer(ctx, srv)
+	return t, srv, err
+}
+
+// connectServer dials srv as given, which may differ from the stored
+// record (LoginHTTPS tries a transport the server does not use yet).
+func (c *connector) connectServer(ctx context.Context, srv model.Server) (transport.Transport, error) {
 	var (
 		cred   *model.Credential
 		secret model.Secret
@@ -116,22 +123,41 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 	if srv.CredentialID != nil {
 		cr, err := c.store.GetCredential(ctx, *srv.CredentialID)
 		if err != nil {
-			return nil, srv, err
+			return nil, err
 		}
 		ct, wk, err := c.store.GetCredentialSecret(ctx, cr.ID)
 		if err != nil {
-			return nil, srv, err
+			return nil, err
 		}
 		if secret, err = vault.OpenSecret(ctx, c.sealer, ct, wk); err != nil {
-			return nil, srv, err
+			return nil, err
 		}
 		cred = &cr
 	}
-	pin := func(fp string) error {
-		return c.store.SetHostKeyFingerprint(context.WithoutCancel(ctx), srv.ID, fp)
+	t, err := c.dial(ctx, srv, cred, secret, jobs.PinHostKey(ctx, c.store, srv, nil))
+	if err != nil {
+		jobs.NoteHostKeyMismatch(ctx, c.store, srv, err, nil)
 	}
-	t, err := c.dial(ctx, srv, cred, secret, pin)
-	return t, srv, err
+	return t, err
+}
+
+// LoginHTTPS implements winrmhttps.Connector: log on with the server's
+// credential over WinRM HTTPS on port, as jobs would once the server is
+// switched to HTTPS. Only the copy in memory is changed.
+func (c *connector) LoginHTTPS(ctx context.Context, serverID int64, port int, insecure bool) error {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	srv.Transports = []string{string(transport.WinRM)}
+	srv.WinRMHTTPS = true
+	srv.WinRMInsecure = insecure
+	srv.Port = port
+	t, err := c.connectServer(ctx, srv)
+	if err != nil {
+		return err
+	}
+	return t.Close()
 }
 
 // jobWaiter adds Wait to jobs.Runner so it satisfies deploy.JobRunner.

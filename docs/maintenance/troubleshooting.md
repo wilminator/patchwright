@@ -8,7 +8,7 @@ server lists several transports, the error lists every attempt, e.g.
 ## SSH host key mismatch
 
 ```
-ssh: host key fingerprint mismatch: pinned SHA256:AAAA..., server presented SHA256:BBBB...
+ssh: host key fingerprint mismatch: pinned SHA256:AAAA..., server at 10.0.0.99 presented SHA256:BBBB...
 ```
 
 **What it means.** The first time Patchwright connects to a server over
@@ -34,20 +34,21 @@ different machine (a DHCP or cloud IP that was reused).
    Get-ChildItem C:\ProgramData\ssh\ssh_host_*_key.pub | % { ssh-keygen -lf $_.FullName }   # Windows OpenSSH
    ```
    One of them must equal the "server presented" value.
-2. If it matches and you expected the change, reset the pin by clearing
-   the server's host key fingerprint (server edit page, or the API):
-   ```sh
-   curl -b cookies -H 'X-Requested-With: patchwright' -H 'Content-Type: application/json' \
-     -X PATCH https://patchwright.example.com/api/v1/servers/42 -d '{"host_key_fingerprint": ""}'
-   ```
-3. Scan the server. The new key is pinned on first contact.
+2. If it matches and you expected the change, open the server page. The
+   red **SSH host key changed** banner shows the pinned and presented
+   fingerprints with the IP each came from. Click **Verify and trust new
+   key…**. This pins exactly the key you checked and is audited.
+3. Scan the server.
 
-If you **cannot** explain the change, do not reset. Find out what answers
-on that address first.
+If the banner says **IP changed**, or you **cannot** explain the change,
+do not accept it. Find out what answers on that address first. The full
+process, planned rotations and the API are in
+[SSH host keys](ssh-host-keys.md).
 
 ## WinRM authentication and connection failures
 
-Patchwright uses NTLM over HTTPS (5986). Check in this order:
+Patchwright uses NTLM over HTTPS (5986) unless the credential is
+`winrm_kerberos` ([Kerberos](#kerberos) below). Check in this order:
 
 | Error | Likely cause | Fix |
 |---|---|---|
@@ -55,9 +56,41 @@ Patchwright uses NTLM over HTTPS (5986). Check in this order:
 | timeout / `connection refused` on 5986 | No HTTPS listener, or firewall | On the machine: `winrm enumerate winrm/config/listener`; create one ([Windows Server guide](../clients/windows-server.md#agentless-winrm-over-https)); open TCP 5986 from the workers |
 | `x509: certificate signed by unknown authority` | Listener certificate from an internal CA the container does not trust | Mount your CA certificate (PEM) into the containers, e.g. at `/etc/patchwright/ca/corp-ca.pem`, and set `SSL_CERT_DIR=/etc/patchwright/ca` (Go then trusts it in addition to the public roots). Lab only: `winrm_insecure: true` |
 | `x509: certificate is valid for X, not Y` | Server address in Patchwright does not match the certificate's name | Use the name in the certificate as the address, or reissue the certificate with that name |
-| `401` | Wrong user/password, account locked or expired, or NTLM restricted by policy | Test from another Windows host: `Test-WSMan -ComputerName host -UseSSL -Authentication Negotiate -Credential (Get-Credential)`. Check *Network security: Restrict NTLM* policies. Username formats: `.\user` or `HOST\user` for local, `CORP\user` or `user@corp.example.com` for domain |
+| `401` | Wrong user/password, account locked or expired, or NTLM restricted by policy | Test from another Windows host: `Test-WSMan -ComputerName host -UseSSL -Authentication Negotiate -Credential (Get-Credential)`. Check *Network security: Restrict NTLM* policies; where NTLM is blocked, use a [Kerberos credential](../deployment/kerberos.md). Username formats: `.\user` or `HOST\user` for local, `CORP\user` or `user@corp.example.com` for domain |
 | `Access is denied` after authenticating | Account is not an administrator; or a **local** admin account other than the built-in Administrator, filtered by UAC remote restrictions | Use a domain account in local Administrators, or set `LocalAccountTokenFilterPolicy` ([details](../clients/windows-server.md#local-accounts-and-uac)) |
 | `MaxEnvelopeSize` / `quota` errors | Very large outputs | `winrm set winrm/config '@{MaxEnvelopeSizekb="8192"}'` |
+
+### Kerberos
+
+For `winrm_kerberos` credentials ([setup](../deployment/kerberos.md)).
+Patchwright appends a `(hint: ...)` to these errors.
+
+| Error contains | Cause | Fix |
+|---|---|---|
+| `Kerberos needs the server's hostname` | The server address is an IP | Use the FQDN |
+| `KRB_AP_ERR_SKEW` | Docker host clock more than 5 minutes off | Sync the host with NTP (containers use the host clock) |
+| `no KDCs defined` / `lookup _kerberos` | The container cannot find a domain controller in DNS | Give the container AD DNS servers (`dns:` in compose) or list `kdc =` in your own krb5.conf |
+| `KDC_ERR_S_PRINCIPAL_UNKNOWN` | No SPN `HTTP/<address>` (WinRM) or `cifs/<address>` (RPC): the address is an alias, or not the name AD knows | Use the computer's real FQDN, or `setspn -S HTTP/<alias> <computer>` (`cifs/<alias>` for RPC) |
+| `KDC_ERR_PREAUTH_FAILED` | Wrong password | Replace the credential's secret |
+| `KDC_ERR_C_PRINCIPAL_UNKNOWN` / `KDC_ERR_WRONG_REALM` | User or domain wrong | User name must be `user@corp.example.com` (DNS domain) |
+| `KDC_ERR_ETYPE_NOSUPP` | Account only has DES/RC4 keys, or none in common | Enable AES on the account (*This account supports Kerberos AES 256 bit encryption*) and reset its password |
+| `401` after a ticket was issued | WinRM rejects Kerberos (e.g. `Kerberos = false` in its auth config) or the account is not allowed | `winrm get winrm/config/service/auth`; check local Administrators membership |
+
+## RPC (SMB) failures
+
+For servers with the `rpc` transport
+([setup](../clients/windows-server.md#agentless-alternative-rpc-over-smb-tcp-445)).
+Patchwright appends a `(hint: ...)` to these errors.
+
+| Error contains | Cause | Fix |
+|---|---|---|
+| `connection refused` / `i/o timeout` on 445 | Server service stopped, or firewall | `Test-NetConnection <server> -Port 445`; allow TCP 445 from the workers |
+| `The attempted logon is invalid` | Wrong user name or password | Fix the credential |
+| `Access is denied` when opening ADMIN$, or `ERROR_ACCESS_DENIED` from `ROpenSCManagerW` | Not a local administrator; or a local account filtered by UAC remote restrictions | Domain account in local Administrators, or `LocalAccountTokenFilterPolicy = 1` ([details](../clients/windows-server.md#local-accounts-and-uac)) |
+| `The specified share name cannot be found` | Administrative shares turned off (`AutoShareServer` / `AutoShareWks` = 0) | Turn them back on and restart the Server service |
+| `smb3 required` | The server negotiated SMB 2.x or refused encryption | Use Windows Server 2012 / Windows 8 or later; do not disable SMB encryption |
+| `the command did not start` | The service started but `cmd.exe`/`powershell.exe` never ran: application control or EDR blocked it | Allow the `PatchwrightRPC-*` service and `C:\Windows\Temp\patchwright-rpc-*.ps1` for the workers' IPs |
+| `nca_op_rng_error` | The target is not Windows (e.g. Samba), which has no CreateService | Use SSH for non-Windows SMB servers |
 
 ## `sudo -n` failing (Linux)
 

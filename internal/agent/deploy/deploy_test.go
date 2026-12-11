@@ -45,6 +45,13 @@ func TestWindowsScript(t *testing.T) {
 			t.Errorf("script missing %q:\n%s", want, s)
 		}
 	}
+	if strings.Contains(s, "klist") {
+		t.Error("tickets purged without a gMSA")
+	}
+	g := Script(Params{OS: "windows", Server: "s", CAFingerprint: "f", GMSA: `CORP\pw$`})
+	if i, j := strings.Index(g, "klist.exe') -li 0x3e7 purge"), strings.Index(g, "& $exe install"); i < 0 || i > j {
+		t.Errorf("gMSA install must purge the computer's tickets first:\n%s", g)
+	}
 }
 
 func TestUnknownOSFails(t *testing.T) {
@@ -66,5 +73,16 @@ func TestInstallFlags(t *testing.T) {
 	w := Script(Params{OS: "windows", Server: "s", CAFingerprint: "f", GMSA: `CORP\pw$`})
 	if !strings.Contains(w, `--ca-fingerprint 'f' --gmsa 'CORP\pw$'`) {
 		t.Errorf("windows flags:\n%s", w)
+	}
+}
+
+func TestScriptFallbackServersAndProxy(t *testing.T) {
+	p := Params{OS: "linux", BaseURL: "https://pw", Servers: []string{"a:1", "srv:corp.example.com"}, Token: "t", CAFingerprint: "SHA256:x", Proxy: "env"}
+	if s := Script(p); !strings.Contains(s, "--server 'a:1' --server 'srv:corp.example.com' --ca-fingerprint") || !strings.Contains(s, "--proxy 'env'") {
+		t.Fatalf("linux:\n%s", s)
+	}
+	p.OS = "windows"
+	if s := Script(p); !strings.Contains(s, "--server 'a:1' --server 'srv:corp.example.com'") || !strings.Contains(s, "--proxy 'env'") {
+		t.Fatalf("windows:\n%s", s)
 	}
 }

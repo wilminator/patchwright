@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/vault"
 )
@@ -57,5 +58,71 @@ func TestMissingExplicitConfigFails(t *testing.T) {
 func TestBadCookieKey(t *testing.T) {
 	if _, err := LoadFrom(envMap(map[string]string{"PATCHWRIGHT_CONFIG": "", "PATCHWRIGHT_COOKIE_KEY": "abc"})); err == nil {
 		t.Fatal("want error")
+	}
+}
+
+func TestGatewayAddressesAndCertSettings(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(empty, nil, 0o600)
+	c, err := LoadFrom(envMap(map[string]string{
+		"PATCHWRIGHT_CONFIG":                      empty,
+		"PATCHWRIGHT_GATEWAY_PUBLIC_ADDR":         " pw.example.com:8443, 10.0.0.5:8443 ,srv:corp.example.com",
+		"PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY": "30d",
+		"PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE":  "off",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Gateway.PublicAddrs(); len(got) != 3 || got[0] != "pw.example.com:8443" || got[1] != "10.0.0.5:8443" || got[2] != "srv:corp.example.com" {
+		t.Fatalf("addrs %q", got)
+	}
+	if c.Gateway.AgentCertValidity != 30*24*time.Hour || c.Gateway.ExpiredCertGrace >= 0 {
+		t.Fatalf("validity %v grace %v", c.Gateway.AgentCertValidity, c.Gateway.ExpiredCertGrace)
+	}
+	if _, err := LoadFrom(envMap(map[string]string{"PATCHWRIGHT_CONFIG": empty, "PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY": "soon"})); err == nil {
+		t.Fatal("bad validity accepted")
+	}
+}
+
+func TestGatewayAddrWarnings(t *testing.T) {
+	isLocal := func(a string) bool { return strings.HasPrefix(a, "localhost") }
+	c := &Config{}
+	if w := c.GatewayAddrWarnings(isLocal); len(w) != 1 || !strings.Contains(w[0], "not set") {
+		t.Fatalf("unset: %v", w)
+	}
+	c.Gateway.PublicAddr = "localhost:8443,pw:8443"
+	if w := c.GatewayAddrWarnings(isLocal); len(w) != 1 || !strings.Contains(w[0], "localhost:8443") {
+		t.Fatalf("loopback: %v", w)
+	}
+	c.Gateway.PublicAddr = "pw:8443"
+	if w := c.GatewayAddrWarnings(isLocal); len(w) != 0 {
+		t.Fatalf("good: %v", w)
+	}
+}
+
+func TestKMSSettings(t *testing.T) {
+	dir := t.TempDir()
+	sid := filepath.Join(dir, "sid")
+	os.WriteFile(sid, []byte("secret-id\n"), 0o600)
+	cfgPath := filepath.Join(dir, "c.yaml")
+	os.WriteFile(cfgPath, []byte("kms:\n  provider: transit\n  transit:\n    address: https://vault:8200\n    key: pw\n"), 0o600)
+	c, err := LoadFrom(envMap(map[string]string{
+		"PATCHWRIGHT_CONFIG":                     cfgPath,
+		"PATCHWRIGHT_KMS_TRANSIT_ROLE_ID":        "role",
+		"PATCHWRIGHT_KMS_TRANSIT_SECRET_ID_FILE": sid,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := c.KMS.Transit
+	if !c.KMS.Enabled() || tr.Address != "https://vault:8200" || tr.Key != "pw" || tr.RoleID != "role" || tr.SecretID != "secret-id" {
+		t.Fatalf("%+v", c.KMS)
+	}
+	// A KMS replaces the master key requirement.
+	if err := c.RequireMasterKey(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFrom(envMap(map[string]string{"PATCHWRIGHT_CONFIG": "", "PATCHWRIGHT_KMS": "gcp"})); err == nil {
+		t.Fatal("unknown KMS accepted")
 	}
 }

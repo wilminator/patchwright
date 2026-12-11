@@ -12,7 +12,19 @@ import { Ago, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState } from "../
 const KIND_LABEL: Record<CredentialKind, string> = {
   ssh_key: "SSH private key",
   ssh_password: "SSH password",
-  winrm_password: "WinRM password (NTLM)",
+  winrm_password: "Windows password (NTLM; WinRM and RPC)",
+  winrm_kerberos: "Windows domain account (Kerberos; WinRM and RPC)",
+};
+
+// Windows credentials never use sudo.
+const isWindowsKind = (k: CredentialKind) => k === "winrm_password" || k === "winrm_kerberos";
+
+const USERNAME_HINT: Record<CredentialKind, string> = {
+  ssh_key: "root or a sudo user",
+  ssh_password: "root or a sudo user",
+  winrm_password: "DOMAIN\\user or user@domain",
+  // Kerberos needs the realm, i.e. the DNS domain name, not NetBIOS.
+  winrm_kerberos: "user@corp.example.com",
 };
 
 export default function CredentialsPage() {
@@ -66,7 +78,7 @@ export default function CredentialsPage() {
                 <td>{c.name}</td>
                 <td>{KIND_LABEL[c.kind] ?? c.kind}</td>
                 <td className="mono">{c.username}</td>
-                <td>{c.kind === "winrm_password" ? "—" : c.sudo ? "yes" : "no"}</td>
+                <td>{isWindowsKind(c.kind) ? "—" : c.sudo ? "yes" : "no"}</td>
                 <td>{c.created_by}</td>
                 <td>
                   <Ago iso={c.updated_at} />
@@ -191,11 +203,17 @@ function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose:
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder={kind === "winrm_password" ? "DOMAIN\\user or user@domain" : "root or a sudo user"}
+            placeholder={USERNAME_HINT[kind]}
             required
           />
         </label>
-        {kind !== "winrm_password" && (
+        {kind === "winrm_kerberos" && (
+          <p className="muted">
+            Kerberos needs the server&apos;s DNS name (not an IP), DNS that can find the domain controllers, and a clock
+            within 5 minutes of them. See docs/deployment/kerberos.md.
+          </p>
+        )}
+        {!isWindowsKind(kind) && (
           <label className="check">
             <input type="checkbox" checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
             Use sudo for privileged commands (sudo -n)

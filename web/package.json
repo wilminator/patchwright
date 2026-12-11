@@ -8,15 +8,19 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('dist/.gitkeep','')\"",
     "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "preview": "vite preview"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
+    "cytoscape": "^3.35.1",
+    "elkjs": "^0.12.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.6"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",

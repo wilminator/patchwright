@@ -6,7 +6,7 @@ Each OS has its own guide with exact commands:
 |---|---|
 | [Ubuntu](ubuntu.md) | [Windows Server](windows-server.md) |
 | [Debian](debian.md) | [Windows 10 / 11](windows-client.md) |
-| [RHEL, Rocky, Alma, Oracle Linux, CentOS](rhel.md) | |
+| [RHEL, Rocky, Alma, Oracle Linux, CentOS](rhel.md) | [WinRM over HTTPS: setup and check tool](winrm-https.md) |
 | [Fedora](fedora.md) | |
 | [Amazon Linux](amazon-linux.md) | |
 | [SLES and openSUSE](suse.md) | |
@@ -15,22 +15,25 @@ This page explains the choices those guides refer to.
 
 ## Agentless or agent?
 
-Patchwright can reach a machine three ways. A server has an ordered list
+Patchwright can reach a machine four ways. A server has an ordered list
 of **transports**, and the first that works is used.
 
-| | SSH (agentless) | WinRM (agentless) | Agent |
-|---|---|---|---|
-| Targets | Linux; Windows with OpenSSH Server | Windows | Linux (amd64, arm64), Windows (amd64, Server 2016 / Windows 10 and later) |
-| Direction | Patchwright worker → machine, TCP 22 | worker → machine, TCP 5986 | **machine → Patchwright** gateway, TCP 8443 |
-| Inbound port on the machine | yes | yes | **none** |
-| Credential stored in Patchwright | SSH key or password | Windows password | none (a client certificate on the machine) |
-| Install anything on the machine | no | no | one binary + service |
-| Good for | most Linux servers on a reachable network | domain-joined Windows servers | machines behind NAT/firewalls, DMZs, laptops, sites where storing admin credentials centrally is unwelcome |
+| | SSH (agentless) | WinRM (agentless) | RPC over SMB (agentless) | Agent |
+|---|---|---|---|---|
+| Transport name | `ssh` | `winrm` | `rpc` | `agent` |
+| Targets | Linux; Windows with OpenSSH Server | Windows | Windows (SMB 3: Server 2012 / Windows 8 and later) | Linux (amd64, arm64), Windows (amd64, Server 2016 / Windows 10 and later) |
+| Direction | Patchwright worker → machine, TCP 22 | worker → machine, TCP 5986 | worker → machine, TCP 445 | **machine → Patchwright** gateway, TCP 8443 |
+| Inbound port on the machine | yes | yes | yes (usually already open on servers) | **none** |
+| Credential stored in Patchwright | SSH key or password | Windows password | Windows password (same credential as WinRM) | none (a client certificate on the machine) |
+| Install anything on the machine | no | no | no (a temporary service per job) | one binary + service |
+| Good for | most Linux servers on a reachable network | domain-joined Windows servers | Windows servers where WinRM is off or blocked | machines behind NAT/firewalls, DMZs, laptops, sites where storing admin credentials centrally is unwelcome |
 
 A common pattern: start agentless, then use **Deploy agent**, which
-installs the agent over the working SSH/WinRM connection and sets the
+installs the agent over the working SSH/WinRM/RPC connection and sets the
 transports to `["agent", "ssh"]` (or `["agent", "winrm"]`), so the old
-path remains as a fallback when the agent is down.
+path remains as a fallback when the agent is down. For Windows,
+`["winrm", "rpc"]` uses WinRM where it is enabled and RPC where it is not,
+with one credential.
 
 The agent has no patching logic. It is a secure remote shell and file
 copy; the same driver scripts run whichever transport is used, so
@@ -66,7 +69,10 @@ make your browser send the cookie, but cannot add that header.
      "secret": {"private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\n...", "passphrase": ""}}'
    ```
 
-   Kinds: `ssh_key`, `ssh_password`, `winrm_password`. Secrets are
+   Kinds: `ssh_key`, `ssh_password`, `winrm_password` (NTLM),
+   `winrm_kerberos` (domain accounts, [Kerberos](../deployment/kerberos.md)).
+   The two `winrm_*` kinds are Windows accounts and also serve the `rpc`
+   transport. Secrets are
    encrypted on arrival and can never be read back.
 2. Create the **server**:
 

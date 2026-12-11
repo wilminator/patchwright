@@ -31,13 +31,21 @@ func (r Role) Rank() int {
 
 // Server is a managed host.
 type Server struct {
-	ID                 int64      `json:"id"`
-	Name               string     `json:"name"`
-	Address            string     `json:"address"`
-	Port               int        `json:"port"`       // 0 = transport default (22 / 5986)
-	Transports         []string   `json:"transports"` // ordered: "ssh", "winrm", "agent"
-	CredentialID       *int64     `json:"credential_id"`
-	HostKeyFingerprint string     `json:"host_key_fingerprint"` // SSH SHA256:..., pinned on first use
+	ID                 int64    `json:"id"`
+	Name               string   `json:"name"`
+	Address            string   `json:"address"`
+	Port               int      `json:"port"`       // 0 = transport default (22 / 5986)
+	Transports         []string `json:"transports"` // ordered: "ssh", "winrm", "rpc", "agent"
+	CredentialID       *int64   `json:"credential_id"`
+	HostKeyFingerprint string   `json:"host_key_fingerprint"` // SSH SHA256:..., pinned on first use
+	HostKeyIP          string   `json:"host_key_ip"`          // IP that presented the pinned key ("" = unknown)
+	// HostKeyPresented is the fingerprint the server last offered that did
+	// NOT match HostKeyFingerprint ("" = no unresolved mismatch), from
+	// HostKeyPresentedIP, recorded at HostKeyMismatchAt. Read-only;
+	// cleared when a pin is set.
+	HostKeyPresented   string     `json:"host_key_presented"`
+	HostKeyPresentedIP string     `json:"host_key_presented_ip"`
+	HostKeyMismatchAt  *time.Time `json:"host_key_mismatch_at"`
 	WinRMHTTPS         bool       `json:"winrm_https"`
 	WinRMInsecure      bool       `json:"winrm_insecure"` // skip TLS verify (lab only)
 	OSFamily           string     `json:"os_family"`      // linux | windows | "" before first scan
@@ -65,6 +73,9 @@ const (
 	CredSSHKey        CredentialKind = "ssh_key"        // private key (+ optional passphrase)
 	CredSSHPassword   CredentialKind = "ssh_password"   // password
 	CredWinRMPassword CredentialKind = "winrm_password" // DOMAIN\user or user@domain + password (NTLM)
+	// CredWinRMKerberos is a domain account (user@corp.example.com +
+	// password) that WinRM authenticates with Kerberos instead of NTLM.
+	CredWinRMKerberos CredentialKind = "winrm_kerberos"
 )
 
 // Credential is credential metadata. The secret is never in this struct.

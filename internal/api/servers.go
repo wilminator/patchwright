@@ -12,6 +12,7 @@ import (
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport/ssh"
 )
 
 func (a *API) listServers(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -66,7 +67,7 @@ type serverInput struct {
 	WinRMHTTPS         *bool      `json:"winrm_https"`
 	WinRMInsecure      *bool      `json:"winrm_insecure"`
 	Tags               *[]string  `json:"tags"`
-	HostKeyFingerprint *string    `json:"host_key_fingerprint"` // PATCH only; "" resets the TOFU pin
+	HostKeyFingerprint *string    `json:"host_key_fingerprint,omitempty"` // PATCH only; "" resets the TOFU pin (same as DELETE .../host-key), a value pins it (same as .../host-key/accept)
 }
 
 // apply copies the sent fields onto s.
@@ -95,12 +96,12 @@ func (in serverInput) apply(s *model.Server) {
 	if in.Tags != nil {
 		s.Tags = *in.Tags
 	}
-	if in.HostKeyFingerprint != nil {
-		s.HostKeyFingerprint = strings.TrimSpace(*in.HostKeyFingerprint)
-	}
+	// HostKeyFingerprint is not copied: updateServer routes it through
+	// pinHostKey / clearHostKey so it is validated and audited the same
+	// way as the dedicated endpoints.
 }
 
-var validTransports = []string{"ssh", "winrm", "agent"}
+var validTransports = []string{"ssh", "winrm", "rpc", "agent"}
 
 func (a *API) validateServer(ctx context.Context, s *model.Server) error {
 	if s.Name == "" {
@@ -118,7 +119,7 @@ func (a *API) validateServer(ctx context.Context, s *model.Server) error {
 	seen := map[string]bool{}
 	for _, t := range s.Transports {
 		if !slices.Contains(validTransports, t) {
-			return BadRequest("unknown transport %q (want ssh, winrm or agent)", t)
+			return BadRequest("unknown transport %q (want ssh, winrm, rpc or agent)", t)
 		}
 		if seen[t] {
 			return BadRequest("transport %q listed twice", t)
@@ -176,15 +177,37 @@ func (a *API) updateServer(w http.ResponseWriter, r *http.Request, p auth.Princi
 	if err := DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
+	before := s
 	in.apply(&s)
 	if err := a.validateServer(r.Context(), &s); err != nil {
 		return err
+	}
+	var newPin string
+	if in.HostKeyFingerprint != nil && strings.TrimSpace(*in.HostKeyFingerprint) != "" {
+		// Validate before writing anything, so a bad fingerprint does not
+		// leave the other fields half-applied.
+		if newPin, err = ssh.NormalizeFingerprint(*in.HostKeyFingerprint); err != nil {
+			return BadRequest("host_key_fingerprint: %v", err)
+		}
 	}
 	updated, err := a.st.UpdateServer(r.Context(), s)
 	if err != nil {
 		return err
 	}
+	fpSent := in.HostKeyFingerprint
+	in.HostKeyFingerprint = nil // audited separately below, with old and new values
 	a.audit(r.Context(), p, "server.update", serverTarget(id), in)
+	switch {
+	case fpSent == nil:
+	case newPin == "":
+		if updated, err = a.clearHostKey(r.Context(), p, before); err != nil {
+			return err
+		}
+	case newPin != before.HostKeyFingerprint:
+		if updated, err = a.pinHostKey(r.Context(), p, before, before.HostKeyFingerprint, newPin); err != nil {
+			return err
+		}
+	}
 	WriteJSON(w, http.StatusOK, updated)
 	return nil
 }

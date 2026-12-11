@@ -92,7 +92,7 @@ their own driver, so for now `DriverFor` refuses them with a clear error
 ## Windows
 
 All Windows versions use the same `windows` driver: the Windows Update
-Agent API through PowerShell scripts, over WinRM or OpenSSH. The detect
+Agent API through PowerShell scripts, over WinRM, OpenSSH or RPC over SMB. The detect
 step records the edition in the OS name, for example
 `Windows 11 Pro 24H2 (client)`, `Windows Server 2022 Datacenter (server)`
 or `Windows Server 2019 Standard (server, domain controller)`. The version
@@ -123,7 +123,8 @@ Clients work, but they are not set up for remote management out of the box:
   and no OpenSSH server. Enable one: `Enable-PSRemoting` (needs a Private or
   Domain network profile, or `-SkipNetworkProfileCheck`), or
   `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0` and start
-  `sshd`. Group Policy can do either for a fleet.
+  `sshd`. Group Policy can do either for a fleet. RPC over SMB needs only
+  a firewall rule for TCP 445 ([client guide](clients/windows-client.md#option-c-rpc-over-smb-tcp-445)).
 - **Local accounts and UAC.** Remote logons with a *local* administrator
   account get a filtered, non-admin token unless
   `LocalAccountTokenFilterPolicy` is set. Domain admin accounts are not

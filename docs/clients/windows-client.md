@@ -32,10 +32,15 @@ receiving security updates; without it, it scans but finds nothing new.
 
 ## Agentless setup
 
-**Remote management is off by default on clients:** WinRM is not running
-and OpenSSH Server is not installed. Pick one.
+**Remote management is off by default on clients:** WinRM is not running,
+OpenSSH Server is not installed, and the firewall blocks file sharing
+(TCP 445). Pick one.
 
 ### Option A: WinRM over HTTPS
+
+The [WinRM HTTPS setup and check tool](winrm-https.md) checks and does
+the steps below (UI tab or downloadable script) and works on Windows 10
+and 11 as well as Server.
 
 1. **Account.** A domain account in the local Administrators group via
    Group Policy is best. With a local account you must also set
@@ -108,7 +113,34 @@ Restrict the `OpenSSH-Server-In-TCP` firewall rule to the worker
 addresses (`Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress 10.0.5.0/24`).
 In Patchwright use an `ssh_key` credential (the account must be an
 administrator) and transports `["ssh"]`. The host key is pinned on first
-contact.
+contact. If it changes later, see [SSH host keys](../maintenance/ssh-host-keys.md).
+
+### Option C: RPC over SMB (TCP 445)
+
+Patchwright runs commands through the Service Control Manager over SMB,
+like PsExec; how it works, its event log entries and EDR considerations
+are in [Windows Server](windows-server.md#agentless-alternative-rpc-over-smb-tcp-445).
+On clients this needs:
+
+1. **Account**: as for Option A, including `LocalAccountTokenFilterPolicy`
+   for a local account (step 5): without it a local account gets
+   *Access is denied* on `ADMIN$`.
+2. **Firewall**: the *File and Printer Sharing (SMB-In)* rule is off on
+   clients. Allow TCP 445 from the workers only:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName 'SMB from Patchwright' -Direction Inbound -Protocol TCP `
+     -LocalPort 445 -RemoteAddress 10.0.5.0/24 -Action Allow -Profile Domain,Private
+   ```
+
+3. **Server service** (LanmanServer) running and administrative shares
+   present (both default; some hardening baselines set `AutoShareWks = 0`,
+   which removes `ADMIN$` and `C$`).
+
+In Patchwright: a `winrm_password` (or `winrm_kerberos`) credential and
+`"transports": ["rpc"]`, port 0 (445). Opening 445 on a laptop that
+travels is a bigger exposure than the agent's outbound-only connection;
+prefer the agent for mobile machines.
 
 ## Agent deployment
 
@@ -117,7 +149,7 @@ are not supported by the agent build.
 
 ### Central
 
-If WinRM or SSH works, use **Deploy agent** on the server, or
+If WinRM, SSH or RPC works, use **Deploy agent** on the server, or
 `pw -X POST $PW/api/v1/servers/<id>/deploy-agent -d '{}'`. Transports
 become `["agent", "winrm"]` (or `ssh`).
 
@@ -246,12 +278,15 @@ Remove the HTTPS listener and firewall rule (if only Patchwright used
 them), `Disable-PSRemoting -Force` and `Stop-Service WinRM; Set-Service WinRM -StartupType Disabled`
 to return to the client default, set `LocalAccountTokenFilterPolicy` back
 to `0` if you changed it, and remove the account or the
-`administrators_authorized_keys` line.
+`administrators_authorized_keys` line. For RPC, remove the
+`SMB from Patchwright` firewall rule and any leftover `PatchwrightRPC-*`
+service ([command](windows-server.md#agentless-alternative-rpc-over-smb-tcp-445)).
 
 ## Gotchas
 
 - **WinRM is disabled by default** on clients, and `Enable-PSRemoting`
-  refuses Public networks.
+  refuses Public networks. RPC over SMB (Option C) needs only a firewall
+  rule where WinRM cannot be turned on.
 - **Windows 10 without ESU** gets no security updates; Patchwright reports
   it as having nothing to install, which is not the same as compliant.
 - **Microsoft accounts** (signing in with an `@outlook.com` address) are

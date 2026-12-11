@@ -4,7 +4,7 @@
 
 Patchwright is an open-source (Apache 2.0) patch management suite for
 Linux and Windows servers and clients. It runs as containers (a Go binary
-plus Postgres) and reaches machines over SSH, WinRM or its own optional
+plus Postgres) and reaches machines over SSH, WinRM, RPC over SMB or its own optional
 agent.
 
 Start with **Deploying Patchwright**, then add machines with the guide
@@ -19,6 +19,7 @@ for their OS under **Managing clients**.
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
+| [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
 | [Upgrading](deployment/upgrading.md) | Moving to a new release, migrations, rollback |
 
 ## Maintaining Patchwright
@@ -29,6 +30,7 @@ for their OS under **Managing clients**.
 | [Keys and rotation](maintenance/keys-and-rotation.md) | Master key ring and rewrap, cookie key, DB and admin passwords, gateway CA and agent certificates |
 | [Monitoring, health and logs](maintenance/monitoring-and-logs.md) | Health checks, what to alert on, where every log lives |
 | [Database maintenance](maintenance/database.md) | Growth, retention of jobs / audit / package history, vacuum |
+| [SSH host keys](maintenance/ssh-host-keys.md) | Pinning, what happens when a key rotates, verifying and accepting the new key, planned rotation, audit trail |
 | [Troubleshooting](maintenance/troubleshooting.md) | Host key mismatch, WinRM auth, `sudo -n`, WUA access denied, agent not connecting |
 
 ## Managing clients (one guide per OS)
@@ -41,7 +43,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 |---|---|
 | [Ubuntu](clients/ubuntu.md) | [Windows Server](clients/windows-server.md) |
 | [Debian](clients/debian.md) | [Windows 10 / 11](clients/windows-client.md) |
-| [RHEL, Rocky, Alma, Oracle Linux, CentOS](clients/rhel.md) | |
+| [RHEL, Rocky, Alma, Oracle Linux, CentOS](clients/rhel.md) | [WinRM over HTTPS: setup and check tool](clients/winrm-https.md) |
 | [Fedora](clients/fedora.md) | |
 | [Amazon Linux](clients/amazon-linux.md) | |
 | [SLES and openSUSE](clients/suse.md) | |
@@ -52,6 +54,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 |---|---|
 | [Supported platforms](supported-platforms.md) | Every OS version, driver, security metadata and support status |
 | [The agent](agent.md) | Agent internals: install, service account, elevation, central management, removal |
+| [Agent as a managed gMSA](gmsa.md) | Patchwright creates the gMSA and its hosts group; least-privilege AD delegation |
 | [REST API](api.md) | Endpoints, auth, roles, errors |
 | [Importing servers](importing-servers.md) | CSV, Active Directory, AWS, Azure, VMware, Nutanix |
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |

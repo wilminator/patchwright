@@ -4,8 +4,8 @@
 export type Role = "viewer" | "operator" | "admin";
 export const ROLES: Role[] = ["viewer", "operator", "admin"];
 
-export type Transport = "ssh" | "winrm" | "agent";
-export const TRANSPORTS: Transport[] = ["ssh", "winrm", "agent"];
+export type Transport = "ssh" | "winrm" | "rpc" | "agent";
+export const TRANSPORTS: Transport[] = ["ssh", "winrm", "rpc", "agent"];
 
 export interface Server {
   id: number;
@@ -14,7 +14,13 @@ export interface Server {
   port: number; // 0 = transport default
   transports: Transport[];
   credential_id: number | null;
-  host_key_fingerprint: string;
+  host_key_fingerprint: string; // pinned SSH key, "" = trust on first use
+  host_key_ip: string; // IP that presented the pinned key, "" = unknown
+  // A key the server presented that did NOT match the pin ("" = none).
+  // Jobs over SSH fail until an admin accepts or resets it.
+  host_key_presented: string;
+  host_key_presented_ip: string;
+  host_key_mismatch_at: string | null;
   winrm_https: boolean;
   winrm_insecure: boolean;
   os_family: string; // linux | windows | ""
@@ -45,11 +51,11 @@ export interface ServerInput {
   winrm_https: boolean;
   winrm_insecure: boolean;
   tags: string[];
-  host_key_fingerprint?: string; // "" resets the SSH pin
+  host_key_fingerprint?: string; // prefer POST /servers/{id}/host-key/accept and DELETE /servers/{id}/host-key
 }
 
-export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password";
-export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password"];
+export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password" | "winrm_kerberos";
+export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password", "winrm_kerberos"];
 
 export interface Credential {
   id: number;
@@ -324,8 +330,41 @@ export interface Agent {
   revoked_at: string | null;
   removed_at: string | null;
   status: AgentStatus;
+  /** This agent's own gateway address list; null = follows the fleet-wide list. */
+  gateway_servers: string[] | null;
   connected: boolean;
   remote_addr?: string;
+  /** The list the connected agent reports having (absent for old agents). */
+  agent_servers?: string[];
+}
+
+/** GET /agents/gateway-addresses */
+export interface GatewayAddresses {
+  servers: string[]; // what agents get now, primary first
+  source: "stored" | "config";
+  defaults: string[]; // from PATCHWRIGHT_GATEWAY_PUBLIC_ADDR / PUBLIC_URL
+  loopback: string[]; // entries of servers that point at localhost
+}
+
+/** PUT /agents/gateway-addresses */
+export interface GatewayPushResult {
+  servers: string[];
+  pushed: number;
+  failed: number;
+  offline: number;
+  skipped: number;
+  failures: { agent_id: string; hostname: string; error: string }[];
+  note?: string;
+}
+
+/** POST /agents/{id}/set-servers */
+export interface AgentPushResult {
+  agent_id: string;
+  servers: string[];
+  override: boolean;
+  connected: boolean;
+  pushed: boolean;
+  error?: string;
 }
 
 /** POST /agents/enrollment-tokens. The token is shown once. */
@@ -495,4 +534,108 @@ export interface CatalogImport {
   requested_by: string;
   created_at: string;
   finished_at: string | null;
+}
+
+// ---- WinRM HTTPS setup and check (internal/winrmhttps) ----
+
+export type WinRMFindingStatus = "ok" | "warn" | "fail" | "info";
+
+export interface WinRMFinding {
+  id: string;
+  area: string;
+  status: WinRMFindingStatus;
+  source: string; // gpo | local | default | compatibility | registry | ""
+  message: string;
+  fix: string;
+  fixable: boolean;
+}
+
+export interface WinRMAction {
+  action: string;
+  status: "done" | "whatif" | "chosen" | "unchanged" | "skipped" | "blocked" | "failed";
+  detail: string;
+}
+
+export interface WinRMCertificate {
+  thumbprint: string;
+  subject: string;
+  issuer: string;
+  dns_names: string[] | null;
+  not_after: string;
+  has_private_key: boolean;
+  server_auth: boolean;
+  self_signed: boolean;
+  template: string;
+}
+
+export interface WinRMListener {
+  address: string;
+  transport: string;
+  port: number;
+  hostname: string;
+  enabled: boolean;
+  thumbprint: string;
+  source: string;
+}
+
+export interface WinRMReport {
+  tool_version: string;
+  mode: string;
+  what_if: boolean;
+  error: string;
+  computer: { name: string; fqdn: string; domain: string; part_of_domain: boolean; os: string; version: string; product_type: number; ps_version: string };
+  names: string[] | null;
+  port: number;
+  findings: WinRMFinding[];
+  before?: WinRMFinding[] | null;
+  actions: WinRMAction[];
+  summary: { ok: number; warn: number; fail: number; info: number; healthy: boolean };
+  certificates: WinRMCertificate[] | null;
+  listeners: WinRMListener[] | null;
+}
+
+export interface WinRMTLSProbe {
+  address: string;
+  port: number;
+  reachable: boolean;
+  error: string;
+  subject: string;
+  issuer: string;
+  dns_names: string[] | null;
+  ip_addresses: string[] | null;
+  not_before: string;
+  not_after: string;
+  self_signed: boolean;
+  thumbprint: string;
+  sha256: string;
+  trusted: boolean;
+  trust_error: string;
+  name_match: boolean;
+  name_error: string;
+  expired: boolean;
+}
+
+export interface WinRMHttpsResult {
+  server_id: number;
+  address: string;
+  port: number;
+  transport_used: string;
+  report: WinRMReport;
+  tls: WinRMTLSProbe | null;
+  login: { tested: boolean; ok: boolean; insecure: boolean; error: string };
+  patchwright: { transports: Transport[]; port: number; winrm_https: boolean; winrm_insecure: boolean; uses_https: boolean };
+  advice: { level: WinRMFindingStatus; message: string }[];
+  ready: boolean;
+}
+
+export interface WinRMConfigureInput {
+  port?: number;
+  thumbprint?: string;
+  create_self_signed?: boolean;
+  open_firewall?: boolean;
+  firewall_remote_address?: string[];
+  harden_auth?: boolean;
+  install_renewal_task?: boolean;
+  remove_renewal_task?: boolean;
+  what_if?: boolean;
 }

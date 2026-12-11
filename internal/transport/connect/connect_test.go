@@ -11,6 +11,7 @@ import (
 	"github.com/wilminator/patchwright/internal/transport/fake"
 	"github.com/wilminator/patchwright/internal/transport/ssh"
 	"github.com/wilminator/patchwright/internal/transport/winrm"
+	"github.com/wilminator/patchwright/internal/transport/winrpc"
 )
 
 // stubDialers replaces the real dialers for one test and records the
@@ -163,10 +164,10 @@ func TestOnNewHostKeyPassedThrough(t *testing.T) {
 	s := stubDialers(t, nil, nil)
 	called := false
 	srv := model.Server{Name: "x", Address: "x", Transports: []string{"ssh"}}
-	if _, err := Dial(context.Background(), srv, keyCred, keySec, func(string) error { called = true; return nil }); err != nil {
+	if _, err := Dial(context.Background(), srv, keyCred, keySec, func(string, string) error { called = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	_ = s.sshCfgs[0].OnNewHostKey("SHA256:x")
+	_ = s.sshCfgs[0].OnNewHostKey("SHA256:x", "10.0.0.1")
 	if !called {
 		t.Fatal("callback not wired")
 	}
@@ -179,5 +180,80 @@ func TestCancelledContext(t *testing.T) {
 	srv := model.Server{Name: "x", Address: "x", Transports: []string{"ssh"}}
 	if _, err := Dial(ctx, srv, keyCred, keySec, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestWinRMKerberosCredential(t *testing.T) {
+	s := stubDialers(t, nil, nil)
+	old := KerberosConfig
+	KerberosConfig = "/run/config/krb5.conf"
+	t.Cleanup(func() { KerberosConfig = old })
+
+	cred := &model.Credential{Name: "ad", Kind: model.CredWinRMKerberos, Username: "svc@corp.example.com"}
+	srv := model.Server{Name: "win1", Address: "win1.corp.example.com", WinRMHTTPS: true}
+	// No transport list: inferred from the credential kind.
+	tr, err := Dial(context.Background(), srv, cred, winSec, nil)
+	if err != nil || tr.Kind() != transport.WinRM {
+		t.Fatalf("got %v, %v", tr, err)
+	}
+	got := s.winrmCfgs[0]
+	if got.Auth != winrm.AuthKerberos || got.Krb5Conf != "/run/config/krb5.conf" || got.Username != "svc@corp.example.com" || got.UseHTTP {
+		t.Errorf("config: %+v", got)
+	}
+
+	// NTLM credentials stay NTLM.
+	if _, err := Dial(context.Background(), srv, winCred, winSec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.winrmCfgs[1].Auth != winrm.AuthNTLM {
+		t.Errorf("winrm_password switched to %q", s.winrmCfgs[1].Auth)
+	}
+
+	// The same account can log in over Windows OpenSSH with its password.
+	srv.Transports = []string{"ssh"}
+	if _, err := Dial(context.Background(), srv, cred, winSec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.sshCfgs[0].Password != "pw" {
+		t.Errorf("ssh config: %+v", s.sshCfgs[0])
+	}
+}
+
+func TestFallbackFromWinRMToRPC(t *testing.T) {
+	stubDialers(t, nil, errors.New("dial tcp w:5986: i/o timeout"))
+	var rpcCfgs []winrpc.Config
+	old := dialRPC
+	t.Cleanup(func() { dialRPC = old })
+	dialRPC = func(_ context.Context, cfg winrpc.Config) (transport.Transport, error) {
+		rpcCfgs = append(rpcCfgs, cfg)
+		return fake.New(transport.RPC), nil
+	}
+	srv := model.Server{Name: "win1", Address: "win1.corp.example.com", Port: 5986, Transports: []string{"winrm", "rpc"}}
+	tr, err := Dial(context.Background(), srv, winCred, winSec, nil)
+	if err != nil || tr.Kind() != transport.RPC {
+		t.Fatalf("got %v, %v", tr, err)
+	}
+	c := rpcCfgs[0]
+	if c.Port != 0 || c.Address != "win1.corp.example.com" || c.Username != `CORP\patch` || c.Password != "pw" || c.Auth != winrpc.AuthNTLM {
+		t.Errorf("rpc config %+v (the WinRM port must not carry over to SMB)", c)
+	}
+
+	// winrm_kerberos selects Kerberos over RPC too.
+	KerberosConfig = "/etc/krb5-test.conf"
+	t.Cleanup(func() { KerberosConfig = "" })
+	krbCred := &model.Credential{Name: "k", Kind: model.CredWinRMKerberos, Username: "patch@corp.example.com"}
+	srv.Transports = []string{"rpc"}
+	srv.Port = 0
+	if _, err := Dial(context.Background(), srv, krbCred, winSec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c := rpcCfgs[1]; c.Auth != winrpc.AuthKerberos || c.Krb5Conf != "/etc/krb5-test.conf" {
+		t.Errorf("kerberos rpc config %+v", c)
+	}
+
+	// Keys cannot log on to SMB.
+	_, err = Dial(context.Background(), srv, keyCred, keySec, nil)
+	if err == nil || !strings.Contains(err.Error(), "cannot be used for rpc") {
+		t.Errorf("ssh_key over rpc: %v", err)
 	}
 }

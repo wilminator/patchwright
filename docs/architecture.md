@@ -18,7 +18,8 @@ small lab (one `docker compose up`).
 ### Goals
 
 - Agentless by default: reach servers over **SSH** (Linux and Windows
-  OpenSSH Server) or **WinRM** (Windows).
+  OpenSSH Server), **WinRM** (Windows) or **RPC over SMB** (Windows,
+  TCP 445, for servers where WinRM is off or blocked).
 - An optional **agent**: one static executable per OS, which dials *out* to
   Patchwright so servers behind NAT or firewalls can still be managed.
 - Agent can be **deployed from the app** using supplied credentials.
@@ -48,6 +49,7 @@ small lab (one `docker compose up`).
                     │     ▼  jobs (rows in Postgres)                            │
                     │  worker(s): run jobs ─┬─ SSH transport ──────────────────▶│──▶ Linux / Windows (OpenSSH)
                     │                       ├─ WinRM transport ────────────────▶│──▶ Windows
+                    │                       ├─ RPC (SMB 445) transport ────────▶│──▶ Windows
                     │                       └─ agent transport ◀──┐             │
                     │  agent gateway (mTLS) ◀─────────────────────┘◀────────────│◀── agent dials out
                     │                                                           │
@@ -123,10 +125,12 @@ type Transport interface {
 |-----------|---------|---------|------|
 | SSH | Linux; Windows with OpenSSH Server | `golang.org/x/crypto/ssh` | key (preferred), password, SSH certificates |
 | WinRM | Windows | `github.com/masterzen/winrm` | NTLM, Kerberos, HTTPS with cert validation |
+| RPC | Windows (SMB 3) | `github.com/oiweiwei/go-msrpc` + its SMB 2/3 client | NTLM, Kerberos; SMB 3 signing + encryption required (decision 38) |
 | Agent | anything running the agent | our own (see §6) | mTLS client cert issued at enrollment |
 
 Transport is a **per-server setting with an ordered fallback list**, e.g.
-`[agent, ssh, winrm]`.
+`[agent, ssh, winrm]`, or `[winrm, rpc]` for Windows servers where WinRM
+may be switched off.
 
 Windows over SSH: the default OpenSSH shell on Windows is `cmd.exe`, so the
 Windows driver always sends `powershell -NoProfile -EncodedCommand <base64>`.
@@ -222,7 +226,13 @@ How it works:
    generates a key pair, sends a CSR, and receives a client certificate signed
    by Patchwright's internal CA.
 2. **Connect out.** It opens a TLS connection to the gateway (mTLS, port 443
-   friendly) and keeps it open with heartbeats. Plan: gRPC bidirectional stream.
+   friendly) and keeps it open with heartbeats, multiplexed with yamux
+   (decision #8). It knows a list of gateway addresses (primary plus
+   fallbacks; an entry may be `srv:<domain>`, resolved by the agent through
+   DNS SRV records, decision #40), can reach them through an HTTP CONNECT proxy, and the server
+   can push a new list through the tunnel; an expired certificate can be
+   renewed within a grace window. See docs/agent.md, "Connecting to the
+   gateway".
 3. **Act as a transport.** The gateway exposes that stream to workers as an
    `agent` transport, so jobs run exactly the same code path as SSH/WinRM.
 4. **Updates itself** when the server pushes a new version (signed binaries).
@@ -231,7 +241,7 @@ The agent contains **no patching logic**; it's a secure remote shell
 plus file copy. All OS knowledge stays in the server's drivers, so upgrading
 Patchwright doesn't require upgrading agents.
 
-**Deploying the agent from the app.** A `deploy_agent` job uses SSH or WinRM
+**Deploying the agent from the app.** A `deploy_agent` job uses SSH, WinRM or RPC
 with supplied credentials to copy the binary, write the enrollment token, and
 register the service. Credentials can be used **once and never stored**, or
 saved to the vault (§7.3).
@@ -287,7 +297,9 @@ stored **encrypted** with envelope encryption:
 - each secret is encrypted with its own data key (AES-256-GCM),
 - data keys are encrypted with a **master key** that never touches the
   database: from a file/env var in a lab, or from an external KMS
-  (HashiCorp Vault Transit, AWS KMS, Azure Key Vault) in an enterprise.
+  (HashiCorp Vault/OpenBao Transit, AWS KMS, Azure Key Vault / Managed
+  HSM) in an enterprise (`PATCHWRIGHT_KMS`, decisions.md #32,
+  docs/maintenance/keys-and-rotation.md).
 - Secrets are **write-only** through the API and UI; they can be replaced but
   never read back.
 - Only workers decrypt, only at job time, and every use is audit logged.
@@ -350,7 +362,7 @@ server, credentials, users and role mappings, audit log.
 ```
 cmd/patchwright/          main for server/worker/gateway roles
 cmd/patchwright-agent/    the agent
-internal/transport/       ssh, winrm, agent
+internal/transport/       ssh, winrm, winrpc (RPC over SMB), agent
 internal/osdriver/        apt, dnf, yum, zypper, windows (+ testdata fixtures)
 internal/snapshot/        vmware, nutanix, aws, azure  (Phase 2)
 internal/jobs/            job kinds and the River setup

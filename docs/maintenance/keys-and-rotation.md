@@ -24,7 +24,7 @@ who had access to `deploy/secrets/` leaves.
 
 | Secret | Protects | Lifetime | Effect of rotating |
 |---|---|---|---|
-| Master key | all stored credentials and the gateway CA key | until you rotate | none for users, if done as below |
+| Master key (or KMS key) | all stored credentials and the gateway CA key | until you rotate | none for users, if done as below; two brief restarts with a key file |
 | Cookie key | SSO login state (10-minute cookie) | until you rotate | SSO logins in progress fail once; sessions survive |
 | DB password | database access | until you rotate | short restart |
 | Admin password | bootstrap `admin` account | until you change it | none |
@@ -74,6 +74,150 @@ the change Patchwright holds a **key ring** of two keys:
 
 If `rewrap-secrets` is interrupted, run it again before emptying the
 previous key.
+
+### What a rotation costs
+
+- **Nothing is unreadable at any moment**: until `rewrap-secrets` has
+  finished, both keys are in the ring.
+- **Two short restarts** with the single-container Compose install (steps
+  4 and 7). Jobs already running finish; new requests wait a few seconds.
+  With several replicas behind a load balancer, restart them one at a time
+  and nothing is interrupted.
+- **Old backups need the old key.** Keep it with those backups.
+
+## Lab key or enterprise KMS?
+
+The master key can live in one of two places.
+
+| | Key file (Docker secret) | KMS / HSM (`PATCHWRIGHT_KMS`) |
+|---|---|---|
+| Where the key is | a file on the Docker host, loaded into Patchwright's memory | inside HashiCorp Vault / OpenBao, AWS KMS or Azure Key Vault; it never leaves |
+| Who can decrypt stored credentials | anyone with the key file **and** a database copy | only an identity the KMS allows (IAM role, managed identity, AppRole) |
+| Audit trail of key use | none | every wrap/unwrap is logged (CloudTrail, Azure Monitor, Vault audit device) |
+| Emergency stop | rotate and hope no copy leaked | disable the key: every stored secret is unreadable at once |
+| Rotation | `rotate-keys.sh master` (two restarts) | rotate in the KMS, run `rewrap-secrets`; no restart |
+| Extra infrastructure | none | a KMS you already run or rent |
+
+The key file is the **lab** option because it keeps the key on the same
+host, and usually in the same backups, as the data it protects: a stolen
+VM snapshot or host backup contains both. It is still sound cryptography
+(AES-256-GCM envelope encryption), and it is the right choice when there
+is no KMS around. For production, and for any compliance regime that asks
+for keys in an HSM, use a KMS.
+
+### How the KMS mode works
+
+Nothing about the data changes: each secret still has its own data key.
+Only the *wrapping* of that data key moves into the KMS:
+
+1. **Seal:** Patchwright makes a random data key, encrypts the secret with
+   it locally, and asks the KMS to wrap the data key. It stores the
+   ciphertext plus the wrapped data key. The secret itself never goes to
+   the KMS.
+2. **Open (at job time):** Patchwright sends the wrapped data key to the
+   KMS, gets the data key back, and decrypts locally.
+
+A wrapped key records **which KMS key and key version** produced it
+(format v3, `transit:transit/patchwright` + `vault:v3:…`, the AWS key ARN,
+or the versioned Azure key id), so old data always finds the right key
+after a rotation. At start Patchwright does a test wrap and unwrap and
+refuses to start if it fails, naming the permission that is missing.
+
+### Settings
+
+Set `PATCHWRIGHT_KMS` to the provider. Non-secret settings may also go in
+`config.yaml` under `kms:`; secrets only come from the environment or
+secret files.
+
+**HashiCorp Vault or OpenBao (`transit`)** — on-premises, or HCP Vault.
+
+| Variable | Meaning |
+|---|---|
+| `PATCHWRIGHT_KMS_TRANSIT_ADDR` | `https://vault.example.com:8200` |
+| `PATCHWRIGHT_KMS_TRANSIT_MOUNT` | Transit mount, default `transit` |
+| `PATCHWRIGHT_KMS_TRANSIT_KEY` | key name, default `patchwright` |
+| `PATCHWRIGHT_KMS_TRANSIT_NAMESPACE` | Vault Enterprise / OpenBao namespace, optional |
+| `PATCHWRIGHT_KMS_TRANSIT_CACERT` | PEM file to trust for Vault's TLS, optional |
+| `PATCHWRIGHT_KMS_TRANSIT_ROLE_ID` + secret `patchwright_kms_transit_secret_id` | AppRole login (recommended; re-login is automatic) |
+| secret `patchwright_kms_transit_token` | or a token (make it a periodic token so it does not expire) |
+| `PATCHWRIGHT_KMS_TRANSIT_AUTH_MOUNT` | AppRole mount, default `approle` |
+
+Vault setup, once:
+
+```sh
+vault secrets enable transit
+vault write -f transit/keys/patchwright type=aes256-gcm96
+vault policy write patchwright - <<'POL'
+path "transit/encrypt/patchwright" { capabilities = ["update"] }
+path "transit/decrypt/patchwright" { capabilities = ["update"] }
+POL
+vault auth enable approle
+vault write auth/approle/role/patchwright token_policies=patchwright token_ttl=1h
+vault read  auth/approle/role/patchwright/role-id
+vault write -f auth/approle/role/patchwright/secret-id   # -> deploy/secrets/patchwright_kms_transit_secret_id
+```
+
+**AWS KMS (`awskms`)**
+
+| Variable | Meaning |
+|---|---|
+| `PATCHWRIGHT_KMS_AWS_KEY_ID` | key ARN, key id or `alias/patchwright` (symmetric key) |
+| `PATCHWRIGHT_KMS_AWS_REGION` | optional; taken from an ARN or the AWS environment |
+| `PATCHWRIGHT_KMS_AWS_ENDPOINT` | optional VPC endpoint |
+
+Credentials come from the normal AWS chain: an EC2 instance profile, ECS
+task role, EKS IRSA / Pod Identity, `AWS_*` variables, or
+`AWS_SHARED_CREDENTIALS_FILE` pointing at a Docker secret. The role needs
+`kms:Encrypt` and `kms:Decrypt` on the key. Every call carries the
+encryption context `app=patchwright, purpose=vault-data-key`; you can
+require it in the key policy with a `kms:EncryptionContext:app`
+condition, and it shows in CloudTrail.
+
+**Azure Key Vault or Managed HSM (`azurekv`)**
+
+| Variable | Meaning |
+|---|---|
+| `PATCHWRIGHT_KMS_AZURE_KEY_URL` | `https://<vault>.vault.azure.net/keys/<name>` (or `.managedhsm.azure.net`; sovereign clouds work too) |
+| `PATCHWRIGHT_KMS_AZURE_ALGORITHM` | `RSA-OAEP-256` (default, RSA key) or `A256KW` (AES key, Managed HSM only) |
+| `PATCHWRIGHT_KMS_AZURE_TENANT_ID`, `_CLIENT_ID` + secret `patchwright_kms_azure_client_secret` | optional service principal; without them managed identity / workload identity / `AZURE_*` variables are used |
+
+Give the identity the built-in role **Key Vault Crypto Service Encryption
+User** on the key (get, wrapKey, unwrapKey). Use an RSA key of 3072 bits or
+more; a Premium vault or Managed HSM keeps it in an HSM.
+
+### Moving an existing install onto a KMS
+
+1. Back up the database and `deploy/secrets/`.
+2. Add the KMS settings and `PATCHWRIGHT_KMS`, **keep**
+   `patchwright_master_key` as it is, and restart. New secrets are wrapped
+   by the KMS; old ones still open with the key file, which is now
+   unwrap-only.
+3. `docker compose run --rm patchwright rewrap-secrets` re-wraps every
+   stored data key with the KMS.
+4. Empty `patchwright_master_key` and restart. From now on the key file
+   decrypts nothing new; keep a copy only for backups taken before step 3.
+
+Moving between two KMSs, or from a KMS back to a key file, is the same
+with `PATCHWRIGHT_KMS_PREVIOUS=<old provider>` (and that provider's
+settings) kept until `rewrap-secrets` has run.
+
+### Rotating a KMS key
+
+- **Vault/OpenBao:** `vault write -f transit/keys/patchwright/rotate`.
+  New wraps use the new version immediately. Run `rewrap-secrets` to move
+  stored data to it, then you may raise `min_decryption_version` to retire
+  old versions.
+- **AWS KMS:** turn on automatic rotation (yearly or a custom period). The
+  ARN stays the same and AWS keeps old key material for decryption, so
+  nothing else is needed. To switch to a different key, point
+  `PATCHWRIGHT_KMS_AWS_KEY_ID` (or the alias) at it, restart, and run
+  `rewrap-secrets`; keep the old key enabled until that finishes.
+- **Azure:** rotate the key (manually or with a rotation policy).
+  Patchwright looks up the newest version at start and hourly. Run
+  `rewrap-secrets`, then you may disable the old version.
+
+`rewrap-secrets` prints `rewrapped` / `already current` per table and is
+safe to run again at any time.
 
 ## Cookie key
 

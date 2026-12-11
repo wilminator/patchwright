@@ -12,6 +12,7 @@ import (
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/snapshot"
@@ -38,6 +39,7 @@ var packageMigrations = []struct {
 	{"snapshot", snapshot.Migrations, "goose_snapshot_version"},
 	{"importer", importer.Migrations, importer.MigrationsTable},
 	{"agentmgmt", agentmgmt.Migrations, agentmgmt.MigrationsTable},
+	{"gmsa", gmsa.Migrations, gmsa.MigrationsTable},
 	// After artifacts: catalog imports reference the artifacts table.
 	{"winupdate", winupdate.Migrations, winupdate.MigrationsTable},
 }

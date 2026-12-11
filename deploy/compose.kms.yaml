@@ -1,0 +1,47 @@
+# deploy/compose.kms.yaml - enterprise key storage: wrap Patchwright's data
+# keys with a KMS/HSM key instead of the patchwright_master_key file.
+# See docs/maintenance/keys-and-rotation.md ("Lab key or enterprise KMS?").
+#
+# Use it together with compose.yaml:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.kms.yaml up -d
+# and, for the scripts/ helpers, in your shell or CI:
+#   export PW_COMPOSE_FILES="deploy/compose.kms.yaml"
+#
+# Set PATCHWRIGHT_KMS and that provider's settings in deploy/.env (see
+# .env.example). The three secret files below must exist; leave the ones
+# you do not use empty (scripts/setup.sh creates them empty):
+#   touch deploy/secrets/patchwright_kms_{transit_token,transit_secret_id,azure_client_secret}
+services:
+  patchwright:
+    environment:
+      PATCHWRIGHT_KMS: ${PATCHWRIGHT_KMS:-}
+      PATCHWRIGHT_KMS_PREVIOUS: ${PATCHWRIGHT_KMS_PREVIOUS:-}
+      # HashiCorp Vault / OpenBao Transit
+      PATCHWRIGHT_KMS_TRANSIT_ADDR: ${PATCHWRIGHT_KMS_TRANSIT_ADDR:-}
+      PATCHWRIGHT_KMS_TRANSIT_MOUNT: ${PATCHWRIGHT_KMS_TRANSIT_MOUNT:-}
+      PATCHWRIGHT_KMS_TRANSIT_KEY: ${PATCHWRIGHT_KMS_TRANSIT_KEY:-}
+      PATCHWRIGHT_KMS_TRANSIT_NAMESPACE: ${PATCHWRIGHT_KMS_TRANSIT_NAMESPACE:-}
+      PATCHWRIGHT_KMS_TRANSIT_ROLE_ID: ${PATCHWRIGHT_KMS_TRANSIT_ROLE_ID:-}
+      PATCHWRIGHT_KMS_TRANSIT_AUTH_MOUNT: ${PATCHWRIGHT_KMS_TRANSIT_AUTH_MOUNT:-}
+      # AWS KMS (credentials: instance profile / task role / AWS_* variables)
+      PATCHWRIGHT_KMS_AWS_KEY_ID: ${PATCHWRIGHT_KMS_AWS_KEY_ID:-}
+      PATCHWRIGHT_KMS_AWS_REGION: ${PATCHWRIGHT_KMS_AWS_REGION:-}
+      PATCHWRIGHT_KMS_AWS_ENDPOINT: ${PATCHWRIGHT_KMS_AWS_ENDPOINT:-}
+      # Azure Key Vault / Managed HSM (credentials: managed identity, or the
+      # service principal below)
+      PATCHWRIGHT_KMS_AZURE_KEY_URL: ${PATCHWRIGHT_KMS_AZURE_KEY_URL:-}
+      PATCHWRIGHT_KMS_AZURE_ALGORITHM: ${PATCHWRIGHT_KMS_AZURE_ALGORITHM:-}
+      PATCHWRIGHT_KMS_AZURE_TENANT_ID: ${PATCHWRIGHT_KMS_AZURE_TENANT_ID:-}
+      PATCHWRIGHT_KMS_AZURE_CLIENT_ID: ${PATCHWRIGHT_KMS_AZURE_CLIENT_ID:-}
+    secrets:
+      - patchwright_kms_transit_token
+      - patchwright_kms_transit_secret_id
+      - patchwright_kms_azure_client_secret
+
+secrets:
+  patchwright_kms_transit_token:
+    file: ./secrets/patchwright_kms_transit_token
+  patchwright_kms_transit_secret_id:
+    file: ./secrets/patchwright_kms_transit_secret_id
+  patchwright_kms_azure_client_secret:
+    file: ./secrets/patchwright_kms_azure_client_secret

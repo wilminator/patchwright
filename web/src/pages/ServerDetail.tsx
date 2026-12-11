@@ -18,9 +18,11 @@ import type {
   Update,
 } from "../api/types";
 import { useAuth } from "../auth";
+import HostKeyPanel from "../components/HostKeyPanel";
 import JobsTable from "../components/JobsTable";
 import { DeployAgentDialog } from "./Agents";
 import ServerSnapshotsTab from "./ServerSnapshots";
+import ServerWinRMTab from "./ServerWinRM";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
 import {
   Ago,
@@ -35,7 +37,7 @@ import {
   fmtTime,
 } from "../components/ui";
 
-type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot" | "snapshots";
+type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot" | "snapshots" | "winrm";
 
 export default function ServerDetailPage() {
   const id = Number(useParams().id);
@@ -109,7 +111,7 @@ export default function ServerDetailPage() {
                 onConfirm={() => startJob.mutateAsync({ path: `/servers/${id}/reboot` })}
               />
             )}
-            {isOperator && (s.transports ?? []).some((t) => t === "ssh" || t === "winrm") && (
+            {isOperator && (s.transports ?? []).some((t) => t === "ssh" || t === "winrm" || t === "rpc") && (
               <button className="btn" onClick={() => setDeployingAgent(true)}>
                 {(s.transports ?? []).includes("agent") ? "Redeploy agent" : "Deploy agent"}
               </button>
@@ -158,7 +160,10 @@ export default function ServerDetailPage() {
             {s.host_key_fingerprint && (
               <>
                 <dt>SSH host key</dt>
-                <dd className="mono small">{s.host_key_fingerprint}</dd>
+                <dd className="mono small">
+                  {s.host_key_fingerprint}
+                  {s.host_key_ip && <span className="muted"> (from {s.host_key_ip})</span>}
+                </dd>
               </>
             )}
             {(s.tags ?? []).length > 0 && (
@@ -174,6 +179,7 @@ export default function ServerDetailPage() {
               </>
             )}
           </dl>
+          <HostKeyPanel server={s} canAdmin={canOn("admin", s.group_ids)} />
           {s.last_scan_status === "error" && s.last_scan_error && (
             <div className="alert alert-error">Last scan failed: {s.last_scan_error}</div>
           )}
@@ -190,6 +196,8 @@ export default function ServerDetailPage() {
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
+              // WinRM is Windows only; before the first scan the OS is unknown.
+              ...(s.os_family !== "linux" && isOperator ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }] : []),
             ]}
           />
           <div className="tab-panel">
@@ -208,6 +216,7 @@ export default function ServerDetailPage() {
             {tab === "jobs" && <JobsTable serverId={id} />}
             {tab === "reboot" && <RebootDepsTab server={s} canEdit={can("admin")} />}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
+            {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
         </>
       )}
@@ -487,7 +496,8 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
     <QueryState query={deps}>
       <p className="muted">
         A dependency means one server may reboot only after another has rebooted and passed its health check.
-        Deployments (Phase 2) use these to order reboots.
+        Deployments (Phase 2) use these to order reboots.{" "}
+        <Link to={`/dependencies${qs({ server: server.id, all: 1 })}`}>View on the dependency graph</Link>
       </p>
       <h3>{server.name} must reboot after</h3>
       <ul className="dep-list">

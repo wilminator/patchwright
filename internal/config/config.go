@@ -21,6 +21,7 @@
 package config
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -30,10 +31,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/wilminator/patchwright/internal/vault"
+	"github.com/wilminator/patchwright/internal/vault/kms"
 )
 
 // SecretsDir is where Docker mounts secrets.
@@ -74,6 +77,18 @@ type Config struct {
 	LogLevel string `yaml:"log_level"`
 
 	OIDC OIDC `yaml:"oidc"`
+
+	// PATCHWRIGHT_KRB5_CONF: path of a krb5.conf for winrm_kerberos
+	// credentials, e.g. a Docker config or bind mount. Not secret. Empty
+	// means use /etc/krb5.conf if it exists, otherwise generate one per
+	// realm that finds domain controllers through DNS SRV records.
+	Krb5Conf string `yaml:"krb5_conf"`
+
+	// KMS (enterprise): when KMS.Provider is set, data keys are wrapped by
+	// a key in HashiCorp Vault/OpenBao Transit, AWS KMS or Azure Key
+	// Vault instead of the local master key (decisions.md #12, #32;
+	// docs/maintenance/keys-and-rotation.md).
+	KMS kms.Settings `yaml:"kms"`
 
 	// The secrets below are deliberately not read from YAML: a config file
 	// tends to be copied around, committed and backed up; keys should not
@@ -123,10 +138,39 @@ type Database struct {
 type Gateway struct {
 	// PATCHWRIGHT_GATEWAY_LISTEN, default ":8443".
 	Listen string `yaml:"listen"`
-	// PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: host:port agents dial. Its host goes
-	// into the gateway's TLS certificate. Defaults to the PublicURL host
-	// with the listen port.
+	// PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: host:port agents dial, or a
+	// comma-separated list of them, primary first, the rest fallbacks
+	// ("pw.example.com:8443,10.0.0.5:8443"). Every host goes into the
+	// gateway's TLS certificate. Defaults to the PublicURL host with the
+	// listen port. An entry may also be "srv:<domain>" (DNS SRV discovery,
+	// resolved by the agents). Once an admin saves a list on the Agents page, the
+	// stored list wins over this setting (docs/agent.md).
 	PublicAddr string `yaml:"public_addr"`
+	// PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY: lifetime of agent client
+	// certificates, as a Go duration ("2160h") or days ("90d"). Default
+	// 90d. Agents renew when a third of it (at most 30 days) is left.
+	AgentCertValidityRaw string `yaml:"agent_cert_validity"`
+	// PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE: how long after its
+	// certificate expired an agent may still renew it by proving it holds
+	// the key, e.g. after being switched off for months. Default 180d;
+	// "0" or "off" disables it (such agents must be re-enrolled).
+	ExpiredCertGraceRaw string `yaml:"expired_cert_grace"`
+
+	// Parsed forms of the two settings above, filled in by LoadFrom.
+	// ExpiredCertGrace is negative when disabled.
+	AgentCertValidity time.Duration `yaml:"-"`
+	ExpiredCertGrace  time.Duration `yaml:"-"`
+}
+
+// PublicAddrs splits PublicAddr into its addresses (primary first).
+func (g Gateway) PublicAddrs() []string {
+	var out []string
+	for _, p := range strings.Split(g.PublicAddr, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // OIDC configures single sign-on. Disabled while Issuer is empty.
@@ -175,10 +219,13 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.TLSKeyFile, "PATCHWRIGHT_TLS_KEY_FILE", "")
 	l.str(&c.Gateway.Listen, "PATCHWRIGHT_GATEWAY_LISTEN", "")
 	l.str(&c.Gateway.PublicAddr, "PATCHWRIGHT_GATEWAY_PUBLIC_ADDR", "")
+	l.str(&c.Gateway.AgentCertValidityRaw, "PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY", "")
+	l.str(&c.Gateway.ExpiredCertGraceRaw, "PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE", "")
 	l.int(&c.Workers, "PATCHWRIGHT_WORKERS")
 	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
 	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
 	l.str(&c.LogLevel, "PATCHWRIGHT_LOG_LEVEL", "")
+	l.str(&c.Krb5Conf, "PATCHWRIGHT_KRB5_CONF", "")
 	l.str(&c.OIDC.Issuer, "PATCHWRIGHT_OIDC_ISSUER", "")
 	l.str(&c.OIDC.ClientID, "PATCHWRIGHT_OIDC_CLIENT_ID", "")
 	l.str(&c.OIDC.ClientSecret, "PATCHWRIGHT_OIDC_CLIENT_SECRET", "")
@@ -188,6 +235,28 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.GitHubToken, "GITHUB_TOKEN", "")
 	l.str(&c.MicrosoftCatalogURL, "PATCHWRIGHT_MICROSOFT_CATALOG_URL", "")
 
+	l.str(&c.KMS.Provider, "PATCHWRIGHT_KMS", "")
+	l.str(&c.KMS.Previous, "PATCHWRIGHT_KMS_PREVIOUS", "")
+	l.str(&c.KMS.Transit.Address, "PATCHWRIGHT_KMS_TRANSIT_ADDR", "")
+	l.str(&c.KMS.Transit.Mount, "PATCHWRIGHT_KMS_TRANSIT_MOUNT", "")
+	l.str(&c.KMS.Transit.Key, "PATCHWRIGHT_KMS_TRANSIT_KEY", "")
+	l.str(&c.KMS.Transit.Namespace, "PATCHWRIGHT_KMS_TRANSIT_NAMESPACE", "")
+	l.str(&c.KMS.Transit.CACert, "PATCHWRIGHT_KMS_TRANSIT_CACERT", "")
+	l.str(&c.KMS.Transit.AuthMount, "PATCHWRIGHT_KMS_TRANSIT_AUTH_MOUNT", "")
+	l.str(&c.KMS.Transit.RoleID, "PATCHWRIGHT_KMS_TRANSIT_ROLE_ID", "")
+	l.str(&c.KMS.Transit.Token, "PATCHWRIGHT_KMS_TRANSIT_TOKEN", "patchwright_kms_transit_token")
+	l.str(&c.KMS.Transit.SecretID, "PATCHWRIGHT_KMS_TRANSIT_SECRET_ID", "patchwright_kms_transit_secret_id")
+	l.str(&c.KMS.AWS.KeyID, "PATCHWRIGHT_KMS_AWS_KEY_ID", "")
+	l.str(&c.KMS.AWS.Region, "PATCHWRIGHT_KMS_AWS_REGION", "")
+	l.str(&c.KMS.AWS.Endpoint, "PATCHWRIGHT_KMS_AWS_ENDPOINT", "")
+	l.str(&c.KMS.Azure.KeyURL, "PATCHWRIGHT_KMS_AZURE_KEY_URL", "")
+	l.str(&c.KMS.Azure.Algorithm, "PATCHWRIGHT_KMS_AZURE_ALGORITHM", "")
+	l.str(&c.KMS.Azure.TenantID, "PATCHWRIGHT_KMS_AZURE_TENANT_ID", "")
+	l.str(&c.KMS.Azure.ClientID, "PATCHWRIGHT_KMS_AZURE_CLIENT_ID", "")
+	l.str(&c.KMS.Azure.ClientSecret, "PATCHWRIGHT_KMS_AZURE_CLIENT_SECRET", "patchwright_kms_azure_client_secret")
+	c.KMS.Transit.Token = strings.TrimSpace(c.KMS.Transit.Token)
+	c.KMS.Transit.SecretID = strings.TrimSpace(c.KMS.Transit.SecretID)
+
 	var mk, prev, ck string
 	l.raw(&mk, "PATCHWRIGHT_MASTER_KEY", "patchwright_master_key")
 	l.raw(&prev, "PATCHWRIGHT_MASTER_KEY_PREVIOUS", "patchwright_master_key_previous")
@@ -195,8 +264,11 @@ func LoadFrom(env Env) (*Config, error) {
 	if l.err != nil {
 		return nil, l.err
 	}
+	if err := c.KMS.Validate(); err != nil {
+		return nil, err
+	}
 	var err error
-	if mk != "" {
+	if strings.TrimSpace(mk) != "" {
 		if c.MasterKey, err = vault.ParseMasterKey([]byte(mk), "PATCHWRIGHT_MASTER_KEY"); err != nil {
 			return nil, err
 		}
@@ -219,8 +291,69 @@ func LoadFrom(env Env) (*Config, error) {
 		c.Warnings = append(c.Warnings, "PATCHWRIGHT_COOKIE_KEY is not set: using a random key, so SSO logins in progress fail after a restart and multiple replicas cannot share logins")
 	}
 
+	if err := c.Gateway.parseDurations(); err != nil {
+		return nil, err
+	}
 	c.applyDefaults()
 	return c, nil
+}
+
+// parseDurations fills AgentCertValidity and ExpiredCertGrace. Zero means
+// "use the gateway's default" (90 days, 180 days).
+func (g *Gateway) parseDurations() error {
+	if g.AgentCertValidityRaw != "" {
+		d, err := ParseDays(g.AgentCertValidityRaw)
+		if err != nil || d < time.Hour {
+			return fmt.Errorf("config: PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY: want a duration of at least 1h like \"90d\" or \"2160h\", got %q", g.AgentCertValidityRaw)
+		}
+		g.AgentCertValidity = d
+	}
+	switch v := strings.TrimSpace(strings.ToLower(g.ExpiredCertGraceRaw)); v {
+	case "":
+	case "0", "off", "disabled":
+		g.ExpiredCertGrace = -1
+	default:
+		d, err := ParseDays(v)
+		if err != nil || d < 0 {
+			return fmt.Errorf("config: PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE: want a duration like \"180d\" or \"off\", got %q", g.ExpiredCertGraceRaw)
+		}
+		g.ExpiredCertGrace = d
+	}
+	return nil
+}
+
+// ParseDays parses a Go duration ("36h", "90m") or a whole number of days
+// ("90d"). Go's time.ParseDuration has no day unit because days are not
+// always 24 hours (DST); for certificate lifetimes that does not matter,
+// and "90d" is far easier to read than "2160h".
+func ParseDays(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		days, err := strconv.Atoi(n)
+		if err != nil {
+			return 0, err
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(s)
+}
+
+// GatewayAddrWarnings explains what is wrong with the gateway addresses
+// for remote agents (unset, or pointing at localhost), or returns nil.
+// isLoopback decides whether one address is local; the caller passes a
+// check that may also consult DNS, which is fine for a start-up warning.
+func (c *Config) GatewayAddrWarnings(isLoopback func(addr string) bool) []string {
+	addrs := c.Gateway.PublicAddrs()
+	if len(addrs) == 0 {
+		return []string{"PATCHWRIGHT_GATEWAY_PUBLIC_ADDR and PATCHWRIGHT_PUBLIC_URL are not set: agents have no address to connect to, and install commands and agent deploys will be refused. Set PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=host:port (an address the managed machines can reach), or set the addresses on the Agents page"}
+	}
+	var out []string
+	for _, a := range addrs {
+		if isLoopback(a) {
+			out = append(out, fmt.Sprintf("gateway address %s points at this machine (localhost/loopback): agents on other machines cannot reach it. Set PATCHWRIGHT_GATEWAY_PUBLIC_ADDR (or PATCHWRIGHT_PUBLIC_URL) to an address the managed machines can reach. Only an agent on this machine itself can use it", a))
+		}
+	}
+	return out
 }
 
 func (c *Config) applyDefaults() {
@@ -238,6 +371,11 @@ func (c *Config) applyDefaults() {
 	def(&c.Database.User, "patchwright")
 	def(&c.Database.Name, "patchwright")
 	def(&c.Database.SSLMode, "disable")
+	if c.Krb5Conf == "" {
+		if _, err := os.Stat("/etc/krb5.conf"); err == nil {
+			c.Krb5Conf = "/etc/krb5.conf"
+		}
+	}
 	if c.Database.Port == 0 {
 		c.Database.Port = 5432
 	}
@@ -292,22 +430,52 @@ func (c *Config) SlogLevel() slog.Level {
 	return l
 }
 
-// RequireMasterKey returns an error when no master key is configured.
-// Patchwright refuses to start without one (decisions.md #12): generating
-// one silently would make every stored secret unreadable after a restart.
+// RequireMasterKey returns an error when neither a master key nor a KMS
+// is configured. Patchwright refuses to start without one (decisions.md
+// #12): generating one silently would make every stored secret unreadable
+// after a restart.
 func (c *Config) RequireMasterKey() error {
-	if len(c.MasterKey) == 0 {
+	if len(c.MasterKey) == 0 && !c.KMS.Enabled() {
 		return errors.New("config: no master key: set PATCHWRIGHT_MASTER_KEY or PATCHWRIGHT_MASTER_KEY_FILE (or mount the patchwright_master_key secret); create one with `patchwright gen-key`")
 	}
 	return nil
 }
 
-// KeyRing builds the vault key ring from the current and previous keys.
-func (c *Config) KeyRing() (*vault.KeyRing, error) {
+// KeyRing builds the vault key ring.
+//
+// Without a KMS: current = master key, previous = previous master key.
+// With a KMS: current = the KMS key; the master key and previous master
+// key, if still configured, only unwrap (moving from a key file to a KMS).
+// PATCHWRIGHT_KMS_PREVIOUS adds a second KMS that only unwraps. Each KMS
+// is probed with a test wrap, so a misconfiguration stops the start.
+func (c *Config) KeyRing(ctx context.Context) (*vault.KeyRing, error) {
 	if err := c.RequireMasterKey(); err != nil {
 		return nil, err
 	}
-	return vault.NewKeyRing(c.MasterKey, c.PreviousMasterKey)
+	var (
+		ring *vault.KeyRing
+		err  error
+	)
+	if c.KMS.Enabled() {
+		remote, err := kms.Open(ctx, c.KMS.Provider, c.KMS)
+		if err != nil {
+			return nil, err
+		}
+		ring, err = vault.NewRemoteKeyRing(remote, c.MasterKey, c.PreviousMasterKey)
+		if err != nil {
+			return nil, err
+		}
+	} else if ring, err = vault.NewKeyRing(c.MasterKey, c.PreviousMasterKey); err != nil {
+		return nil, err
+	}
+	if c.KMS.Previous != "" {
+		prev, err := kms.Open(ctx, c.KMS.Previous, c.KMS)
+		if err != nil {
+			return nil, fmt.Errorf("previous KMS: %w", err)
+		}
+		ring.AddPreviousRemote(prev)
+	}
+	return ring, nil
 }
 
 // loader applies one environment variable at a time and remembers the

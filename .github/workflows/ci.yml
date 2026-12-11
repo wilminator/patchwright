@@ -55,6 +55,22 @@ jobs:
       # database tests of several packages share (and reset) one database.
       - name: go test
         run: go test -race -p 1 ./...
+      # Real MIT KDC + fake WinRM endpoint: the WinRM Kerberos client path
+      # end to end (docs/deployment/kerberos.md). No Active Directory needed.
+      - name: Kerberos integration test
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q krb5-kdc krb5-admin-server
+          test/kerberos/run.sh
+      # Real Samba servers: the RPC transport's SMB 3 logon, encryption
+      # check, ADMIN$/C$ file copy and svcctl binding (test/smb/run.sh).
+      # smbd needs root; the test binary is built as the runner user so
+      # root never writes to the Go build cache.
+      - name: SMB (RPC transport) integration test
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q samba
+          go test -c -o "$RUNNER_TEMP/winrpc.test" ./internal/transport/winrpc
+          sudo PATCHWRIGHT_SMB_TEST_BIN="$RUNNER_TEMP/winrpc.test" test/smb/run.sh
       - name: Cross-compile agent
         env:
           CGO_ENABLED: "0"
@@ -79,5 +95,7 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npx tsc --noEmit
+      - name: Unit tests
+        run: npm test
       - name: Build
         run: npm run build

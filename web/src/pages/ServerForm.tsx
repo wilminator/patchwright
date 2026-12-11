@@ -38,7 +38,6 @@ export default function ServerFormPage() {
   const [form, setForm] = useState<ServerInput>(EMPTY);
   const [tagText, setTagText] = useState("");
   const [groupIds, setGroupIds] = useState<Set<number>>(new Set());
-  const [resetPin, setResetPin] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,7 +82,6 @@ export default function ServerFormPage() {
     setBusy(true);
     try {
       const body: ServerInput = { ...form, tags: splitList(tagText) };
-      if (resetPin) body.host_key_fingerprint = "";
       const saved = editing
         ? await api.patch<Server>(`/servers/${id}`, body)
         : await api.post<Server>("/servers", body);
@@ -137,7 +135,7 @@ export default function ServerFormPage() {
             value={form.port}
             onChange={(e) => set("port", Number(e.target.value))}
           />
-          <span className="hint">0 = transport default (SSH 22, WinRM 5986/5985)</span>
+          <span className="hint">0 = transport default (SSH 22, WinRM 5986/5985, RPC 445). Applies to the first transport only.</span>
         </label>
       </fieldset>
 
@@ -172,6 +170,10 @@ export default function ServerFormPage() {
               </li>
             ))}
           </ol>
+          <span className="hint">
+            rpc reaches Windows over SMB (TCP 445) when WinRM is off or blocked; it uses the same Windows
+            credential as WinRM.
+          </span>
           {unused.length > 0 && (
             <div className="row">
               {unused.map((t) => (
@@ -224,11 +226,10 @@ export default function ServerFormPage() {
           </>
         )}
 
-        {editing && existing.data?.host_key_fingerprint && (
-          <label className="check">
-            <input type="checkbox" checked={resetPin} onChange={(e) => setResetPin(e.target.checked)} />
-            Reset pinned SSH host key ({existing.data.host_key_fingerprint})
-          </label>
+        {editing && (
+          <p className="hint">
+            The pinned SSH host key is managed on the server page (accept a rotated key, pin a new one, or reset).
+          </p>
         )}
       </fieldset>
 

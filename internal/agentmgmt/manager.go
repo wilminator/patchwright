@@ -13,6 +13,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/gateway"
+	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/store"
@@ -42,6 +43,10 @@ type Gateway interface {
 	Agents() []gateway.AgentInfo
 	Disconnect(agentID string)
 	Uninstall(ctx context.Context, agentID string, o gateway.UninstallOptions) error
+	// SetServers pushes a gateway address list to a connected agent.
+	SetServers(ctx context.Context, agentID string, servers []string) error
+	// InvalidateServers drops the gateway's cached fleet-wide list.
+	InvalidateServers()
 }
 
 // Config configures a Manager.
@@ -50,9 +55,11 @@ type Config struct {
 	Core  store.Store // servers and the audit log
 	// Gateway is the in-process gateway, if this process runs that role.
 	Gateway Gateway
-	// GatewayAddr is the host:port agents dial (default for deploys and
-	// install commands), e.g. "pw.example.com:8443".
-	GatewayAddr string
+	// GatewayAddrs are the host:port addresses agents dial, primary first,
+	// from PATCHWRIGHT_GATEWAY_PUBLIC_ADDR (e.g. "pw.example.com:8443").
+	// They are the default until an admin stores a list through the API
+	// (see EffectiveServers).
+	GatewayAddrs []string
 	// DownloadBaseURL is where deploy scripts download the agent binary,
 	// e.g. "https://pw.example.com" (the script appends /agent/v1/download/...).
 	DownloadBaseURL string
@@ -66,7 +73,19 @@ type Config struct {
 	DeployTokenTTL time.Duration
 	// InstallTimeout bounds the install / cleanup scripts. Default 10 minutes.
 	InstallTimeout time.Duration
-	Logger         *slog.Logger
+	// GMSA manages gMSA hosts groups in Active Directory (internal/gmsa).
+	// Optional: without it, deploy_agent rejects gmsa_id and removal does
+	// not touch AD.
+	GMSA   GMSAHosts
+	Logger *slog.Logger
+}
+
+// GMSAHosts is what the jobs need from gmsa.Service: put a server's
+// computer account into a gMSA's hosts group, and take it out again.
+type GMSAHosts interface {
+	AddServer(ctx context.Context, gmsaID, serverID int64, actor string) (gmsa.Enrollment, error)
+	RemoveServer(ctx context.Context, gmsaID, serverID int64, actor string) (int, error)
+	ReleaseServer(ctx context.Context, serverID int64, actor string) (int, error)
 }
 
 // Manager implements central agent management.
@@ -134,7 +153,7 @@ func detectOS(ctx context.Context, t transport.Transport, srv model.Server) stri
 	if srv.OSFamily == "linux" || srv.OSFamily == "windows" {
 		return srv.OSFamily
 	}
-	if t.Kind() == transport.WinRM {
+	if t.Kind().WindowsOnly() {
 		return "windows"
 	}
 	res, err := t.Run(ctx, transport.Command{Shell: transport.POSIX, Script: "uname -s", Timeout: 30 * time.Second})
@@ -154,17 +173,41 @@ func shellFor(osName string) transport.Shell {
 // ---- deploy_agent ----
 
 // DeployParams are the deploy_agent job parameters. Empty fields use the
-// Manager's defaults (gateway address, download URL, stored CA) and the
+// Manager's defaults (gateway addresses, download URL, stored CA) and the
 // agent's install defaults (dedicated account, full sudo).
 type DeployParams struct {
-	GatewayURL    string            `json:"gateway_url,omitempty"`  // host:port agents dial
-	DownloadURL   string            `json:"download_url,omitempty"` // base URL for the binary
-	CAFingerprint string            `json:"ca_fingerprint,omitempty"`
-	RunAs         string            `json:"run_as,omitempty"`    // service | root | system
-	SudoMode      string            `json:"sudo_mode,omitempty"` // full | restricted
-	GMSA          string            `json:"gmsa,omitempty"`      // DOMAIN\name$
-	SHA256        map[string]string `json:"sha256,omitempty"`    // "os/arch" -> hex digest
-	WaitMinutes   int               `json:"wait_minutes,omitempty"`
+	// GatewayServers overrides the gateway addresses (host:port, primary
+	// first). GatewayURL is the older single-address form.
+	GatewayServers []string `json:"gateway_servers,omitempty"`
+	GatewayURL     string   `json:"gateway_url,omitempty"`  // host:port agents dial
+	DownloadURL    string   `json:"download_url,omitempty"` // base URL for the binary
+	CAFingerprint  string   `json:"ca_fingerprint,omitempty"`
+	RunAs          string   `json:"run_as,omitempty"`    // service | root | system
+	SudoMode       string   `json:"sudo_mode,omitempty"` // full | restricted
+	GMSA           string   `json:"gmsa,omitempty"`      // DOMAIN\name$
+	// GMSAID runs the agent as a gMSA that Patchwright provisioned
+	// (internal/gmsa): the job adds the host's computer account to the
+	// gMSA's hosts group first, and fills GMSA itself.
+	GMSAID      int64             `json:"gmsa_id,omitempty"`
+	SHA256      map[string]string `json:"sha256,omitempty"` // "os/arch" -> hex digest
+	WaitMinutes int               `json:"wait_minutes,omitempty"`
+	// Proxy is passed to install --proxy (see agent.Config.Proxy).
+	Proxy string `json:"proxy,omitempty"`
+	// AllowLocalhost permits loopback gateway addresses, for an agent on
+	// the Patchwright machine itself (see CheckReachable).
+	AllowLocalhost bool `json:"allow_localhost,omitempty"`
+}
+
+// servers resolves the gateway address list for a deploy.
+func (p DeployParams) servers(ctx context.Context, m *Manager) ([]string, error) {
+	switch {
+	case len(p.GatewayServers) > 0:
+		return p.GatewayServers, nil
+	case p.GatewayURL != "":
+		return []string{p.GatewayURL}, nil
+	}
+	list, _, err := m.EffectiveServers(ctx)
+	return list, err
 }
 
 // DeployResult is stored on a finished deploy_agent job.
@@ -175,7 +218,7 @@ type DeployResult struct {
 	Superseded []string `json:"superseded,omitempty"` // older agents of this server, now revoked
 }
 
-func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any, error) {
+func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ any, err error) {
 	var p DeployParams
 	if len(job.Params) > 0 {
 		if err := json.Unmarshal(job.Params, &p); err != nil {
@@ -186,10 +229,18 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 	if err != nil {
 		return nil, err
 	}
-	gwAddr := firstNonEmpty(p.GatewayURL, m.cfg.GatewayAddr)
+	gwAddrs, err := p.servers(ctx, m)
+	if err != nil {
+		return nil, err
+	}
 	baseURL := firstNonEmpty(p.DownloadURL, m.cfg.DownloadBaseURL)
-	if gwAddr == "" || baseURL == "" {
-		return nil, errors.New("gateway_url and download_url are required (no server default configured)")
+	if baseURL == "" {
+		return nil, errors.New("download_url is required (PATCHWRIGHT_PUBLIC_URL is not set)")
+	}
+	// Checked again here (the API checks first) because a job can also be
+	// queued by other means, e.g. a retry with edited parameters.
+	if err := CheckReachable(gwAddrs, p.AllowLocalhost); err != nil {
+		return nil, err
 	}
 	fp := p.CAFingerprint
 	if fp == "" {
@@ -205,6 +256,29 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 	defer t.Close()
 	osName := detectOS(ctx, t, srv)
 
+	if p.GMSAID != 0 {
+		enr, gerr := m.enrollGMSA(ctx, p, osName, srv, job.RequestedBy, jc)
+		if gerr != nil {
+			return nil, gerr
+		}
+		p.GMSA = enr.Principal
+		if enr.Added {
+			// The membership is new: if the deploy fails, take it back
+			// out so a failed deploy leaves AD as it found it. (err is
+			// the named result, so this sees whatever the job returns.)
+			defer func() {
+				if err == nil {
+					return
+				}
+				if _, rerr := m.cfg.GMSA.RemoveServer(context.WithoutCancel(ctx), p.GMSAID, srv.ID, job.RequestedBy); rerr != nil {
+					jc.logf("deploy failed; also could not take %s back out of the gMSA hosts group: %v", enr.ComputerDN, rerr)
+				} else {
+					jc.logf("deploy failed; took %s back out of the gMSA hosts group", enr.ComputerDN)
+				}
+			}()
+		}
+	}
+
 	// The token is bound to this server: the gateway links the agent that
 	// enrolls with it to srv. It is created only now, after we know the
 	// host is reachable, so a failed connection does not leave tokens
@@ -214,21 +288,25 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 		return nil, fmt.Errorf("create enrollment token: %w", err)
 	}
 	script := deploy.Script(deploy.Params{
-		OS: osName, BaseURL: baseURL, Server: gwAddr, Token: token, CAFingerprint: fp,
-		SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA,
+		OS: osName, BaseURL: baseURL, Servers: gwAddrs, Token: token, CAFingerprint: fp,
+		SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA, Proxy: p.Proxy,
 	})
 	// Never log the script: it contains the token. The output is filtered
 	// too, in case anything on the host echoes it back.
 	jc.logf("installing patchwright-agent on %s (%s) over %s; gateway %s, CA %s (enrollment token redacted)",
-		srv.Name, osName, t.Kind(), gwAddr, fp)
-	rw := newRedactWriter(jc.out, token)
+		srv.Name, osName, t.Kind(), strings.Join(gwAddrs, ", "), fp)
+	secrets := []string{token}
+	if pw := proxyPassword(p.Proxy); pw != "" {
+		secrets = append(secrets, pw)
+	}
+	rw := newRedactWriter(jc.out, secrets...)
 	res, err := t.Run(ctx, transport.Command{
 		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
 		Timeout: m.cfg.InstallTimeout, Stdout: rw, Stderr: rw,
 	})
 	_ = rw.Close()
 	if err != nil {
-		return nil, fmt.Errorf("install script: %s", redact(err.Error(), []string{token}))
+		return nil, fmt.Errorf("install script: %s", redact(err.Error(), secrets))
 	}
 	if res.ExitCode != 0 {
 		return nil, fmt.Errorf("install script exited with code %d (see job output)", res.ExitCode)
@@ -273,8 +351,44 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 	}
 	out.Transports = transports
 	jc.logf("server transports are now %v", transports)
+	if p.GMSAID == 0 && p.GMSA == "" && m.cfg.GMSA != nil {
+		// The host no longer runs the agent as a gMSA (if it ever did):
+		// it does not need to be able to fetch the password any more.
+		if n, err := m.cfg.GMSA.ReleaseServer(context.WithoutCancel(ctx), srv.ID, job.RequestedBy); err != nil {
+			jc.logf("warning: could not take the host out of gMSA hosts groups it no longer needs: %v", err)
+		} else if n > 0 {
+			jc.logf("took the host out of %d gMSA hosts group(s) it no longer needs", n)
+		}
+	}
 	m.audit(ctx, job.RequestedBy, "agent.deploy", "agent:"+a.ID, map[string]any{"server_id": srv.ID, "job_id": job.ID})
 	return out, nil
+}
+
+// enrollGMSA checks the gmsa_id request and adds the host to the gMSA's
+// hosts group.
+func (m *Manager) enrollGMSA(ctx context.Context, p DeployParams, osName string, srv model.Server, actor string, jc jobCtx) (gmsa.Enrollment, error) {
+	if m.cfg.GMSA == nil {
+		return gmsa.Enrollment{}, errors.New("gmsa_id given but gMSA management is not available in this worker")
+	}
+	if osName != "windows" {
+		return gmsa.Enrollment{}, fmt.Errorf("gmsa_id is for Windows hosts; %s runs %s", srv.Name, osName)
+	}
+	enr, err := m.cfg.GMSA.AddServer(ctx, p.GMSAID, srv.ID, actor)
+	if err != nil {
+		return enr, fmt.Errorf("gMSA: %w", err)
+	}
+	if p.GMSA != "" && !strings.EqualFold(p.GMSA, enr.Principal) {
+		if enr.Added {
+			_, _ = m.cfg.GMSA.RemoveServer(context.WithoutCancel(ctx), p.GMSAID, srv.ID, actor)
+		}
+		return enr, fmt.Errorf("gmsa %q does not match gmsa_id %d (%s); pass one or the other", p.GMSA, p.GMSAID, enr.Principal)
+	}
+	if enr.Added {
+		jc.logf("added %s to the hosts group of gMSA %s", enr.ComputerDN, enr.Principal)
+	} else {
+		jc.logf("%s is already in the hosts group of gMSA %s", enr.ComputerDN, enr.Principal)
+	}
+	return enr, nil
 }
 
 // waitForToken polls until the agent that consumed the token has connected.
@@ -330,10 +444,13 @@ func (p *RemoveParams) Validate() error {
 type RemoveResult struct {
 	AgentID string `json:"agent_id"`
 	Mode    string `json:"mode"`
-	// HostCleanup says how the host was cleaned: "tunnel", "ssh", "winrm",
+	// HostCleanup says how the host was cleaned: "tunnel", "ssh", "winrm", "rpc",
 	// "skipped" (force) or "failed".
 	HostCleanup string   `json:"host_cleanup"`
 	Transports  []string `json:"transports"`
+	// GMSAGroupsLeft counts the gMSA hosts groups the server was taken
+	// out of.
+	GMSAGroupsLeft int `json:"gmsa_groups_left,omitempty"`
 }
 
 func (m *Manager) removeJob(ctx context.Context, job model.Job, jc jobCtx) (any, error) {
@@ -385,9 +502,21 @@ func (m *Manager) removeJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 		return res, err
 	}
 	jc.logf("agent %s revoked and marked removed; server transports are now %v", a.ID, res.Transports)
+	var gmsaErr error
+	if m.cfg.GMSA != nil {
+		// Without an agent the host has no reason to fetch the gMSA
+		// password any more.
+		res.GMSAGroupsLeft, gmsaErr = m.cfg.GMSA.ReleaseServer(cctx, srv.ID, job.RequestedBy)
+		if res.GMSAGroupsLeft > 0 {
+			jc.logf("took the host out of %d gMSA hosts group(s)", res.GMSAGroupsLeft)
+		}
+	}
 	if hostErr != nil {
 		res.HostCleanup = "failed"
-		return res, fmt.Errorf("agent revoked and marked removed, but cleaning up the host failed: %w (run scripts/agent-cleanup on the host by hand)", hostErr)
+		return res, fmt.Errorf("agent revoked and marked removed, but cleaning up the host failed: %w (run scripts/agent-cleanup on the host by hand)", errors.Join(hostErr, gmsaErr))
+	}
+	if gmsaErr != nil {
+		return res, fmt.Errorf("agent removed, but taking the host out of its gMSA hosts group failed: %w (remove it with DELETE /api/v1/gmsa/{id}/hosts/{server_id})", gmsaErr)
 	}
 	return res, nil
 }
@@ -573,12 +702,12 @@ func (m *Manager) live() map[string]gateway.AgentInfo {
 	return out
 }
 
-// decorate fills Connected/RemoteAddr from the live gateway.
+// decorate fills Connected/RemoteAddr/AgentServers from the live gateway.
 func (m *Manager) decorate(list []Agent) {
 	live := m.live()
 	for i := range list {
 		if info, ok := live[list[i].ID]; ok {
-			list[i].Connected, list[i].RemoteAddr = true, info.RemoteAddr
+			list[i].Connected, list[i].RemoteAddr, list[i].AgentServers = true, info.RemoteAddr, info.Servers
 		}
 	}
 }

@@ -44,7 +44,12 @@ with 400.
 | GET | `/servers` [viewer] | `?q=&os_family=&reboot_required=true&has_updates=true` | `{"items": [Server]}` |
 | POST | `/servers` [global admin] | `{"name","address","port","transports","credential_id","winrm_https","winrm_insecure","tags"}` | `Server` 201 |
 | GET | `/servers/{id}` [viewer] | | `Server` |
-| PATCH | `/servers/{id}` [admin] | any POST fields; `"host_key_fingerprint": ""` resets the pin (group membership is changed via `/groups`) | `Server` |
+| PATCH | `/servers/{id}` [admin] | any POST fields (group membership is changed via `/groups`). `host_key_fingerprint`: `""` = reset, a value = accept; prefer the endpoints below | `Server` |
+| POST | `/servers/{id}/host-key/accept` [admin] | `{"fingerprint": "SHA256:..." (or a whole ssh-keygen -lf line), "previous": "SHA256:..." (optional; 409 if the pin changed since)}` pins that key, clears a recorded mismatch, audited `server.host_key_accept` | `Server` |
+| DELETE | `/servers/{id}/host-key` [admin] | forget the pin; next connection trusts on first use; audited `server.host_key_reset` | `Server` |
+| GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
+| POST | `/servers/{id}/winrm-https/configure` [admin] | `{"thumbprint","create_self_signed","open_firewall","firewall_remote_address","harden_auth","install_renewal_task","remove_renewal_task","what_if","port"}`; audited `server.winrm_https.configure` unless `what_if` | WinRM HTTPS result |
+| GET | `/winrm-https/script` [viewer] | | `winrm-https.ps1` |
 | DELETE | `/servers/{id}` [admin] | | 204 |
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
 | GET | `/servers/{id}/updates` [viewer] | | `{"items": [Update]}` |
@@ -98,7 +103,8 @@ reboot -> `{"boot_before","boot_after","downtime","after": <scan result>}`.
 OIDC users' roles are recomputed from claims at each login; config-file
 mappings and DB mappings are both applied (union).
 
-`Secret` is `{"password"}` for `ssh_password` / `winrm_password` and
+`Secret` is `{"password"}` for `ssh_password` / `winrm_password` /
+`winrm_kerberos` and
 `{"private_key","passphrase"}` for `ssh_key`. It is sealed by the vault on
 arrival and never returned.
 
@@ -228,3 +234,25 @@ the candidate keys the admin picked.
 - Audit actions: `import_source.create|update|delete`, `import.apply`
   (summary), and per server `server.create` / `server.update` /
   `group.create` / `snapshot_target.put` with `"via": "import"`.
+
+## gMSA profiles
+A group managed service account for the Windows agent that Patchwright
+creates and manages through a delegated AD integration account (package
+`internal/gmsa`, guide: `docs/gmsa.md`). Writes need the **global admin**
+role, reads the global viewer role.
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `/api/v1/gmsa` | `{"items": [...]}` |
+| POST | `/api/v1/gmsa` | `{name, credential_id, ldap: {url, ...}, account_ou, group_ou, group_name?, dns_host_name?, password_interval_days?, encryption_types?, adopt_existing?, allow_domain_controllers?}` → 201 |
+| GET / PUT / DELETE | `/api/v1/gmsa/{id}` | GET adds `principal` and `hosts`; PUT of a frozen field on a provisioned profile → 409; DELETE of a provisioned profile → 409 |
+| POST | `/api/v1/gmsa/{id}/check` | preflight, stored as `last_check: {ok, checks: [{name, status: ok\|warn\|fail, detail}]}` |
+| POST | `/api/v1/gmsa/{id}/provision` | create or adopt the gMSA and hosts group; AD errors → 502 `ad_error` |
+| POST | `/api/v1/gmsa/{id}/teardown` | `{"force": false}`; 409 while hosts are recorded unless forced |
+| POST | `/api/v1/gmsa/{id}/hosts` | `{"server_id": n}` → `{principal, computer_dn, added}`; DCs → 400 unless `allow_domain_controllers` |
+| DELETE | `/api/v1/gmsa/{id}/hosts/{server_id}` | `{"removed": n}` |
+
+`POST /api/v1/servers/{id}/deploy-agent` accepts `"gmsa_id"`: the job adds
+the host to the profile's hosts group and installs with that gMSA.
+`remove_agent` takes the host out again (`gmsa_groups_left` in the result).
+Audit actions: `gmsa.create|update|delete|provision|teardown|add_host|remove_host`.
