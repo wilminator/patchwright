@@ -32,6 +32,8 @@
                       reboot, agent + remote removal; 2012 R2 must refuse the agent
     ha-groups         HA cluster group over the Linux VMs: one node down at a time, drain,
                       settle, validate, resume; group -> group dependency; shared group credential
+    win-install-progress  per-device install progress (phase, N of M, percent) on a real
+                      Windows Update install over SSH, WinRM NTLM/Kerberos, RPC and the agent
     gmsa              Patchwright creates a gMSA (pw-dc), deploys the agent as it on
                       pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
@@ -67,7 +69,7 @@ param(
     [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups',
+    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
@@ -83,7 +85,7 @@ $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
-$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups',
+$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
@@ -1328,6 +1330,99 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
         Save-Shots @(@{ Name = '43-dependencies-group-to-group'; Path = '/dependencies?view=groups'; Wait = 6 }, @{ Name = '44-dependencies-servers-with-groups'; Path = '/dependencies?view=servers&all=1'; Wait = 6 })
     }
     foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ credential_id = $script:Cred['lab-ssh-key'].id } }
+}
+
+# ===========================================================================
+Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows Update installs, over every transport' {
+    # docs/api.md: Job.progress {phase, current, total, item, percent, phase_since, updated_at}.
+    # Each pass resets the VM and installs one small update (Defender
+    # intelligence / MSRT when offered), polling the job while it runs.
+    $combos = @(
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'ssh'; C = 'lab-ssh-win' },
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'winrm'; C = 'lab-windows' },
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025-kerberos'; T = 'winrm'; C = 'lab-kerberos' },
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'rpc'; C = 'lab-windows' },
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'agent'; C = 'lab-windows' },
+        @{ Vm = 'pw-win11'; Srv = 'pw-win11'; T = 'winrm'; C = 'lab-windows' },
+        @{ Vm = 'pw-win11'; Srv = 'pw-win11'; T = 'agent'; C = 'lab-windows' }
+    ) | Where-Object { Get-PwServer -Name $_.Srv }
+    if (-not $combos) { Add-Result SKIP 'install progress' 'no Windows servers'; return }
+    if (-not $script:Cred.ContainsKey('lab-windows')) { Update-CredMap }
+    $shot = $false
+    foreach ($c in $combos) {
+        $label = "$($c.Srv) via $($c.T)"
+        Reset-LabVM @($c.Vm)
+        $id = Get-ServerId $c.Srv
+        $agent = $null
+        $null = Test-Step "$label`: install job reports sane per-device progress" {
+            if ($c.T -eq 'agent') {
+                $script:pAgent = Install-LabAgent $c.Srv @('winrm') $c.C
+                $null = Set-PwServer $id @{ transports = @('agent') }
+            } else {
+                $script:pAgent = $null
+                $null = Set-PwServer $id @{ transports = @($c.T); credential_id = $script:Cred[$c.C].id; winrm_insecure = $true }
+            }
+            $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+            $ups = @((Invoke-PwApi GET "/servers/$id/updates").items)
+            Assert-True $ups.Count 'no updates offered'
+            $pick = @($ups | Where-Object { $_.title -match 'Security Intelligence|Defender Antivirus' }) + @($ups | Where-Object { $_.title -match 'Malicious Software Removal' }) + $ups | Select-Object -First 1
+            $pkg = if ($pick.kb) { $pick.kb } else { $pick.name }
+            $j = Install-PwUpdates $id -Packages $pkg
+            $samples = New-Object System.Collections.ArrayList
+            $t0 = Get-Date
+            do {
+                Start-Sleep -Seconds 3
+                $x = Invoke-PwApi GET "/jobs/$($j.id)"
+                if ($x.PSObject.Properties['progress'] -and $x.progress) { [void]$samples.Add($x.progress) }
+                if (-not $script:shotDone -and $x.progress -and @('downloading', 'installing') -contains $x.progress.phase) {
+                    Save-Shots @(@{ Name = '50-job-install-progress'; Path = "/jobs/$($j.id)"; Wait = 3 }); $script:shotDone = $true
+                }
+            } while (@('queued', 'running') -contains $x.status -and ((Get-Date) - $t0).TotalMinutes -lt 90)
+            if ($script:pAgent) {
+                $null = Set-PwServer $id @{ transports = @('agent', 'winrm') }
+                $rm = Remove-PwAgent $script:pAgent.id -Purge; if ($rm.PSObject.Properties['kind']) { $null = Wait-PwJob $rm.id -TimeoutSec 900 }
+                $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id }
+            }
+            Assert-True ($x.status -eq 'succeeded') "job $($x.id) $($x.status): $($x.error)"
+            Assert-True ($samples.Count -gt 0) "job $($x.id): no progress was ever reported"
+            # Monotonic: within one (phase, current) the percent never drops;
+            # current never goes down; total never changes; current <= total.
+            $bad = @(); $prev = $null; $sawMid = $false; $phases = @()
+            foreach ($s in $samples) {
+                if ($phases[-1] -ne $s.phase) { $phases += $s.phase }
+                if ($s.total -and $s.current -gt $s.total) { $bad += "current $($s.current) > total $($s.total)" }
+                if ($s.PSObject.Properties['percent'] -and $null -ne $s.percent -and $s.percent -gt 0 -and $s.percent -lt 100) { $sawMid = $true }
+                if ($prev) {
+                    if ($s.total -ne $prev.total) { $bad += "total changed $($prev.total) -> $($s.total)" }
+                    if ($s.current -lt $prev.current) { $bad += "current dropped $($prev.current) -> $($s.current)" }
+                    if ($s.phase -eq $prev.phase -and $s.current -eq $prev.current -and $null -ne $s.percent -and $null -ne $prev.percent -and $s.percent -lt $prev.percent) { $bad += "$($s.phase) percent dropped $($prev.percent) -> $($s.percent)" }
+                }
+                $prev = $s
+            }
+            $last = $samples[$samples.Count - 1]
+            $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
+            Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
+            Assert-True ($last.total -ge 1) "job $($x.id): total $($last.total) for one selected update"
+            $path = if ($sawMid) { 'async (intermediate percent seen)' } else { 'NO intermediate percent: sync fallback or too fast' }
+            if (-not $sawMid) { Add-Result FAIL "$label`: async WUA progress" "job $($x.id): $($samples.Count) samples, phases $($phases -join '>'), percents $((($samples | ForEach-Object { $_.percent }) | Select-Object -Unique) -join ',')" }
+            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($last.current) of $($last.total); $path; job $([int]$dur) s"
+        }
+    }
+    if ($IncludeWindowsUpdates -and (Get-PwServer -Name 'pw-win2025')) {
+        Reset-LabVM @('pw-win2025')
+        $id = Get-ServerId 'pw-win2025'
+        $null = Test-Step 'pw-win2025: full security install counts N of M correctly' {
+            $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id }
+            $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+            $m = @((Invoke-PwApi GET "/servers/$id/updates").items | Where-Object { $_.security }).Count
+            $j = Install-PwUpdates $id -SecurityOnly
+            $tot = @(); do { Start-Sleep -Seconds 5; $x = Invoke-PwApi GET "/jobs/$($j.id)"; if ($x.progress -and $x.progress.total) { $tot += $x.progress.total } } while (@('queued', 'running') -contains $x.status)
+            Assert-True ($x.status -eq 'succeeded') "job $($x.status): $($x.error)"
+            $t = @($tot | Select-Object -Unique)
+            Assert-True ($t.Count -eq 1 -and $t[0] -eq $m) "totals seen $($t -join ','), security updates listed $m"
+            "$m updates, total reported $($t -join ',')"
+        }
+    }
 }
 
 # ===========================================================================
