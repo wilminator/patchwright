@@ -400,7 +400,10 @@ func advise(res Result) []Advice {
 		add("ok", "Patchwright can log on over HTTPS on port %d. Switch this server to WinRM over HTTPS.", p.Port)
 	case res.Login.Tested:
 		hint := ""
-		if strings.Contains(res.Login.Error, "401") {
+		switch {
+		case strings.Contains(res.Login.Error, "cannot be used for winrm"):
+			hint = " The server's credential is an SSH key, which cannot log on over WinRM: give the server a WinRM password, Kerberos or gMSA credential, then run the check again."
+		case strings.Contains(res.Login.Error, "401"):
 			hint = " A 401 means the listener works but the logon was refused: check the account, Negotiate/Kerberos authentication, and channel binding hardening (Strict)."
 		}
 		add("fail", "WinRM login over HTTPS failed: %s.%s", res.Login.Error, hint)
