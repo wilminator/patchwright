@@ -1554,7 +1554,7 @@ Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
         $c = @($run.items | Where-Object { $_.name -eq 'pw-nested' })
         Assert-True ($c.Count -eq 1) ('candidates: ' + (($run.items | ForEach-Object { $_.name }) -join ', '))
         $applied = Invoke-PwApi POST "/import-sources/$($script:src.id)/apply" @{ run_id = $run.id; candidates = @($c[0].key); options = @{ snapshot_targets = $true; tags = @('lab') } }
-        Assert-True ($applied.summary.failed -eq 0) "apply failed"
+        Assert-True ($applied.status -eq 'ok' -and -not @($applied.items | Where-Object { $_.status -in 'conflict', 'invalid', 'error' })) "apply status $($applied.status)"
         $true
     }
     Update-ServerMap

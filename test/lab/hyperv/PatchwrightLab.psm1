@@ -226,8 +226,9 @@ function Wait-PwJob {
             if ($j.status -eq 'succeeded') { return $j }
             if ($j.status -eq 'failed' -or $j.status -eq 'cancelled') {
                 if ($AllowFailure) { return $j }
-                $tail = if ($j.output) { ($j.output -split "`n" | Select-Object -Last 15) -join "`n" } else { '' }
-                throw "job $Id ($($j.kind)) $($j.status): $($j.error)`n$tail"
+                $tail = if ($j.PSObject.Properties['output'] -and $j.output) { ($j.output -split "`n" | Select-Object -Last 15) -join "`n" } else { '' }
+                $err = if ($j.PSObject.Properties['error']) { $j.error } else { '' }
+                throw "job $Id ($($j.kind)) $($j.status): $err`n$tail"
             }
             if ((Get-Date) -gt $deadline) { throw "job $Id ($($j.kind)) still $($j.status) after ${TimeoutSec}s" }
             Start-Sleep -Seconds 5
