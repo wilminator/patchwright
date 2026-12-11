@@ -225,7 +225,7 @@ How it works:
    friendly) and keeps it open with heartbeats, multiplexed with yamux
    (decision #8). It knows a list of gateway addresses (primary plus
    fallbacks; an entry may be `srv:<domain>`, resolved by the agent through
-   DNS SRV records, decision #37), can reach them through an HTTP CONNECT proxy, and the server
+   DNS SRV records, decision #38), can reach them through an HTTP CONNECT proxy, and the server
    can push a new list through the tunnel; an expired certificate can be
    renewed within a grace window. See docs/agent.md, "Connecting to the
    gateway".
@@ -293,7 +293,9 @@ stored **encrypted** with envelope encryption:
 - each secret is encrypted with its own data key (AES-256-GCM),
 - data keys are encrypted with a **master key** that never touches the
   database: from a file/env var in a lab, or from an external KMS
-  (HashiCorp Vault Transit, AWS KMS, Azure Key Vault) in an enterprise.
+  (HashiCorp Vault/OpenBao Transit, AWS KMS, Azure Key Vault / Managed
+  HSM) in an enterprise (`PATCHWRIGHT_KMS`, decisions.md #32,
+  docs/maintenance/keys-and-rotation.md).
 - Secrets are **write-only** through the API and UI; they can be replaced but
   never read back.
 - Only workers decrypt, only at job time, and every use is audit logged.

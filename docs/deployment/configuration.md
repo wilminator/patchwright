@@ -18,8 +18,9 @@ setting is ambiguous: set only one.
 
 | Docker secret (file in `deploy/secrets/`) | Variable it feeds | Notes |
 |---|---|---|
-| `patchwright_master_key` | `PATCHWRIGHT_MASTER_KEY_FILE` | 32 bytes, base64. Wraps the per-secret data keys of every stored credential and the gateway CA key. Required; Patchwright refuses to start without it. Generate with `patchwright gen-key`. |
+| `patchwright_master_key` | `PATCHWRIGHT_MASTER_KEY_FILE` | 32 bytes, base64. Wraps the per-secret data keys of every stored credential and the gateway CA key. Required unless a KMS is configured (`PATCHWRIGHT_KMS`, below); Patchwright refuses to start with neither. Generate with `patchwright gen-key`. |
 | `patchwright_master_key_previous` | `PATCHWRIGHT_MASTER_KEY_PREVIOUS_FILE` | Optional, normally empty. During rotation it holds the old key, used **only to unwrap**; everything new is wrapped with the current key. |
+| `patchwright_kms_transit_token`, `patchwright_kms_transit_secret_id`, `patchwright_kms_azure_client_secret` | `PATCHWRIGHT_KMS_TRANSIT_TOKEN_FILE`, `..._SECRET_ID_FILE`, `PATCHWRIGHT_KMS_AZURE_CLIENT_SECRET_FILE` | Only with an enterprise KMS (`deploy/compose.kms.yaml`); empty when unused. |
 | `patchwright_cookie_key` | `PATCHWRIGHT_COOKIE_KEY_FILE` | 32 bytes, base64. Encrypts the short-lived SSO login state cookie. Must be identical on all server replicas. If unset a random key is made at startup (fine for one replica). |
 | `patchwright_admin_password` | `PATCHWRIGHT_ADMIN_PASSWORD_FILE` | Password of the bootstrap `admin` account. Used **only** when the database has no users yet; changing the file later does nothing (use `reset-admin-password`). If unset on first start, a random password is generated and logged once. |
 | `patchwright_db_password` | `PATCHWRIGHT_DATABASE_PASSWORD_FILE` | Postgres password, used together with a `PATCHWRIGHT_DATABASE_URL` that contains no password. The bundled Postgres container reads the same file. |
@@ -46,6 +47,8 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_OIDC_ROLE_CLAIM` | `groups` | server | ID-token claim whose values are matched against role mappings. Dots walk into nested objects (`realm_access.roles`). |
 | `PATCHWRIGHT_OIDC_DISPLAY_NAME` | `SSO` | server | Text on the login button, e.g. `Okta`. |
 | `PATCHWRIGHT_KRB5_CONF` | `/etc/krb5.conf` if present, else generated | worker | krb5.conf for `winrm_kerberos` credentials. Not secret. When unset and no `/etc/krb5.conf` exists, one is generated per realm that finds domain controllers through DNS SRV records. See [Kerberos](kerberos.md). |
+| `PATCHWRIGHT_KMS` | | all | Enterprise key storage: `transit` (HashiCorp Vault / OpenBao), `awskms` or `azurekv`. When set, a KMS key wraps every data key and the master key file becomes optional. Provider settings (`PATCHWRIGHT_KMS_TRANSIT_*`, `PATCHWRIGHT_KMS_AWS_*`, `PATCHWRIGHT_KMS_AZURE_*`) are listed in [Keys and rotation](../maintenance/keys-and-rotation.md#settings). |
+| `PATCHWRIGHT_KMS_PREVIOUS` | | all | A second provider used only to unwrap, while moving between KMSs or back to a key file. |
 | `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |
 | `GITHUB_TOKEN` | | worker | Optional GitHub token (no scopes needed) for app version checks; raises the GitHub API limit from 60 to 5,000 requests per hour. |
 
@@ -79,6 +82,6 @@ a subcommand with `docker compose run --rm patchwright <subcommand>`.
 | Script | Does |
 |---|---|
 | `scripts/setup.sh [--force]` | Creates `deploy/secrets/*` and `deploy/.env`. Refuses to overwrite unless `--force`. |
-| `scripts/rotate-keys.sh {master\|cookie\|db-password\|admin-password} [--dry-run]` | Rotates one secret end to end. `--dry-run` prints the steps. |
+| `scripts/rotate-keys.sh {master\|cookie\|db-password\|admin-password\|rewrap} [--dry-run]` | Rotates one secret end to end. `--dry-run` prints the steps. |
 | `scripts/backup.sh` | Database dump plus the files you need to restore. |
 | `scripts/restore.sh` | Restores a backup made by `backup.sh`. |
