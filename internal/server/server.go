@@ -28,6 +28,7 @@ import (
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/gateway"
+	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
@@ -261,12 +262,39 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	if a.gw != nil {
 		agentGW = a.gw
 	}
+	// gMSA profiles for the agent's Windows service account. The deploy
+	// and remove jobs add hosts to / take them out of its hosts group.
+	gmsaSvc := &gmsa.Service{
+		Store: gmsa.NewPG(pool),
+		Credential: func(ctx context.Context, id int64) (string, string, error) {
+			c, err := st.GetCredential(ctx, id)
+			if err != nil {
+				return "", "", fmt.Errorf("credential %d: %w", id, err)
+			}
+			ct, wk, err := st.GetCredentialSecret(ctx, id)
+			if err != nil {
+				return "", "", err
+			}
+			sec, err := vault.OpenSecret(ctx, sealer, ct, wk)
+			if err != nil {
+				return "", "", err
+			}
+			if sec.Password == "" {
+				return "", "", fmt.Errorf("credential %q has no password (an LDAP simple bind needs one)", c.Name)
+			}
+			return c.Username, sec.Password, nil
+		},
+		GetServer: st.GetServer,
+		Audit:     st.Audit,
+		Log:       a.log.With("component", "gmsa"),
+	}
 	mgr := agentmgmt.New(agentmgmt.Config{
 		Store:           agents,
 		Core:            st,
 		Gateway:         agentGW,
 		GatewayAddr:     cfg.Gateway.PublicAddr,
 		DownloadBaseURL: cfg.PublicURL,
+		GMSA:            gmsaSvc,
 		Logger:          a.log.With("component", "agentmgmt"),
 	})
 	mgr.RegisterJobs(a.Runner)
@@ -320,6 +348,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
+	(&gmsa.API{S: gmsaSvc}).Routes(mux)
 	// Agent binaries are also served here, on the publicly trusted HTTPS
 	// port, which is where deploy scripts download them from.
 	mux.Handle("GET "+agentproto.PathDownload+"{os}/{arch}", gateway.DownloadHandler(cfg.AgentDownloadDir))
