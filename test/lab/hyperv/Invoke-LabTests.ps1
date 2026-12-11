@@ -272,7 +272,7 @@ function Test-IsLinuxVM([string]$vm) { @('pw-ubuntu', 'pw-rocky') -contains $vm 
 function Get-AgentFootprint([string]$vm, [string]$sid = '') {
     if (Test-IsLinuxVM $vm) {
         $cmd = 'sudo -n sh -c ''for p in /etc/systemd/system/patchwright-agent.service /usr/local/bin/patchwright-agent /etc/sudoers.d/patchwright /usr/local/lib/patchwright-agent /etc/patchwright-agent /var/lib/patchwright-agent; do [ -e "$p" ] && echo "path $p"; done; id -u patchwright >/dev/null 2>&1 && echo account; pgrep -x patchwright-agent >/dev/null && echo process; ss -tn 2>/dev/null | grep -q ":18443 " && echo connection; true'''
-        $r = Invoke-LabSsh $Ip[$vm] 'labadmin' $cmd
+        $r = Invoke-LabSsh $Ip[$vm] 'pwremote' $cmd
         if ($r.Code -ne 0) { throw "ssh to $vm failed: $($r.Text)" }
         $l = @($r.Text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         return [pscustomobject]@{
@@ -858,7 +858,7 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
             $sid = (Get-AgentFootprint $vm).Sid
             if ($c.Offline) {
                 $null = Test-Step "$label`: agent service stopped on the host" {
-                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'labadmin' 'sudo -n systemctl stop patchwright-agent'; Assert-True ($r.Code -eq 0) $r.Text }
+                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'pwremote' 'sudo -n sh -c "systemctl stop patchwright-agent"'; Assert-True ($r.Code -eq 0) $r.Text }
                     else { Invoke-Direct $vm { Stop-Service PatchwrightAgent -Force } }
                     $deadline = (Get-Date).AddMinutes(2)
                     do { Start-Sleep -Seconds 5; $a = Get-PwAgent -Id $agent.id } while ($a.connected -and (Get-Date) -lt $deadline)
@@ -880,7 +880,7 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
                     $a = Get-PwAgent -Id $agent.id; Assert-True (-not $a.connected) 'revoked agent still connected'; $true
                 }
                 $null = Test-Step "$label`: 'patchwright-agent uninstall --purge' on the host cleans up" {
-                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'labadmin' 'sudo -n /usr/local/bin/patchwright-agent uninstall --purge'; Assert-True ($r.Code -eq 0) $r.Text }
+                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'pwremote' 'sudo -n sh -c "/usr/local/bin/patchwright-agent uninstall --purge"'; Assert-True ($r.Code -eq 0) $r.Text }
                     else { Invoke-Direct $vm { & 'C:\Program Files\Patchwright\patchwright-agent.exe' uninstall --purge; if ($LASTEXITCODE) { throw "exit $LASTEXITCODE" } } }
                     $true
                 }
@@ -896,7 +896,7 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
             }
             # Leave the next case a clean host: drop a kept account / config.
             if ($c.Keep -or -not $c.Purge) {
-                if ($linux) { $null = Invoke-LabSsh $Ip[$vm] 'labadmin' 'sudo -n sh -c "userdel -r patchwright 2>/dev/null; groupdel patchwright 2>/dev/null; rm -rf /etc/patchwright-agent /var/lib/patchwright-agent"' }
+                if ($linux) { $null = Invoke-LabSsh $Ip[$vm] 'pwremote' 'sudo -n sh -c "userdel -r patchwright 2>/dev/null; groupdel patchwright 2>/dev/null; rm -rf /etc/patchwright-agent /var/lib/patchwright-agent"' }
                 else { Invoke-Direct $vm { Remove-LocalUser -Name patchwright-svc -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force 'C:\ProgramData\Patchwright' -ErrorAction SilentlyContinue } }
             }
         }
@@ -1308,7 +1308,7 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
     Save-Shots @(@{ Name = '40-groups-list'; Path = '/groups'; Wait = 4 }, @{ Name = '41-group-ha-cluster'; Path = "/groups/$($ha.id)"; Wait = 4 })
 
     $null = Test-Step 'deployment over the cluster: one node down at a time, drain before, settle, resume after' {
-        foreach ($vm in 'pw-ubuntu', 'pw-rocky') { $null = Invoke-LabSsh $Ip[$vm] 'labadmin' "sudo -n rm -f $log" }
+        foreach ($vm in 'pw-ubuntu', 'pw-rocky') { $null = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c 'rm -f $log'" }
         $plan = Invoke-PwApi POST /deployment-plans @{ name = 'lab-plan-ha'; description = 'lab: rolling reboot of an HA group'
             target_server_ids = @(); target_group_ids = @($ha.id); snapshot = $false; snapshot_required = $false
             install = @{ security_only = $true }; reboot = 'always'; checks = @(@{ kind = 'host_reachable' })
@@ -1321,7 +1321,7 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
         # Per node: boot time (btime) and the script lines.
         $n = @{}
         foreach ($vm in 'pw-ubuntu', 'pw-rocky') {
-            $r = Invoke-LabSsh $Ip[$vm] 'labadmin' "awk '/^btime/{print `"boot`", `$2}' /proc/stat; sudo -n cat $log"
+            $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "awk '/^btime/{print `"boot`", `$2}' /proc/stat; sudo -n sh -c 'cat $log'"
             $x = @{}
             foreach ($l in ($r.Text -split "`n")) { $p = $l.Trim() -split '\s+'; if ($p.Count -ge 2) { $x[$p[0]] = [long]$p[-1] } }
             Assert-True ($x['drain'] -and $x['boot'] -and $x['resume']) "$vm log incomplete: $($r.Text -replace '\s+', ' ')"
