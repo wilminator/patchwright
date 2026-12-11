@@ -113,9 +113,11 @@ scripts** (the shell and OS family are in the table) and pick it where shown:
 | `linux-drain.sh` | POSIX sh, linux | a cluster group's **drain** script |
 | `linux-validate.sh` | POSIX sh, linux | a validation script of a plan or group |
 | `linux-resume.sh` | POSIX sh, linux | a cluster group's **resume** script |
+| `linux-expect.sh` | POSIX sh, linux | a validation script of a plan or group |
 | `windows-drain.ps1` | PowerShell, windows | a cluster group's **drain** script |
 | `windows-validate.ps1` | PowerShell, windows | a validation script of a plan or group |
 | `windows-resume.ps1` | PowerShell, windows | a cluster group's **resume** script |
+| `windows-expect.ps1` | PowerShell, windows | a validation script of a plan or group |
 
 - **Drain** records the server's running services and listening TCP ports,
   then runs the drain command set at the top of the script, if any (for
@@ -128,9 +130,13 @@ scripts** (the shell and OS family are in the table) and pick it where shown:
   timeout in Patchwright higher than that.
 - **Resume** runs the resume command set at the top of the script, if any,
   and clears the recording.
+- **Expect** checks the services and ports you list at the top of the script:
+  each service must be running and each port listening (TCP, or `udp/53`).
+  It needs no drain step.
 
-Without a cluster group there is no drain step, so the validation script
-checks only systemd or the Automatic services. The settings at the top of
+Without a cluster group there is no drain step, so the validate script checks
+only systemd or the Automatic services; use the expect script to name what
+must come back. The settings at the top of
 each script also list services and ports to ignore. More detail is in
 `scripts/host-checks/README.md`.
 
