@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 
 	"github.com/wilminator/patchwright/internal/agent/install"
+	"github.com/wilminator/patchwright/internal/agentproto"
 )
 
 // serviceName must match install.WindowsServiceName; svc.Run uses it.
@@ -169,6 +170,12 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 		case err := <-done:
 			cancel()
 			h.err = err
+			if errors.Is(err, ErrReenrollRequired) {
+				// Service-specific exit code 3: the service stops and
+				// stays stopped (recovery actions only fire on crashes),
+				// and the code shows in `sc query` / the event log.
+				return true, agentproto.ExitReenrollRequired
+			}
 			if err != nil {
 				return true, 1
 			}

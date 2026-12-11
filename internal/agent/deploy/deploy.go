@@ -41,9 +41,13 @@ const TokenEnv = "PATCHWRIGHT_ENROLL_TOKEN"
 
 // Params are the inputs to Script.
 type Params struct {
-	OS            string // "linux" or "windows"
-	BaseURL       string // e.g. "https://patchwright.example.com" (no trailing path)
-	Server        string // gateway host:port the agent will connect to
+	OS      string // "linux" or "windows"
+	BaseURL string // e.g. "https://patchwright.example.com" (no trailing path)
+	// Servers are the gateway addresses (host:port), primary first; each
+	// becomes one --server flag. Server is the older single-address form,
+	// used when Servers is empty.
+	Servers       []string
+	Server        string
 	Token         string // one-time enrollment token
 	CAFingerprint string // "SHA256:<hex>"
 	// SHA256 optionally maps "os/arch" (e.g. "linux/arm64") to the expected
@@ -54,13 +58,30 @@ type Params struct {
 	RunAs    string // --run-as: "service" (default), "root" (Linux), "system" (Windows)
 	SudoMode string // --sudo-mode (Linux): "full" (default) or "restricted"
 	GMSA     string // --gmsa (Windows): DOMAIN\name$
+	Proxy    string // --proxy: http://[user:pass@]host:port or "env"
+}
+
+// serverFlags renders one --server flag per gateway address.
+func (p Params) serverFlags(quote func(string) string) string {
+	list := p.Servers
+	if len(list) == 0 {
+		list = []string{p.Server}
+	}
+	var b strings.Builder
+	for i, s := range list {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString("--server " + quote(s))
+	}
+	return b.String()
 }
 
 // installFlags renders the optional flags, quoted with quote.
 func (p Params) installFlags(quote func(string) string) string {
 	var b strings.Builder
 	for _, f := range []struct{ name, val string }{
-		{"--run-as", p.RunAs}, {"--sudo-mode", p.SudoMode}, {"--gmsa", p.GMSA},
+		{"--run-as", p.RunAs}, {"--sudo-mode", p.SudoMode}, {"--gmsa", p.GMSA}, {"--proxy", p.Proxy},
 	} {
 		if f.val != "" {
 			b.WriteString(" " + f.name + " " + quote(f.val))
@@ -121,8 +142,8 @@ if [ "$ACTUAL" != "$EXPECTED" ]; then
 fi
 chmod 0755 "$TMP/patchwright-agent"
 `)
-	fmt.Fprintf(&b, "%s=%s \"$TMP/patchwright-agent\" install --force --server %s --ca-fingerprint %s%s\n",
-		TokenEnv, shQuote(p.Token), shQuote(p.Server), shQuote(p.CAFingerprint), p.installFlags(shQuote))
+	fmt.Fprintf(&b, "%s=%s \"$TMP/patchwright-agent\" install --force %s --ca-fingerprint %s%s\n",
+		TokenEnv, shQuote(p.Token), p.serverFlags(shQuote), shQuote(p.CAFingerprint), p.installFlags(shQuote))
 	return b.String()
 }
 
@@ -157,7 +178,7 @@ try {
 		b.WriteString("  & (Join-Path $env:SystemRoot 'System32\\klist.exe') -li 0x3e7 purge | Out-Null\n")
 	}
 	fmt.Fprintf(&b, "  $env:%s = %s\n", TokenEnv, psQuote(p.Token))
-	fmt.Fprintf(&b, "  & $exe install --force --server %s --ca-fingerprint %s%s\n", psQuote(p.Server), psQuote(p.CAFingerprint), p.installFlags(psQuote))
+	fmt.Fprintf(&b, "  & $exe install --force %s --ca-fingerprint %s%s\n", p.serverFlags(psQuote), psQuote(p.CAFingerprint), p.installFlags(psQuote))
 	b.WriteString(`  if ($LASTEXITCODE -ne 0) { throw "patchwright: install failed with exit code $LASTEXITCODE" }
 } finally {
   Remove-Item Env:\` + TokenEnv + ` -ErrorAction SilentlyContinue

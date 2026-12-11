@@ -125,7 +125,7 @@ type Transport interface {
 |-----------|---------|---------|------|
 | SSH | Linux; Windows with OpenSSH Server | `golang.org/x/crypto/ssh` | key (preferred), password, SSH certificates |
 | WinRM | Windows | `github.com/masterzen/winrm` | NTLM, Kerberos, HTTPS with cert validation |
-| RPC | Windows (SMB 3) | `github.com/oiweiwei/go-msrpc` + its SMB 2/3 client | NTLM, Kerberos; SMB 3 signing + encryption required (decision 35) |
+| RPC | Windows (SMB 3) | `github.com/oiweiwei/go-msrpc` + its SMB 2/3 client | NTLM, Kerberos; SMB 3 signing + encryption required (decision 38) |
 | Agent | anything running the agent | our own (see §6) | mTLS client cert issued at enrollment |
 
 Transport is a **per-server setting with an ordered fallback list**, e.g.
@@ -226,7 +226,13 @@ How it works:
    generates a key pair, sends a CSR, and receives a client certificate signed
    by Patchwright's internal CA.
 2. **Connect out.** It opens a TLS connection to the gateway (mTLS, port 443
-   friendly) and keeps it open with heartbeats. Plan: gRPC bidirectional stream.
+   friendly) and keeps it open with heartbeats, multiplexed with yamux
+   (decision #8). It knows a list of gateway addresses (primary plus
+   fallbacks; an entry may be `srv:<domain>`, resolved by the agent through
+   DNS SRV records, decision #40), can reach them through an HTTP CONNECT proxy, and the server
+   can push a new list through the tunnel; an expired certificate can be
+   renewed within a grace window. See docs/agent.md, "Connecting to the
+   gateway".
 3. **Act as a transport.** The gateway exposes that stream to workers as an
    `agent` transport, so jobs run exactly the same code path as SSH/WinRM.
 4. **Updates itself** when the server pushes a new version (signed binaries).

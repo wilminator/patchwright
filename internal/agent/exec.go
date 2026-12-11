@@ -18,8 +18,16 @@ import (
 	"github.com/wilminator/patchwright/internal/agentproto"
 )
 
+// streamHandlers are the Agent's settings and callbacks a request may need.
+type streamHandlers struct {
+	elev         Elevation
+	onUninstall  func(UninstallRequest) error
+	onSetServers func([]string) error
+}
+
 // handleStream serves exactly one request (see package agentproto).
-func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, elev Elevation, onUninstall func(UninstallRequest) error) {
+func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, hs streamHandlers) {
+	elev, onUninstall := hs.elev, hs.onUninstall
 	defer st.Close()
 	_ = st.SetReadDeadline(time.Now().Add(30 * time.Second))
 	var h agentproto.Header
@@ -52,6 +60,17 @@ func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, elev Eleva
 			return
 		}
 		log.Info("uninstall scheduled by the server", "purge", h.Purge, "keep_account", h.KeepAccount)
+		_ = agentproto.WriteExit(st, 0)
+	case agentproto.OpSetServers:
+		if hs.onSetServers == nil {
+			_ = agentproto.WriteError(st, "set_servers is not supported by this agent process")
+			return
+		}
+		if err := hs.onSetServers(h.Servers); err != nil {
+			log.Warn("set_servers refused", "err", err)
+			_ = agentproto.WriteError(st, err.Error())
+			return
+		}
 		_ = agentproto.WriteExit(st, 0)
 	default:
 		_ = agentproto.WriteError(st, fmt.Sprintf("unknown op %q", h.Op))

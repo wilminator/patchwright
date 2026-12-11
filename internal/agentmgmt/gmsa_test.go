@@ -77,7 +77,7 @@ func windowsDeploy(t *testing.T, g *fakeGMSA, params string, succeed bool) (*scr
 	if g != nil {
 		hosts = g
 	}
-	m := New(Config{Store: pg, Core: core, GatewayAddr: "pw:8443", DownloadBaseURL: "https://pw", GMSA: hosts,
+	m := New(Config{Store: pg, Core: core, GatewayAddrs: []string{"pw:8443"}, DownloadBaseURL: "https://pw", GMSA: hosts,
 		PollEvery: 10 * time.Millisecond, DeployWait: 3 * time.Second})
 	_, err = m.deployJob(ctx, model.Job{ServerID: srv.ID, RequestedBy: "op", Params: json.RawMessage(params)}, jc)
 	return tr, err, out.String()

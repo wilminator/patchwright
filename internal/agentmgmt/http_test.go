@@ -22,7 +22,7 @@ func TestHTTP(t *testing.T) {
 	}
 	srv := mkServer(t, core, "web1", "ssh")
 	var queued []model.Job
-	a := &API{M: New(Config{Store: pg, Core: core, GatewayAddr: "pw:8443", DownloadBaseURL: "https://pw"}),
+	a := &API{M: New(Config{Store: pg, Core: core, GatewayAddrs: []string{"pw:8443"}, DownloadBaseURL: "https://pw"}),
 		Enqueue: func(_ context.Context, j model.Job) (model.Job, error) { queued = append(queued, j); return j, nil }}
 	mux := http.NewServeMux()
 	a.Routes(mux)

@@ -75,3 +75,14 @@ func TestInstallFlags(t *testing.T) {
 		t.Errorf("windows flags:\n%s", w)
 	}
 }
+
+func TestScriptFallbackServersAndProxy(t *testing.T) {
+	p := Params{OS: "linux", BaseURL: "https://pw", Servers: []string{"a:1", "srv:corp.example.com"}, Token: "t", CAFingerprint: "SHA256:x", Proxy: "env"}
+	if s := Script(p); !strings.Contains(s, "--server 'a:1' --server 'srv:corp.example.com' --ca-fingerprint") || !strings.Contains(s, "--proxy 'env'") {
+		t.Fatalf("linux:\n%s", s)
+	}
+	p.OS = "windows"
+	if s := Script(p); !strings.Contains(s, "--server 'a:1' --server 'srv:corp.example.com'") || !strings.Contains(s, "--proxy 'env'") {
+		t.Fatalf("windows:\n%s", s)
+	}
+}
