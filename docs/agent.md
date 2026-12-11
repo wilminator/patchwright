@@ -270,6 +270,11 @@ group: think about whether you want that) and grants the same logon rights.
 Uninstall removes those rights and the group membership but leaves the gMSA
 itself, which belongs to AD.
 
+Patchwright can also create the gMSA and its hosts group for you, add each
+host as you deploy (`{"gmsa_id": 1}`) and take it out when you remove the
+agent, using a delegated AD integration account:
+[gmsa.md](gmsa.md).
+
 ## Upgrading existing installs
 
 Agents installed before this change have no `install.json` and keep running

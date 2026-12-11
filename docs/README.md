@@ -54,6 +54,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 |---|---|
 | [Supported platforms](supported-platforms.md) | Every OS version, driver, security metadata and support status |
 | [The agent](agent.md) | Agent internals: install, service account, elevation, central management, removal |
+| [Agent as a managed gMSA](gmsa.md) | Patchwright creates the gMSA and its hosts group; least-privilege AD delegation |
 | [REST API](api.md) | Endpoints, auth, roles, errors |
 | [Importing servers](importing-servers.md) | CSV, Active Directory, AWS, Azure, VMware, Nutanix |
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |
