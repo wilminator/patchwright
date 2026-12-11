@@ -23,7 +23,7 @@ param(
     # (e.g. to change -Verbosity).
     [switch]$Replace
 )
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'SilentlyContinue'   # a viewer glitch never prints errors over the status
 # One status window at a time: a second start (e.g. a queue restart) leaves
 # the open one alone; -Replace closes it and takes over.
 $pidFile = Join-Path $LabRoot 'unattended\viewer.pid'
@@ -50,7 +50,7 @@ function Read-Shared([string]$path) {
     } catch { @() }
 }
 function Write-Mark([string]$mark, [string]$text, [int]$indent = 0) {
-    $color = @{ '[x]' = 'Green'; '[~]' = 'Cyan'; '[ ]' = 'DarkGray'; '[!]' = 'Red' }[$mark]
+    $color = @{ '[x]' = 'Green'; '[~]' = 'Cyan'; '[ ]' = 'DarkGray'; '[!]' = 'Red' }[$mark]; if (-not $color) { $color = 'Gray' }
     Write-Host ((' ' * $indent) + "$mark $text") -ForegroundColor $color
 }
 function Format-Age([datetime]$t) { $s = [int]((Get-Date) - $t).TotalSeconds; if ($s -ge 3600) { '{0}h{1:00}m' -f [int][math]::Floor($s / 3600), [int](($s % 3600) / 60) } else { '{0}m{1:00}s' -f [int][math]::Floor($s / 60), ($s % 60) } }
@@ -64,11 +64,11 @@ function Show-ActionMilestones([string]$logPath, [bool]$running) {
         if ($l -match '^=== (\S+) : (.+)$') { [void]$ms.Add(@{ Name = "stage $($Matches[1]): $($Matches[2])"; Bad = $false; Pass = 0; Fail = 0; Skip = 0; Notes = New-Object System.Collections.ArrayList }); continue }
         if (-not $ms.Count) { continue }
         $m = $ms[$ms.Count - 1]
-        if ($l -match '^\s+PASS ') { $m.Pass++; if ($Verbosity -ge 2) { [void]$m.Notes.Add(@('[x]', $l.Trim().Substring(5))) } }
-        elseif ($l -match '^\s+FAIL ') { $m.Fail++; $m.Bad = $true; [void]$m.Notes.Add(@('[!]', $l.Trim().Substring(5))) }
-        elseif ($l -match '^\s+SKIP ') { $m.Skip++; if ($Verbosity -ge 2) { [void]$m.Notes.Add(@('[ ]', 'skip: ' + $l.Trim().Substring(5))) } }
-        elseif ($l -match 'is ready\.|checkpoint lab-baseline taken|Created and started|Exists already') { [void]$m.Notes.Add(@('[x]', $l.Trim())) }
-        elseif ($l -match '^FAILED:|^WARNING:|did not finish') { $m.Bad = $true; [void]$m.Notes.Add(@('[!]', $l.Trim())) }
+        if ($l -match '^\s+PASS ') { $m.Pass++; if ($Verbosity -ge 2) { [void]$m.Notes.Add([pscustomobject]@{ M = '[x]'; T = $l.Trim().Substring(5) }) } }
+        elseif ($l -match '^\s+FAIL ') { $m.Fail++; $m.Bad = $true; [void]$m.Notes.Add([pscustomobject]@{ M = '[!]'; T = $l.Trim().Substring(5) }) }
+        elseif ($l -match '^\s+SKIP ') { $m.Skip++; if ($Verbosity -ge 2) { [void]$m.Notes.Add([pscustomobject]@{ M = '[ ]'; T = 'skip: ' + $l.Trim().Substring(5) }) } }
+        elseif ($l -match 'is ready\.|checkpoint lab-baseline taken|Created and started|Exists already') { [void]$m.Notes.Add([pscustomobject]@{ M = '[x]'; T = $l.Trim() }) }
+        elseif ($l -match '^FAILED:|^WARNING:|did not finish') { $m.Bad = $true; [void]$m.Notes.Add([pscustomobject]@{ M = '[!]'; T = $l.Trim() }) }
     }
     for ($i = 0; $i -lt $ms.Count; $i++) {
         $m = $ms[$i]
@@ -77,8 +77,8 @@ function Show-ActionMilestones([string]$logPath, [bool]$running) {
         $counts = if ($m.Pass + $m.Fail + $m.Skip) { "  ($($m.Pass) pass, $($m.Fail) fail, $($m.Skip) skip)" } else { '' }
         Write-Mark $mark ($m.Name + $counts) 4
         $notes = @($m.Notes)
-        if ($Verbosity -lt 2) { $notes = @($notes | Where-Object { $_[0] -eq '[!]' -or ($last -and $_[0] -eq '[x]' -and $m.Name -notmatch '^stage ') }) }
-        foreach ($n in ($notes | Select-Object -Last 12)) { Write-Mark $n[0] $n[1] 8 }
+        if ($Verbosity -lt 2) { $notes = @($notes | Where-Object { $_.M -eq '[!]' -or ($last -and $_.M -eq '[x]' -and $m.Name -notmatch '^stage ') }) }
+        foreach ($n in ($notes | Select-Object -Last 12)) { Write-Mark $n.M $n.T 8 }
     }
     if ($Verbosity -ge 2 -and $running) {
         Write-Host ''
