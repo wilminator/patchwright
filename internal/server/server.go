@@ -369,6 +369,11 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.importer = &importer.Service{Store: importer.NewPG(pool), Core: st, Snapshots: snapshot.NewPG(pool), Sealer: sealer,
 		Log: a.log.With("component", "importer")}
 
+	// Built-in drain/capture/validation/resume scripts (idempotent upsert).
+	if err := deploy.SeedBuiltinScripts(ctx, repo); err != nil {
+		return nil, err
+	}
+
 	// Built-in app catalog definitions (idempotent upsert).
 	if err := cat.SeedBuiltins(ctx); err != nil {
 		return nil, fmt.Errorf("seed app catalog: %w", err)

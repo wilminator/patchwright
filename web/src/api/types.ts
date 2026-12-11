@@ -440,6 +440,7 @@ export interface DeploymentPlan {
   install: InstallParams;
   reboot: RebootMode;
   reboot_window: TimeWindow | null;
+  captures?: { script_id: number; version: number }[] | null;
   validations: { script_id: number; version: number }[] | null;
   checks: BuiltinCheck[] | null;
   revert_on_failure: boolean;
@@ -462,6 +463,9 @@ export interface ServerRun {
   reverted: boolean;
   error: string;
   output: string;
+  /** Output of the plan's capture scripts, run before the install. */
+  capture_output?: string;
+  captured?: boolean;
   /** Why there is no snapshot (plan snapshot_required=false). */
   snapshot_note: string;
   /** When the server last changed stage. */

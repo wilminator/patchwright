@@ -1,129 +1,283 @@
-// Phase 2: health-check scripts run after patching/reboot. Scripts are
-// versioned: editing the content creates a new version instead of
-// overwriting, so a deployment can record exactly what it ran.
+// Scripts that run on servers around a patch run: drain (before a reboot),
+// capture (record state before the install), validation (pass/fail after
+// the reboot) and resume (back into service). Patchwright ships built-in
+// ones; they are read-only, so changing one means copying it first. Edits
+// to your own scripts store a new version, so a plan always runs the code
+// that was reviewed.
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { List, Loose } from "../api/types";
+import type { List } from "../api/types";
 import { useAuth } from "../auth";
-import { col, ResourcePage } from "../components/ResourcePage";
-import { ErrorBox, Modal, QueryState, fmtTime } from "../components/ui";
+import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, fmtTime } from "../components/ui";
+
+export interface ScriptRow {
+  id: number;
+  name: string;
+  role: string;
+  description: string;
+  os_family: string;
+  shell: string;
+  script: string;
+  timeout_sec: number;
+  version: number;
+  builtin: boolean;
+  created_by: string;
+  created_at: string;
+  versions?: ScriptRow[];
+}
+
+export const ROLES = ["drain", "capture", "validation", "resume"] as const;
 
 export default function ValidationScriptsPage() {
   const { can } = useAuth();
-  const [versionsOf, setVersionsOf] = useState<Loose | null>(null);
+  const admin = can("admin");
+  const qc = useQueryClient();
+  const list = useQuery({
+    queryKey: ["validation-scripts"],
+    queryFn: async () => (await api.get<List<ScriptRow>>("/validation-scripts")).items ?? [],
+  });
+  const [role, setRole] = useState("");
+  const [viewing, setViewing] = useState<ScriptRow | null>(null);
+  const [copying, setCopying] = useState<ScriptRow | null>(null);
+  const [editing, setEditing] = useState<ScriptRow | "new" | null>(null);
+  const del = useMutation({
+    mutationFn: (id: number) => api.del(`/validation-scripts/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["validation-scripts"] }),
+  });
+  const rows = (list.data ?? []).filter((r) => !role || r.role === role);
+
   return (
     <>
-      <ResourcePage
-        title="Validation scripts"
-        path="/validation-scripts"
-        queryKey="validation-scripts"
-        intro="Scripts run on a server after updates or a reboot; a non-zero exit code fails validation. Only admins can edit them because they execute on servers."
-        canEdit={can("admin")}
-        defaults={{ os_family: "linux", timeout_seconds: 300 }}
-        fields={[
-          { name: "name", label: "Name", required: true },
-          { name: "description", label: "Description" },
-          { name: "os_family", label: "OS family", type: "select", options: ["linux", "windows"], required: true },
-          { name: "timeout_seconds", label: "Timeout (seconds)", type: "number" },
-          {
-            name: "content",
-            label: "Script (initial version)",
-            type: "textarea",
-            placeholder: "#!/bin/sh\nsystemctl is-active nginx",
-            // Shown on create only; later edits go through "Versions".
-            when: (v) => v.id === undefined,
-          },
-        ]}
-        columns={[
-          col("Name", "name"),
-          col("OS", "os_family"),
-          col("Latest version", "latest_version"),
-          col("Description", "description"),
-        ]}
-        rowActions={(r) => (
-          <button className="btn btn-small" onClick={() => setVersionsOf(r)}>
-            Versions
+      <PageHeader title="Validation scripts">
+        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
+          <option value="">All roles</option>
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        {admin && (
+          <button className="btn btn-primary" onClick={() => setEditing("new")}>
+            Add
           </button>
         )}
-      />
-      {versionsOf && <VersionsDialog script={versionsOf} canEdit={can("admin")} onClose={() => setVersionsOf(null)} />}
-    </>
-  );
-}
-
-function VersionsDialog({ script, canEdit, onClose }: { script: Loose; canEdit: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
-  const path = `/validation-scripts/${script.id}/versions`;
-  const versions = useQuery({
-    queryKey: ["validation-scripts", script.id, "versions"],
-    queryFn: async () => (await api.get<List<Loose>>(path)).items ?? [],
-  });
-  const rows = versions.data ?? [];
-  const [shown, setShown] = useState<Loose | null>(null);
-  const latest = rows.reduce<Loose | null>((a, b) => (!a || Number(b.version) > Number(a.version) ? b : a), null);
-  const [draft, setDraft] = useState<string | null>(null);
-
-  const add = useMutation({
-    mutationFn: (content: string) => api.post(path, { content }),
-    onSuccess: () => {
-      setDraft(null);
-      qc.invalidateQueries({ queryKey: ["validation-scripts"] });
-    },
-  });
-
-  return (
-    <Modal title={`Versions of ${String(script.name)}`} onClose={onClose} wide>
-      <QueryState query={versions}>
+      </PageHeader>
+      <div className="muted intro">
+        Scripts run on a server around a patch run: <b>drain</b> before its reboot, <b>capture</b> to record services and
+        ports before the install, <b>validation</b> after the reboot (a non-zero exit code fails it) and <b>resume</b> to put it
+        back into service. Built-in scripts are read-only: copy one to change its settings. Only admins can edit scripts
+        because they execute on servers.
+      </div>
+      <ErrorBox error={del.error} />
+      <QueryState query={list}>
         <table className="table">
           <thead>
             <tr>
+              <th>Name</th>
+              <th>Role</th>
+              <th>OS</th>
               <th>Version</th>
-              <th>Created</th>
-              <th>By</th>
+              <th>Description</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {rows.map((v) => (
-              <tr key={String(v.version ?? v.id)}>
-                <td>v{String(v.version ?? v.id)}</td>
-                <td>{fmtTime(v.created_at as string)}</td>
-                <td>{String(v.created_by ?? "")}</td>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={6} className="empty">
+                  Nothing here yet.
+                </td>
+              </tr>
+            )}
+            {rows.map((r) => (
+              <tr key={r.id}>
                 <td>
-                  <button className="btn btn-small" onClick={() => setShown(v)}>
+                  {r.name.replace(/^Built-in: /, "")} {r.builtin && <Badge tone="info">built-in</Badge>}
+                </td>
+                <td>{r.role || "any"}</td>
+                <td>{r.os_family || "any"}</td>
+                <td>v{r.version}</td>
+                <td>{r.description}</td>
+                <td className="row-actions">
+                  <button className="btn btn-small" onClick={() => setViewing(r)}>
                     View
                   </button>
+                  {admin && (
+                    <button className="btn btn-small" onClick={() => setCopying(r)}>
+                      Copy
+                    </button>
+                  )}
+                  {admin && !r.builtin && (
+                    <button className="btn btn-small" onClick={() => setEditing(r)}>
+                      New version
+                    </button>
+                  )}
+                  {admin && !r.builtin && (
+                    <ConfirmButton
+                      className="btn btn-small btn-danger-outline"
+                      label="Delete"
+                      title="Delete this script?"
+                      message={`This removes ${r.name}. Plans that pin a version keep working.`}
+                      confirmLabel="Delete"
+                      danger
+                      onConfirm={() => del.mutateAsync(r.id)}
+                    />
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {shown && <pre className="output">{String(shown.content ?? "")}</pre>}
-        {canEdit && draft === null && (
-          <button className="btn" onClick={() => setDraft(String(latest?.content ?? ""))}>
-            New version…
-          </button>
-        )}
-        {draft !== null && (
-          <div className="form">
-            <label>
-              New version content
-              <textarea rows={12} className="mono" spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} />
-            </label>
-            <ErrorBox error={add.error} />
-            <div className="row-right">
-              <button className="btn" onClick={() => setDraft(null)}>
-                Cancel
-              </button>
-              <button className="btn btn-primary" disabled={add.isPending} onClick={() => add.mutate(draft)}>
-                Save as new version
-              </button>
-            </div>
-          </div>
-        )}
       </QueryState>
+      {viewing && <ViewDialog id={viewing.id} onClose={() => setViewing(null)} />}
+      {copying && <CopyDialog script={copying} onClose={() => setCopying(null)} />}
+      {editing && <EditDialog script={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+
+function ViewDialog({ id, onClose }: { id: number; onClose: () => void }) {
+  const q = useQuery({ queryKey: ["validation-scripts", id], queryFn: () => api.get<ScriptRow>(`/validation-scripts/${id}`) });
+  const [shown, setShown] = useState<number | null>(null);
+  const versions = q.data?.versions ?? [];
+  const current = versions.find((v) => v.version === (shown ?? q.data?.version));
+  return (
+    <Modal title={q.data?.name ?? "Script"} onClose={onClose} wide>
+      <QueryState query={q}>
+        <p className="muted">{q.data?.description}</p>
+        <label>
+          Version{" "}
+          <select value={current?.version ?? ""} onChange={(e) => setShown(Number(e.target.value))}>
+            {versions.map((v) => (
+              <option key={v.version} value={v.version}>
+                v{v.version} - {fmtTime(v.created_at)} - {v.created_by}
+              </option>
+            ))}
+          </select>
+        </label>
+        <pre className="output">{current?.script ?? ""}</pre>
+        <div className="row-right">
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </QueryState>
+    </Modal>
+  );
+}
+
+function CopyDialog({ script, onClose }: { script: ScriptRow; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(script.name.replace(/^Built-in: /, "") + " (copy)");
+  const copy = useMutation({
+    mutationFn: () => api.post(`/validation-scripts/${script.id}/copy`, { name }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["validation-scripts"] });
+      onClose();
+    },
+  });
+  return (
+    <Modal title={`Copy ${script.name.replace(/^Built-in: /, "")}`} onClose={onClose}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          copy.mutate();
+        }}
+      >
+        <label>
+          Name of the copy
+          <input value={name} onChange={(e) => setName(e.target.value)} required />
+        </label>
+        <p className="muted small">The copy is yours to edit. Open it with New version to change the settings at the top of the script.</p>
+        <ErrorBox error={copy.error} />
+        <div className="row-right">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={copy.isPending}>
+            Copy
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditDialog({ script, onClose }: { script: ScriptRow | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(script?.name ?? "");
+  const [role, setRole] = useState(script?.role ?? "");
+  const [os, setOs] = useState(script?.os_family || "linux");
+  const [timeout, setTimeoutSec] = useState(script?.timeout_sec ?? 300);
+  const [description, setDescription] = useState(script?.description ?? "");
+  const [text, setText] = useState(script?.script ?? "");
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name, role, os_family: os, timeout_sec: timeout, description, script: text };
+      return script ? api.put(`/validation-scripts/${script.id}`, body) : api.post("/validation-scripts", body);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["validation-scripts"] });
+      onClose();
+    },
+  });
+  return (
+    <Modal title={script ? `New version of ${script.name}` : "Add script"} onClose={onClose} wide>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <label>
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} required />
+        </label>
+        <label>
+          Role
+          <select value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="">any</option>
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          OS family
+          <select value={os} onChange={(e) => setOs(e.target.value)}>
+            <option value="linux">linux (POSIX sh)</option>
+            <option value="windows">windows (PowerShell)</option>
+          </select>
+        </label>
+        <label>
+          Timeout (seconds)
+          <input type="number" min={1} max={3600} value={timeout} onChange={(e) => setTimeoutSec(Number(e.target.value))} />
+        </label>
+        <label>
+          Description
+          <input value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <label>
+          Script
+          <textarea rows={14} className="mono" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} required />
+        </label>
+        <ErrorBox error={save.error} />
+        <div className="row-right">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={save.isPending}>
+            {script ? "Save as new version" : "Create"}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
