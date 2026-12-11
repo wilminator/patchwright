@@ -98,6 +98,15 @@ await call("PUT", "/role-mappings", { items: [
   { provider: "oidc", claim_value: "web-team", role: "operator", scope: "group:Web tier" },
 ] });
 await call("POST", "/snapshot-providers", { name: "os-level", kind: "os", retention_hours: 72, settings: { lvm_snapshot_percent: 20, enable_system_protection: false } });
+const vcenter = await call("POST", "/snapshot-providers", {
+  name: "lab-vcenter", kind: "vmware", retention_hours: 24, settings: { endpoint: "vcenter.lab.example" },
+  secret: { username: "svc-patchwright", password: "demo-only-not-a-real-password" },
+});
+// Snapshot policies: group defaults, and per-server overrides.
+await call("PUT", `/groups/${gWeb.id}/snapshot-policy`, { mode: "hypervisor", provider_id: vcenter.id });
+await call("PUT", `/groups/${gDb.id}/snapshot-policy`, { mode: "os" });
+await call("PUT", `/servers/${id["web-02"]}/snapshot-policy`, { mode: "os", method: "lvm" });
+await call("PUT", `/servers/${id["build-01"]}/snapshot-policy`, { mode: "none" });
 
 // Validation script, deployment plan and schedule.
 const script = await call("POST", "/validation-scripts", {

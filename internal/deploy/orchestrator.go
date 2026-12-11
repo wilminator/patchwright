@@ -479,6 +479,12 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 			}
 			switch {
 			case err == nil:
+			case errors.Is(err, ErrSnapshotDisabled):
+				// The server's policy is "none": an explicit opt-out, so
+				// snapshot_required does not apply. Say so on its row.
+				r.mu.Lock()
+				sr.SnapshotNote = "installed without a snapshot: its snapshot policy is none"
+				r.mu.Unlock()
 			case errors.Is(err, ErrSnapshotUnavailable) && !p.RequiresSnapshot():
 				// snapshot_required=false: install unprotected, and say so
 				// on the server's row so nobody assumes a rollback exists.

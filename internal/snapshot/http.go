@@ -38,6 +38,13 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.Handle("DELETE "+p+"/servers/{id}/snapshot-target", admin(s.deleteTarget))
 	mux.Handle("POST "+p+"/servers/{id}/snapshot-target/locate", admin(s.locateTarget))
 
+	mux.Handle("GET "+p+"/servers/{id}/snapshot-policy", admin(s.getServerPolicy))
+	mux.Handle("PUT "+p+"/servers/{id}/snapshot-policy", admin(s.putServerPolicy))
+	mux.Handle("DELETE "+p+"/servers/{id}/snapshot-policy", admin(s.deleteServerPolicy))
+	mux.Handle("GET "+p+"/groups/{id}/snapshot-policy", admin(s.getGroupPolicy))
+	mux.Handle("PUT "+p+"/groups/{id}/snapshot-policy", admin(s.putGroupPolicy))
+	mux.Handle("DELETE "+p+"/groups/{id}/snapshot-policy", admin(s.deleteGroupPolicy))
+
 	mux.Handle("GET "+p+"/servers/{id}/snapshots", anyRole(model.RoleViewer, s.listSnapshots))
 	mux.Handle("POST "+p+"/servers/{id}/snapshots", anyRole(model.RoleOperator, s.takeSnapshotHTTP))
 	mux.Handle("GET "+p+"/snapshots/{id}", anyRole(model.RoleViewer, s.getSnapshot))
@@ -82,7 +89,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		auth.WriteError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		auth.WriteError(w, http.StatusNotFound, "not_found", err.Error())
-	case errors.Is(err, store.ErrConflict), errors.Is(err, ErrNoTarget):
+	case errors.Is(err, store.ErrConflict), errors.Is(err, ErrNoTarget), errors.Is(err, ErrDisabled):
 		auth.WriteError(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		auth.WriteError(w, http.StatusInternalServerError, "internal", err.Error())

@@ -27,6 +27,8 @@ func TestSnapshotSelectionFallback(t *testing.T) {
 		{"default is required", nil, unavailable, StageFailed, false},
 		{"explicitly required", &yes, unavailable, StageFailed, false},
 		{"optional: install without", &no, unavailable, StageDone, true},
+		{"policy none: skipped even when required", nil, fmt.Errorf("%w: off", ErrSnapshotDisabled), StageDone, true},
+		{"policy none: skipped when optional", &no, fmt.Errorf("%w: off", ErrSnapshotDisabled), StageDone, true},
 		{"provider error still fails", &no, errors.New("vcenter down"), StageFailed, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

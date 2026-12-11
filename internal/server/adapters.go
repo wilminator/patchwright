@@ -205,6 +205,9 @@ type snapshotter struct{ svc *snapshot.Service }
 // handles. Every other error still fails the server.
 func (s snapshotter) Take(ctx context.Context, serverID int64, label string) (int64, error) {
 	rec, err := s.svc.TakeSnapshot(ctx, serverID, label)
+	if errors.Is(err, snapshot.ErrDisabled) {
+		return 0, fmt.Errorf("%w: %w", deploy.ErrSnapshotDisabled, err)
+	}
 	if errors.Is(err, snapshot.ErrNoTarget) || errors.Is(err, snapshot.ErrUnsupported) {
 		return 0, fmt.Errorf("%w: %w", deploy.ErrSnapshotUnavailable, err)
 	}

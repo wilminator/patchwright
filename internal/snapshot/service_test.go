@@ -26,12 +26,14 @@ type memStore struct {
 	secrets map[int64][2][]byte
 	targets map[int64]ServerTarget
 	snaps   map[int64]Record
+	spol    map[int64]ServerPolicy
+	gpol    map[int64]GroupPolicy
 	next    int64
 	now     func() time.Time
 }
 
 func newMemStore(now func() time.Time) *memStore {
-	return &memStore{provs: map[int64]ProviderConfig{}, secrets: map[int64][2][]byte{}, targets: map[int64]ServerTarget{}, snaps: map[int64]Record{}, now: now}
+	return &memStore{provs: map[int64]ProviderConfig{}, secrets: map[int64][2][]byte{}, targets: map[int64]ServerTarget{}, spol: map[int64]ServerPolicy{}, gpol: map[int64]GroupPolicy{}, snaps: map[int64]Record{}, now: now}
 }
 
 func (m *memStore) ListProviders(context.Context) ([]ProviderConfig, error) {

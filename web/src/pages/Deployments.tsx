@@ -311,7 +311,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
           <legend>Snapshot</legend>
           <label className="check">
             <input type="checkbox" checked={snapshot} onChange={(e) => setSnapshot(e.target.checked)} />
-            Snapshot each server before installing
+            Snapshot each server before installing (per-server policy: Snapshots tab, group defaults: Groups page)
           </label>
           {snapshot && (
             <>
@@ -324,6 +324,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
                   <>
                     <b>On (recommended):</b> if no snapshot can be taken for a server (no hypervisor/cloud target and no
                     usable OS-level method), that server is <b>skipped (marked failed before anything is installed) instead of being patched unprotected</b>.
+                    Servers whose snapshot policy is <b>No snapshot</b> are the exception: they are patched without one.
                   </>
                 ) : (
                   <>

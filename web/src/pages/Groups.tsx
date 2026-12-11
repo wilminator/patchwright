@@ -36,6 +36,7 @@ import {
   redundancyRule,
   type RedundancyMode,
 } from "../graph/redundancy";
+import { GroupSnapshotCell } from "./SnapshotPolicy";
 import {
   GroupUpdateSourceCell,
   useGroupUpdateSources,
@@ -128,13 +129,16 @@ export default function GroupsPage() {
               <th title="Where Windows servers in this group get updates; a server's own setting wins">
                 Windows update source
               </th>
+              <th title="Default for the group's servers; a server's own snapshot policy wins">
+                Pre-patch snapshot
+              </th>
               <th />
             </tr>
           </thead>
           <tbody>
             {(groups.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={6} className="empty">
+                <td colSpan={7} className="empty">
                   No groups.
                 </td>
               </tr>
@@ -196,6 +200,9 @@ export default function GroupsPage() {
                       source={sources.get(g.id) ?? "inherit"}
                       canEdit={isAdmin}
                     />
+                  </td>
+                  <td>
+                    <GroupSnapshotCell groupId={g.id} canEdit={isAdmin} />
                   </td>
                   <td className="row-actions">
                     {isAdmin && (
