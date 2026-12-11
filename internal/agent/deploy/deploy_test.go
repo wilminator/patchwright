@@ -45,6 +45,13 @@ func TestWindowsScript(t *testing.T) {
 			t.Errorf("script missing %q:\n%s", want, s)
 		}
 	}
+	if strings.Contains(s, "klist") {
+		t.Error("tickets purged without a gMSA")
+	}
+	g := Script(Params{OS: "windows", Server: "s", CAFingerprint: "f", GMSA: `CORP\pw$`})
+	if i, j := strings.Index(g, "klist.exe') -li 0x3e7 purge"), strings.Index(g, "& $exe install"); i < 0 || i > j {
+		t.Errorf("gMSA install must purge the computer's tickets first:\n%s", g)
+	}
 }
 
 func TestUnknownOSFails(t *testing.T) {
