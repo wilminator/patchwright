@@ -74,8 +74,38 @@ func (m *memStore) CreateServer(_ context.Context, s model.Server) (model.Server
 func (m *memStore) UpdateServer(_ context.Context, s model.Server) (model.Server, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Like PG: the host key fields are never written by UpdateServer.
+	old := m.servers[s.ID]
+	s.HostKeyFingerprint, s.HostKeyIP = old.HostKeyFingerprint, old.HostKeyIP
+	s.HostKeyPresented, s.HostKeyPresentedIP, s.HostKeyMismatchAt = old.HostKeyPresented, old.HostKeyPresentedIP, old.HostKeyMismatchAt
 	m.servers[s.ID] = s
 	return s, nil
+}
+
+func (m *memStore) SetHostKeyFingerprint(_ context.Context, id int64, fp, ip string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.servers[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	s.HostKeyFingerprint, s.HostKeyIP = fp, ip
+	s.HostKeyPresented, s.HostKeyPresentedIP, s.HostKeyMismatchAt = "", "", nil
+	m.servers[id] = s
+	return nil
+}
+
+func (m *memStore) ReplaceHostKeyFingerprint(ctx context.Context, id int64, previous, fp, ip string) error {
+	m.mu.Lock()
+	s, ok := m.servers[id]
+	m.mu.Unlock()
+	if !ok {
+		return store.ErrNotFound
+	}
+	if s.HostKeyFingerprint != previous {
+		return store.ErrConflict
+	}
+	return m.SetHostKeyFingerprint(ctx, id, fp, ip)
 }
 
 func (m *memStore) DeleteServer(_ context.Context, id int64) error {

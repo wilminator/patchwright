@@ -85,7 +85,7 @@ type Config struct {
 
 	// KMS (enterprise): when KMS.Provider is set, data keys are wrapped by
 	// a key in HashiCorp Vault/OpenBao Transit, AWS KMS or Azure Key
-	// Vault instead of the local master key (decisions.md #12, #31;
+	// Vault instead of the local master key (decisions.md #12, #32;
 	// docs/maintenance/keys-and-rotation.md).
 	KMS kms.Settings `yaml:"kms"`
 

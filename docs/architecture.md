@@ -288,7 +288,7 @@ stored **encrypted** with envelope encryption:
 - data keys are encrypted with a **master key** that never touches the
   database: from a file/env var in a lab, or from an external KMS
   (HashiCorp Vault/OpenBao Transit, AWS KMS, Azure Key Vault / Managed
-  HSM) in an enterprise (`PATCHWRIGHT_KMS`, decisions.md #31,
+  HSM) in an enterprise (`PATCHWRIGHT_KMS`, decisions.md #32,
   docs/maintenance/keys-and-rotation.md).
 - Secrets are **write-only** through the API and UI; they can be replaced but
   never read back.

@@ -9,10 +9,13 @@ package ssh
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,8 +37,25 @@ const DefaultDialTimeout = 30 * time.Second
 // fingerprint differs from the one pinned on the server record. That is
 // either a reinstalled server or a man-in-the-middle; we cannot tell which,
 // so we refuse to send credentials. An admin resets the pin to accept the
-// new key (decision 10 in docs/decisions.md). Test with errors.Is.
+// new key (decision 10 in docs/decisions.md). Test with errors.Is; use
+// errors.As with *HostKeyMismatchError to learn both fingerprints.
 var ErrHostKeyMismatch = errors.New("ssh: host key fingerprint mismatch")
+
+// HostKeyMismatchError carries the pinned and the presented fingerprint so
+// callers can record what the server offered (docs/maintenance/ssh-host-keys.md). It
+// matches ErrHostKeyMismatch with errors.Is.
+type HostKeyMismatchError struct {
+	Pinned    string // "SHA256:..." on the server record
+	Presented string // "SHA256:..." the server sent in this handshake
+	RemoteIP  string // IP address the TCP connection reached
+}
+
+func (e *HostKeyMismatchError) Error() string {
+	return fmt.Sprintf("%s: pinned %s, server at %s presented %s", ErrHostKeyMismatch, e.Pinned, e.RemoteIP, e.Presented)
+}
+
+// Is makes errors.Is(err, ErrHostKeyMismatch) true.
+func (e *HostKeyMismatchError) Is(target error) bool { return target == ErrHostKeyMismatch }
 
 // Config describes how to reach and authenticate to one server.
 type Config struct {
@@ -61,9 +81,10 @@ type Config struct {
 	// means trust on first use: the key is accepted and reported through
 	// OnNewHostKey so the caller can pin it.
 	HostKeyFingerprint string
-	// OnNewHostKey is called with the server's fingerprint when no pin
-	// exists. Returning an error rejects the key and aborts the dial.
-	OnNewHostKey func(fingerprint string) error
+	// OnNewHostKey is called with the server's fingerprint and the IP
+	// address the connection reached when no pin exists. Returning an
+	// error rejects the key and aborts the dial.
+	OnNewHostKey func(fingerprint, remoteIP string) error
 
 	DialTimeout time.Duration // 0 means DefaultDialTimeout
 }
@@ -113,8 +134,8 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	sshCfg := &ssh.ClientConfig{
 		User: cfg.Username,
 		Auth: auth,
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			fp, err := checkHostKey(key, cfg.HostKeyFingerprint, cfg.OnNewHostKey)
+		HostKeyCallback: func(_ string, remote net.Addr, key ssh.PublicKey) error {
+			fp, err := checkHostKey(key, remoteIP(remote), cfg.HostKeyFingerprint, cfg.OnNewHostKey)
 			c.fingerprint = fp
 			hostKeyErr = err
 			return err
@@ -199,18 +220,32 @@ func authMethods(cfg Config) ([]ssh.AuthMethod, error) {
 
 // checkHostKey implements trust on first use. It returns the key's
 // fingerprint so the caller can record what was seen even on failure.
-func checkHostKey(key ssh.PublicKey, pinned string, onNew func(string) error) (string, error) {
+// remoteIP returns the IP part of the peer address ("" if unknown).
+func remoteIP(a net.Addr) string {
+	if a == nil {
+		return ""
+	}
+	if t, ok := a.(*net.TCPAddr); ok {
+		return t.IP.String()
+	}
+	if h, _, err := net.SplitHostPort(a.String()); err == nil {
+		return h
+	}
+	return a.String()
+}
+
+func checkHostKey(key ssh.PublicKey, ip, pinned string, onNew func(fp, ip string) error) (string, error) {
 	fp := ssh.FingerprintSHA256(key)
 	if pinned == "" {
 		if onNew != nil {
-			if err := onNew(fp); err != nil {
+			if err := onNew(fp, ip); err != nil {
 				return fp, fmt.Errorf("ssh: new host key %s rejected: %w", fp, err)
 			}
 		}
 		return fp, nil
 	}
 	if fp != pinned {
-		return fp, fmt.Errorf("%w: pinned %s, server presented %s", ErrHostKeyMismatch, pinned, fp)
+		return fp, &HostKeyMismatchError{Pinned: pinned, Presented: fp, RemoteIP: ip}
 	}
 	return fp, nil
 }
@@ -231,4 +266,24 @@ func (c *Client) Close() error {
 	}
 	c.sftpMu.Unlock()
 	return c.conn.Close()
+}
+
+// NormalizeFingerprint accepts a SHA256 host key fingerprint as an admin
+// is likely to paste it, either bare ("SHA256:abc...") or as a whole line
+// of `ssh-keygen -lf` output ("256 SHA256:abc... root@host (ED25519)"),
+// and returns the bare form. It rejects anything that is not a
+// base64-encoded 32-byte SHA-256 digest, including legacy MD5 ("aa:bb:...")
+// fingerprints, which Patchwright never pins.
+func NormalizeFingerprint(s string) (string, error) {
+	for _, f := range strings.Fields(s) {
+		if !strings.HasPrefix(f, "SHA256:") {
+			continue
+		}
+		raw, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.TrimPrefix(f, "SHA256:"), "="))
+		if err != nil || len(raw) != sha256.Size {
+			return "", fmt.Errorf("ssh: %q is not a SHA256 fingerprint", f)
+		}
+		return "SHA256:" + base64.RawStdEncoding.EncodeToString(raw), nil
+	}
+	return "", fmt.Errorf("ssh: no SHA256:... fingerprint in %q (get it with ssh-keygen -lf <host key>.pub)", s)
 }

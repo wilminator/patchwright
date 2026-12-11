@@ -29,6 +29,8 @@ type memStore struct {
 	scanErrs map[int64]string
 	audits   []model.AuditEntry
 	pinned   map[int64]string
+	pinnedIP map[int64]string
+	mismatch map[int64][2]string // presented fingerprint, IP
 }
 
 func newMemStore() *memStore {
@@ -36,7 +38,7 @@ func newMemStore() *memStore {
 		jobs: map[int64]*model.Job{}, servers: map[int64]model.Server{},
 		creds: map[int64]model.Credential{}, secrets: map[int64][2][]byte{},
 		scans: map[int64]store.ScanResult{}, scanErrs: map[int64]string{},
-		pinned: map[int64]string{},
+		pinned: map[int64]string{}, pinnedIP: map[int64]string{}, mismatch: map[int64][2]string{},
 	}
 }
 
@@ -108,11 +110,23 @@ func (m *memStore) SaveScanError(_ context.Context, id int64, msg string) error 
 	return nil
 }
 
-func (m *memStore) SetHostKeyFingerprint(_ context.Context, id int64, fp string) error {
+func (m *memStore) SetHostKeyFingerprint(_ context.Context, id int64, fp, ip string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.pinned[id] = fp
+	m.pinned[id], m.pinnedIP[id] = fp, ip
+	delete(m.mismatch, id)
 	return nil
+}
+
+func (m *memStore) RecordHostKeyMismatch(_ context.Context, id int64, fp, ip string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v := [2]string{fp, ip}
+	if m.mismatch[id] == v {
+		return false, nil
+	}
+	m.mismatch[id] = v
+	return true, nil
 }
 
 func (m *memStore) GetCredential(_ context.Context, id int64) (model.Credential, error) {
