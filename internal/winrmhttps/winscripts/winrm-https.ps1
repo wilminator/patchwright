@@ -502,8 +502,14 @@ function Get-PWFacts {
     if ($uac.ContainsKey('LocalAccountTokenFilterPolicy')) { $facts.localAccountTokenFilterPolicy = [int]$uac['LocalAccountTokenFilterPolicy'] }
 
     $facts.renewalTask = $false
-    $q = & schtasks.exe /Query /TN $script:RenewalTaskName 2>&1
-    if ($LASTEXITCODE -eq 0) { $facts.renewalTask = $true }
+    # schtasks writes "ERROR: ... cannot find ..." to stderr when the task (or
+    # the \Patchwright folder) does not exist. With 2>&1 and the script's
+    # ErrorActionPreference Stop, Windows PowerShell 5.1 turns that stderr line
+    # into a terminating error, so the query runs with Continue: a missing
+    # task is an answer, not a failure.
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $q = & schtasks.exe /Query /TN $script:RenewalTaskName 2>&1; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $eap }
+    if ($code -eq 0) { $facts.renewalTask = $true }
     return $facts
 }
 
@@ -1023,7 +1029,9 @@ function Invoke-PWConfigure {
     if ($InstallRenewalTask) { Install-PWRenewalTask $port $names }
     if ($RemoveRenewalTask) {
         if ((Test-PWShouldProcess @($script:RenewalTaskName, 'Delete scheduled task'))) {
-            $null = & schtasks.exe /Delete /F /TN $script:RenewalTaskName 2>&1
+            # Continue, not Stop: deleting a task that is already gone is fine (see the query above).
+            $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try { $null = & schtasks.exe /Delete /F /TN $script:RenewalTaskName 2>&1 } finally { $ErrorActionPreference = $eap }
             Add-PWAction 'renewal.remove' 'done' ('Removed ' + $script:RenewalTaskName)
         } else {
             Add-PWAction 'renewal.remove' 'whatif' ('Would remove ' + $script:RenewalTaskName)

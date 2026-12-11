@@ -143,6 +143,11 @@ type DeploymentPlan struct {
 	// (install during the day, reboot at night).
 	RebootWindow *TimeWindow `json:"reboot_window"`
 
+	// Captures run on each server that will reboot, after its snapshot and
+	// before the install, to record state (services, ports) that a later
+	// validation script compares with. Nothing is stored by Patchwright: the
+	// built-in scripts keep their baseline on the host.
+	Captures        []ValidationRef `json:"captures"`
 	Validations     []ValidationRef `json:"validations"`
 	Checks          []BuiltinCheck  `json:"checks"`
 	RevertOnFailure bool            `json:"revert_on_failure"`
@@ -222,18 +227,20 @@ func (s Stage) Final() bool { return s == StageDone || s == StageFailed || s == 
 // a job id already recorded, it waits for that job instead of enqueueing a
 // second install or reboot.
 type ServerRun struct {
-	ServerID     int64  `json:"server_id"`
-	Stage        Stage  `json:"stage"`
-	Wave         int    `json:"wave"` // reboot wave index from the planner
-	SnapshotID   *int64 `json:"snapshot_id"`
-	InstallJobID *int64 `json:"install_job_id"`
-	ScanJobID    *int64 `json:"scan_job_id"`
-	RebootJobID  *int64 `json:"reboot_job_id"`
-	Rebooted     bool   `json:"rebooted"`
-	Reverted     bool   `json:"reverted"`
-	Error        string `json:"error"`
-	Output       string `json:"output"`        // validation output, truncated
-	SnapshotNote string `json:"snapshot_note"` // why there is no snapshot (plan snapshot_required=false)
+	ServerID      int64  `json:"server_id"`
+	Stage         Stage  `json:"stage"`
+	Wave          int    `json:"wave"` // reboot wave index from the planner
+	SnapshotID    *int64 `json:"snapshot_id"`
+	InstallJobID  *int64 `json:"install_job_id"`
+	ScanJobID     *int64 `json:"scan_job_id"`
+	RebootJobID   *int64 `json:"reboot_job_id"`
+	Rebooted      bool   `json:"rebooted"`
+	Reverted      bool   `json:"reverted"`
+	Error         string `json:"error"`
+	Output        string `json:"output"`         // validation output, truncated
+	Captured      bool   `json:"captured"`       // the plan's capture scripts ran
+	CaptureOutput string `json:"capture_output"` // their output, truncated
+	SnapshotNote  string `json:"snapshot_note"`  // why there is no snapshot (plan snapshot_required=false)
 	// UpdatedAt is when the server last changed stage, so "now - UpdatedAt"
 	// is the time it has spent in the current stage.
 	UpdatedAt time.Time `json:"updated_at"`
@@ -288,6 +295,14 @@ type ValidationScript struct {
 	Version    int         `json:"version"`
 	CreatedBy  string      `json:"created_by"`
 	CreatedAt  time.Time   `json:"created_at"`
+	// Role says which slot the script is meant for (drain, capture,
+	// validation, resume); empty for scripts that are not tied to one.
+	Role        string `json:"role"`
+	Description string `json:"description"`
+	// BuiltinKey is set for scripts that ship with Patchwright. They are
+	// read-only; copy one to change it.
+	BuiltinKey string `json:"builtin_key,omitempty"`
+	Builtin    bool   `json:"builtin"`
 	// Versions is filled only on GET /validation-scripts/{id}: every
 	// version newest first.
 	Versions []ValidationScript `json:"versions,omitempty"`

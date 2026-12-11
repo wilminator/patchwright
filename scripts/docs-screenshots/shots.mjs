@@ -67,7 +67,16 @@ export const SHOTS = [
   { name: "schedules", path: "/schedules" },
   { name: "schedule-new", path: "/schedules", height: 1500, step: click("New schedule") },
   { name: "settings", path: "/settings" },
-  { name: "validation-scripts", path: "/validation-scripts" },
+  { name: "validation-scripts", path: "/validation-scripts", height: 1000 },
+  {
+    name: "validation-script-view", path: "/validation-scripts", height: 1000,
+    step: then((p) => p.getByRole("row", { name: /validate expected services and ports/ }).filter({ hasText: "Linux" }).getByRole("button", { name: "View" }).click(),
+      (p) => p.locator("pre.output").waitFor()),
+  },
+  {
+    name: "validation-script-copy", path: "/validation-scripts", height: 700,
+    step: then((p) => p.getByRole("row", { name: /drain \(generic\)/ }).filter({ hasText: "Linux" }).getByRole("button", { name: "Copy" }).click()),
+  },
   { name: "apps", path: "/apps" },
   { name: "artifacts", path: "/artifacts" },
   { name: "artifact-upload", path: "/artifacts", step: click(/Upload/) },

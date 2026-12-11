@@ -105,7 +105,8 @@ per server, capped at 64 KiB):
 | `tcp_port` | port | TCP connect *from the Patchwright server* |
 | `http_200` | URL; `{host}` = server address | HTTP GET *from the Patchwright server* |
 
-**Validation scripts** are admin-authored POSIX sh or PowerShell scripts;
+**Validation scripts** are POSIX sh or PowerShell scripts, either admin-authored
+or [built-in](builtin-scripts.md) (read-only, copy to change);
 exit code 0 = pass. Scripts are **versioned**: `PUT` stores a new version
 instead of editing, so the code a plan runs is always the code that was
 reviewed. A plan references `{"script_id": 3, "version": 2}` to pin, or
@@ -167,6 +168,7 @@ Base `/api/v1`; minimum role in brackets. Errors follow
 | PATCH | `/schedules/{id}` [admin] | any of the above, `"clear_maintenance_window": true` | `Schedule` |
 | DELETE | `/schedules/{id}` [admin] | | 204 |
 | GET | `/validation-scripts` [viewer] | | latest version of each |
+| POST | `/validation-scripts/{id}/copy` [admin] | `{"name"}` | editable copy, 201 |
 | POST | `/validation-scripts` [admin] | `{"name","os_family","shell","script","timeout_sec"}` | version 1, 201 |
 | GET | `/validation-scripts/{id}` [viewer] | | latest + `versions` (newest first) |
 | PUT | `/validation-scripts/{id}` [admin] | same as POST | new version |
@@ -188,6 +190,7 @@ target server is in one of their groups.
 | `reboot_window` | `TimeWindow`; reboots wait for it, installs don't |
 | `checks` | built-in checks `[{"kind","arg"}]` |
 | `validations` | `[{"script_id","version"}]`, version 0 = latest |
+| `captures` | same shape; run before the install on servers that will reboot, see [built-in scripts](builtin-scripts.md) |
 | `revert_on_failure` | revert the snapshot when validation fails (requires `snapshot`) |
 | `max_parallel` | servers at once, per phase and per wave (0 = unlimited) |
 | `max_failures` | stop starting servers after N failures (0 = no limit) |

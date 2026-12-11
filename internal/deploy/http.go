@@ -64,6 +64,7 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/validation-scripts/{id}", viewer(h.getScript))
 	mux.Handle("PUT "+p+"/validation-scripts/{id}", admin(h.updateScript))
 	mux.Handle("DELETE "+p+"/validation-scripts/{id}", admin(h.deleteScript))
+	mux.Handle("POST "+p+"/validation-scripts/{id}/copy", admin(h.copyScript))
 }
 
 // --- helpers ---
@@ -212,7 +213,7 @@ func (h *Handler) checkPlan(r *http.Request, p *DeploymentPlan) error {
 			return badRequest(fmt.Sprintf("unknown check %q", c.Kind))
 		}
 	}
-	for _, v := range p.Validations {
+	for _, v := range append(append([]ValidationRef{}, p.Captures...), p.Validations...) {
 		if _, err := h.Repo.GetScript(r.Context(), v.ScriptID, v.Version); err != nil {
 			return badRequest(fmt.Sprintf("validation script %d version %d not found", v.ScriptID, v.Version))
 		}
@@ -622,16 +623,70 @@ func (h *Handler) getScript(w http.ResponseWriter, r *http.Request) {
 }
 
 type scriptInput struct {
-	Name       string      `json:"name"`
-	OSFamily   string      `json:"os_family"`
-	Shell      ScriptShell `json:"shell"`
-	Script     string      `json:"script"`
-	TimeoutSec int         `json:"timeout_sec"`
+	Name        string      `json:"name"`
+	OSFamily    string      `json:"os_family"`
+	Shell       ScriptShell `json:"shell"`
+	Script      string      `json:"script"`
+	TimeoutSec  int         `json:"timeout_sec"`
+	Role        string      `json:"role"`
+	Description string      `json:"description"`
+}
+
+var errBuiltinReadOnly = fmt.Errorf("%w: built-in scripts are read-only; copy it to make your own", ErrConflict)
+
+// refuseBuiltin returns errBuiltinReadOnly when script id is a built-in.
+func (h *Handler) refuseBuiltin(ctx context.Context, id int64) error {
+	s, err := h.Repo.GetScript(ctx, id, 0)
+	if err != nil {
+		return err
+	}
+	if s.Builtin {
+		return errBuiltinReadOnly
+	}
+	return nil
+}
+
+// copyScript makes an editable script from the latest version of another
+// (typically a built-in), keeping role, description and settings.
+func (h *Handler) copyScript(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &in); err != nil {
+		h.fail(w, err)
+		return
+	}
+	src, err := h.Repo.GetScript(r.Context(), id, 0)
+	if err == nil && strings.TrimSpace(in.Name) == "" {
+		err = badRequest("name is required")
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	src.Name, src.CreatedBy, src.BuiltinKey, src.Builtin = strings.TrimSpace(in.Name), actor(r), "", false
+	out, err := h.Repo.CreateScript(r.Context(), src)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.audit(r, "validation_script.copy", fmt.Sprintf("validation_script:%d", out.ID), map[string]any{"from": id})
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (in scriptInput) toScript(r *http.Request) (ValidationScript, error) {
 	s := ValidationScript{Name: strings.TrimSpace(in.Name), OSFamily: in.OSFamily, Shell: in.Shell,
-		Script: in.Script, TimeoutSec: in.TimeoutSec, CreatedBy: actor(r)}
+		Script: in.Script, TimeoutSec: in.TimeoutSec, CreatedBy: actor(r), Role: in.Role, Description: strings.TrimSpace(in.Description)}
+	switch s.Role {
+	case "", RoleDrain, RoleCapture, RoleValidation, RoleResume:
+	default:
+		return s, badRequest("role must be drain, capture, validation, resume or empty")
+	}
 	if s.Name == "" {
 		return s, badRequest("name is required")
 	}
@@ -691,6 +746,9 @@ func (h *Handler) updateScript(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := in.toScript(r)
 	if err == nil {
+		err = h.refuseBuiltin(r.Context(), id)
+	}
+	if err == nil {
 		s.ID = id
 		s, err = h.Repo.AddScriptVersion(r.Context(), s)
 	}
@@ -704,6 +762,9 @@ func (h *Handler) updateScript(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteScript(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
+	if err == nil {
+		err = h.refuseBuiltin(r.Context(), id)
+	}
 	if err == nil {
 		err = h.Repo.DeleteScript(r.Context(), id)
 	}

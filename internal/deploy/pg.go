@@ -113,12 +113,15 @@ func (g *PG) DeletePlan(ctx context.Context, id int64) error {
 
 // --- validation scripts ---
 
-const scriptSelect = `SELECT s.id, s.name, v.os_family, v.shell, v.script, v.timeout_sec, v.version, v.created_by, v.created_at
+const scriptSelect = `SELECT s.id, s.name, v.os_family, v.shell, v.script, v.timeout_sec, v.version, v.created_by, v.created_at,
+	s.role, s.description, coalesce(s.builtin_key, '')
 	FROM validation_scripts s JOIN validation_script_versions v ON v.script_id = s.id`
 
 func scanScript(row pgx.Row) (ValidationScript, error) {
 	var s ValidationScript
-	err := row.Scan(&s.ID, &s.Name, &s.OSFamily, &s.Shell, &s.Script, &s.TimeoutSec, &s.Version, &s.CreatedBy, &s.CreatedAt)
+	err := row.Scan(&s.ID, &s.Name, &s.OSFamily, &s.Shell, &s.Script, &s.TimeoutSec, &s.Version, &s.CreatedBy, &s.CreatedAt,
+		&s.Role, &s.Description, &s.BuiltinKey)
+	s.Builtin = s.BuiltinKey != ""
 	return s, mapErr(err)
 }
 
@@ -165,7 +168,8 @@ func (g *PG) CreateScript(ctx context.Context, s ValidationScript) (ValidationSc
 	var out ValidationScript
 	err := pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
 		var id int64
-		if err := tx.QueryRow(ctx, `INSERT INTO validation_scripts (name) VALUES ($1) RETURNING id`, s.Name).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO validation_scripts (name, role, description, builtin_key) VALUES ($1, $2, $3, NULLIF($4, '')) RETURNING id`,
+			s.Name, s.Role, s.Description, s.BuiltinKey).Scan(&id); err != nil {
 			return mapErr(err)
 		}
 		s.ID = id
@@ -194,10 +198,11 @@ func (g *PG) AddScriptVersion(ctx context.Context, s ValidationScript) (Validati
 		if err := tx.QueryRow(ctx, `SELECT name FROM validation_scripts WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, s.ID).Scan(&name); err != nil {
 			return mapErr(err)
 		}
-		if s.Name != "" && s.Name != name {
-			if _, err := tx.Exec(ctx, `UPDATE validation_scripts SET name=$2 WHERE id=$1`, s.ID, s.Name); err != nil {
-				return mapErr(err)
-			}
+		if _, err := tx.Exec(ctx, `UPDATE validation_scripts SET name=coalesce(nullif($2, ''), name), role=$3, description=$4 WHERE id=$1`,
+			s.ID, s.Name, s.Role, s.Description); err != nil {
+			return mapErr(err)
+		}
+		if s.Name != "" {
 			name = s.Name
 		}
 		s.Name = name
@@ -210,6 +215,47 @@ func (g *PG) AddScriptVersion(ctx context.Context, s ValidationScript) (Validati
 		return err
 	})
 	return out, err
+}
+
+func (g *PG) UpsertBuiltinScript(ctx context.Context, s ValidationScript) error {
+	return pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
+		// Two replicas starting together must not both insert version 1.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('patchwright-builtin-scripts'))`); err != nil {
+			return err
+		}
+		var id int64
+		err := tx.QueryRow(ctx, `SELECT id FROM validation_scripts WHERE builtin_key=$1`, s.BuiltinKey).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = tx.QueryRow(ctx, `INSERT INTO validation_scripts (name, role, description, builtin_key) VALUES ($1,$2,$3,$4) RETURNING id`,
+				s.Name, s.Role, s.Description, s.BuiltinKey).Scan(&id)
+			if err != nil {
+				return mapErr(err)
+			}
+			s.ID = id
+			_, err = insertVersion(ctx, tx, s, 1)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE validation_scripts SET name=$2, role=$3, description=$4, deleted_at=NULL WHERE id=$1`,
+			id, s.Name, s.Role, s.Description); err != nil {
+			return mapErr(err)
+		}
+		var v int
+		var os, shell, script string
+		var timeout int
+		if err := tx.QueryRow(ctx, `SELECT version, os_family, shell, script, timeout_sec FROM validation_script_versions
+			WHERE script_id=$1 ORDER BY version DESC LIMIT 1`, id).Scan(&v, &os, &shell, &script, &timeout); err != nil {
+			return err
+		}
+		if os == s.OSFamily && shell == string(s.Shell) && script == s.Script && timeout == s.TimeoutSec {
+			return nil
+		}
+		s.ID = id
+		_, err = insertVersion(ctx, tx, s, v+1)
+		return err
+	})
 }
 
 func (g *PG) DeleteScript(ctx context.Context, id int64) error {
@@ -285,7 +331,7 @@ func (g *PG) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
 		return d, err
 	}
 	rows, err := g.Pool.Query(ctx, `SELECT server_id, stage, wave, snapshot_id, install_job_id, scan_job_id, reboot_job_id,
-		rebooted, reverted, error, output, snapshot_note, updated_at FROM deployment_servers WHERE deployment_id=$1 ORDER BY position`, id)
+		rebooted, reverted, error, output, snapshot_note, captured, capture_output, updated_at FROM deployment_servers WHERE deployment_id=$1 ORDER BY position`, id)
 	if err != nil {
 		return d, err
 	}
@@ -294,7 +340,7 @@ func (g *PG) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
 	for rows.Next() {
 		var s ServerRun
 		if err := rows.Scan(&s.ServerID, &s.Stage, &s.Wave, &s.SnapshotID, &s.InstallJobID, &s.ScanJobID, &s.RebootJobID,
-			&s.Rebooted, &s.Reverted, &s.Error, &s.Output, &s.SnapshotNote, &s.UpdatedAt); err != nil {
+			&s.Rebooted, &s.Reverted, &s.Error, &s.Output, &s.SnapshotNote, &s.Captured, &s.CaptureOutput, &s.UpdatedAt); err != nil {
 			return d, err
 		}
 		d.Servers = append(d.Servers, s)
@@ -354,9 +400,9 @@ func (g *PG) SetDeploymentStatus(ctx context.Context, id int64, status Deploymen
 
 func (g *PG) SaveServerRun(ctx context.Context, deploymentID int64, r ServerRun) error {
 	tag, err := g.Pool.Exec(ctx, `UPDATE deployment_servers SET stage=$3, snapshot_id=$4, install_job_id=$5, scan_job_id=$6,
-		reboot_job_id=$7, rebooted=$8, reverted=$9, error=$10, output=$11, snapshot_note=$12, updated_at=now()
+		reboot_job_id=$7, rebooted=$8, reverted=$9, error=$10, output=$11, snapshot_note=$12, captured=$13, capture_output=$14, updated_at=now()
 		WHERE deployment_id=$1 AND server_id=$2`,
-		deploymentID, r.ServerID, r.Stage, r.SnapshotID, r.InstallJobID, r.ScanJobID, r.RebootJobID, r.Rebooted, r.Reverted, r.Error, r.Output, r.SnapshotNote)
+		deploymentID, r.ServerID, r.Stage, r.SnapshotID, r.InstallJobID, r.ScanJobID, r.RebootJobID, r.Rebooted, r.Reverted, r.Error, r.Output, r.SnapshotNote, r.Captured, r.CaptureOutput)
 	if err != nil {
 		return err
 	}

@@ -123,7 +123,8 @@ group dialog lists them in this order:
 
 Only after step 5 does the node count as online, and only then may the next
 node start. All three scripts are picked from *Validation scripts* and pass
-by exiting 0.
+by exiting 0. Ready-made ones for Failover Clusters, Pacemaker, services and
+load balancer hooks are listed in [built-in scripts](builtin-scripts.md).
 
 More rules:
 

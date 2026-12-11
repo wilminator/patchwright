@@ -32,6 +32,9 @@ type Repo interface {
 	CreateScript(ctx context.Context, s ValidationScript) (ValidationScript, error) // version 1
 	AddScriptVersion(ctx context.Context, s ValidationScript) (ValidationScript, error)
 	DeleteScript(ctx context.Context, id int64) error
+	// UpsertBuiltinScript creates the built-in with s.BuiltinKey, or adds a
+	// new version when its text or settings changed (see builtin.go).
+	UpsertBuiltinScript(ctx context.Context, s ValidationScript) error
 
 	CreateDeployment(ctx context.Context, d Deployment) (Deployment, error) // also inserts d.Servers
 	GetDeployment(ctx context.Context, id int64) (Deployment, error)        // with Servers
