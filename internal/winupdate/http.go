@@ -199,10 +199,37 @@ func (a *API) search(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusBadRequest, "bad_request", "q (1-200 characters) is required, e.g. a KB number")
 		return
 	}
+	// Optional server_id: mark each row with whether it covers that
+	// server's Windows, so the UI can hide or dim the others.
+	var target *model.Server
+	if raw := r.URL.Query().Get("server_id"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			auth.WriteError(w, http.StatusBadRequest, "bad_request", "invalid server_id")
+			return
+		}
+		srv, err := a.ServerLookup(r.Context(), id)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		if p, _ := auth.FromContext(r.Context()); !p.CanOnServer(model.RoleViewer, srv.GroupIDs) {
+			auth.WriteError(w, http.StatusNotFound, "not_found", "server not found")
+			return
+		}
+		target = &srv
+	}
 	ups, err := a.Importer.Catalog.Search(r.Context(), q)
 	if err != nil {
 		catalogError(w, err)
 		return
+	}
+	if target != nil && target.OSFamily == "windows" {
+		for i := range ups {
+			if ok, known := mucatalog.AppliesTo(ups[i].Products, target.OSName, target.OSVersion); known {
+				ups[i].Applies = &ok
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": ups})
 }

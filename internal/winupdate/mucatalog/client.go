@@ -71,6 +71,10 @@ type Update struct {
 	Version        string `json:"version"`      // often "n/a"
 	Size           int64  `json:"size"`         // bytes
 	KB             string `json:"kb"`           // e.g. "KB890830", from the title
+	// Applies is set only when the caller named a server (see AppliesTo):
+	// true/false = the row's Products do / do not include that server's
+	// Windows; nil = unknown (unrecognised build, or no server given).
+	Applies *bool `json:"applies,omitempty"`
 }
 
 // File is one downloadable file of an update. Most updates have one;
@@ -447,4 +451,74 @@ func (p *progressWriter) flush() {
 	if p.fn != nil {
 		p.fn(p.done, p.total)
 	}
+}
+
+// serverProducts maps a Windows build number to the product names the
+// catalog uses in its Products column. Server 2022 and 2025 are also
+// listed as "Microsoft Server operating system-21H2" / "-24H2", so both
+// spellings are accepted. Windows 10/11 clients are matched by prefix.
+var serverProducts = map[int][]string{
+	9200:  {"Windows Server 2012"},
+	9600:  {"Windows Server 2012 R2"},
+	14393: {"Windows Server 2016"},
+	17763: {"Windows Server 2019"},
+	20348: {"Windows Server 2022", "Microsoft Server operating system-21H2"},
+	25398: {"Microsoft Server operating system-23H2"},
+	26100: {"Windows Server 2025", "Microsoft Server operating system-24H2"},
+}
+
+// AppliesTo reports whether a catalog row's Products column covers the
+// Windows described by a server's scanned osName and osVersion
+// ("10.0.20348"). known is false when the build is not one we recognise,
+// in which case nothing should be hidden.
+//
+// Why this exists: the catalog's search is a plain text match across every
+// Windows product, so "KB5072653" or "cumulative update" happily returns
+// Windows 10 rows when you want Server 2025. Choosing a row for the wrong
+// product installs nothing (DISM refuses it), so we help the admin avoid it.
+func AppliesTo(products, osName, osVersion string) (applies, known bool) {
+	parts := strings.Split(osVersion, ".")
+	if len(parts) < 3 {
+		return false, false
+	}
+	build, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return false, false
+	}
+	elems := strings.Split(products, ",")
+	for i := range elems {
+		elems[i] = strings.TrimSpace(elems[i])
+	}
+	server := strings.Contains(strings.ToLower(osName), "server")
+	if server {
+		want, ok := serverProducts[build]
+		if !ok {
+			return false, false
+		}
+		for _, e := range elems {
+			for _, w := range want {
+				// Whole-element equality, so "Windows Server 2012" does not
+				// match a row that only lists "Windows Server 2012 R2".
+				if strings.EqualFold(e, w) {
+					return true, true
+				}
+			}
+		}
+		return false, true
+	}
+	var prefix string
+	switch {
+	case build >= 22000:
+		prefix = "Windows 11"
+	case build >= 10240:
+		prefix = "Windows 10"
+	default:
+		return false, false // Windows 7/8.1 clients: not worth guessing
+	}
+	for _, e := range elems {
+		if strings.HasPrefix(e, prefix) {
+			return true, true
+		}
+	}
+	return false, true
 }

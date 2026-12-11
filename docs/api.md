@@ -141,7 +141,7 @@ See [windows-update-source.md](windows-update-source.md). `UpdateSource` is
 | GET | `/windows-update/groups` [viewer] | | `{"items": [{"group_id","name","source"}]}` (your groups only, if group-scoped) |
 | GET | `/groups/{id}/windows-update` [viewer] | | `{"group_id","name","source"}` |
 | PUT | `/groups/{id}/windows-update` [global admin] | `{"source"}` | `{"group_id","name","source"}` |
-| GET | `/microsoft-catalog/search` [operator] | `?q=KB5048661` | `{"items": [{"id","title","products","classification","last_updated","version","size","kb"}]}`; 502 `upstream` if the catalog is unreachable |
+| GET | `/microsoft-catalog/search` [operator] | `?q=KB5048661&server_id=12` (`server_id` optional: marks each row `applies` true/false for that server's Windows, omitted when unknown; needs viewer on that server) | `{"items": [{"id","title","products","classification","last_updated","version","size","kb"}]}`; 502 `upstream` if the catalog is unreachable |
 | GET | `/microsoft-catalog/updates/{update_guid}` [operator] | | `{"id","title","files":[{"url","file_name","sha256","sha1","suggested":{"name","version","install_command","notes"}}]}` |
 | POST | `/microsoft-catalog/imports` [global admin] | `{"update_id", "file_url"?, "name"?, "version"?, "install_command"?, "notes"?}` (empty fields take the suggestion; `file_url` is required when the update has several files) | `Import` 202; 409 if the artifact name+version exists |
 | GET | `/microsoft-catalog/imports` [viewer] | | `{"items": [Import]}`, newest first |

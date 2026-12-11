@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, qs } from "../api/client";
 import type { CatalogFiles, CatalogImport, CatalogUpdate, List } from "../api/types";
+import { useServers } from "../api/queries";
 import { Ago, Badge, ErrorBox, Modal, QueryState, fmtBytes } from "../components/ui";
 
 /** Recent imports, refreshed every 2 s while any is still running. */
@@ -94,13 +95,26 @@ export function CatalogImportDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<CatalogUpdate | null>(null);
+  // Optional: the server the update is for. The catalog searches every
+  // Windows product, so a loose term returns Windows 10 rows next to
+  // Server 2025 ones; naming the server marks the rows that do not apply.
+  const [serverId, setServerId] = useState("");
+  const [onlyMatching, setOnlyMatching] = useState(true);
+  const servers = useServers({ os_family: "windows" });
 
   const search = useQuery({
-    queryKey: ["catalog-search", query],
-    queryFn: async () => (await api.get<List<CatalogUpdate>>(`/microsoft-catalog/search${qs({ q: query })}`)).items ?? [],
+    queryKey: ["catalog-search", query, serverId],
+    queryFn: async () =>
+      (await api.get<List<CatalogUpdate>>(`/microsoft-catalog/search${qs({ q: query, server_id: serverId })}`)).items ?? [],
     enabled: query !== "",
     staleTime: 5 * 60_000,
   });
+  const all = search.data ?? [];
+  // Rows that do apply (or are unknown) first; hide the rest on request.
+  const rows = [...all]
+    .filter((u) => !(serverId && onlyMatching && u.applies === false))
+    .sort((a, b) => Number(a.applies === false) - Number(b.applies === false));
+  const hidden = all.length - rows.length;
 
   return (
     <Modal title="Import from Microsoft Update Catalog" onClose={onClose} wide>
@@ -121,10 +135,24 @@ export function CatalogImportDialog({ onClose }: { onClose: () => void }) {
               onChange={(e) => setText(e.target.value)}
               placeholder="KB number or title words, e.g. KB5048661"
             />
+            <select value={serverId} onChange={(e) => setServerId(e.target.value)} title="Mark updates that do not apply to this server">
+              <option value="">For any Windows…</option>
+              {(servers.data ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  For {s.name} ({s.os_name || "not scanned"})
+                </option>
+              ))}
+            </select>
             <button className="btn btn-primary" disabled={!text.trim()}>
               Search
             </button>
           </form>
+          {serverId && (
+            <label className="check">
+              <input type="checkbox" checked={onlyMatching} onChange={(e) => setOnlyMatching(e.target.checked)} />
+              Hide updates for other Windows versions{hidden > 0 ? ` (${hidden} hidden)` : ""}
+            </label>
+          )}
           <p className="hint">
             The Patchwright server searches catalog.update.microsoft.com and later downloads the file itself, so it needs
             outbound HTTPS to Microsoft. Use the KB number shown on a server's Updates tab.
@@ -143,16 +171,18 @@ export function CatalogImportDialog({ onClose }: { onClose: () => void }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {(search.data ?? []).length === 0 && (
+                  {rows.length === 0 && (
                     <tr>
                       <td colSpan={6} className="empty">
-                        No updates found for "{query}".
+                        No updates found for "{query}"{hidden > 0 ? ` that apply to this server (${hidden} for other Windows versions hidden)` : ""}.
                       </td>
                     </tr>
                   )}
-                  {(search.data ?? []).map((u) => (
-                    <tr key={u.id}>
-                      <td>{u.title}</td>
+                  {rows.map((u) => (
+                    <tr key={u.id} className={u.applies === false ? "muted" : undefined}>
+                      <td>
+                        {u.title} {u.applies === false && <Badge tone="warn">other Windows version</Badge>}
+                      </td>
                       <td className="small">{u.products}</td>
                       <td className="small">{u.classification}</td>
                       <td className="small">{u.last_updated}</td>
