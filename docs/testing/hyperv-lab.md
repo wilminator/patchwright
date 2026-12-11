@@ -120,10 +120,10 @@ stage with its pass/fail/skip counts).
 
 ![Lab status window during a build](../images/hyperv-lab/status-window.png)
 
-Closing the window stops nothing. To open it again, or to see more detail:
+Closing the window stops nothing. Only one status window opens at a time. To open it again, or to see more detail (`-Replace` closes the open one):
 
 ```powershell
-.\Show-LabStatus.ps1 -Verbosity 2
+.\Show-LabStatus.ps1 -Verbosity 2 -Replace
 ```
 
 `-Verbosity 0` shows only the steps and failures; `1` (the default) adds the

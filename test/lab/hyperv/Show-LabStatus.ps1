@@ -18,9 +18,26 @@ param(
     [ValidateRange(0, 2)][int]$Verbosity = 1,
     [string]$LabRoot = 'C:\PatchwrightLab',
     [int]$RefreshSeconds = 3,
-    [switch]$Once
+    [switch]$Once,
+    # Close the status window that is already open and show this one instead
+    # (e.g. to change -Verbosity).
+    [switch]$Replace
 )
 $ErrorActionPreference = 'Continue'
+# One status window at a time: a second start (e.g. a queue restart) leaves
+# the open one alone; -Replace closes it and takes over.
+$pidFile = Join-Path $LabRoot 'unattended\viewer.pid'
+if (-not $Once) {
+    $mutex = New-Object Threading.Mutex($false, 'Local\PatchwrightLabStatusViewer')
+    if (-not $mutex.WaitOne(0)) {
+        if (-not $Replace) { Write-Host 'A lab status window is already open (use -Replace to restart it).'; return }
+        $old = Get-Content $pidFile -ErrorAction SilentlyContinue
+        if ($old) { Stop-Process -Id ([int]$old) -Force -ErrorAction SilentlyContinue }
+        try { [void]$mutex.WaitOne(5000) } catch [Threading.AbandonedMutexException] { }
+    }
+    Set-Content -Path $pidFile -Value $PID -Encoding ascii
+    $Host.UI.RawUI.WindowTitle = 'Patchwright lab status'
+}
 $queueLog = Join-Path $LabRoot 'queue.log'
 $statusTxt = Join-Path $LabRoot 'unattended\status.txt'
 
