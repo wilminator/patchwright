@@ -271,6 +271,25 @@ If you prefer always-latest, set `releasever=latest` in
 **Kernel Live Patching** (AL2023) reduces urgent reboots; the kernel
 package still needs a reboot to take effect.
 
+## Snapshots before patching
+
+Amazon Linux puts the root XFS file system **directly on a partition**
+(`/dev/nvme0n1p1` or `/dev/xvda1`), with no LVM. From inside the OS there
+is nothing to snapshot the disk with, so the OS-level provider can only
+roll back packages (`dnf`/`yum history rollback`). **For a full rollback,
+give the instance an `aws` snapshot target** (an EBS snapshot, taken from
+outside the instance); importing instances from EC2 sets that up, and
+deployments always prefer a target over the OS-level provider. The
+capabilities endpoint says this too.
+
+Patchwright also reads `xfs_info /`: where the root XFS has
+`reflink=1` (possible on Amazon Linux 2023, whose xfsprogs supports it;
+check your AMI), a package-level snapshot also keeps a copy-on-write copy
+of `/etc` under `/var/lib/patchwright/ossnap/` for recovering
+configuration files by hand. Amazon Linux 2 file systems were made by
+xfsprogs 4.5, which predates reflink, so there is no copy there.
+See [XFS root file systems](../snapshots.md#xfs-root-file-systems).
+
 ## Removing the agent
 
 See [which removal to use](README.md#which-removal-should-i-use).

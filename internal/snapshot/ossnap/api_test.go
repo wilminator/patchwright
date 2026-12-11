@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport/fake"
 )
 
 // stubStore implements the two snapshot.Store methods the API and
@@ -99,5 +101,37 @@ func TestServiceFallsBackToOSProvider(t *testing.T) {
 	st.targets[7] = snapshot.ServerTarget{ServerID: 7, ProviderID: 1, VMID: "vm-1"}
 	if _, stt, _ := svc.TargetFor(context.Background(), 7); stt.ProviderID != 1 {
 		t.Fatalf("%+v", stt)
+	}
+}
+
+// A host without full rollback is told how to get it; a host with a target
+// is told that the target, not the os provider, is what deployments use.
+func TestCapabilitiesAPITargetAdvice(t *testing.T) {
+	srv := linuxSrv()
+	srv.GroupIDs = []int64{3}
+	host := linuxHost(fixture(t, "al2023-xfs-nvme.txt")).On("dnf history list", fake.Response{Stdout: dnfHistory4})
+	st := &stubStore{targets: map[int64]snapshot.ServerTarget{}}
+	api := &API{Snapshots: &snapshot.Service{Store: st, Servers: stubServers{7: srv}}, Conn: &fakeConn{srv: srv, before: host}}
+	mux := http.NewServeMux()
+	api.Routes(mux)
+	get := func() CapabilitiesResponse {
+		req := httptest.NewRequest("GET", "/api/v1/servers/7/os-snapshot/capabilities", nil)
+		req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{Roles: []model.Role{model.RoleAdmin}}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var got CapabilitiesResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return got
+	}
+	got := get()
+	notes := strings.Join(got.Notes, "\n")
+	if got.ProviderConfigured || got.Best.FullRollback || !strings.Contains(notes, "add an aws snapshot target") || !strings.Contains(notes, "Add a hypervisor/cloud snapshot target") {
+		t.Fatalf("%+v", got)
+	}
+	st.targets[7] = snapshot.ServerTarget{ServerID: 7, ProviderID: 1, VMID: "i-0abc"}
+	if got := get(); !got.HasTarget || !strings.Contains(strings.Join(got.Notes, "\n"), "deployments snapshot through it") {
+		t.Fatalf("%+v", got)
 	}
 }

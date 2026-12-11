@@ -85,6 +85,16 @@ func (a *API) capabilities(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusBadGateway, "probe_failed", err.Error())
 		return
 	}
+	// The OS probe only knows what the host can do by itself. Whether a
+	// deployment will actually use it depends on the server's target, so
+	// say how the two combine: a target always wins, and is the only way
+	// to get full rollback on a host such as XFS without LVM.
+	switch {
+	case resp.HasTarget:
+		caps.note("this server has a hypervisor/cloud snapshot target: deployments snapshot through it (full disk rollback) and do not use the os provider")
+	case caps.Best == nil || !caps.Best.FullRollback:
+		caps.note("no full rollback is possible from inside the OS. Add a hypervisor/cloud snapshot target for this server (aws, azure, vmware, ...) to get a full disk snapshot; deployments prefer a target automatically")
+	}
 	resp.Capabilities = caps
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)

@@ -163,6 +163,7 @@ provider explicitly, e.g. a VM whose hypervisor you don't want used.
 | `enable_system_protection` | false | Windows clients: turn System Protection on for the system drive if it is off (reserves disk space) |
 | `windows_vss` | false | Windows Server: also keep a VSS shadow copy for **manual** file recovery (never used by revert) |
 | `disable_package_rollback` | false | refuse the package-level methods, so only hosts with a disk-level method count as protected |
+| `disable_reflink_backup` | false | do not keep the copy-on-write copy of `/etc` that package-level snapshots make on a reflink-enabled XFS root ([XFS](#xfs-root-file-systems)) |
 | `reboot_timeout_minutes` | 45 | how long a revert waits for the host to come back after its restart |
 
 Set `retention_hours`: LVM snapshots slow writes and fill up, btrfs/ZFS
@@ -176,7 +177,7 @@ Each snapshot detects the host's best method and stores it in the ref
 | Method | Host | Snapshot | Revert | `full_rollback` | `requires_reboot` |
 |---|---|---|---|---|---|
 | `snapper` | btrfs root with a snapper `root` config (SUSE default) | `snapper create --type single` | `snapper rollback N`, reboot | yes | yes |
-| `lvm` | root on LVM, enough free VG space (or a thin LV) | `lvcreate -s` (sized by settings) | `lvconvert --merge` (happens at the next boot), reboot | yes | yes |
+| `lvm` | root on LVM, enough free VG space (or a thin LV whose pool is below 90 %) | `sync`, then `lvcreate -s` (classic: sized by settings; thin: in the pool) | `lvconvert --merge` (happens at the next boot), reboot | yes | yes |
 | `zfs` | ZFS root dataset | `zfs snapshot` | `zfs rollback` of the running root, immediate reboot | yes | yes |
 | `dnf_history` | dnf / yum, no disk-level method | records the last transaction id | `dnf history rollback <id>` (undoes every later transaction) | no | no |
 | `package_versions` | apt / zypper, no disk-level method | writes every installed version to `/var/lib/patchwright/ossnap/<name>.pkgs` | reinstalls the old version of every changed or removed package | no | no |
@@ -261,6 +262,85 @@ backoff like the reboot job, up to `reboot_timeout_minutes`.
   points out itself).
 - Every method is tested against recorded command output (fake transport),
   not yet against live hosts of every distribution.
+
+### XFS root file systems
+
+XFS is the default root file system on RHEL, Rocky, Alma, Oracle Linux,
+CentOS and Amazon Linux. XFS itself has **no snapshots**, so what can be
+protected depends on what is underneath it:
+
+| Layout | Typical on | Method | Full rollback |
+|---|---|---|---|
+| XFS on a classic LVM LV | RHEL/Rocky/Alma/OL default install | `lvm` (needs free VG space) | yes |
+| XFS on a thin LV | installer's "LVM Thin Provisioning" | `lvm` (thin snapshot) | yes |
+| XFS on a partition, reflink=1 | cloud images, AL2023 (check `xfs_info`) | `dnf_history` + reflink copy of `/etc` | no |
+| XFS on a partition, reflink=0 | Amazon Linux 2, file systems made before RHEL 8 | `dnf_history` / `yum` history | no |
+| Stratis | rare (Technology Preview in RHEL 8/9) | `dnf_history` | no |
+
+**Consistency.** A snapshot of a mounted file system must not catch a
+write half-done. Patchwright does **not** run `fsfreeze` (or
+`xfs_freeze`): `lvcreate` suspends the origin through device-mapper, and a
+dm suspend freezes the file system on it and thaws it on resume, for XFS
+and every other type ("fsfreeze is unnecessary for device-mapper
+devices", fsfreeze(8), util-linux). Freezing `/` by hand would be
+harmful: `lvcreate` writes its metadata backup to `/etc/lvm/archive` and
+`/etc/lvm/backup` on that frozen root and would block forever, and so
+would sudo and journald, so the thaw step would never run; a frozen root
+needs the console. Patchwright runs `sync` first instead, so the freeze
+inside `lvcreate` has few dirty pages to flush and stays short (a long
+flush is the usual cause of "`lvcreate -s` hangs").
+
+**Thin vs classic.** A thin root (lv_attr starting with `V`) gets a thin
+snapshot: no size, no free VG space needed, never invalid. But it
+allocates from the thin pool as blocks change, and a full pool stops
+writes on every LV in it, so Patchwright refuses when the pool's data
+usage is 90 % or more. A classic root needs free extents in the VG
+(`lvm_snapshot_percent`, `lvm_min_size_mb`) and becomes invalid if it
+fills; revert then refuses.
+
+**Revert** is the same for XFS as for ext4: `lvconvert --merge` on the
+in-use root is deferred ("Merging of snapshot ... will occur on next
+activation"), the reboot activates the VG in the initramfs, and the merge
+runs there; the root is usable at once while blocks copy back in the
+background. The snapshot was taken while the file system was frozen, so what
+comes back is a clean, consistent image.
+
+**Mounting a snapshot** (Patchwright never does; you might, to copy a
+file out): an LVM snapshot of XFS has the same file system UUID as the
+origin, and XFS refuses to mount a second file system with a UUID already
+mounted. Use `mount -o ro,nouuid /dev/rhel/<snapshot> /mnt`.
+
+**XFS without LVM** (Amazon Linux, most cloud images, "Standard
+Partition" installs): there is no block layer to snapshot from inside the
+OS. Patchwright reports `full_rollback: false`, uses the package-level
+method, and the capabilities `notes` say how to get more: on EC2 (DMI
+vendor "Amazon EC2") "add an aws snapshot target" (EBS), on Azure an
+`azure` target, elsewhere a hypervisor target. Deployments always prefer a
+server's target over the `os` provider, so adding one is all it takes.
+
+**Reflink copy of `/etc`.** When such a root has `reflink=1` (`xfs_info /`;
+the mkfs.xfs default since xfsprogs 5.1 upstream and RHEL 8; it cannot be
+turned on later), the package-level snapshot also runs
+`cp -a --reflink=always /etc /var/lib/patchwright/ossnap/<name>-etc`.
+Reflink copies share data blocks until a file changes, so this is almost
+free. It is for **manual** recovery of configuration files that package
+scripts rewrote, which `dnf history rollback` does not undo; revert never
+copies it back (restoring `/etc` wholesale would undo unrelated changes
+such as password or certificate updates). Why not `/usr`, `/boot` or the
+RPM database too: copying them back onto a running system is not a
+rollback (running programs keep the old files, and the RPM database would
+stop matching the disk); `dnf history rollback` restores packages
+properly. If reflink fails (for example `/var` is a separate file system
+from `/etc`) there is simply no copy; the snapshot itself still succeeds.
+Delete removes the copy. Turn it off with `disable_reflink_backup`.
+
+**Stratis** roots are detected and reported, not snapshotted: `stratis
+filesystem snapshot` exists, but reverting the running root is not
+supported by Patchwright yet.
+
+**Recommendation for full rollback on XFS:** put the root on LVM with
+free space in the VG (about 20 % of the root LV), or better on a thin LV,
+or snapshot the VM through its hypervisor or cloud (a snapshot target).
 
 ## Hyper-V (`hyperv`)
 

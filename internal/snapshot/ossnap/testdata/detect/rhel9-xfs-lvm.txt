@@ -1,0 +1,16 @@
+root_fstype=xfs
+root_source=/dev/mapper/rhel-root
+boot_separate=1
+lvm=rhel|root|18249416704|5364514816|-wi-ao----|
+xfs_info:meta-data=/dev/mapper/rhel-root  isize=512    agcount=4, agsize=1113856 blks
+xfs_info:         =                       sectsz=512   attr=2, projid32bit=1
+xfs_info:         =                       crc=1        finobt=1, sparse=1, rmapbt=0
+xfs_info:         =                       reflink=1    bigtime=1 inobtcount=1 nrext64=0
+xfs_info:data     =                       bsize=4096   blocks=4455424, imaxpct=25
+xfs_info:         =                       sunit=0      swidth=0 blks
+xfs_info:naming   =version 2              bsize=4096   ascii-ci=0, ftype=1
+xfs_info:log      =internal log           bsize=4096   blocks=16384, version=2
+xfs_info:         =                       sectsz=512   sunit=0 blks, lazy-count=1
+xfs_info:realtime =none                   extsz=4096   blocks=0, rtextents=0
+dmi_vendor=Dell Inc.
+pkg=dnf

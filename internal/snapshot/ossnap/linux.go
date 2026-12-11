@@ -76,6 +76,7 @@ func (p *Provider) linuxCreate(ctx context.Context, t transport.Transport, caps 
 		}
 		ref.ID = strconv.Itoa(id)
 		ref.Extra["pkg_tool"] = f.PkgTool
+		p.copyEtc(ctx, t, *f, ref)
 		return nil
 
 	case MethodPackageVersions:
@@ -86,14 +87,43 @@ func (p *Provider) linuxCreate(ctx context.Context, t transport.Transport, caps 
 		}
 		ref.ID = path
 		ref.Extra["pkg_tool"] = f.PkgTool
+		p.copyEtc(ctx, t, *f, ref)
 		return nil
 	}
 	return fmt.Errorf("os snapshot: method %q is not a Linux method", caps.Best.Method)
 }
 
+// lvmCreate takes the LVM snapshot of the root LV.
+//
+// Consistency (why there is no fsfreeze here): a snapshot of a mounted
+// file system is only consistent if no write is half-done at that instant.
+// lvcreate already guarantees this: to insert the snapshot it suspends the
+// origin through device-mapper, and a dm suspend (without --nolockfs)
+// freezes the file system on it (freeze_bdev) and thaws it on resume.
+// fsfreeze(8) says so: "fsfreeze is unnecessary for device-mapper
+// devices". This holds for XFS, ext4 and the rest alike, thin or classic.
+//
+// Calling "fsfreeze -f /" ourselves would be actively dangerous: lvcreate
+// archives the VG metadata to /etc/lvm/archive and /etc/lvm/backup before
+// changing it, which is on the frozen root, so it would block forever;
+// so would sudo's logging and journald. The "thaw" step of a
+// freeze/lvcreate/thaw script would never be reached, and a frozen root
+// can only be recovered from the console. No timeout fixes that safely
+// (killing lvcreate mid-suspend can leave the device suspended).
+//
+// What we do instead is "sync" first: lvcreate's freeze must flush every
+// dirty page before the snapshot is made, and on a busy host that flush
+// is what makes the freeze long (LVM maintainers point at it when
+// "lvcreate -s hangs"). Flushing beforehand, while writes still run,
+// keeps the frozen window short.
 func (p *Provider) lvmCreate(ctx context.Context, t transport.Transport, lv lvInfo, ref *snapshot.SnapshotRef) error {
 	origin := lv.VG + "/" + lv.LV
-	cmd := "lvcreate -s -n " + shq(ref.Name)
+	// Thin origin: the snapshot is another thin LV in the same pool, made
+	// without -L (it allocates from the pool as blocks change and never
+	// overflows on its own). Classic origin: a fixed-size copy-on-write
+	// area taken from the VG's free extents, which becomes invalid when
+	// full; the size comes from the settings.
+	cmd := "sync && lvcreate -s -n " + shq(ref.Name)
 	if !lv.thin() {
 		size, why := p.Settings.lvmSnapshotSize(lv)
 		if why != "" {
@@ -108,6 +138,38 @@ func (p *Provider) lvmCreate(ctx context.Context, t transport.Transport, lv lvIn
 	ref.ID = lv.VG + "/" + ref.Name
 	ref.Extra["origin"] = origin
 	return nil
+}
+
+// copyEtc keeps a reflink copy of /etc next to a package-level snapshot
+// on a reflink-enabled XFS root (see reflinkEtc).
+//
+// Why only /etc, and why it is never restored automatically: a reflink
+// copy is a real, independent set of files that shares data blocks with
+// the originals until either side changes, so copying /etc costs almost
+// no time or space. Copying /usr or the RPM database the same way would be
+// cheap too, but copying them back onto a RUNNING system is not a
+// rollback: running programs keep the old files open, the RPM database
+// would stop matching the files on disk, and "dnf history rollback"
+// already restores packages properly. Configuration is the gap a package
+// rollback leaves (scriptlets that rewrote a file, .rpmnew/.rpmsave
+// juggling), so /etc is what is worth keeping, for an admin to diff and
+// copy from by hand. Restoring all of /etc blindly would also undo
+// unrelated changes made meanwhile (passwords, renewed certificates).
+//
+// It is best effort: --reflink=always fails instead of silently making a
+// full copy when reflink is impossible (for example when /var is a
+// separate file system from /etc), and then the snapshot simply has no
+// /etc copy. The package-level snapshot itself still succeeded.
+func (p *Provider) copyEtc(ctx context.Context, t transport.Transport, f linuxFacts, ref *snapshot.SnapshotRef) {
+	if !p.reflinkEtc(f) {
+		return
+	}
+	dst := stateDir + "/" + ref.Name + "-etc"
+	script := "mkdir -p " + stateDir + " && chmod 700 " + stateDir + " && rm -rf " + shq(dst) +
+		" && if cp -a --reflink=always /etc " + shq(dst) + "; then echo copied; else rm -rf " + shq(dst) + "; fi"
+	if out, err := runSh(ctx, t, script); err == nil && strings.TrimSpace(out) == "copied" {
+		ref.Extra["etc_copy"] = dst
+	}
 }
 
 // manifestCmd prints "key<TAB>version" for every installed package. The
@@ -261,12 +323,27 @@ func (p *Provider) linuxDelete(ctx context.Context, t transport.Transport, ref s
 		_, err := runSh(ctx, t, "set -e; if zfs list -H -t snapshot "+shq(ref.ID)+" >/dev/null 2>&1; then zfs destroy "+shq(ref.ID)+"; fi"+rmBoot)
 		return err
 	case MethodPackageVersions:
-		_, err := runSh(ctx, t, "rm -f "+shq(ref.ID))
+		_, err := runSh(ctx, t, "rm -f "+shq(ref.ID)+rmEtc(ref))
 		return err
 	case MethodDNFHistory:
-		return nil
+		if ref.Extra["etc_copy"] == "" {
+			return nil
+		}
+		_, err := runSh(ctx, t, "true"+rmEtc(ref))
+		return err
 	}
 	return errors.New("os snapshot: unknown Linux method " + string(method(ref)))
+}
+
+// rmEtc is the shell suffix that removes a package-level snapshot's /etc
+// copy, if it has one. The path is checked to be one Patchwright made, so
+// a tampered ref can never turn this into "rm -rf /etc".
+func rmEtc(ref snapshot.SnapshotRef) string {
+	d := ref.Extra["etc_copy"]
+	if d == "" || !strings.HasPrefix(d, stateDir+"/") || !strings.HasSuffix(d, "-etc") || strings.Contains(d, "..") {
+		return ""
+	}
+	return "; rm -rf " + shq(d)
 }
 
 // parseHistoryLastID returns the highest transaction id in "dnf history

@@ -285,6 +285,26 @@ install all updates there.
 **Version locks** (`dnf versionlock`) and `exclude=` lines in
 `/etc/dnf/dnf.conf` are honoured: held packages are not offered.
 
+## Snapshots before patching (XFS and LVM)
+
+Without a hypervisor or cloud snapshot target, Patchwright's OS-level
+provider snapshots the root file system itself
+([details](../snapshots.md#xfs-root-file-systems)). What you get depends on
+the installer's disk layout; check with
+`GET /api/v1/servers/{id}/os-snapshot/capabilities`.
+
+| Layout (`lsblk`, `lvs`) | Protection |
+|---|---|
+| Default install: XFS on LVM (`rhel-root`, `rl-root`, `almalinux-root`, `ol-root`) | full rollback **if the volume group has free space** (default 20 % of the root LV, at least 1 GiB). Installers often give the whole disk to the LVs, leaving 0 free: add a disk to the VG (`vgextend`); shrinking the root to make room is not possible, because XFS cannot shrink |
+| "LVM Thin Provisioning" chosen in the installer | full rollback; no free VG space needed, but the thin pool must stay below 90 % |
+| XFS on a plain partition (cloud images, "Standard Partition") | package-level only (`dnf history rollback`), plus a reflink copy of `/etc` for manual recovery. Use a hypervisor/cloud snapshot target for full rollback |
+| Stratis root | package-level only (Stratis snapshots exist but reverting a running root is not supported) |
+| btrfs (Oracle Linux with UEK) | full rollback only with snapper and a `root` config; otherwise package-level |
+
+To make room for snapshots on a new server, leave free extents in the VG
+when you partition (for example 20 % of the disk), or choose thin
+provisioning.
+
 ## Removing the agent
 
 See [which removal to use](README.md#which-removal-should-i-use).

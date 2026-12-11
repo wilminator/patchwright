@@ -14,6 +14,8 @@
 //	Linux    snapper (btrfs root)   full rollback, revert reboots
 //	         lvm (LVM root)         full rollback of the root LV, revert reboots
 //	         zfs (ZFS root)         full rollback of the root dataset, revert reboots
+//	         (XFS root without LVM: no disk-level method; the package-level
+//	         method also keeps a reflink copy of /etc when XFS has reflink=1)
 //	         dnf_history (dnf/yum)  package-level only, no reboot
 //	         package_versions       package-level only (apt, zypper), best effort
 //	Windows  restore_point (client) System Restore; revert reboots
@@ -92,6 +94,10 @@ type Settings struct {
 	// (dnf_history, package_versions, kb_uninstall), so only hosts with
 	// a real disk-level method count as protected.
 	DisablePackageRollback bool `json:"disable_package_rollback,omitempty"`
+	// DisableReflinkBackup stops the copy-on-write copy of /etc that the
+	// package-level methods keep on a reflink-enabled XFS root (see
+	// reflinkEtc). The copy costs almost no space until files change.
+	DisableReflinkBackup bool `json:"disable_reflink_backup,omitempty"`
 	// RebootTimeoutMinutes bounds the wait for a host to come back after
 	// a revert that reboots. Windows System Restore can take a long time.
 	// Default 45.
@@ -329,14 +335,18 @@ type revertPlan struct {
 }
 
 // Delete removes the snapshot from the host. Methods with nothing stored
-// on the host (dnf_history, kb_uninstall, restore points, which Windows
-// ages out itself) only clean up what Patchwright created. A server that
+// on the host (dnf_history without an /etc copy, kb_uninstall, restore
+// points, which Windows ages out itself) only clean up what Patchwright created. A server that
 // can no longer be reached makes Delete fail, so the record stays and the
 // pruner retries; an admin can delete the server's records by hand.
 func (p *Provider) Delete(ctx context.Context, ref snapshot.SnapshotRef) error {
 	switch method(ref) {
-	case MethodDNFHistory, MethodRestorePoint:
+	case MethodRestorePoint:
 		return nil // nothing Patchwright stored on the host
+	case MethodDNFHistory:
+		if ref.Extra["etc_copy"] == "" {
+			return nil // nothing stored on the host
+		}
 	case MethodKBUninstall:
 		if ref.Extra["vss_shadow_id"] == "" {
 			return nil
