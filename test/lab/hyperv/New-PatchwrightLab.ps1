@@ -347,12 +347,16 @@ runcmd:
 "@
     $metaData = "instance-id: $($d.Name)-1`nlocal-hostname: $($d.Name)`n"
     $dns = ($DnsServers | ForEach-Object { $_ }) -join ', '
+    # The key must be the real device name (set-name pins it): Ubuntu's netplan
+    # matches by MAC alone, but RHEL-family cloud-init writes an ifcfg/keyfile
+    # for a device named after the key, and "lab0" would never come up.
     $netCfg = @"
 version: 2
 ethernets:
-  lab0:
+  eth0:
     match:
       macaddress: "$mac"
+    set-name: eth0
     addresses: [$ip/24]
     routes:
       - to: default

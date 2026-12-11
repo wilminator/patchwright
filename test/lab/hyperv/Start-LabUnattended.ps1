@@ -16,6 +16,7 @@
         build [vm,vm,...]      New-PatchwrightLab.ps1 -VM ...
         test [stage,stage,...] Invoke-LabTests.ps1 -Stage ...
         reset [vm,vm,...]      Reset-PatchwrightLab.ps1 -Name ...
+        inspect [vm,vm,...]    Get-LabVMConsole.ps1 -Name ... (read-only: state, console PNG)
         remove vm,vm,...       Remove-PatchwrightLab.ps1 -Name ... (VMs only)
         stop                   ends this window
 
@@ -72,6 +73,7 @@ function Invoke-LabAction([string]$action, [string]$list) {
         }
         'test' { $script = Join-Path $here 'Invoke-LabTests.ps1'; if ($items) { $prm.Stage = $items } }
         'reset' { $script = Join-Path $here 'Reset-PatchwrightLab.ps1'; if ($items) { $prm.Name = $items } }
+        'inspect' { $script = Join-Path $here 'Get-LabVMConsole.ps1'; if ($items) { $prm.Name = $items } }
         'remove' {
             if (-not $items) { Write-Status 'remove needs VM names; ignored'; return }
             $script = Join-Path $here 'Remove-PatchwrightLab.ps1'; $prm.Name = $items
