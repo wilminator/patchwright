@@ -38,6 +38,7 @@ if ($StepsFile) { $Steps = @(Get-Content $StepsFile | ForEach-Object { $_.Trim()
 if (-not $Steps) { throw 'no steps' }
 Write-Q "queue start: $($Steps -join ' | ')"
 foreach ($s in $Steps) {
+    if (Test-Path 'C:\PatchwrightLab\pause') { Write-Q "paused (C:\PatchwrightLab\pause exists); not run: $s"; continue }
     $w = @($s -split '\s+' | Where-Object { $_ })
     Write-Q "step: $s"
     switch ($w[0]) {

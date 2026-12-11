@@ -127,6 +127,8 @@ function Test-Step([string]$check, [scriptblock]$block) {
 
 function Invoke-Stage([string]$name, [string]$what, [scriptblock]$body) {
     if ($Stage -notcontains $name) { return }
+    # C:\PatchwrightLab\pause (any content) stops the run before the next stage.
+    if (Test-Path (Join-Path $LabRoot 'pause')) { if (-not $script:Paused) { Write-Host ''; Write-Host "=== paused: $LabRoot\pause exists; $name and later stages not run" -ForegroundColor Yellow }; $script:Paused = $true; return }
     $script:CurrentStage = $name
     Write-Host ''
     Write-Host "=== $name : $what" -ForegroundColor Cyan
