@@ -75,6 +75,20 @@ This runs Patchwright from this checkout as a separate Docker Compose project,
 `patchwright-lab`, at http://localhost:18080. It does not touch any other
 Patchwright deployment on the machine.
 
+To look at the lab instance yourself, open http://localhost:18080 and sign in
+as **admin**. The password is in
+`deploy\secrets\patchwright_admin_password`; this copies it to the clipboard:
+
+```powershell
+Get-Content ..\..\..\deploy\secrets\patchwright_admin_password | Set-Clipboard
+```
+
+![The lab Patchwright sign-in page](../images/hyperv-lab/lab-sign-in.png)
+
+After a test run it shows the lab servers, the `lab-*` credentials and the
+`hyperv-lab` group. While a run is in progress, leave those alone: the tests
+use them, and each run removes its own leftovers when it starts.
+
 ## Run the suite
 
 Run the whole suite:
