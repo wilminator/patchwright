@@ -106,11 +106,11 @@ $Defs = [ordered]@{
     # workgroup machines like pw-win11. 2012 R2 is the oldest supported
     # platform: Windows PowerShell 4.0, no OpenSSH, no PowerShell Direct (the
     # lab reaches it over WinRM HTTPS instead), and the Go agent does not run.
-    win2022   = @{ Name = 'pw-win2022'; Kind = 'windows'; Octet = 23; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2022'; Ver = '2022'
+    win2022   = @{ Name = 'pw-win2022'; Kind = 'windows'; Octet = 23; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2022'; Ver = '2022'
                    IsoPattern = 'WindowsServer2022-Eval.iso'; IsoFile = 'WindowsServer2022-Eval.iso'; IsoUrl = $WindowsServer2022IsoUrl; Tpm = $false; Workgroup = $true }
-    win2019   = @{ Name = 'pw-win2019'; Kind = 'windows'; Octet = 24; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2019'; Ver = '2019'
+    win2019   = @{ Name = 'pw-win2019'; Kind = 'windows'; Octet = 24; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2019'; Ver = '2019'
                    IsoPattern = 'WindowsServer2019-Eval.iso'; IsoFile = 'WindowsServer2019-Eval.iso'; IsoUrl = $WindowsServer2019IsoUrl; Tpm = $false; Workgroup = $true }
-    win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'
+    win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'
                    IsoPattern = 'WindowsServer2012R2-Eval.iso'; IsoFile = 'WindowsServer2012R2-Eval.iso'; IsoUrl = $WindowsServer2012R2IsoUrl; Tpm = $false; Workgroup = $true; Legacy = $true }
 }
 
