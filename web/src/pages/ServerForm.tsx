@@ -196,7 +196,7 @@ export default function ServerFormPage() {
             value={form.credential_id ?? ""}
             onChange={(e) => set("credential_id", e.target.value ? Number(e.target.value) : null)}
           >
-            <option value="">(none — agent only)</option>
+            <option value="">(none — a group's default, else agent only)</option>
             {(creds.data ?? []).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.kind}, {c.username})
@@ -204,7 +204,7 @@ export default function ServerFormPage() {
             ))}
           </select>
           <span className="hint">
-            <Link to="/credentials">Manage credentials</Link>
+            Leave empty to use the default credential of one of the server's groups. <Link to="/credentials">Manage credentials</Link>
           </span>
         </label>
 

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, qs } from "../api/client";
-import { useServers } from "../api/queries";
+import { useGroups, useServers } from "../api/queries";
 import type {
   AppDefinition,
   AppStatus,
@@ -49,6 +49,7 @@ export default function ServerDetailPage() {
 
   const server = useQuery({ queryKey: ["servers", id], queryFn: () => api.get<Server>(`/servers/${id}`) });
   const s = server.data;
+  const groupNames = new Map((useGroups().data ?? []).map((g) => [g.id, g.name]));
   const isOperator = canOn("operator", s?.group_ids);
 
   // Every server action returns a Job; we jump to its live output.
@@ -148,6 +149,14 @@ export default function ServerDetailPage() {
             <dd>{s.driver || "—"}</dd>
             <dt>Transports</dt>
             <dd>{(s.transports ?? []).join(" → ")}</dd>
+            {s.credential_group_id && (
+              <>
+                <dt>Credential</dt>
+                <dd>
+                  inherited from group <Link to="/groups">{groupNames.get(s.credential_group_id) ?? s.credential_group_id}</Link>
+                </dd>
+              </>
+            )}
             <dt>Last scan</dt>
             <dd>
               {fmtTime(s.last_scan_at)}{" "}
@@ -470,7 +479,14 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
   const names = useMemo(() => new Map((servers.data ?? []).map((s) => [s.id, s.name])), [servers.data]);
   const name = (sid: number) => names.get(sid) ?? `server ${sid}`;
 
-  const edges = deps.data ?? [];
+  // This tab edits server-to-server rules. Rules with a group end (which
+  // the list endpoint also returns for members) are edited on the graph.
+  const all = deps.data ?? [];
+  const edges = all.filter((e) => e.before_server_id && e.after_server_id) as {
+    before_server_id: number;
+    after_server_id: number;
+  }[];
+  const viaGroups = all.length - edges.length;
   // Edge before→after: "after" reboots only once "before" is back and healthy.
   const waitsFor = edges.filter((e) => e.after_server_id === server.id);
   const blocks = edges.filter((e) => e.before_server_id === server.id);
@@ -500,6 +516,8 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
         A dependency means one server may reboot only after another has rebooted and passed its health check.
         Deployments (Phase 2) use these to order reboots.{" "}
         <Link to={`/dependencies${qs({ server: server.id, all: 1 })}`}>View on the dependency graph</Link>
+        {viaGroups > 0 &&
+          ` (it also has ${viaGroups} rule${viaGroups === 1 ? "" : "s"} through its groups, shown and edited there).`}
       </p>
       <h3>{server.name} must reboot after</h3>
       <ul className="dep-list">

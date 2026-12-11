@@ -414,6 +414,106 @@ func TestRebootDependencies(t *testing.T) {
 	}
 }
 
+func TestGroupRebootDependencies(t *testing.T) {
+	p := newTestPG(t)
+	ctx := context.Background()
+	db1, db2, app, web := mustServer(t, p, "db1"), mustServer(t, p, "db2"), mustServer(t, p, "app"), mustServer(t, p, "web")
+	dbs, err := p.CreateGroup(ctx, model.Group{Name: "dbs", ServerIDs: []int64{db1.ID, db2.ID}, HACluster: true, Redundancy: "50%+1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps, err := p.CreateGroup(ctx, model.Group{Name: "apps", ServerIDs: []int64{app.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dbs.HACluster || dbs.Redundancy != "50%+1" || dbs.SettleSeconds != 300 || apps.Redundancy != "N+1" {
+		t.Fatalf("ha fields %+v %+v", dbs, apps)
+	}
+	gg := model.RebootDependency{BeforeGroupID: dbs.ID, AfterGroupID: apps.ID}
+	if err := p.AddRebootDependency(ctx, gg); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddRebootDependency(ctx, model.RebootDependency{BeforeGroupID: apps.ID, AfterServerID: web.ID}); err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, p.AddRebootDependency(ctx, gg), ErrConflict) // duplicate
+	// web -> db1 closes dbs -> apps -> web -> db1 (db1 is in dbs).
+	wantErr(t, p.AddRebootDependency(ctx, model.RebootDependency{BeforeServerID: web.ID, AfterServerID: db1.ID}), ErrConflict)
+	// A member on both ends of its own rule is a cycle.
+	wantErr(t, p.AddRebootDependency(ctx, model.RebootDependency{BeforeServerID: app.ID, AfterGroupID: apps.ID}), ErrConflict)
+	wantErr(t, p.AddRebootDependency(ctx, model.RebootDependency{BeforeGroupID: 99999, AfterServerID: web.ID}), ErrNotFound)
+
+	forDB1, _ := p.ListRebootDependencies(ctx, &db1.ID) // through its group
+	if len(forDB1) != 1 || forDB1[0] != gg {
+		t.Fatalf("for db1 %+v", forDB1)
+	}
+	if err := p.DeleteRebootDependency(ctx, gg); err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, p.DeleteRebootDependency(ctx, gg), ErrNotFound)
+	all, _ := p.ListRebootDependencies(ctx, nil)
+	if len(all) != 1 {
+		t.Fatalf("all %+v", all)
+	}
+	// Deleting a group removes its rules (cascade).
+	if err := p.DeleteGroup(ctx, apps.ID); err != nil {
+		t.Fatal(err)
+	}
+	all, _ = p.ListRebootDependencies(ctx, nil)
+	if len(all) != 0 {
+		t.Fatalf("after group delete %+v", all)
+	}
+}
+
+func TestGroupDefaultCredential(t *testing.T) {
+	p := newTestPG(t)
+	ctx := context.Background()
+	own, _ := p.CreateCredential(ctx, model.Credential{Name: "own", Kind: model.CredSSHKey, Username: "root"}, []byte{1}, []byte{2})
+	shared, _ := p.CreateCredential(ctx, model.Credential{Name: "shared", Kind: model.CredSSHKey, Username: "svc"}, []byte{1}, []byte{2})
+	other, _ := p.CreateCredential(ctx, model.Credential{Name: "other", Kind: model.CredSSHKey, Username: "x"}, []byte{1}, []byte{2})
+	a, b := mustServer(t, p, "a"), mustServer(t, p, "b")
+	a.CredentialID = &own.ID
+	if _, err := p.UpdateServer(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	// Two groups set a default; "alpha" wins by name for b.
+	zg, err := p.CreateGroup(ctx, model.Group{Name: "zulu", ServerIDs: []int64{a.ID, b.ID}, DefaultCredentialID: &other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag, err := p.CreateGroup(ctx, model.Group{Name: "alpha", ServerIDs: []int64{b.ID}, DefaultCredentialID: &shared.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ = p.GetServer(ctx, a.ID)
+	b, _ = p.GetServer(ctx, b.ID)
+	if *a.EffectiveCredentialID != own.ID || a.CredentialGroupID != nil {
+		t.Fatalf("own credential must win: %+v", a)
+	}
+	if b.CredentialID != nil || *b.EffectiveCredentialID != shared.ID || *b.CredentialGroupID != ag.ID || *b.ConnCredentialID() != shared.ID {
+		t.Fatalf("b inherits from alpha: %+v", b)
+	}
+	list, _ := p.ListServers(ctx, ServerFilter{})
+	for _, s := range list {
+		if s.ID == b.ID && *s.EffectiveCredentialID != shared.ID {
+			t.Fatalf("list: %+v", s)
+		}
+	}
+	// Clearing the defaults leaves b with nothing.
+	zg.DefaultCredentialID = nil
+	if _, err := p.UpdateGroup(ctx, zg); err != nil {
+		t.Fatal(err)
+	}
+	ag.DefaultCredentialID = nil
+	if _, err := p.UpdateGroup(ctx, ag); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = p.GetServer(ctx, b.ID)
+	if b.EffectiveCredentialID != nil {
+		t.Fatalf("no default left: %+v", b)
+	}
+}
+
 func TestUsersSessionsMappings(t *testing.T) {
 	p := newTestPG(t)
 	ctx := context.Background()

@@ -57,6 +57,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Agent as a managed gMSA](gmsa.md) | Patchwright creates the gMSA and its hosts group; least-privilege AD delegation |
 | [REST API](api.md) | Endpoints, auth, roles, errors |
 | [Importing servers](importing-servers.md) | CSV, Active Directory, AWS, Azure, VMware, Nutanix |
+| [Groups](groups.md) | Operator guide: shared credential, HA clusters, dependencies, deployment targets and access; create, maintain, remove, use |
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |
 | [Snapshots](snapshots.md) | Snapshot providers and revert on failure |
 | [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |

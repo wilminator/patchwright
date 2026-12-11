@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DepGraph, assignClusters, blockedServers, edgeKey, focusSet, groupEdges } from "./depGraph.ts";
+import { DepGraph, assignClusters, blockedServers, edgeKey, expandRules, focusSet, groupEdges, ruleFromEnds, ruleKey } from "./depGraph.ts";
 
 const e = (b: number, a: number) => ({ before_server_id: b, after_server_id: a });
 
@@ -105,4 +105,36 @@ test("groupEdges ignores edges internal to an overlapping group", () => {
   assert.equal(between.length, 0);
   assert.equal(internal.get(1), 1);
   assert.equal(internal.get(2), 1);
+});
+
+test("expandRules passes order through group ends", () => {
+  const groups = [
+    { id: 1, name: "db", server_ids: [10, 11] },
+    { id: 2, name: "app", server_ids: [20, 21] },
+  ];
+  const rules = [
+    { before_group_id: 1, after_group_id: 2 }, // every db before every app
+    { before_group_id: 2, after_server_id: 30 }, // every app before the LB
+    { before_server_id: 5, after_server_id: 6 },
+  ];
+  const keys = expandRules(rules, groups).map(edgeKey).sort();
+  assert.deepEqual(keys, ["10->20", "10->21", "11->20", "11->21", "20->30", "21->30", "5->6"].sort());
+  const g = new DepGraph([], expandRules(rules, groups));
+  const w = g.waves();
+  assert.deepEqual([10, 11, 20, 21, 30].map((n) => w.get(n)), [0, 0, 1, 1, 2]);
+});
+
+test("a server on both ends of a group rule is a cycle", () => {
+  const groups = [
+    { id: 1, name: "a", server_ids: [1, 2] },
+    { id: 2, name: "b", server_ids: [2, 3] },
+  ];
+  const g = new DepGraph([], expandRules([{ before_group_id: 1, after_group_id: 2 }], groups));
+  assert.deepEqual([...g.cycles().nodes], [2]);
+});
+
+test("rule keys round-trip through ruleFromEnds", () => {
+  const r = ruleFromEnds("g3", "s9");
+  assert.deepEqual(r, { before_group_id: 3, after_server_id: 9 });
+  assert.equal(ruleKey(r), "g3>s9");
 });

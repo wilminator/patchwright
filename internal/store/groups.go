@@ -11,11 +11,13 @@ import (
 const groupCols = `g.id, g.name, g.description,
 	COALESCE((SELECT array_agg(gs.server_id ORDER BY gs.server_id)
 	          FROM group_servers gs WHERE gs.group_id = g.id), '{}'),
+	g.default_credential_id, g.ha_cluster, g.redundancy, g.settle_seconds, g.drain_script_id, g.resume_script_id,
 	g.created_at`
 
 func scanGroup(row pgx.Row) (model.Group, error) {
 	var g model.Group
-	err := row.Scan(&g.ID, &g.Name, &g.Description, &g.ServerIDs, &g.CreatedAt)
+	err := row.Scan(&g.ID, &g.Name, &g.Description, &g.ServerIDs,
+		&g.DefaultCredentialID, &g.HACluster, &g.Redundancy, &g.SettleSeconds, &g.DrainScriptID, &g.ResumeScriptID, &g.CreatedAt)
 	return g, mapErr(err)
 }
 
@@ -49,8 +51,14 @@ func (p *PG) CreateGroup(ctx context.Context, g model.Group) (model.Group, error
 	err := p.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO groups (name, description) VALUES ($1, $2) RETURNING id`,
-			g.Name, g.Description).Scan(&id); err != nil {
+			INSERT INTO groups (name, description, default_credential_id, ha_cluster, redundancy, settle_seconds,
+			                    drain_script_id, resume_script_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			g.Name, g.Description, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
+			g.DrainScriptID, g.ResumeScriptID).Scan(&id); err != nil {
+			if isFKViolation(err) {
+				return fmt.Errorf("%w: unknown credential", ErrNotFound)
+			}
 			return mapErr(err)
 		}
 		if err := setGroupServers(ctx, tx, id, g.ServerIDs); err != nil {
@@ -68,8 +76,13 @@ func (p *PG) UpdateGroup(ctx context.Context, g model.Group) (model.Group, error
 	var out model.Group
 	err := p.inTx(ctx, func(tx pgx.Tx) error {
 		if err := expectOne(tx.Exec(ctx,
-			`UPDATE groups SET name = $2, description = $3 WHERE id = $1`,
-			g.ID, g.Name, g.Description)); err != nil {
+			`UPDATE groups SET name = $2, description = $3, default_credential_id = $4, ha_cluster = $5,
+			        redundancy = $6, settle_seconds = $7, drain_script_id = $8, resume_script_id = $9 WHERE id = $1`,
+			g.ID, g.Name, g.Description, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
+			g.DrainScriptID, g.ResumeScriptID)); err != nil {
+			if isFKViolation(err) {
+				return fmt.Errorf("%w: unknown credential", ErrNotFound)
+			}
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM group_servers WHERE group_id = $1`, g.ID); err != nil {
@@ -102,4 +115,23 @@ func setGroupServers(ctx context.Context, tx pgx.Tx, groupID int64, serverIDs []
 // go with it (cascade), so users lose access granted through the group.
 func (p *PG) DeleteGroup(ctx context.Context, id int64) error {
 	return expectOne(p.pool.Exec(ctx, `DELETE FROM groups WHERE id = $1`, id))
+}
+
+// redundancy normalizes the rule ("" = N+1). The API validates it first;
+// an unparsable value here falls back to the safe default.
+func redundancy(g model.Group) string {
+	r, err := model.ParseRedundancy(g.Redundancy)
+	if err != nil {
+		return model.DefaultRedundancy
+	}
+	return r.Text
+}
+
+// settle defaults an unset (0) settle time to 5 minutes for HA clusters.
+// Use 1 second or more to shorten it; 0 means "default".
+func settle(g model.Group) int {
+	if g.SettleSeconds <= 0 {
+		return 300
+	}
+	return g.SettleSeconds
 }
