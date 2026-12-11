@@ -61,5 +61,6 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |
 | [Snapshots](snapshots.md) | Snapshot providers and revert on failure |
 | [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |
+| [Windows update source](windows-update-source.md) | WSUS vs Microsoft Update per server/group, importing a KB from the Microsoft Update Catalog |
 | [Architecture](architecture.md) | How the pieces fit together |
 | [Decision log](decisions.md) | Why things are the way they are |

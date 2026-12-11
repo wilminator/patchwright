@@ -1,6 +1,7 @@
 package osdriver
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -134,7 +135,8 @@ func TestParseWindowsInventory2022(t *testing.T) {
 		t.Errorf("packages:\n got %+v\nwant %+v", inv.Packages, want)
 	}
 	src := inv.UpdateSource
-	if !src.UseWSUS || src.WSUSServer != "http://wsus01.corp.example:8530" || src.String() != "wsus:http://wsus01.corp.example:8530" {
+	if !src.UseWSUS || src.WSUSServer != "http://wsus01.corp.example:8530" || src.String() != "wsus:http://wsus01.corp.example:8530" ||
+		!src.NoInternet || src.DefaultService != "Windows Server Update Service" || src.MicrosoftUpdateRegistered {
 		t.Errorf("update source: %+v (%s)", src, src)
 	}
 }
@@ -238,5 +240,12 @@ func TestParseWindowsInstallResult(t *testing.T) {
 	res, err = ParseWindowsInstallResult([]byte(`{"installed":[],"failed":[],"notFound":[],"rebootRequired":false,"error":"Exception from HRESULT: 0x8024402C"}`))
 	if err == nil {
 		t.Errorf("worker error must surface: %+v", res)
+	}
+}
+
+func TestParseWindowsUpdatesNeedsMicrosoftUpdate(t *testing.T) {
+	_, err := ParseWindowsUpdates([]byte("===PW-BEGIN===\n{\"needsMicrosoftUpdate\":true}\n===PW-END===\n"))
+	if !errors.Is(err, ErrMicrosoftUpdateNotRegistered) {
+		t.Fatalf("err = %v", err)
 	}
 }

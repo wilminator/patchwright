@@ -377,7 +377,7 @@ Get-Content C:\ProgramData\Patchwright\agent\agent.log -Tail 20
 | Step | How |
 |---|---|
 | Detect | `Win32_OperatingSystem` (edition, Server/Core, domain controller) |
-| Inventory | registry *Uninstall* keys + `Get-HotFix`; also records the update source (WSUS URL or Windows Update) |
+| Inventory | registry *Uninstall* keys + `Get-HotFix`; also records the device's update configuration (WSUS URL, default service, Microsoft Update registered, internet-locations policy) |
 | Available updates | Windows Update Agent search (`IsInstalled=0`), with KB, classification and MSRC severity |
 | Install | a one-shot **scheduled task running as SYSTEM** (see below) |
 | Reboot needed? | registry: Component Based Servicing / Windows Update `RebootPending`/`RebootRequired` keys, pending file rename operations |
@@ -398,10 +398,16 @@ it finish.
 MSRC severity Critical/Important/Moderate/Low). Monthly cumulative updates
 are security updates.
 
-**WSUS / Windows Update for Business.** Patchwright uses whatever source
-the server is configured for, and never changes that policy. With WSUS,
-only **approved** updates are offered: approve first, then install. The
-configured WSUS server is shown in the server's inventory.
+**WSUS, Microsoft Update, Windows Update for Business.** By default
+Patchwright uses whatever source the server is configured for, and never
+changes that policy. With WSUS, only **approved** updates are offered:
+approve first, then install. The server page shows the detected
+configuration (WSUS server, default service). To bypass WSUS for
+Patchwright's scans and installs, set the server or one of its groups to
+**Microsoft Update** or **Windows Update**; to install one specific KB
+by hand (air-gapped servers, fixes WSUS has not approved yet), import it
+from the Microsoft Update Catalog as an artifact. Both are described in
+[Windows update source](../windows-update-source.md).
 
 **Feature upgrades** (in-place OS upgrades) are out of scope.
 

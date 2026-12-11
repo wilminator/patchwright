@@ -36,6 +36,10 @@ import {
   redundancyRule,
   type RedundancyMode,
 } from "../graph/redundancy";
+import {
+  GroupUpdateSourceCell,
+  useGroupUpdateSources,
+} from "./WindowsUpdateSource";
 
 interface Usage {
   rules: number;
@@ -82,6 +86,9 @@ export default function GroupsPage() {
       (u.group_roles ?? []).some((b) => b.group_id === g.id),
     ).length,
   });
+  const sources = new Map(
+    (useGroupUpdateSources().data ?? []).map((g) => [g.group_id, g.source]),
+  );
   const [editing, setEditing] = useState<Group | "new" | null>(null);
   const del = useMutation({
     mutationFn: (id: number) => api.del(`/groups/${id}`),
@@ -118,13 +125,16 @@ export default function GroupsPage() {
               <th>Description</th>
               <th>Servers</th>
               <th>Used for</th>
+              <th title="Where Windows servers in this group get updates; a server's own setting wins">
+                Windows update source
+              </th>
               <th />
             </tr>
           </thead>
           <tbody>
             {(groups.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   No groups.
                 </td>
               </tr>
@@ -179,6 +189,13 @@ export default function GroupsPage() {
                         access: {u.users} user{u.users === 1 ? "" : "s"}
                       </Badge>
                     )}
+                  </td>
+                  <td>
+                    <GroupUpdateSourceCell
+                      groupId={g.id}
+                      source={sources.get(g.id) ?? "inherit"}
+                      canEdit={isAdmin}
+                    />
                   </td>
                   <td className="row-actions">
                     {isAdmin && (

@@ -5,11 +5,10 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, qs } from "../api/client";
-import { useGroups, useServers } from "../api/queries";
+import { useArtifacts, useGroups, useServers } from "../api/queries";
 import type {
   AppDefinition,
   AppStatus,
-  Artifact,
   InstallParams,
   Job,
   List,
@@ -24,6 +23,7 @@ import JobsTable from "../components/JobsTable";
 import { DeployAgentDialog } from "./Agents";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
+import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
 import {
   Ago,
   Badge,
@@ -37,7 +37,14 @@ import {
   fmtTime,
 } from "../components/ui";
 
-type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot" | "snapshots" | "winrm";
+type Tab =
+  | "updates"
+  | "packages"
+  | "apps"
+  | "jobs"
+  | "reboot"
+  | "snapshots"
+  | "winrm";
 
 export default function ServerDetailPage() {
   const id = Number(useParams().id);
@@ -47,14 +54,20 @@ export default function ServerDetailPage() {
   const [tab, setTab] = useState<Tab>("updates");
   const [deployingAgent, setDeployingAgent] = useState(false);
 
-  const server = useQuery({ queryKey: ["servers", id], queryFn: () => api.get<Server>(`/servers/${id}`) });
+  const server = useQuery({
+    queryKey: ["servers", id],
+    queryFn: () => api.get<Server>(`/servers/${id}`),
+  });
   const s = server.data;
-  const groupNames = new Map((useGroups().data ?? []).map((g) => [g.id, g.name]));
+  const groupNames = new Map(
+    (useGroups().data ?? []).map((g) => [g.id, g.name]),
+  );
   const isOperator = canOn("operator", s?.group_ids);
 
   // Every server action returns a Job; we jump to its live output.
   const startJob = useMutation({
-    mutationFn: ({ path, body }: { path: string; body?: unknown }) => api.post<Job>(path, body),
+    mutationFn: ({ path, body }: { path: string; body?: unknown }) =>
+      api.post<Job>(path, body),
     onSuccess: (job) => {
       qc.invalidateQueries({ queryKey: ["jobs"] });
       navigate(`/jobs/${job.id}`);
@@ -76,7 +89,10 @@ export default function ServerDetailPage() {
           <PageHeader
             title={
               <>
-                {s.name} {s.reboot_required && <Badge tone="warn">reboot required</Badge>}
+                {s.name}{" "}
+                {s.reboot_required && (
+                  <Badge tone="warn">reboot required</Badge>
+                )}
               </>
             }
           >
@@ -99,24 +115,34 @@ export default function ServerDetailPage() {
                 message={
                   <>
                     <p>
-                      This queues a reboot of <b>{s.name}</b> ({s.address}) immediately. Services on the server will be
-                      unavailable until it comes back.
+                      This queues a reboot of <b>{s.name}</b> ({s.address})
+                      immediately. Services on the server will be unavailable
+                      until it comes back.
                     </p>
                     {(s.reboot_reasons ?? []).length > 0 && (
-                      <p className="muted">Reasons reported: {(s.reboot_reasons ?? []).join(", ")}</p>
+                      <p className="muted">
+                        Reasons reported: {(s.reboot_reasons ?? []).join(", ")}
+                      </p>
                     )}
                   </>
                 }
                 confirmLabel="Reboot now"
                 danger
-                onConfirm={() => startJob.mutateAsync({ path: `/servers/${id}/reboot` })}
+                onConfirm={() =>
+                  startJob.mutateAsync({ path: `/servers/${id}/reboot` })
+                }
               />
             )}
-            {isOperator && (s.transports ?? []).some((t) => t === "ssh" || t === "winrm" || t === "rpc") && (
-              <button className="btn" onClick={() => setDeployingAgent(true)}>
-                {(s.transports ?? []).includes("agent") ? "Redeploy agent" : "Deploy agent"}
-              </button>
-            )}
+            {isOperator &&
+              (s.transports ?? []).some(
+                (t) => t === "ssh" || t === "winrm" || t === "rpc",
+              ) && (
+                <button className="btn" onClick={() => setDeployingAgent(true)}>
+                  {(s.transports ?? []).includes("agent")
+                    ? "Redeploy agent"
+                    : "Deploy agent"}
+                </button>
+              )}
             {can("admin") && (
               <Link className="btn" to={`/servers/${id}/edit`}>
                 Edit
@@ -135,7 +161,12 @@ export default function ServerDetailPage() {
             )}
           </PageHeader>
           <ErrorBox error={startJob.error} />
-          {deployingAgent && <DeployAgentDialog server={s} onClose={() => setDeployingAgent(false)} />}
+          {deployingAgent && (
+            <DeployAgentDialog
+              server={s}
+              onClose={() => setDeployingAgent(false)}
+            />
+          )}
 
           <dl className="props props-grid">
             <dt>Address</dt>
@@ -144,7 +175,11 @@ export default function ServerDetailPage() {
               {s.port ? `:${s.port}` : ""}
             </dd>
             <dt>OS</dt>
-            <dd>{[s.os_name, s.os_version].filter(Boolean).join(" ") || s.os_family || "unknown (not scanned)"}</dd>
+            <dd>
+              {[s.os_name, s.os_version].filter(Boolean).join(" ") ||
+                s.os_family ||
+                "unknown (not scanned)"}
+            </dd>
             <dt>Driver</dt>
             <dd>{s.driver || "—"}</dd>
             <dt>Transports</dt>
@@ -153,14 +188,20 @@ export default function ServerDetailPage() {
               <>
                 <dt>Credential</dt>
                 <dd>
-                  inherited from group <Link to="/groups">{groupNames.get(s.credential_group_id) ?? s.credential_group_id}</Link>
+                  inherited from group{" "}
+                  <Link to="/groups">
+                    {groupNames.get(s.credential_group_id) ??
+                      s.credential_group_id}
+                  </Link>
                 </dd>
               </>
             )}
             <dt>Last scan</dt>
             <dd>
               {fmtTime(s.last_scan_at)}{" "}
-              {s.last_scan_status === "error" && <Badge tone="danger">error</Badge>}
+              {s.last_scan_status === "error" && (
+                <Badge tone="danger">error</Badge>
+              )}
             </dd>
             <dt>Updates</dt>
             <dd>
@@ -171,7 +212,9 @@ export default function ServerDetailPage() {
                 <dt>SSH host key</dt>
                 <dd className="mono small">
                   {s.host_key_fingerprint}
-                  {s.host_key_ip && <span className="muted"> (from {s.host_key_ip})</span>}
+                  {s.host_key_ip && (
+                    <span className="muted"> (from {s.host_key_ip})</span>
+                  )}
                 </dd>
               </>
             )}
@@ -190,7 +233,16 @@ export default function ServerDetailPage() {
           </dl>
           <HostKeyPanel server={s} canAdmin={canOn("admin", s.group_ids)} />
           {s.last_scan_status === "error" && s.last_scan_error && (
-            <div className="alert alert-error">Last scan failed: {s.last_scan_error}</div>
+            <div className="alert alert-error">
+              Last scan failed: {s.last_scan_error}
+            </div>
+          )}
+          {/* Linux servers have no use for it; unscanned ones might be Windows. */}
+          {s.os_family !== "linux" && (
+            <ServerUpdateSourcePanel
+              server={s}
+              canEdit={canOn("admin", s.group_ids)}
+            />
           )}
 
           <Tabs<Tab>
@@ -204,7 +256,9 @@ export default function ServerDetailPage() {
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
               // WinRM is Windows only; before the first scan the OS is unknown.
-              ...(s.os_family !== "linux" && isOperator ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }] : []),
+              ...(s.os_family !== "linux" && isOperator
+                ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
+                : []),
             ]}
           />
           <div className="tab-panel">
@@ -213,15 +267,23 @@ export default function ServerDetailPage() {
                 server={s}
                 canInstall={isOperator}
                 busy={startJob.isPending}
-                onInstall={(p) => startJob.mutate({ path: `/servers/${id}/install`, body: p })}
+                onInstall={(p) =>
+                  startJob.mutate({ path: `/servers/${id}/install`, body: p })
+                }
               />
             )}
             {tab === "packages" && <PackagesTab serverId={id} />}
             {tab === "apps" && (
-              <AppsTab server={s} canAct={isOperator} onJob={(path, body) => startJob.mutate({ path, body })} />
+              <AppsTab
+                server={s}
+                canAct={isOperator}
+                onJob={(path, body) => startJob.mutate({ path, body })}
+              />
             )}
             {tab === "jobs" && <JobsTable serverId={id} />}
-            {tab === "reboot" && <RebootDepsTab server={s} canEdit={can("admin")} />}
+            {tab === "reboot" && (
+              <RebootDepsTab server={s} canEdit={can("admin")} />
+            )}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
@@ -244,7 +306,9 @@ function UpdatesTab({
 }) {
   const updates = useQuery({
     queryKey: ["servers", server.id, "updates"],
-    queryFn: async () => (await api.get<List<Update>>(`/servers/${server.id}/updates`)).items ?? [],
+    queryFn: async () =>
+      (await api.get<List<Update>>(`/servers/${server.id}/updates`)).items ??
+      [],
   });
   const rows = updates.data ?? [];
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -254,10 +318,18 @@ function UpdatesTab({
     <QueryState query={updates}>
       {canInstall && (
         <div className="toolbar">
-          <button className="btn btn-primary" disabled={busy || chosen.length === 0} onClick={() => onInstall({ packages: chosen.map((u) => u.name) })}>
+          <button
+            className="btn btn-primary"
+            disabled={busy || chosen.length === 0}
+            onClick={() => onInstall({ packages: chosen.map((u) => u.name) })}
+          >
             Install selected ({chosen.length})
           </button>
-          <button className="btn" disabled={busy || rows.length === 0} onClick={() => onInstall({})}>
+          <button
+            className="btn"
+            disabled={busy || rows.length === 0}
+            onClick={() => onInstall({})}
+          >
             Install all
           </button>
           <button
@@ -267,7 +339,9 @@ function UpdatesTab({
           >
             Security only
           </button>
-          <span className="muted small">Installing never reboots; use the Reboot button when ready.</span>
+          <span className="muted small">
+            Installing never reboots; use the Reboot button when ready.
+          </span>
         </div>
       )}
       <table className="table">
@@ -278,7 +352,9 @@ function UpdatesTab({
                 label="Select all updates"
                 checked={rows.length > 0 && chosen.length === rows.length}
                 indeterminate={chosen.length > 0 && chosen.length < rows.length}
-                onChange={(v) => setSel(v ? new Set(rows.map((u) => u.name)) : new Set())}
+                onChange={(v) =>
+                  setSel(v ? new Set(rows.map((u) => u.name)) : new Set())
+                }
               />
             </th>
             <th>Name</th>
@@ -293,12 +369,16 @@ function UpdatesTab({
           {rows.length === 0 && (
             <tr>
               <td colSpan={7} className="empty">
-                No pending updates{server.last_scan_at ? "." : " (server not scanned yet)."}
+                No pending updates
+                {server.last_scan_at ? "." : " (server not scanned yet)."}
               </td>
             </tr>
           )}
           {rows.map((u) => (
-            <tr key={u.name + u.arch} className={sel.has(u.name) ? "selected" : ""}>
+            <tr
+              key={u.name + u.arch}
+              className={sel.has(u.name) ? "selected" : ""}
+            >
               <td className="col-check">
                 <input
                   type="checkbox"
@@ -316,15 +396,22 @@ function UpdatesTab({
               </td>
               <td>
                 {u.name}
-                {u.title && u.title !== u.name && <div className="muted small">{u.title}</div>}
+                {u.title && u.title !== u.name && (
+                  <div className="muted small">{u.title}</div>
+                )}
               </td>
               <td className="mono small">{u.current_version || "—"}</td>
               <td className="mono small">{u.new_version}</td>
               <td>
-                {u.security && <Badge tone="danger">security</Badge>} {u.severity}
+                {u.security && <Badge tone="danger">security</Badge>}{" "}
+                {u.severity}
               </td>
-              <td className="mono small">{[u.advisory, u.kb].filter(Boolean).join(" ")}</td>
-              <td>{u.reboot_likely ? <Badge tone="warn">likely</Badge> : null}</td>
+              <td className="mono small">
+                {[u.advisory, u.kb].filter(Boolean).join(" ")}
+              </td>
+              <td>
+                {u.reboot_likely ? <Badge tone="warn">likely</Badge> : null}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -337,7 +424,12 @@ function PackagesTab({ serverId }: { serverId: number }) {
   const [q, setQ] = useState("");
   const pkgs = useQuery({
     queryKey: ["servers", serverId, "packages", q],
-    queryFn: async () => (await api.get<List<Package>>(`/servers/${serverId}/packages${qs({ q })}`)).items ?? [],
+    queryFn: async () =>
+      (
+        await api.get<List<Package>>(
+          `/servers/${serverId}/packages${qs({ q })}`,
+        )
+      ).items ?? [],
   });
   const rows = pkgs.data ?? [];
   return (
@@ -390,31 +482,38 @@ function AppsTab({
 }) {
   const apps = useQuery({
     queryKey: ["servers", server.id, "apps"],
-    queryFn: async () => (await api.get<List<AppStatus>>(`/servers/${server.id}/apps`)).items ?? [],
+    queryFn: async () =>
+      (await api.get<List<AppStatus>>(`/servers/${server.id}/apps`)).items ??
+      [],
   });
   const defs = useQuery({
     queryKey: ["apps"],
-    queryFn: async () => (await api.get<List<AppDefinition>>("/apps")).items ?? [],
+    queryFn: async () =>
+      (await api.get<List<AppDefinition>>("/apps")).items ?? [],
   });
-  const artifacts = useQuery({
-    queryKey: ["artifacts"],
-    queryFn: async () => (await api.get<List<Artifact>>("/artifacts")).items ?? [],
-    enabled: canAct,
-  });
+  const artifacts = useArtifacts(canAct);
   const defName = new Map((defs.data ?? []).map((d) => [d.id, d.name]));
   // Only offer artifacts built for this server's OS (if we know it).
-  const matching = (artifacts.data ?? []).filter((a) => !server.os_family || a.os_family === server.os_family);
+  const matching = (artifacts.data ?? []).filter(
+    (a) => !server.os_family || a.os_family === server.os_family,
+  );
   const [artifactId, setArtifactId] = useState("");
 
   return (
     <>
       {canAct && (
         <div className="toolbar">
-          <button className="btn" onClick={() => onJob(`/servers/${server.id}/app-check`)}>
+          <button
+            className="btn"
+            onClick={() => onJob(`/servers/${server.id}/app-check`)}
+          >
             Check app versions
           </button>
           <span className="spacer" />
-          <select value={artifactId} onChange={(e) => setArtifactId(e.target.value)}>
+          <select
+            value={artifactId}
+            onChange={(e) => setArtifactId(e.target.value)}
+          >
             <option value="">Deploy artifact…</option>
             {matching.map((a) => (
               <option key={a.id} value={a.id}>
@@ -425,7 +524,11 @@ function AppsTab({
           <button
             className="btn"
             disabled={!artifactId}
-            onClick={() => onJob(`/servers/${server.id}/deploy-artifact`, { artifact_id: Number(artifactId) })}
+            onClick={() =>
+              onJob(`/servers/${server.id}/deploy-artifact`, {
+                artifact_id: Number(artifactId),
+              })
+            }
           >
             Deploy
           </button>
@@ -455,7 +558,13 @@ function AppsTab({
                 <td>{defName.get(a.app_id) ?? a.app_key}</td>
                 <td className="mono small">{a.installed_version}</td>
                 <td className="mono small">{a.latest_version || "—"}</td>
-                <td>{a.update_available ? <Badge tone="warn">update available</Badge> : <Badge tone="ok">current</Badge>}</td>
+                <td>
+                  {a.update_available ? (
+                    <Badge tone="warn">update available</Badge>
+                  ) : (
+                    <Badge tone="ok">current</Badge>
+                  )}
+                </td>
                 <td>
                   <Ago iso={a.checked_at} />
                 </td>
@@ -468,15 +577,28 @@ function AppsTab({
   );
 }
 
-function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }) {
+function RebootDepsTab({
+  server,
+  canEdit,
+}: {
+  server: Server;
+  canEdit: boolean;
+}) {
   const qc = useQueryClient();
   const deps = useQuery({
     queryKey: ["reboot-deps", server.id],
     queryFn: async () =>
-      (await api.get<List<RebootDependency>>(`/reboot-dependencies${qs({ server_id: server.id })}`)).items ?? [],
+      (
+        await api.get<List<RebootDependency>>(
+          `/reboot-dependencies${qs({ server_id: server.id })}`,
+        )
+      ).items ?? [],
   });
   const servers = useServers();
-  const names = useMemo(() => new Map((servers.data ?? []).map((s) => [s.id, s.name])), [servers.data]);
+  const names = useMemo(
+    () => new Map((servers.data ?? []).map((s) => [s.id, s.name])),
+    [servers.data],
+  );
   const name = (sid: number) => names.get(sid) ?? `server ${sid}`;
 
   // This tab edits server-to-server rules. Rules with a group end (which
@@ -495,7 +617,10 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
   const invalidate = () => qc.invalidateQueries({ queryKey: ["reboot-deps"] });
   const add = useMutation({
     mutationFn: (before: number) =>
-      api.post("/reboot-dependencies", { before_server_id: before, after_server_id: server.id }),
+      api.post("/reboot-dependencies", {
+        before_server_id: before,
+        after_server_id: server.id,
+      }),
     onSuccess: () => {
       setPick("");
       invalidate();
@@ -507,15 +632,19 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
   });
 
   const candidates = (servers.data ?? []).filter(
-    (o) => o.id !== server.id && !waitsFor.some((e) => e.before_server_id === o.id),
+    (o) =>
+      o.id !== server.id && !waitsFor.some((e) => e.before_server_id === o.id),
   );
 
   return (
     <QueryState query={deps}>
       <p className="muted">
-        A dependency means one server may reboot only after another has rebooted and passed its health check.
-        Deployments (Phase 2) use these to order reboots.{" "}
-        <Link to={`/dependencies${qs({ server: server.id, all: 1 })}`}>View on the dependency graph</Link>
+        A dependency means one server may reboot only after another has rebooted
+        and passed its health check. Deployments (Phase 2) use these to order
+        reboots.{" "}
+        <Link to={`/dependencies${qs({ server: server.id, all: 1 })}`}>
+          View on the dependency graph
+        </Link>
         {viaGroups > 0 &&
           ` (it also has ${viaGroups} rule${viaGroups === 1 ? "" : "s"} through its groups, shown and edited there).`}
       </p>
@@ -524,9 +653,14 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
         {waitsFor.length === 0 && <li className="muted">No dependencies.</li>}
         {waitsFor.map((e) => (
           <li key={e.before_server_id}>
-            <Link to={`/servers/${e.before_server_id}`}>{name(e.before_server_id)}</Link>
+            <Link to={`/servers/${e.before_server_id}`}>
+              {name(e.before_server_id)}
+            </Link>
             {canEdit && (
-              <button className="btn btn-small btn-link" onClick={() => remove.mutate(e)}>
+              <button
+                className="btn btn-small btn-link"
+                onClick={() => remove.mutate(e)}
+              >
                 remove
               </button>
             )}
@@ -543,7 +677,11 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
               </option>
             ))}
           </select>
-          <button className="btn" disabled={!pick || add.isPending} onClick={() => add.mutate(Number(pick))}>
+          <button
+            className="btn"
+            disabled={!pick || add.isPending}
+            onClick={() => add.mutate(Number(pick))}
+          >
             Add "must reboot after"
           </button>
         </div>
@@ -556,9 +694,14 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
         {blocks.length === 0 && <li className="muted">None.</li>}
         {blocks.map((e) => (
           <li key={e.after_server_id}>
-            <Link to={`/servers/${e.after_server_id}`}>{name(e.after_server_id)}</Link>
+            <Link to={`/servers/${e.after_server_id}`}>
+              {name(e.after_server_id)}
+            </Link>
             {canEdit && (
-              <button className="btn btn-small btn-link" onClick={() => remove.mutate(e)}>
+              <button
+                className="btn btn-small btn-link"
+                onClick={() => remove.mutate(e)}
+              >
                 remove
               </button>
             )}

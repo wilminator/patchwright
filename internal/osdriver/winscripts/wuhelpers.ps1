@@ -34,3 +34,37 @@ function ConvertTo-PWUpdate {
         rebootBehavior = $reboot
     }
 }
+
+# --- Update source (docs/windows-update-source.md) ---
+# The Microsoft Update service: Windows plus other Microsoft products.
+# This GUID is fixed and documented by Microsoft.
+$PWMicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
+
+# Set-PWServerSelection points an IUpdateSearcher or IUpdateDownloader at
+# the requested source. Both interfaces have the same two properties.
+#   ServerSelection 0 (ssDefault)       - whatever the device is configured
+#                                         for: WSUS when its policy is set
+#   ServerSelection 2 (ssWindowsUpdate) - Windows Update, bypassing WSUS
+#   ServerSelection 3 (ssOthers)        - the service named by ServiceID;
+#                                         we use it for Microsoft Update
+# 'device' or an empty value leaves the object alone, so the device's own
+# configuration applies exactly as before this setting existed.
+function Set-PWServerSelection {
+    param($Target, [string]$Source)
+    if ($Source -eq 'windows_update') {
+        $Target.ServerSelection = 2
+    } elseif ($Source -eq 'microsoft_update') {
+        $Target.ServerSelection = 3
+        $Target.ServiceID = $PWMicrosoftUpdateServiceId
+    }
+}
+
+# Test-PWMicrosoftUpdateRegistered reports whether the Microsoft Update
+# service is registered with the Windows Update Agent on this machine.
+function Test-PWMicrosoftUpdateRegistered {
+    $sm = New-Object -ComObject Microsoft.Update.ServiceManager
+    foreach ($s in $sm.Services) {
+        if (([string]$s.ServiceID).ToLowerInvariant() -eq $PWMicrosoftUpdateServiceId) { return $true }
+    }
+    return $false
+}

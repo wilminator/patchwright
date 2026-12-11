@@ -50,6 +50,7 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_KMS` | | all | Enterprise key storage: `transit` (HashiCorp Vault / OpenBao), `awskms` or `azurekv`. When set, a KMS key wraps every data key and the master key file becomes optional. Provider settings (`PATCHWRIGHT_KMS_TRANSIT_*`, `PATCHWRIGHT_KMS_AWS_*`, `PATCHWRIGHT_KMS_AZURE_*`) are listed in [Keys and rotation](../maintenance/keys-and-rotation.md#settings). |
 | `PATCHWRIGHT_KMS_PREVIOUS` | | all | A second provider used only to unwrap, while moving between KMSs or back to a key file. |
 | `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |
+| `PATCHWRIGHT_MICROSOFT_CATALOG_URL` | `https://www.catalog.update.microsoft.com` | server | Microsoft Update Catalog used to search for and import Windows updates as artifacts. Downloads also need outbound HTTPS to `*.download.windowsupdate.com`. See [Windows update source](../windows-update-source.md). |
 | `GITHUB_TOKEN` | | worker | Optional GitHub token (no scopes needed) for app version checks; raises the GitHub API limit from 60 to 5,000 requests per hour. |
 
 Agent-side: `PATCHWRIGHT_ENROLL_TOKEN` is read by `patchwright-agent

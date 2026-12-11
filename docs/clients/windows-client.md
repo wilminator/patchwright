@@ -208,6 +208,11 @@ Client-specific:
   policies. A "missing" update is usually a deferral. Do not let two
   systems own the same machines: either Patchwright drives installs (and
   WUfB only sets the source) or Intune does (and Patchwright reports).
+- **Update source.** Clients can be set to bypass WSUS (Microsoft Update
+  or Windows Update) per machine or group, and single KBs can be imported
+  from the Microsoft Update Catalog; see
+  [Windows update source](../windows-update-source.md). Bypassing WSUS
+  does not bypass WUfB deferrals, which still filter what is offered.
 - **Active hours** do not stop Patchwright's reboot: a reboot job reboots
   in 10 seconds. Users with unsaved work lose it. Reboot clients in an
   agreed window via a deployment plan, or leave reboots to the user and

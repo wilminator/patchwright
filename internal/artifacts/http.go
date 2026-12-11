@@ -215,6 +215,11 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
+// Validate checks an artifact's user-supplied fields (name, version, OS
+// family, install command) the same way an upload does. Other ways of
+// creating artifacts (the Microsoft Update Catalog import) use it too.
+func Validate(a model.Artifact) error { return validate(a) }
+
 func validate(a model.Artifact) error {
 	var errs []string
 	if !nameRe.MatchString(a.Name) {

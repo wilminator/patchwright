@@ -3,6 +3,7 @@ package osdriver
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -267,9 +268,12 @@ func winFriendlyName(v winOSJSON) string {
 
 // --- Inventory ---
 
-// WindowsUpdateSource is where the Windows Update Agent gets updates from.
-// Patchwright never changes it (docs/decisions.md #2); it only reports it so
-// an admin can see why two servers offer different updates.
+// WindowsUpdateSource is where the Windows Update Agent on the device is
+// configured to get updates from. Patchwright never changes this
+// configuration (docs/decisions.md #2). It reports it so an admin can see
+// why two servers offer different updates, and a per-server or per-group
+// setting (model.UpdateSource) can bypass WSUS for Patchwright's own
+// searches and installs.
 type WindowsUpdateSource struct {
 	// WSUSServer is the WUServer policy value, e.g. "http://wsus01:8530".
 	WSUSServer string `json:"wsus_server"`
@@ -278,6 +282,17 @@ type WindowsUpdateSource struct {
 	// UseWSUS is the AU\UseWUServer policy. A WUServer value with
 	// UseWUServer=0 is ignored by Windows, so both are needed.
 	UseWSUS bool `json:"use_wsus"`
+	// NoInternet is the "Do not connect to any Windows Update Internet
+	// locations" policy. With it, bypassing WSUS fails on the device.
+	NoInternet bool `json:"no_internet"`
+	// DefaultService is the name of the service Automatic Updates uses,
+	// e.g. "Windows Server Update Service", "Microsoft Update" or
+	// "Windows Update". Empty when the agent could not be asked.
+	DefaultService string `json:"default_service"`
+	// MicrosoftUpdateRegistered reports whether the Microsoft Update
+	// service is registered (needed for the microsoft_update source;
+	// Patchwright registers it on first use).
+	MicrosoftUpdateRegistered bool `json:"microsoft_update_registered"`
 }
 
 // String describes the source in one line, e.g. for the server page.
@@ -308,9 +323,12 @@ type winInventoryJSON struct {
 		Description string `json:"description"`
 	}] `json:"hotfixes"`
 	WSUS struct {
-		WUServer     string `json:"wuServer"`
-		StatusServer string `json:"statusServer"`
-		UseWUServer  bool   `json:"useWUServer"`
+		WUServer        string `json:"wuServer"`
+		StatusServer    string `json:"statusServer"`
+		UseWUServer     bool   `json:"useWUServer"`
+		NoInternet      bool   `json:"noInternet"`
+		DefaultService  string `json:"defaultService"`
+		MicrosoftUpdate bool   `json:"microsoftUpdate"`
 	} `json:"wsus"`
 }
 
@@ -371,6 +389,10 @@ func ParseWindowsInventory(stdout []byte) (WindowsInventory, error) {
 			WSUSServer:   v.WSUS.WUServer,
 			StatusServer: v.WSUS.StatusServer,
 			UseWSUS:      v.WSUS.UseWUServer,
+
+			NoInternet:                v.WSUS.NoInternet,
+			DefaultService:            v.WSUS.DefaultService,
+			MicrosoftUpdateRegistered: v.WSUS.MicrosoftUpdate,
 		},
 	}, nil
 }
@@ -458,6 +480,12 @@ func winSeverity(s string) string {
 	return ""
 }
 
+// ErrMicrosoftUpdateNotRegistered is returned by ParseWindowsUpdates when
+// the microsoft_update source was asked for but the Microsoft Update
+// service is not registered on the server yet. The driver then registers
+// it as SYSTEM and searches again.
+var ErrMicrosoftUpdateNotRegistered = errors.New("windows updates: the Microsoft Update service is not registered on this server")
+
 // ParseWindowsUpdates parses updates.ps1 output (a WUA search).
 func ParseWindowsUpdates(stdout []byte) ([]model.Update, error) {
 	payload, ok := winExtractJSON(stdout)
@@ -465,11 +493,15 @@ func ParseWindowsUpdates(stdout []byte) ([]model.Update, error) {
 		return nil, fmt.Errorf("windows updates: no result in output")
 	}
 	var v struct {
-		ResultCode int                    `json:"resultCode"`
-		Updates    winList[winUpdateJSON] `json:"updates"`
+		ResultCode           int                    `json:"resultCode"`
+		Updates              winList[winUpdateJSON] `json:"updates"`
+		NeedsMicrosoftUpdate bool                   `json:"needsMicrosoftUpdate"`
 	}
 	if err := json.Unmarshal(payload, &v); err != nil {
 		return nil, fmt.Errorf("windows updates: %w", err)
+	}
+	if v.NeedsMicrosoftUpdate {
+		return nil, ErrMicrosoftUpdateNotRegistered
 	}
 	// OperationResultCode: 2 succeeded, 3 succeeded with errors; 4 failed,
 	// 5 aborted. A failed search must not look like "fully patched".
