@@ -30,9 +30,9 @@ rules, the local rule may be ignored altogether.
 
 | Area | Check | Where Group Policy shows up |
 |---|---|---|
-| service | WinRM service running, start type Automatic | *System Services* GPO (not detectable; a disabled service is reported) |
+| service | WinRM service running, start type Automatic | *System Services* GPO (not detected, see [Known limitations](#known-limitations)) |
 | policy | Remote shell allowed | *Windows Remote Shell > Allow Remote Shell Access* = Disabled breaks Patchwright entirely |
-| listener | An enabled HTTPS listener on the port; HTTP listener (info); IPv4/IPv6 filters | *Allow remote server management through WinRM* (`AllowAutoConfig`, `IPv4Filter`, `IPv6Filter`); listeners it creates show **Set by: Group Policy** |
+| listener | An enabled HTTPS listener on the port; HTTP listener (info); IPv4/IPv6 filters (empty = warn; not compared with Patchwright's address, see [Known limitations](#known-limitations)) | *Allow remote server management through WinRM* (`AllowAutoConfig`, `IPv4Filter`, `IPv6Filter`); listeners it creates show **Set by: Group Policy** |
 | certificate | The listener's certificate exists, has a private key, the Server Authentication EKU, is in date, and its **subject alternative name** covers the address Patchwright uses; expiry within 30 days; a newer matching certificate exists; self-signed; chain trusted on the machine; CN-only certificates | Autoenrollment policy (`AEPolicy`) |
 | listener | `http.sys` TLS binding serves the same certificate; port is listening | |
 | auth | Negotiate (NTLM) on, Kerberos on, Basic off, `AllowUnencrypted` off, channel binding hardening not `Strict`, UAC remote restrictions (info) | *WinRM Service* policies `AllowNegotiate`, `AllowKerberos`, `AllowBasic`, `AllowUnencryptedTraffic`, `CbtHardeningLevel` |
@@ -223,6 +223,35 @@ works.
   valid for one year.
 - **Third-party firewalls** are invisible to the script; the TLS probe from
   Patchwright still shows whether the port is reachable.
+
+## Known limitations
+
+Two kinds of Group Policy problems are not attributed to Group Policy.
+The tool still shows that something is wrong, but not which GPO setting
+causes it, so check these by hand when you see the symptoms.
+
+1. **WinRM service disabled by a GPO.** A *System Services* policy
+   (*Computer Configuration > Policies > Windows Settings > Security
+   Settings > System Services > Windows Remote Management (WS-Management)*
+   set to *Disabled* or *Manual*) is not detected. The check reports
+   `service` as **fail** with source **local** and marks it fixable;
+   Configure then starts the service, and the next policy refresh sets it
+   back. If the service keeps returning to Disabled or Manual, look for
+   that policy: `gpresult /h report.html` on the machine, section
+   *System Services*.
+2. **IP filters and firewall scope are not compared with Patchwright's
+   address.** When the WinRM *IPv4/IPv6 filter* policy is set, the check
+   only prints an **info** reminder with the filter value. For firewall
+   rules it reports **ok** if any enabled rule allows the port, and lists
+   each rule's remote addresses in the message without checking them. The
+   script does not know which address Patchwright connects from, so a
+   filter or a GPO rule scope that leaves out Patchwright's workers is not
+   flagged on the server. It shows up in **Seen from Patchwright**
+   instead: the TLS probe cannot connect (timeout or connection refused)
+   even though the listener and firewall checks pass. When that happens,
+   compare the filter and the rules' remote addresses with the source
+   address of Patchwright's workers (the outbound address of the Docker
+   host, after any NAT).
 
 ## API
 
