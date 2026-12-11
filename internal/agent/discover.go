@@ -17,7 +17,7 @@ import (
 
 // DNS discovery: a gateway address list entry "srv:<domain>" stands for
 // the targets of the SRV records _patchwright._tcp.<domain>, see
-// docs/agent.md "DNS discovery" and decision #39.
+// docs/agent.md "DNS discovery" and decision #40.
 //
 // Go's resolver does not expose record TTLs, so results are cached for a
 // fixed srvCacheTTL. A lookup that fails keeps the previous result in use

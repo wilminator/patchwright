@@ -225,7 +225,7 @@ How it works:
    friendly) and keeps it open with heartbeats, multiplexed with yamux
    (decision #8). It knows a list of gateway addresses (primary plus
    fallbacks; an entry may be `srv:<domain>`, resolved by the agent through
-   DNS SRV records, decision #39), can reach them through an HTTP CONNECT proxy, and the server
+   DNS SRV records, decision #40), can reach them through an HTTP CONNECT proxy, and the server
    can push a new list through the tunnel; an expired certificate can be
    renewed within a grace window. See docs/agent.md, "Connecting to the
    gateway".

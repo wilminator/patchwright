@@ -129,7 +129,7 @@ const MaxServers = 16
 // up the SRV records _patchwright._tcp.corp.example.com and connect to
 // their targets" (RFC 2782 priority and weight order). Only agents resolve
 // it; the server stores and forwards it as text. See docs/agent.md
-// "DNS discovery" and decision #39.
+// "DNS discovery" and decision #40.
 const SRVPrefix = "srv:"
 
 // SRVService and SRVProto name the SRV records agents look up:
