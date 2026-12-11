@@ -30,6 +30,8 @@
                       + deploy, over every transport (skips until the feature exists)
     older-windows     Server 2022/2019/2012 R2 if built: scan (WinRM, SSH, RPC), install,
                       reboot, agent + remote removal; 2012 R2 must refuse the agent
+    ha-groups         HA cluster group over the Linux VMs: one node down at a time, drain,
+                      settle, validate, resume; group -> group dependency; shared group credential
     gmsa              Patchwright creates a gMSA (pw-dc), deploys the agent as it on
                       pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
@@ -65,7 +67,7 @@ param(
     [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows',
+    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
@@ -81,7 +83,7 @@ $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
-$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows',
+$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
@@ -353,7 +355,7 @@ Invoke-Stage 'setup' 'clean up an earlier run, create the lab credentials' {
     foreach ($s in (Get-PwItems /schedules)) { $null = Invoke-PwApi DELETE "/schedules/$($s.id)" }
     foreach ($p in (Get-PwItems /deployment-plans) | Where-Object { $_.name -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/deployment-plans/$($p.id)" }
     foreach ($v in (Get-PwItems /validation-scripts) | Where-Object { $_.name -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/validation-scripts/$($v.id)" }
-    foreach ($e in (Get-PwItems /reboot-dependencies)) { try { $null = Invoke-PwApi DELETE /reboot-dependencies @{ before_server_id = $e.before_server_id; after_server_id = $e.after_server_id } } catch { } }
+    foreach ($e in (Get-PwItems /reboot-dependencies)) { $b = @{}; foreach ($k in 'before_server_id', 'after_server_id', 'before_group_id', 'after_group_id') { if ($e.PSObject.Properties[$k] -and $e.$k) { $b[$k] = $e.$k } }; try { $null = Invoke-PwApi DELETE /reboot-dependencies $b } catch { } }
     foreach ($i in @((Invoke-PwApi GET /import-sources).items) | Where-Object { $_.name -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/import-sources/$($i.id)" }
     foreach ($a in (Get-PwAgent)) { if ($a.status -eq 'active') { try { $null = Invoke-PwApi POST "/agents/$($a.id)/revoke" } catch { } } }
     foreach ($s in (Get-PwServer) | Where-Object { $_.tags -contains 'lab' -or $_.name -like 'pw-*' }) {
@@ -1239,6 +1241,93 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
         }
         $null = Set-PwServer $id @{ transports = @('winrm') }
     }
+}
+
+# ===========================================================================
+Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/resume), group dependencies, shared group credentials' {
+    # docs/groups.md. Linux VMs only, except the group -> group dependency.
+    try { $probe = Invoke-PwApi POST /groups @{ name = 'lab-ha-probe'; ha_cluster = $true; redundancy = 'N+1'; settle_seconds = 30 } } catch { Add-Result SKIP 'HA cluster groups' "not in this Patchwright build: $($_.Exception.Message)"; return }
+    if (-not $probe.PSObject.Properties['ha_cluster']) { $null = Invoke-PwApi DELETE "/groups/$($probe.id)"; Add-Result SKIP 'HA cluster groups' 'groups have no ha_cluster field in this build'; return }
+    $null = Invoke-PwApi DELETE "/groups/$($probe.id)"
+    Reset-LabVM @('pw-ubuntu', 'pw-rocky')
+    $ubuntu = Get-ServerId 'pw-ubuntu'; $rocky = Get-ServerId 'pw-rocky'
+    if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
+    $settle = 60
+    $log = '/var/log/pw-lab-ha.log'
+
+    # ---- Shared group credential: servers without their own use the group's.
+    $null = Test-Step 'shared group credential: a server without its own credential scans with the group''s' {
+        $g = Invoke-PwApi POST /groups @{ name = 'lab-linux-shared'; description = 'lab: shared credential'; server_ids = @($ubuntu, $rocky); default_credential_id = $script:Cred['lab-ssh-key'].id }
+        foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $null } }
+        $s = Get-PwServer -Id $ubuntu
+        Assert-True (-not $s.credential_id) "pw-ubuntu still has credential $($s.credential_id)"
+        $j = Start-PwScan $ubuntu | Wait-PwJob -TimeoutSec 1200
+        "group $($g.id), scan job $($j.id) ok"
+    }
+
+    # ---- HA cluster: N+1 over two nodes = one node down at a time.
+    $mk = { param($n, $body) Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = 'linux'; shell = 'posix'; timeout_sec = 120; script = $body } }
+    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" >> $log`n"
+    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" >> $log`n"
+    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" >> $log`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
+    $ha = $null
+    if (-not (Test-Step 'HA cluster group lab-ha (N+1, settle 60 s, drain/validate/resume scripts)' {
+        $script:ha = Invoke-PwApi POST /groups @{ name = 'lab-ha'; description = 'lab: two-node cluster'; server_ids = @($ubuntu, $rocky)
+            ha_cluster = $true; redundancy = 'N+1'; settle_seconds = $settle
+            drain_script_id = $drain.id; validation_script_id = $cval.id; resume_script_id = $resume.id }
+        Assert-True ($script:ha.ha_cluster) 'ha_cluster not set'
+        "group $($script:ha.id), redundancy $($script:ha.redundancy), settle $($script:ha.settle_seconds) s"
+    })) { return }
+    $ha = $script:ha
+    Save-Shots @(@{ Name = '40-groups-list'; Path = '/groups'; Wait = 4 }, @{ Name = '41-group-ha-cluster'; Path = "/groups/$($ha.id)"; Wait = 4 })
+
+    $null = Test-Step 'deployment over the cluster: one node down at a time, drain before, settle, resume after' {
+        foreach ($vm in 'pw-ubuntu', 'pw-rocky') { $null = Invoke-LabSsh $Ip[$vm] 'labadmin' "sudo -n rm -f $log" }
+        $plan = Invoke-PwApi POST /deployment-plans @{ name = 'lab-plan-ha'; description = 'lab: rolling reboot of an HA group'
+            target_server_ids = @(); target_group_ids = @($ha.id); snapshot = $false; snapshot_required = $false
+            install = @{ security_only = $true }; reboot = 'always'; checks = @(@{ kind = 'host_reachable' })
+            validations = @(); revert_on_failure = $false; max_parallel = 2; max_failures = 0; health_check_timeout_sec = 900 }
+        $d = Invoke-PwApi POST /deployments @{ plan_id = $plan.id }
+        Start-Sleep -Seconds 30
+        Save-Shots @(@{ Name = '42-deployment-ha-rolling'; Path = "/deployments/$($d.id)"; Wait = 4 })
+        $d = Wait-PwDeployment $d.id 5400
+        Assert-True ($d.status -eq 'succeeded') "deployment $($d.status): $($d.error)"
+        # Per node: boot time (btime) and the script lines.
+        $n = @{}
+        foreach ($vm in 'pw-ubuntu', 'pw-rocky') {
+            $r = Invoke-LabSsh $Ip[$vm] 'labadmin' "awk '/^btime/{print `"boot`", `$2}' /proc/stat; sudo -n cat $log"
+            $x = @{}
+            foreach ($l in ($r.Text -split "`n")) { $p = $l.Trim() -split '\s+'; if ($p.Count -ge 2) { $x[$p[0]] = [long]$p[-1] } }
+            Assert-True ($x['drain'] -and $x['boot'] -and $x['resume']) "$vm log incomplete: $($r.Text -replace '\s+', ' ')"
+            $n[$vm] = $x
+        }
+        $first, $second = @('pw-ubuntu', 'pw-rocky') | Sort-Object { $n[$_]['drain'] }
+        $a = $n[$first]; $b = $n[$second]
+        Assert-True ($a['drain'] -lt $a['boot'] -and $a['boot'] -lt $a['resume']) "$first order drain $($a['drain']) boot $($a['boot']) resume $($a['resume'])"
+        Assert-True ($b['drain'] -lt $b['boot'] -and $b['boot'] -lt $b['resume']) "$second order drain $($b['drain']) boot $($b['boot']) resume $($b['resume'])"
+        Assert-True ($b['drain'] -ge $a['resume']) "$second drained at $($b['drain']) before $first resumed at $($a['resume']): two nodes down"
+        Assert-True (($a['resume'] - $a['boot']) -ge $settle) "$first resumed $($a['resume'] - $a['boot']) s after boot (< settle $settle s)"
+        Assert-True (($b['resume'] - $b['boot']) -ge $settle) "$second resumed $($b['resume'] - $b['boot']) s after boot (< settle $settle s)"
+        "$first then $second; up $($a['resume'] - $a['boot']) s / $($b['resume'] - $b['boot']) s before resume"
+    }
+
+    # ---- Group -> group dependency (DC group before the members group).
+    $haveWin = (Get-PwServer -Name 'pw-dc') -and (Get-PwServer -Name 'pw-win2025')
+    if (-not $haveWin) { Add-Result SKIP 'group -> group dependency' 'pw-dc / pw-win2025 not in Patchwright' }
+    else {
+        $null = Test-Step 'group -> group dependency: lab-g-dc before lab-g-members, members inherit it' {
+            $mem = @(Get-ServerId 'pw-win2025'); if (Get-PwServer -Name 'pw-win11') { $mem += Get-ServerId 'pw-win11' }
+            $gdc = Invoke-PwApi POST /groups @{ name = 'lab-g-dc'; server_ids = @(Get-ServerId 'pw-dc') }
+            $gm = Invoke-PwApi POST /groups @{ name = 'lab-g-members'; server_ids = $mem }
+            $null = Invoke-PwApi POST /reboot-dependencies @{ before_group_id = $gdc.id; after_group_id = $gm.id }
+            $null = Invoke-PwApi POST /reboot-dependencies @{ before_group_id = $gm.id; after_group_id = $gdc.id } -ExpectStatus 409
+            $deps = @((Invoke-PwApi GET "/reboot-dependencies?server_id=$($mem[0])").items)
+            Assert-True (@($deps | Where-Object { $_.before_group_id -eq $gdc.id -and $_.after_group_id -eq $gm.id }).Count -ge 1) 'pw-win2025 does not see the group rule'
+            "rule found for pw-win2025; reverse is a cycle (409)"
+        }
+        Save-Shots @(@{ Name = '43-dependencies-group-to-group'; Path = '/dependencies?view=groups'; Wait = 6 }, @{ Name = '44-dependencies-servers-with-groups'; Path = '/dependencies?view=servers&all=1'; Wait = 6 })
+    }
+    foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ credential_id = $script:Cred['lab-ssh-key'].id } }
 }
 
 # ===========================================================================
