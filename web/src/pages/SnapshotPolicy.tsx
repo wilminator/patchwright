@@ -242,7 +242,7 @@ export function GroupSnapshotCell({ groupId, canEdit }: { groupId: number; canEd
     <>
       {q.data ? describePolicy(q.data, providers) : <span className="muted">no default</span>}{" "}
       <button className="btn btn-small" onClick={() => setEditing(true)}>
-        Edit
+        Change
       </button>
     </>
   );
