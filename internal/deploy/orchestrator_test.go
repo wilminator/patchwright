@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -108,18 +109,49 @@ type fakeValidator struct {
 	// at records, per server, how many reboot jobs had been enqueued in
 	// total when it was validated: proves dependency ordering.
 	validated []int64
+	hooks     []string       // "script<id>:<server>" in call order
+	hookFail  map[int64]bool // server -> hook script fails
+	failFirst bool           // the first server validated fails
+	down      map[int64]bool // nodes between reboot and validated
+	maxDown   int
 }
 
-func (v *fakeValidator) HealthCheck(context.Context, int64, time.Duration) error { return nil }
+// HealthCheck runs right after a reboot job: count the node as down until
+// Validate finishes, so tests can see how many were down at once.
+func (v *fakeValidator) HealthCheck(_ context.Context, id int64, _ time.Duration) error {
+	v.mu.Lock()
+	if v.down == nil {
+		v.down = map[int64]bool{}
+	}
+	v.down[id] = true // health checks repeat after the settle wait
+	v.maxDown = max(v.maxDown, len(v.down))
+	v.mu.Unlock()
+	time.Sleep(5 * time.Millisecond) // give other goroutines a chance to overlap
+	return nil
+}
 
 func (v *fakeValidator) Validate(_ context.Context, id int64, _ DeploymentPlan) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	delete(v.down, id)
 	v.validated = append(v.validated, id)
+	if v.failFirst && len(v.validated) == 1 {
+		return "check failed", fmt.Errorf("%w: first node", ErrValidationFailed)
+	}
 	if v.fail[id] {
 		return "check failed", fmt.Errorf("%w: http_200", ErrValidationFailed)
 	}
 	return "ok", nil
+}
+
+func (v *fakeValidator) RunHook(_ context.Context, id int64, ref ValidationRef) (string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.hooks = append(v.hooks, fmt.Sprintf("script%d:%d", ref.ScriptID, id))
+	if v.hookFail[id] {
+		return "hook failed", errors.New("exit 1")
+	}
+	return "hook ok\n", nil
 }
 
 type fakeInv struct {
@@ -144,6 +176,15 @@ func (f *fakeInv) GetGroup(_ context.Context, id int64) (model.Group, error) {
 	return g, nil
 }
 
+func (f *fakeInv) ListGroups(context.Context) ([]model.Group, error) {
+	out := make([]model.Group, 0, len(f.groups))
+	for _, g := range f.groups {
+		out = append(out, g)
+	}
+	slices.SortFunc(out, func(a, b model.Group) int { return int(a.ID - b.ID) })
+	return out, nil
+}
+
 func (f *fakeInv) ListRebootDependencies(context.Context, *int64) ([]model.RebootDependency, error) {
 	return f.deps, nil
 }
@@ -155,11 +196,13 @@ type harness struct {
 	val  *fakeValidator
 	inv  *fakeInv
 	o    *Orchestrator
+	// slept records settle waits (cluster tests).
+	slept []time.Duration
 }
 
 func newHarness(n int) *harness {
 	h := &harness{repo: NewMemRepo(), jobs: newFakeJobs(), snap: &fakeSnap{}, inv: &fakeInv{servers: map[int64]model.Server{}, groups: map[int64]model.Group{}}}
-	h.val = &fakeValidator{jobs: h.jobs, fail: map[int64]bool{}}
+	h.val = &fakeValidator{jobs: h.jobs, fail: map[int64]bool{}, hookFail: map[int64]bool{}}
 	var ids []int64
 	for i := int64(1); i <= int64(n); i++ {
 		h.inv.servers[i] = model.Server{ID: i, RebootRequired: true}

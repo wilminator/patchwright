@@ -22,7 +22,17 @@ const serverCols = `
 	          FROM group_servers gs WHERE gs.server_id = s.id), '{}') AS group_ids,
 	s.last_scan_at, s.last_scan_status, s.last_scan_error,
 	s.reboot_required, s.reboot_reasons, s.pending_updates, s.security_updates,
-	s.created_at, s.updated_at`
+	s.created_at, s.updated_at,
+	cg.id, cg.default_credential_id`
+
+// serverFrom joins, for each server, the group whose default credential it
+// inherits: the first group by name that has one. A server's own
+// credential always wins (see scanServer).
+const serverFrom = ` FROM servers s
+	LEFT JOIN LATERAL (
+		SELECT g.id, g.default_credential_id FROM group_servers gs JOIN groups g ON g.id = gs.group_id
+		WHERE gs.server_id = s.id AND g.default_credential_id IS NOT NULL
+		ORDER BY g.name LIMIT 1) cg ON true`
 
 func scanServer(row pgx.Row) (model.Server, error) {
 	var s model.Server
@@ -36,7 +46,11 @@ func scanServer(row pgx.Row) (model.Server, error) {
 		&s.LastScanAt, &s.LastScanStatus, &s.LastScanError,
 		&s.RebootRequired, &s.RebootReasons, &s.PendingUpdates, &s.SecurityUpdates,
 		&s.CreatedAt, &s.UpdatedAt,
+		&s.CredentialGroupID, &s.EffectiveCredentialID,
 	)
+	if s.CredentialID != nil {
+		s.EffectiveCredentialID, s.CredentialGroupID = s.CredentialID, nil
+	}
 	return s, err
 }
 
@@ -72,7 +86,7 @@ func (p *PG) ListServers(ctx context.Context, f ServerFilter) ([]model.Server, e
 	if f.GroupIDs != nil {
 		where = append(where, "EXISTS (SELECT 1 FROM group_servers g WHERE g.server_id = s.id AND g.group_id = ANY("+arg(f.GroupIDs)+"))")
 	}
-	q := "SELECT " + serverCols + " FROM servers s"
+	q := "SELECT " + serverCols + serverFrom
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -112,7 +126,7 @@ type querier interface {
 }
 
 func (p *PG) getServer(ctx context.Context, q querier, id int64) (model.Server, error) {
-	s, err := scanServer(q.QueryRow(ctx, "SELECT "+serverCols+" FROM servers s WHERE s.id = $1", id))
+	s, err := scanServer(q.QueryRow(ctx, "SELECT "+serverCols+serverFrom+" WHERE s.id = $1", id))
 	return s, mapErr(err)
 }
 

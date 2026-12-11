@@ -213,7 +213,7 @@ func (h *Handler) checkPlan(r *http.Request, p *DeploymentPlan) error {
 		if err != nil {
 			return badRequest(err.Error())
 		}
-		deps, err := h.Inventory.ListRebootDependencies(r.Context(), nil)
+		deps, _, err := rebootGraph(r.Context(), h.Inventory)
 		if err != nil {
 			return err
 		}

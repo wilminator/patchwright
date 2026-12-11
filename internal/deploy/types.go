@@ -205,12 +205,15 @@ type Deployment struct {
 	// Prereqs maps a server to the servers that must reach "done" before
 	// it may reboot. Frozen at start, like Waves, so editing dependencies
 	// mid-run cannot reorder a deployment in flight.
-	Prereqs    map[int64][]int64 `json:"prereqs"`
-	Error      string            `json:"error"`
-	Servers    []ServerRun       `json:"servers,omitempty"` // only on GET /deployments/{id}
-	CreatedAt  time.Time         `json:"created_at"`
-	StartedAt  *time.Time        `json:"started_at"`
-	FinishedAt *time.Time        `json:"finished_at"`
+	Prereqs map[int64][]int64 `json:"prereqs"`
+	// Clusters are the HA-cluster groups among the targets (cluster.go),
+	// frozen at start like Waves.
+	Clusters   []ClusterPolicy `json:"clusters"`
+	Error      string          `json:"error"`
+	Servers    []ServerRun     `json:"servers,omitempty"` // only on GET /deployments/{id}
+	CreatedAt  time.Time       `json:"created_at"`
+	StartedAt  *time.Time      `json:"started_at"`
+	FinishedAt *time.Time      `json:"finished_at"`
 }
 
 // ScriptShell is the interpreter a validation script runs with.

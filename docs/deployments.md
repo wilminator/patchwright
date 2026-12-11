@@ -170,9 +170,15 @@ go (&deploy.Scheduler{Repo: repo, Starter: orch, Locker: repo}).Run(ctx)
 
 Migrations: `deploy.Migrations` (`migrations/00200_*.sql`).
 
+## Groups, dependencies and HA clusters
+
+Groups can be either end of a reboot dependency, and a group can be marked
+an HA cluster with a redundancy rule such as N+1, Majority or a minimum online. The full
+operator guide is [groups.md](groups.md).
+
 ## Seeing the dependency graph
 
-![The reboot dependency graph](images/dependencies.png)
+![The Servers view of the reboot dependency graph](images/groups/graph-servers.png)
 
 **Patching → Dependencies** draws every reboot dependency as a left-to-right
 graph: an arrow A → B means B reboots only after A is back and healthy, and
@@ -185,8 +191,11 @@ each server shows the wave the planner would put it in.
   downstream of them, or of a cycle, is dashed amber ("blocked").
 - **Groups** tab: one box per group; an arrow's number is how many server
   dependencies run between the two groups.
-- Admins can add dependencies with *Draw dependency* (click the server that
-  reboots first, then the one that waits), from the side panel, or remove one
-  by clicking an arrow and pressing Delete. The UI refuses a cycle before
-  asking the server, which refuses it too.
+- Either end of a dependency can be a server or a group box (a group means
+  every member). Group rules are drawn in blue; HA clusters have a double
+  border and show their redundancy rule.
+- Admins can add dependencies with *Draw dependency* (click the server or
+  group that reboots first, then the one that waits), from the side panel, or
+  remove one by clicking an arrow and pressing Delete. The UI refuses a cycle
+  before asking the server, which refuses it too.
 

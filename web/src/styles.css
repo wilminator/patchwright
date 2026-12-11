@@ -294,3 +294,13 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
   .graph-canvas { height: 60vh; }
   .graph-side { width: auto; }
 }
+.lg-grouprule { border: none; border-radius: 0; height: 0; border-top: 3px solid var(--info); }
+.lg-derived { border: none; border-radius: 0; height: 0; border-top: 2px dashed var(--muted); }
+.lg-ha { border: 4px double var(--info); }
+.table td.badges { white-space: normal; }
+.table td.badges > * { margin: 0 3px 3px 0; display: inline-block; }
+.dial { width: 70px; }
+.steps { margin: 4px 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.steps select { max-width: 260px; }
+.steps .hint { flex-basis: 100%; }
