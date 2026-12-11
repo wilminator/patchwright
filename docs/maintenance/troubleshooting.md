@@ -70,11 +70,27 @@ Patchwright appends a `(hint: ...)` to these errors.
 | `Kerberos needs the server's hostname` | The server address is an IP | Use the FQDN |
 | `KRB_AP_ERR_SKEW` | Docker host clock more than 5 minutes off | Sync the host with NTP (containers use the host clock) |
 | `no KDCs defined` / `lookup _kerberos` | The container cannot find a domain controller in DNS | Give the container AD DNS servers (`dns:` in compose) or list `kdc =` in your own krb5.conf |
-| `KDC_ERR_S_PRINCIPAL_UNKNOWN` | No SPN `HTTP/<address>`: the address is an alias, or not the name AD knows | Use the computer's real FQDN, or `setspn -S HTTP/<alias> <computer>` |
+| `KDC_ERR_S_PRINCIPAL_UNKNOWN` | No SPN `HTTP/<address>` (WinRM) or `cifs/<address>` (RPC): the address is an alias, or not the name AD knows | Use the computer's real FQDN, or `setspn -S HTTP/<alias> <computer>` (`cifs/<alias>` for RPC) |
 | `KDC_ERR_PREAUTH_FAILED` | Wrong password | Replace the credential's secret |
 | `KDC_ERR_C_PRINCIPAL_UNKNOWN` / `KDC_ERR_WRONG_REALM` | User or domain wrong | User name must be `user@corp.example.com` (DNS domain) |
 | `KDC_ERR_ETYPE_NOSUPP` | Account only has DES/RC4 keys, or none in common | Enable AES on the account (*This account supports Kerberos AES 256 bit encryption*) and reset its password |
 | `401` after a ticket was issued | WinRM rejects Kerberos (e.g. `Kerberos = false` in its auth config) or the account is not allowed | `winrm get winrm/config/service/auth`; check local Administrators membership |
+
+## RPC (SMB) failures
+
+For servers with the `rpc` transport
+([setup](../clients/windows-server.md#agentless-alternative-rpc-over-smb-tcp-445)).
+Patchwright appends a `(hint: ...)` to these errors.
+
+| Error contains | Cause | Fix |
+|---|---|---|
+| `connection refused` / `i/o timeout` on 445 | Server service stopped, or firewall | `Test-NetConnection <server> -Port 445`; allow TCP 445 from the workers |
+| `The attempted logon is invalid` | Wrong user name or password | Fix the credential |
+| `Access is denied` when opening ADMIN$, or `ERROR_ACCESS_DENIED` from `ROpenSCManagerW` | Not a local administrator; or a local account filtered by UAC remote restrictions | Domain account in local Administrators, or `LocalAccountTokenFilterPolicy = 1` ([details](../clients/windows-server.md#local-accounts-and-uac)) |
+| `The specified share name cannot be found` | Administrative shares turned off (`AutoShareServer` / `AutoShareWks` = 0) | Turn them back on and restart the Server service |
+| `smb3 required` | The server negotiated SMB 2.x or refused encryption | Use Windows Server 2012 / Windows 8 or later; do not disable SMB encryption |
+| `the command did not start` | The service started but `cmd.exe`/`powershell.exe` never ran: application control or EDR blocked it | Allow the `PatchwrightRPC-*` service and `C:\Windows\Temp\patchwright-rpc-*.ps1` for the workers' IPs |
+| `nca_op_rng_error` | The target is not Windows (e.g. Samba), which has no CreateService | Use SSH for non-Windows SMB servers |
 
 ## `sudo -n` failing (Linux)
 

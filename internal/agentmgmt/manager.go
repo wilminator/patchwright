@@ -153,7 +153,7 @@ func detectOS(ctx context.Context, t transport.Transport, srv model.Server) stri
 	if srv.OSFamily == "linux" || srv.OSFamily == "windows" {
 		return srv.OSFamily
 	}
-	if t.Kind() == transport.WinRM {
+	if t.Kind().WindowsOnly() {
 		return "windows"
 	}
 	res, err := t.Run(ctx, transport.Command{Shell: transport.POSIX, Script: "uname -s", Timeout: 30 * time.Second})
@@ -444,7 +444,7 @@ func (p *RemoveParams) Validate() error {
 type RemoveResult struct {
 	AgentID string `json:"agent_id"`
 	Mode    string `json:"mode"`
-	// HostCleanup says how the host was cleaned: "tunnel", "ssh", "winrm",
+	// HostCleanup says how the host was cleaned: "tunnel", "ssh", "winrm", "rpc",
 	// "skipped" (force) or "failed".
 	HostCleanup string   `json:"host_cleanup"`
 	Transports  []string `json:"transports"`

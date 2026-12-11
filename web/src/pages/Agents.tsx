@@ -438,11 +438,11 @@ function StaleDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Server detail: install the agent over the server's SSH/WinRM transport. */
+/** Server detail: install the agent over the server's SSH/WinRM/RPC transport. */
 export function DeployAgentDialog({ server, onClose }: { server: Server; onClose: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const isWindows = server.os_family === "windows" || (server.transports ?? []).includes("winrm");
+  const isWindows = server.os_family === "windows" || (server.transports ?? []).some((t) => t === "winrm" || t === "rpc");
   const [runAs, setRunAs] = useState("");
   const [sudoMode, setSudoMode] = useState("");
   const [gmsa, setGmsa] = useState("");

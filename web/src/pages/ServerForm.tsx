@@ -135,7 +135,7 @@ export default function ServerFormPage() {
             value={form.port}
             onChange={(e) => set("port", Number(e.target.value))}
           />
-          <span className="hint">0 = transport default (SSH 22, WinRM 5986/5985)</span>
+          <span className="hint">0 = transport default (SSH 22, WinRM 5986/5985, RPC 445). Applies to the first transport only.</span>
         </label>
       </fieldset>
 
@@ -170,6 +170,10 @@ export default function ServerFormPage() {
               </li>
             ))}
           </ol>
+          <span className="hint">
+            rpc reaches Windows over SMB (TCP 445) when WinRM is off or blocked; it uses the same Windows
+            credential as WinRM.
+          </span>
           {unused.length > 0 && (
             <div className="row">
               {unused.map((t) => (

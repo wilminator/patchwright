@@ -169,7 +169,7 @@ func csvRow(rec []string, col map[string]int, width, line int) Candidate {
 	}
 	for _, t := range c.Transports {
 		if !validTransports[t] {
-			errs = append(errs, fmt.Sprintf("unknown transport %q (use ssh, winrm or agent)", t))
+			errs = append(errs, fmt.Sprintf("unknown transport %q (use ssh, winrm, rpc or agent)", t))
 		}
 	}
 	if len(c.Transports) == 0 && c.OSFamily != "" {
