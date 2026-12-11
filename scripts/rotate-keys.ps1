@@ -18,6 +18,9 @@ What to rotate (one at a time):
   db-password     the Postgres password of role "patchwright". Changes it
                   in Postgres (ALTER ROLE), then in the secret file, then
                   restarts the app.
+  rewrap          only run `patchwright rewrap-secrets`: after rotating a
+                  KMS key (Vault/AWS/Azure), after moving onto a KMS, or
+                  to finish an interrupted master rotation.
   admin-password  the local "admin" user's password: new random password,
                   written to deploy\secrets\patchwright_admin_password and
                   set with `patchwright reset-admin-password`. Also unlocks
@@ -26,7 +29,7 @@ What to rotate (one at a time):
 Works on Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER What
-master, cookie, db-password or admin-password.
+master, cookie, db-password, admin-password or rewrap.
 
 .PARAMETER Yes
 Do not ask for confirmation (for automation).
@@ -41,7 +44,7 @@ Prints what would happen; changes nothing (same as --dry-run in bash).
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('master', 'cookie', 'db-password', 'admin-password')]
+    [ValidateSet('master', 'cookie', 'db-password', 'admin-password', 'rewrap')]
     [string]$What,
     [Alias('y')]
     [switch]$Yes
@@ -64,8 +67,21 @@ if (-not (Test-Path -LiteralPath $script:SecretsDir -PathType Container)) {
 }
 if ($script:PwDryRun) { Write-PwInfo 'DRY RUN (-WhatIf): nothing will be changed' }
 
+# Get-PwKmsProvider returns PATCHWRIGHT_KMS as compose resolves it ('' = none).
+function Get-PwKmsProvider {
+    $json = Invoke-PwCompose @('config', '--format', 'json') | Out-String
+    if ($json -match '"PATCHWRIGHT_KMS":\s*"([^"]*)"') { return $Matches[1] }
+    return ''
+}
+
 # --- master key ---------------------------------------------------------------
 function Invoke-RotateMaster {
+    $kms = Get-PwKmsProvider
+    if ($kms) {
+        Stop-Pw ("PATCHWRIGHT_KMS=$kms" + ': data keys are wrapped by the KMS, not by the master key file.' + "`n" +
+            '       Rotate the key in the KMS instead (docs/maintenance/keys-and-rotation.md,' + "`n" +
+            '       "Rotating a KMS key"), then run:  .\scripts\rotate-keys.ps1 rewrap')
+    }
     $prevContent = Read-PwSecret 'patchwright_master_key_previous'
     if ($prevContent) {
         Stop-Pw ("patchwright_master_key_previous is not empty: an earlier rotation did not finish.`n" +
@@ -192,8 +208,20 @@ function Invoke-RotateAdminPassword {
     Write-PwInfo 'Admin password changed. It is in deploy\secrets\patchwright_admin_password'
 }
 
+# --- rewrap only -----------------------------------------------------------------
+function Invoke-RewrapOnly {
+    $kms = Get-PwKmsProvider
+    if (-not $kms) { $kms = 'local master key' }
+    Write-PwInfo "Re-wrapping every stored data key with the current key ($kms)"
+    if (-not (Invoke-PwApp @('rewrap-secrets'))) {
+        Stop-Pw 'rewrap-secrets failed; nothing was lost, fix the cause and run it again'
+    }
+    Write-PwInfo 'Done. Every stored secret now uses the current key.'
+}
+
 switch ($What) {
     'master' { Invoke-RotateMaster }
+    'rewrap' { Invoke-RewrapOnly }
     'cookie' { Invoke-RotateCookie }
     'db-password' { Invoke-RotateDbPassword }
     'admin-password' { Invoke-RotateAdminPassword }

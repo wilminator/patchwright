@@ -13,7 +13,7 @@ still applies.
 - [ ] TLS on the UI/API (reverse proxy or built-in), `PATCHWRIGHT_PUBLIC_URL` is `https://`
 - [ ] Gateway port 8443 reachable by agents, **not** TLS-terminated by a proxy
 - [ ] External, backed-up Postgres 15+ with TLS (`sslmode=verify-full`)
-- [ ] Master key backed up offline, separately from database backups
+- [ ] Master key backed up offline, separately from database backups, **or** an enterprise KMS configured (`PATCHWRIGHT_KMS`, [Keys and rotation](../maintenance/keys-and-rotation.md#lab-key-or-enterprise-kms))
 - [ ] Bootstrap admin password changed, or SSO configured and local admin kept as break-glass
 - [ ] Firewall rules below applied
 - [ ] Health checks and alerts ([Monitoring](../maintenance/monitoring-and-logs.md))
