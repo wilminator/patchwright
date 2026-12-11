@@ -71,6 +71,7 @@ param(
     [string]$DomainName = 'pwlab.test'
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 # ($PSScriptRoot is empty in parameter defaults under Windows PowerShell -File.)
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
@@ -448,7 +449,7 @@ Invoke-Stage 'winrm-https' 'WinRM HTTPS check / configure tool (decision 41, doc
         Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTPS' } | Remove-Item -Recurse -Force
         Get-NetFirewallRule -Name 'PW-Lab-WinRM-HTTPS*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
         if (-not (Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTP' })) { winrm quickconfig -q | Out-Null }
-        Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$env:COMPUTERNAME" } | Remove-Item
+        Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$env:COMPUTERNAME" } | Remove-Item -Force
     }
     $port5986 = {
         param($ip) $c = New-Object System.Net.Sockets.TcpClient; $o = $false

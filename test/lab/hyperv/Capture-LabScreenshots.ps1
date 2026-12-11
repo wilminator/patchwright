@@ -31,6 +31,7 @@ param(
     [int]$Port = 9333
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 # ($PSScriptRoot is empty in parameter defaults under Windows PowerShell -File.)
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force

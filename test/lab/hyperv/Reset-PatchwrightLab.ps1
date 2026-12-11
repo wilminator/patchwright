@@ -30,6 +30,7 @@ param(
     [int]$WaitMinutes = 10
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 
 $vms = @(Get-VM | Where-Object { $_.Notes -like 'patchwright-lab:*' })
 if ($Name) { $vms = @($vms | Where-Object { $Name -contains $_.Name }) }

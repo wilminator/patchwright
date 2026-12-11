@@ -23,6 +23,7 @@
 [CmdletBinding()]
 param([switch]$Unregister, [string]$WslDistro = '')
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 $name = 'PatchwrightLab-Elevated'
 if ($Unregister) {
     Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
@@ -30,7 +31,7 @@ if ($Unregister) {
     return
 }
 $runner = Join-Path $PSScriptRoot 'Start-LabUnattended.ps1'
-$arg = "-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Once"
+$arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`" -Once"
 if ($WslDistro) { $arg += " -WslDistro $WslDistro" }
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg -WorkingDirectory $PSScriptRoot
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest

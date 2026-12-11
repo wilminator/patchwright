@@ -24,6 +24,7 @@ param(
     [int]$TimeoutMinutes = 240
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 $name = 'PatchwrightLab-Elevated'
 $dir = 'C:\PatchwrightLab\unattended'
 $status = Join-Path $dir 'status.txt'

@@ -43,6 +43,7 @@ param(
     [switch]$Once
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this from an elevated PowerShell (Run as administrator).'
@@ -76,10 +77,15 @@ function Invoke-LabAction([string]$action, [string]$list) {
         'inspect' { $script = Join-Path $here 'Get-LabVMConsole.ps1'; if ($items) { $prm.Name = $items } }
         'remove' {
             if (-not $items) { Write-Status 'remove needs VM names; ignored'; return }
-            $script = Join-Path $here 'Remove-PatchwrightLab.ps1'; $prm.Name = $items
+            $script = Join-Path $here 'Remove-PatchwrightLab.ps1'; $prm.Name = $items; $prm.Confirm = $false
         }
         default { Write-Status "unknown action '$action'; ignored"; return }
     }
+    # One lab action at a time, also against a build started by hand (it
+    # holds no lock, but two runs of this runner never overlap).
+    $lock = $null
+    try { $lock = [IO.File]::Open((Join-Path $dir 'action.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch { Write-Status "busy: another lab action holds action.lock; $action skipped"; return }
     $code = 0
     try {
         Start-Transcript -Path $log | Out-Null
@@ -91,6 +97,7 @@ function Invoke-LabAction([string]$action, [string]$list) {
         Write-Host $_.ScriptStackTrace
     } finally {
         Stop-Transcript | Out-Null
+        $lock.Close()
     }
     Write-Status "done  $action exit $code"
 }

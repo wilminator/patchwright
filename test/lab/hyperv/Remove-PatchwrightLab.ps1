@@ -22,13 +22,14 @@ param(
     [switch]$IncludeKeys
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 
 $vms = Get-VM | Where-Object { $_.Notes -like 'patchwright-lab:*' }
 if ($Name) { $vms = $vms | Where-Object { $Name -contains $_.Name } }
 foreach ($v in $vms) {
     if (-not $PSCmdlet.ShouldProcess($v.Name, 'Delete VM and its disks')) { continue }
     if ($v.State -ne 'Off') { Stop-VM -VM $v -TurnOff -Force }
-    Get-VMSnapshot -VM $v | Remove-VMSnapshot
+    Get-VMSnapshot -VM $v | Remove-VMSnapshot -Confirm:$false
     # Checkpoint merges run in the background; wait so the disk files are free.
     while ((Get-VM -Id $v.Id).Status -match 'Merging') { Start-Sleep -Seconds 2 }
     $dir = Join-Path (Join-Path $LabRoot 'vms') $v.Name

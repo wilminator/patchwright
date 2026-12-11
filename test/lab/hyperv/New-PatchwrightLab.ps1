@@ -78,6 +78,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 $SwitchName = 'PatchwrightLab'
 $NatName = 'PatchwrightLabNAT'
 $LabSubnet = "$SubnetPrefix.0/24"
@@ -750,7 +751,7 @@ function Initialize-LabDomain($dc, $members) {
         $file = Join-Path $env:TEMP 'Set-PatchwrightGmsaDelegation.ps1'
         [IO.File]::WriteAllText($file, $scriptText)
         & $file -Account svc-pw-gmsa -GmsaOU "OU=Patchwright gMSA,$base" -GroupOU "OU=Patchwright Hosts,$base" -KdsRead | Out-Null
-        Remove-Item $file
+        Remove-Item $file -Force
     } @($script:LabPassword, $delegation)
     Write-Note "gMSA: KDS root key, OUs 'Patchwright gMSA' and 'Patchwright Hosts', $DomainNetbios\svc-pw-gmsa delegated by scripts\gmsa."
 
@@ -820,7 +821,7 @@ function Initialize-NestedHost($d) {
 function Set-LabBaseline($d, [switch]$Replace) {
     $old = Get-VMSnapshot -VMName $d.Name -Name 'lab-baseline' -ErrorAction SilentlyContinue
     if ($old -and -not $Replace) { return }
-    if ($old) { $old | Remove-VMSnapshot; while ((Get-VM -Name $d.Name).Status -match 'Merging') { Start-Sleep -Seconds 2 } }
+    if ($old) { $old | Remove-VMSnapshot -Confirm:$false; while ((Get-VM -Name $d.Name).Status -match 'Merging') { Start-Sleep -Seconds 2 } }
     Checkpoint-VM -Name $d.Name -SnapshotName 'lab-baseline'
     Write-Note "$($d.Name): checkpoint lab-baseline taken."
 }

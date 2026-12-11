@@ -16,6 +16,7 @@ param(
     [int]$Height = 768
 )
 $ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $vms = @(Get-VM | Where-Object { $_.Notes -like 'patchwright-lab:*' -and (-not $Name -or $Name -contains $_.Name) })
