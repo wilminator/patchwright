@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wilminator/patchwright/internal/agent"
 	"github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/api"
 	"github.com/wilminator/patchwright/internal/auth"
@@ -56,6 +57,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 	anyScope("POST "+v+"/agents/{id}/remove", model.RoleOperator, a.remove)
 	global("POST "+v+"/agents/{id}/revoke", model.RoleAdmin, a.revoke)
 	global("POST "+v+"/agents/cleanup-stale", model.RoleAdmin, a.cleanupStale)
+	anyScope("GET "+v+"/agents/gateway-addresses", model.RoleViewer, a.getAddresses)
+	global("PUT "+v+"/agents/gateway-addresses", model.RoleAdmin, a.putAddresses)
+	global("POST "+v+"/agents/{id}/set-servers", model.RoleAdmin, a.setAgentServers)
 }
 
 // canSee reports whether p may see agent ag at role. Unlinked agents
@@ -139,6 +143,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request, p auth.Principal) erro
 type tokenRequest struct {
 	ServerID *int64 `json:"server_id"`
 	TTL      string `json:"ttl"` // Go duration, e.g. "24h"; default 24h
+	InstallOptions
 }
 
 type tokenResponse struct {
@@ -167,6 +172,14 @@ func (a *API) createToken(w http.ResponseWriter, r *http.Request, p auth.Princip
 			return err
 		}
 	}
+	// Refuse before issuing a token: a token whose install command points
+	// at 127.0.0.1 is a token wasted.
+	if _, err := a.M.installServers(r.Context(), req.AllowLocalhost); err != nil {
+		return err
+	}
+	if err := checkProxy(req.Proxy); err != nil {
+		return err
+	}
 	tok, err := gateway.IssueEnrollmentToken(r.Context(), a.M.cfg.Store, ttl, req.ServerID, p.Username)
 	if err != nil {
 		return err
@@ -177,7 +190,7 @@ func (a *API) createToken(w http.ResponseWriter, r *http.Request, p auth.Princip
 		map[string]any{"server_id": req.ServerID, "ttl": ttl.String()})
 	cmds := map[string]string{}
 	for _, osName := range []string{"linux", "windows"} {
-		c, err := a.M.InstallCommand(r.Context(), osName, tok)
+		c, err := a.M.InstallCommand(r.Context(), osName, tok, req.InstallOptions)
 		if err != nil {
 			return err
 		}
@@ -202,6 +215,18 @@ func (a *API) deployAgent(w http.ResponseWriter, r *http.Request, p auth.Princip
 	}
 	var params DeployParams
 	if err := api.DecodeJSON(w, r, &params); err != nil && !isEmptyBody(err) {
+		return err
+	}
+	// Check the addresses now, so the operator gets a 400 with the reason
+	// instead of a job that fails a minute later.
+	gw, err := params.servers(r.Context(), a.M)
+	if err != nil {
+		return err
+	}
+	if err := CheckReachable(gw, params.AllowLocalhost); err != nil {
+		return err
+	}
+	if err := checkProxy(params.Proxy); err != nil {
 		return err
 	}
 	return a.enqueue(w, r, p, model.JobDeployAgent, id, params)
@@ -275,7 +300,12 @@ func (a *API) installCommand(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if osName != "linux" && osName != "windows" {
 		return api.BadRequest("os must be linux or windows")
 	}
-	cmd, err := a.M.InstallCommand(r.Context(), osName, "")
+	q := r.URL.Query()
+	opts := InstallOptions{AllowLocalhost: q.Get("allow_localhost") == "true", Proxy: q.Get("proxy")}
+	if err := checkProxy(opts.Proxy); err != nil {
+		return err
+	}
+	cmd, err := a.M.InstallCommand(r.Context(), osName, "", opts)
 	if err != nil {
 		return err
 	}
@@ -313,6 +343,119 @@ func (a *API) enqueue(w http.ResponseWriter, r *http.Request, p auth.Principal, 
 	return nil
 }
 
+// InstallOptions are the optional parts of an install command.
+type InstallOptions struct {
+	// AllowLocalhost permits loopback gateway addresses (an agent on the
+	// Patchwright machine itself); see CheckReachable.
+	AllowLocalhost bool `json:"allow_localhost"`
+	// Proxy becomes install --proxy (see agent.Config.Proxy).
+	Proxy string `json:"proxy"`
+}
+
+// checkProxy validates a proxy setting before it ends up in a command.
+func checkProxy(p string) error {
+	if _, err := agent.ParseProxy(p); err != nil {
+		return api.BadRequest("%v", err)
+	}
+	return nil
+}
+
+// proxyPassword returns the password in a proxy URL, for redaction.
+func proxyPassword(p string) string {
+	u, err := agent.ParseProxy(p)
+	if err != nil || u == nil || u.User == nil {
+		return ""
+	}
+	pw, _ := u.User.Password()
+	return pw
+}
+
+// addressesResponse is GET /agents/gateway-addresses.
+type addressesResponse struct {
+	Servers  []string `json:"servers"`  // what agents get now
+	Source   string   `json:"source"`   // SourceStored or SourceConfig
+	Defaults []string `json:"defaults"` // from the configuration
+	Loopback []string `json:"loopback"` // entries of Servers that are loopback
+}
+
+func (a *API) getAddresses(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+	list, src, err := a.M.EffectiveServers(r.Context())
+	if err != nil {
+		return err
+	}
+	out := addressesResponse{Servers: list, Source: src, Defaults: a.M.cfg.GatewayAddrs, Loopback: []string{}}
+	if out.Servers == nil {
+		out.Servers = []string{}
+	}
+	if out.Defaults == nil {
+		out.Defaults = []string{}
+	}
+	for _, s := range list {
+		if gateway.IsLoopbackAddr(s) {
+			out.Loopback = append(out.Loopback, s)
+		}
+	}
+	api.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+type addressesRequest struct {
+	Servers        []string `json:"servers"`
+	Push           *bool    `json:"push"` // default true
+	AllowLocalhost bool     `json:"allow_localhost"`
+}
+
+func (a *API) putAddresses(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	var req addressesRequest
+	if err := api.DecodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	push := req.Push == nil || *req.Push
+	res, err := a.M.SetGatewayServers(r.Context(), trimAll(req.Servers), push, req.AllowLocalhost, p.Username)
+	if err != nil {
+		return err
+	}
+	api.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+type agentServersRequest struct {
+	// Servers is the agent's own list; empty means "follow the fleet-wide
+	// list again".
+	Servers        []string `json:"servers"`
+	AllowLocalhost bool     `json:"allow_localhost"`
+}
+
+func (a *API) setAgentServers(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	ag, err := a.M.cfg.Store.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if ag.Status != StatusActive {
+		return &api.Error{Status: http.StatusConflict, Code: "conflict", Msg: "agent is " + ag.Status}
+	}
+	var req agentServersRequest
+	if err := api.DecodeJSON(w, r, &req); err != nil && !isEmptyBody(err) {
+		return err
+	}
+	res, err := a.M.SetAgentServers(r.Context(), ag, trimAll(req.Servers), req.AllowLocalhost, p.Username)
+	if err != nil {
+		return err
+	}
+	api.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func trimAll(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // TokenPlaceholder stands in for the token in commands shown without one.
 const TokenPlaceholder = "<ENROLLMENT_TOKEN>"
 
@@ -324,9 +467,13 @@ const TokenPlaceholder = "<ENROLLMENT_TOKEN>"
 // show in the process list (same as the deploy script). Run it as root /
 // from an elevated PowerShell. For a checksum-verified install use the
 // deploy script (deploy.Script) instead; this is the short version.
-func (m *Manager) InstallCommand(ctx context.Context, osName, token string) (string, error) {
-	if m.cfg.GatewayAddr == "" || m.cfg.DownloadBaseURL == "" {
-		return "", errors.New("agentmgmt: GatewayAddr and DownloadBaseURL must be configured")
+func (m *Manager) InstallCommand(ctx context.Context, osName, token string, o InstallOptions) (string, error) {
+	servers, err := m.installServers(ctx, o.AllowLocalhost)
+	if err != nil {
+		return "", err
+	}
+	if m.cfg.DownloadBaseURL == "" {
+		return "", api.BadRequest("PATCHWRIGHT_PUBLIC_URL is not set, so there is no URL to download the agent from")
 	}
 	fp, err := m.cfg.Store.CAFingerprint(ctx)
 	if err != nil {
@@ -336,13 +483,24 @@ func (m *Manager) InstallCommand(ctx context.Context, osName, token string) (str
 		token = TokenPlaceholder
 	}
 	base := strings.TrimRight(m.cfg.DownloadBaseURL, "/") + "/agent/v1/download/"
+	// One --server per address, primary first, then the optional proxy.
+	flags := func(quote func(string) string) string {
+		var b strings.Builder
+		for _, s := range servers {
+			b.WriteString(" --server " + quote(s))
+		}
+		if o.Proxy != "" {
+			b.WriteString(" --proxy " + quote(o.Proxy))
+		}
+		return b.String()
+	}
 	switch osName {
 	case "linux":
-		return fmt.Sprintf(`A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && curl -fsSL -o /tmp/patchwright-agent %slinux/$A && chmod 0755 /tmp/patchwright-agent && sudo env %s=%s /tmp/patchwright-agent install --server %s --ca-fingerprint %s && rm -f /tmp/patchwright-agent`,
-			base, deploy.TokenEnv, shQuote(token), shQuote(m.cfg.GatewayAddr), shQuote(fp)), nil
+		return fmt.Sprintf(`A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && curl -fsSL -o /tmp/patchwright-agent %slinux/$A && chmod 0755 /tmp/patchwright-agent && sudo env %s=%s /tmp/patchwright-agent install%s --ca-fingerprint %s && rm -f /tmp/patchwright-agent`,
+			base, deploy.TokenEnv, shQuote(token), flags(shQuote), shQuote(fp)), nil
 	case "windows":
-		return fmt.Sprintf(`$f = Join-Path $env:TEMP 'patchwright-agent.exe'; Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile $f; $env:%s = %s; & $f install --server %s --ca-fingerprint %s; Remove-Item Env:\%s; Remove-Item $f`,
-			psQuote(base+"windows/amd64"), deploy.TokenEnv, psQuote(token), psQuote(m.cfg.GatewayAddr), psQuote(fp), deploy.TokenEnv), nil
+		return fmt.Sprintf(`$f = Join-Path $env:TEMP 'patchwright-agent.exe'; Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile $f; $env:%s = %s; & $f install%s --ca-fingerprint %s; Remove-Item Env:\%s; Remove-Item $f`,
+			psQuote(base+"windows/amd64"), deploy.TokenEnv, psQuote(token), flags(psQuote), psQuote(fp), deploy.TokenEnv), nil
 	}
 	return "", fmt.Errorf("unsupported os %q", osName)
 }

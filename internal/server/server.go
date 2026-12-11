@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -214,17 +215,44 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		return nil, fmt.Errorf("gateway CA: %w", err)
 	}
 	if a.roles.Gateway {
+		// The gateway's certificate lists every configured address. Agents
+		// do not check it (they pin the CA, see agent.pinnedTLS), but other
+		// TLS tooling pointed at the gateway does. "srv:" entries name a
+		// DNS domain, not this host, and are left out.
 		hosts := []string{"localhost", "127.0.0.1"}
-		if h, _, err := net.SplitHostPort(cfg.Gateway.PublicAddr); err == nil && h != "" {
-			hosts = append([]string{h}, hosts...)
+		for _, addr := range cfg.Gateway.PublicAddrs() {
+			if _, isSRV := agentproto.SRVDomain(addr); isSRV {
+				continue
+			}
+			if h, _, err := net.SplitHostPort(addr); err == nil && h != "" && !slices.Contains(hosts, h) {
+				hosts = append([]string{h}, hosts...)
+			}
 		}
+		for _, w := range cfg.GatewayAddrWarnings(loopbackOrResolvesLocal) {
+			a.log.Warn(w)
+		}
+		for _, w := range srvWarnings(cfg.Gateway.PublicAddrs()) {
+			a.log.Warn(w)
+		}
+		defaults := cfg.Gateway.PublicAddrs()
 		a.gw, err = gateway.New(gateway.Config{
-			Addr:        cfg.Gateway.Listen,
-			CA:          ca,
-			Hostnames:   hosts,
-			Store:       agents,
-			DownloadDir: cfg.AgentDownloadDir,
-			Logger:      a.log.With("component", "gateway"),
+			Addr:              cfg.Gateway.Listen,
+			CA:                ca,
+			Hostnames:         hosts,
+			Store:             agents,
+			DownloadDir:       cfg.AgentDownloadDir,
+			AgentCertValidity: cfg.Gateway.AgentCertValidity,
+			ExpiredCertGrace:  cfg.Gateway.ExpiredCertGrace,
+			// The list connected agents are kept in sync with: what an
+			// admin stored, else the configuration (see agentmgmt).
+			DefaultServers: func(ctx context.Context) ([]string, error) {
+				list, err := agents.GatewayServers(ctx)
+				if errors.Is(err, store.ErrNotFound) || (err == nil && len(list) == 0) {
+					return defaults, nil
+				}
+				return list, err
+			},
+			Logger: a.log.With("component", "gateway"),
 		})
 		if err != nil {
 			return nil, err
@@ -295,7 +323,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Store:           agents,
 		Core:            st,
 		Gateway:         agentGW,
-		GatewayAddr:     cfg.Gateway.PublicAddr,
+		GatewayAddrs:    cfg.Gateway.PublicAddrs(),
 		DownloadBaseURL: cfg.PublicURL,
 		GMSA:            gmsaSvc,
 		Logger:          a.log.With("component", "agentmgmt"),
@@ -542,4 +570,63 @@ func waitDone(ctx context.Context, wait func()) {
 	case <-done:
 	case <-ctx.Done():
 	}
+}
+
+// loopbackOrResolvesLocal is the start-up check behind the "agents cannot
+// reach this address" warning. Beyond the literal check the API uses
+// (gateway.IsLoopbackAddr), it also resolves names, with a short timeout:
+// "patchwright.lan" mapped to 127.0.1.1 in /etc/hosts is worth a warning,
+// though not a refusal (agents may resolve it differently).
+func loopbackOrResolvesLocal(addr string) bool {
+	if _, isSRV := agentproto.SRVDomain(addr); isSRV {
+		return false // see srvWarnings
+	}
+	if gateway.IsLoopbackAddr(addr) {
+		return true
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || net.ParseIP(host) != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, ip := range ips {
+		if !ip.IP.IsLoopback() {
+			return false
+		}
+	}
+	return true
+}
+
+// srvWarnings looks up the SRV records of each "srv:<domain>" gateway
+// address once at start-up and explains the ones that would leave agents
+// without a gateway. Only a warning: the agents resolve the records with
+// their own DNS servers, which may well see a zone this machine does not
+// (split-horizon DNS).
+func srvWarnings(addrs []string) []string {
+	var out []string
+	for _, addr := range addrs {
+		domain, ok := agentproto.SRVDomain(addr)
+		if !ok {
+			continue
+		}
+		name := "_" + agentproto.SRVService + "._" + agentproto.SRVProto + "." + domain
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, recs, err := net.DefaultResolver.LookupSRV(ctx, agentproto.SRVService, agentproto.SRVProto, domain)
+		cancel()
+		if err != nil || len(recs) == 0 {
+			out = append(out, fmt.Sprintf("gateway address %s: this server cannot look up the SRV records %s (%v). Agents that cannot either fall back to the other addresses; see docs/agent.md \"DNS discovery\"", addr, name, err))
+			continue
+		}
+		for _, r := range recs {
+			if gateway.IsLoopbackAddr(strings.TrimSuffix(r.Target, ".")) {
+				out = append(out, fmt.Sprintf("gateway address %s: the SRV record %s points at %s, a loopback name: agents on other machines cannot reach it", addr, name, r.Target))
+			}
+		}
+	}
+	return out
 }

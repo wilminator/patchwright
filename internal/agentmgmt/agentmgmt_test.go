@@ -42,7 +42,7 @@ func setup(t *testing.T) (*PG, *store.PG) {
 	if err := store.RunGooseMigrations(ctx, core.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Pool().Exec(ctx, `TRUNCATE agent_enrollment_tokens, agents, agent_revoked_certs, gateway_ca,
+	if _, err := core.Pool().Exec(ctx, `TRUNCATE agent_enrollment_tokens, agents, agent_revoked_certs, gateway_ca, gateway_settings,
 		servers, jobs, audit_log RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -208,6 +208,27 @@ type fakeGW struct {
 	uninstalls   []string
 	disconnected []string
 	connected    []string
+	setServers   map[string][]string
+	setErr       map[string]error
+	invalidated  int
+}
+
+func (f *fakeGW) SetServers(_ context.Context, id string, servers []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.setErr[id]; err != nil {
+		return err
+	}
+	if f.setServers == nil {
+		f.setServers = map[string][]string{}
+	}
+	f.setServers[id] = servers
+	return nil
+}
+func (f *fakeGW) InvalidateServers() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.invalidated++
 }
 
 func (f *fakeGW) Agents() []gateway.AgentInfo {
@@ -267,7 +288,7 @@ func TestDeployJob(t *testing.T) {
 		return tr, nil
 	}}
 	gw := &fakeGW{}
-	m := New(Config{Store: pg, Core: core, Gateway: gw, GatewayAddr: "pw.test:8443", DownloadBaseURL: "https://pw.test",
+	m := New(Config{Store: pg, Core: core, Gateway: gw, GatewayAddrs: []string{"pw.test:8443"}, DownloadBaseURL: "https://pw.test",
 		PollEvery: 20 * time.Millisecond, DeployWait: 5 * time.Second})
 	job := model.Job{ID: 7, Kind: model.JobDeployAgent, ServerID: srv.ID, RequestedBy: "op", Params: json.RawMessage(`{"sudo_mode":"restricted"}`)}
 	out, err := m.deployJob(ctx, job, jc)
@@ -306,7 +327,7 @@ func TestDeployJobTimesOutWhenAgentNeverConnects(t *testing.T) {
 	ctx := context.Background()
 	srv := mkServer(t, core, "web1", "ssh")
 	tr := &scriptedTransport{kind: transport.SSH, fn: func(transport.Command) (transport.Result, error) { return transport.Result{}, nil }}
-	m := New(Config{Store: pg, Core: core, GatewayAddr: "g:1", DownloadBaseURL: "https://d", PollEvery: 10 * time.Millisecond, DeployWait: 100 * time.Millisecond})
+	m := New(Config{Store: pg, Core: core, GatewayAddrs: []string{"g:1"}, DownloadBaseURL: "https://d", PollEvery: 10 * time.Millisecond, DeployWait: 100 * time.Millisecond})
 	_, err := m.deployJob(ctx, model.Job{ServerID: srv.ID, Params: json.RawMessage(`{"ca_fingerprint":"SHA256:x"}`)},
 		jobCtx{out: io.Discard, connect: func(context.Context, model.Server) (transport.Transport, error) { return tr, nil }})
 	if err == nil || !strings.Contains(err.Error(), "no agent enrolled") {
@@ -467,8 +488,8 @@ func TestInstallCommand(t *testing.T) {
 	pg, core := setup(t)
 	ctx := context.Background()
 	ca, _ := pg.LoadOrCreateCA(ctx, sealer(t), "ca")
-	m := New(Config{Store: pg, Core: core, GatewayAddr: "pw.test:8443", DownloadBaseURL: "https://pw.test/"})
-	lin, err := m.InstallCommand(ctx, "linux", "")
+	m := New(Config{Store: pg, Core: core, GatewayAddrs: []string{"pw.test:8443"}, DownloadBaseURL: "https://pw.test/"})
+	lin, err := m.InstallCommand(ctx, "linux", "", InstallOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +498,7 @@ func TestInstallCommand(t *testing.T) {
 			t.Errorf("linux command lacks %q: %s", want, lin)
 		}
 	}
-	win, _ := m.InstallCommand(ctx, "windows", "pwe_abc")
+	win, _ := m.InstallCommand(ctx, "windows", "pwe_abc", InstallOptions{})
 	if !strings.Contains(win, "'pwe_abc'") || !strings.Contains(win, "windows/amd64") {
 		t.Errorf("windows command: %s", win)
 	}
