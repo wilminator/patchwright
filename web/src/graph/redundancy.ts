@@ -24,7 +24,8 @@ export function parseRedundancy(input: string): Redundancy | string {
     if (p <= 0 || p > 100) return bad;
     return {
       text: k ? `${p}%+${k}` : `${p}%`,
-      minOnline: (size) => clamp(Math.ceil((p * size) / 100 - 1e-9) + k, size),
+      // "P%" rounds up; "P%+k" is the quorum idiom (floor + k): 50%+1 = strict majority.
+      minOnline: (size) => clamp(k ? Math.floor((p * size) / 100 + 1e-9) + k : Math.ceil((p * size) / 100 - 1e-9), size),
     };
   }
   if ((m = t.match(/^(\d+)$/))) {

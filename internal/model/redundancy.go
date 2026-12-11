@@ -17,7 +17,9 @@ import (
 //	3       at least 3 members online
 //
 // Percentages are of all members of the group, not only those in a
-// deployment, and are rounded up so the rule is never weaker than written.
+// deployment. "P%" rounds up so the rule is never weaker than written;
+// "P%+k" is the quorum idiom (floor of P% plus k), so 50%+1 is a strict
+// majority for any size.
 type Redundancy struct {
 	Spares  int     // "N+k": k; -1 when the rule is not of this form
 	Percent float64 // "P%[+k]": P; 0 when not used
@@ -105,8 +107,16 @@ func (r Redundancy) MinOnline(size int) int {
 	case r.Spares >= 0:
 		m = size - r.Spares
 	case r.Percent > 0:
-		// Subtract a tiny epsilon so 50% of 4 is exactly 2, not 2.0000001 -> 3.
-		m = int(math.Ceil(r.Percent*float64(size)/100-1e-9)) + r.Plus
+		// "P%" rounds up (never weaker than written). "P%+k" is the
+		// quorum idiom: the floor of P% plus k, so 50%+1 is a strict
+		// majority for any size (2 of 3, 3 of 4, 3 of 5). The epsilon keeps
+		// 50% of 4 at exactly 2.
+		exact := r.Percent * float64(size) / 100
+		if r.Plus > 0 {
+			m = int(math.Floor(exact+1e-9)) + r.Plus
+		} else {
+			m = int(math.Ceil(exact - 1e-9))
+		}
 	default:
 		m = r.Min
 	}

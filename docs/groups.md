@@ -62,13 +62,15 @@ Write how many members must **stay online** while others are patched:
 |---|---|---|---|
 | `N+1` (default) | one spare: one member down at a time | 1 down | 1 down |
 | `N+2` | two spares | 2 down | 2 down |
-| `50%+1` | keep a majority (quorum): at least half, plus one, online | 1 down | 2 down |
+| `50%+1` | keep a strict majority (quorum): half of the members, rounded down, plus one | 1 down | 2 down |
 | `66%` | keep at least two thirds online (rounded up) | 1 down | 1 down |
 | `3` | keep at least 3 online | 1 down | 2 down |
 
 Percentages are of **all** the members in the group, not only the ones in
-the deployment, and are rounded up, so the rule is never weaker than you
-wrote it. The group dialog shows, as you type, how many of the current
+the deployment. A plain percentage (`66%`) is rounded up so the rule is never
+weaker than you wrote it; `P%+k` (`50%+1`) is the usual quorum notation and
+rounds down before adding k, so `50%+1` is a strict majority for any size
+(2 of 3, 3 of 4, 3 of 5). The group dialog shows, as you type, how many of the current
 members may go down at once.
 
 A member that is already offline counts against the allowance. A member
