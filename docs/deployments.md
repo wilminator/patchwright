@@ -102,6 +102,38 @@ reviewed. A plan references `{"script_id": 3, "version": 2}` to pin, or
 `"version": 0` for "latest when the deployment starts". Deleting a script
 hides it, but pinned versions stay readable for old plans and runs.
 
+### Ready-made host checks
+
+`scripts/host-checks/` in the repository has scripts that check a server
+comes back healthy after its reboot. Add each one under **Validation
+scripts** (the shell and OS family are in the table) and pick it where shown:
+
+| Script | Shell, OS family | Pick it as |
+|---|---|---|
+| `linux-drain.sh` | POSIX sh, linux | a cluster group's **drain** script |
+| `linux-validate.sh` | POSIX sh, linux | a validation script of a plan or group |
+| `linux-resume.sh` | POSIX sh, linux | a cluster group's **resume** script |
+| `windows-drain.ps1` | PowerShell, windows | a cluster group's **drain** script |
+| `windows-validate.ps1` | PowerShell, windows | a validation script of a plan or group |
+| `windows-resume.ps1` | PowerShell, windows | a cluster group's **resume** script |
+
+- **Drain** records the server's running services and listening TCP ports,
+  then runs the drain command set at the top of the script, if any (for
+  example `pcs node standby` or `Suspend-ClusterNode -Drain -Wait`).
+- **Validate** waits until the server is healthy again: on Linux, systemd
+  has finished booting with no newly failed units; on Windows, every
+  Automatic service runs (services that stopped cleanly on purpose are
+  fine). If drain ran, every recorded service and port must be back too.
+  It waits up to 5 minutes (Linux) or 10 minutes (Windows): set the script's
+  timeout in Patchwright higher than that.
+- **Resume** runs the resume command set at the top of the script, if any,
+  and clears the recording.
+
+Without a cluster group there is no drain step, so the validation script
+checks only systemd or the Automatic services. The settings at the top of
+each script also list services and ports to ignore. More detail is in
+`scripts/host-checks/README.md`.
+
 ## Schedules
 
 **Patching > Schedules** lists them; **Add** creates one. The fields below

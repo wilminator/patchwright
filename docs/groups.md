@@ -123,7 +123,9 @@ group dialog lists them in this order:
 
 Only after step 5 does the node count as online, and only then may the next
 node start. All three scripts are picked from *Validation scripts* and pass
-by exiting 0.
+by exiting 0. Ready-made drain, validation and resume scripts that check
+services and ports come back are described in
+[Ready-made host checks](deployments.md#ready-made-host-checks).
 
 More rules:
 
