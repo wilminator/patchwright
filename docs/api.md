@@ -216,3 +216,25 @@ the candidate keys the admin picked.
 - Audit actions: `import_source.create|update|delete`, `import.apply`
   (summary), and per server `server.create` / `server.update` /
   `group.create` / `snapshot_target.put` with `"via": "import"`.
+
+## gMSA profiles
+A group managed service account for the Windows agent that Patchwright
+creates and manages through a delegated AD integration account (package
+`internal/gmsa`, guide: `docs/gmsa.md`). Writes need the **global admin**
+role, reads the global viewer role.
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `/api/v1/gmsa` | `{"items": [...]}` |
+| POST | `/api/v1/gmsa` | `{name, credential_id, ldap: {url, ...}, account_ou, group_ou, group_name?, dns_host_name?, password_interval_days?, encryption_types?, adopt_existing?, allow_domain_controllers?}` → 201 |
+| GET / PUT / DELETE | `/api/v1/gmsa/{id}` | GET adds `principal` and `hosts`; PUT of a frozen field on a provisioned profile → 409; DELETE of a provisioned profile → 409 |
+| POST | `/api/v1/gmsa/{id}/check` | preflight, stored as `last_check: {ok, checks: [{name, status: ok\|warn\|fail, detail}]}` |
+| POST | `/api/v1/gmsa/{id}/provision` | create or adopt the gMSA and hosts group; AD errors → 502 `ad_error` |
+| POST | `/api/v1/gmsa/{id}/teardown` | `{"force": false}`; 409 while hosts are recorded unless forced |
+| POST | `/api/v1/gmsa/{id}/hosts` | `{"server_id": n}` → `{principal, computer_dn, added}`; DCs → 400 unless `allow_domain_controllers` |
+| DELETE | `/api/v1/gmsa/{id}/hosts/{server_id}` | `{"removed": n}` |
+
+`POST /api/v1/servers/{id}/deploy-agent` accepts `"gmsa_id"`: the job adds
+the host to the profile's hosts group and installs with that gMSA.
+`remove_agent` takes the host out again (`gmsa_groups_left` in the result).
+Audit actions: `gmsa.create|update|delete|provision|teardown|add_host|remove_host`.
