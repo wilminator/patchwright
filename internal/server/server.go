@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -211,17 +212,37 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		return nil, fmt.Errorf("gateway CA: %w", err)
 	}
 	if a.roles.Gateway {
+		// The gateway's certificate lists every configured address. Agents
+		// do not check it (they pin the CA, see agent.pinnedTLS), but other
+		// TLS tooling pointed at the gateway does.
 		hosts := []string{"localhost", "127.0.0.1"}
-		if h, _, err := net.SplitHostPort(cfg.Gateway.PublicAddr); err == nil && h != "" {
-			hosts = append([]string{h}, hosts...)
+		for _, addr := range cfg.Gateway.PublicAddrs() {
+			if h, _, err := net.SplitHostPort(addr); err == nil && h != "" && !slices.Contains(hosts, h) {
+				hosts = append([]string{h}, hosts...)
+			}
 		}
+		for _, w := range cfg.GatewayAddrWarnings(loopbackOrResolvesLocal) {
+			a.log.Warn(w)
+		}
+		defaults := cfg.Gateway.PublicAddrs()
 		a.gw, err = gateway.New(gateway.Config{
-			Addr:        cfg.Gateway.Listen,
-			CA:          ca,
-			Hostnames:   hosts,
-			Store:       agents,
-			DownloadDir: cfg.AgentDownloadDir,
-			Logger:      a.log.With("component", "gateway"),
+			Addr:              cfg.Gateway.Listen,
+			CA:                ca,
+			Hostnames:         hosts,
+			Store:             agents,
+			DownloadDir:       cfg.AgentDownloadDir,
+			AgentCertValidity: cfg.Gateway.AgentCertValidity,
+			ExpiredCertGrace:  cfg.Gateway.ExpiredCertGrace,
+			// The list connected agents are kept in sync with: what an
+			// admin stored, else the configuration (see agentmgmt).
+			DefaultServers: func(ctx context.Context) ([]string, error) {
+				list, err := agents.GatewayServers(ctx)
+				if errors.Is(err, store.ErrNotFound) || (err == nil && len(list) == 0) {
+					return defaults, nil
+				}
+				return list, err
+			},
+			Logger: a.log.With("component", "gateway"),
 		})
 		if err != nil {
 			return nil, err
@@ -265,7 +286,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Store:           agents,
 		Core:            st,
 		Gateway:         agentGW,
-		GatewayAddr:     cfg.Gateway.PublicAddr,
+		GatewayAddrs:    cfg.Gateway.PublicAddrs(),
 		DownloadBaseURL: cfg.PublicURL,
 		Logger:          a.log.With("component", "agentmgmt"),
 	})
@@ -509,4 +530,31 @@ func waitDone(ctx context.Context, wait func()) {
 	case <-done:
 	case <-ctx.Done():
 	}
+}
+
+// loopbackOrResolvesLocal is the start-up check behind the "agents cannot
+// reach this address" warning. Beyond the literal check the API uses
+// (gateway.IsLoopbackAddr), it also resolves names, with a short timeout:
+// "patchwright.lan" mapped to 127.0.1.1 in /etc/hosts is worth a warning,
+// though not a refusal (agents may resolve it differently).
+func loopbackOrResolvesLocal(addr string) bool {
+	if gateway.IsLoopbackAddr(addr) {
+		return true
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || net.ParseIP(host) != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, ip := range ips {
+		if !ip.IP.IsLoopback() {
+			return false
+		}
+	}
+	return true
 }

@@ -21,6 +21,10 @@
 //     cannot remove itself (e.g. restricted sudo mode). The actual removal
 //     runs a few seconds later in a separate process, so the reply always
 //     gets out before the service stops and the tunnel closes.
+//     - op "set_servers": the agent validates Header.Servers, saves it as
+//     its new list of gateway addresses and replies with one exit frame
+//     (code 0) or an error frame. The current tunnel stays up; the new list
+//     is used from the next reconnect on.
 //
 // "One request per stream" means there is no request ID bookkeeping: closing
 // the stream is how either side says "I'm done" or "cancel", and a slow
@@ -38,6 +42,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"strconv"
 	"strings"
 )
 
@@ -59,6 +65,11 @@ const (
 	// frame, which the server treats like "agent cannot do it" and falls
 	// back to SSH/WinRM.
 	OpUninstall Op = "uninstall"
+	// OpSetServers replaces the agent's list of gateway addresses (see
+	// docs/agent.md, "Changing the gateway address"). Older agents answer
+	// it with an "unknown op" error frame; they also do not report their
+	// list in Hello, which is how the gateway knows not to try.
+	OpSetServers Op = "set_servers"
 )
 
 // Shell values mirror transport.Shell; they are repeated here as strings so
@@ -76,6 +87,12 @@ type Hello struct {
 	OS       string `json:"os"`   // runtime.GOOS
 	Arch     string `json:"arch"` // runtime.GOARCH
 	Version  string `json:"version"`
+	// Servers is the agent's current list of gateway addresses (host:port,
+	// first = primary). The gateway compares it with the list it wants the
+	// agent to have and sends set_servers when they differ, which is how an
+	// agent that was offline during a central address change catches up.
+	// nil from agents that predate the field (and cannot apply the change).
+	Servers []string `json:"servers,omitempty"`
 }
 
 // Header opens every stream.
@@ -98,6 +115,54 @@ type Header struct {
 	// KeepAccount (uninstall) leaves the service account in place (its
 	// sudo rules and logon rights are still removed).
 	KeepAccount bool `json:"keep_account,omitempty"`
+	// Servers (set_servers) is the new list of gateway addresses.
+	Servers []string `json:"servers,omitempty"`
+}
+
+// MaxServers bounds a gateway address list. A handful of fallbacks is
+// plenty; the cap keeps a typo (or a hostile peer) from making the agent
+// spend minutes dialing garbage.
+const MaxServers = 16
+
+// ValidateServers checks a list of gateway addresses: non-empty, at most
+// MaxServers, each one "host:port" with a non-empty host and a numeric
+// port in 1-65535, no duplicates. Both ends call it: the server before it
+// stores or sends a list, the agent before it writes one to agent.json, so
+// a bad list can never leave an agent unable to reconnect.
+func ValidateServers(servers []string) error {
+	if len(servers) == 0 {
+		return errors.New("at least one gateway address is required")
+	}
+	if len(servers) > MaxServers {
+		return fmt.Errorf("at most %d gateway addresses are allowed", MaxServers)
+	}
+	seen := map[string]bool{}
+	for _, s := range servers {
+		if err := ValidateServer(s); err != nil {
+			return err
+		}
+		if seen[s] {
+			return fmt.Errorf("gateway address %q is listed twice", s)
+		}
+		seen[s] = true
+	}
+	return nil
+}
+
+// ValidateServer checks one "host:port" gateway address.
+func ValidateServer(s string) error {
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		return fmt.Errorf("gateway address %q must be host:port (IPv6 as [addr]:port): %v", s, err)
+	}
+	if host == "" || strings.ContainsAny(host, " /\\\t\r\n") {
+		return fmt.Errorf("gateway address %q has an invalid host", s)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("gateway address %q has an invalid port", s)
+	}
+	return nil
 }
 
 // TimeoutMessage starts the error frame an agent sends when a run request
@@ -275,7 +340,57 @@ const (
 	PathEnroll   = "/agent/v1/enroll"
 	PathRenew    = "/agent/v1/renew"
 	PathDownload = "/agent/v1/download/" // + {os}/{arch}[.sha256]
+	// PathRenewChallenge and PathRenewExpired are the two steps of renewing
+	// an EXPIRED certificate (see RenewExpiredRequest). They are called
+	// without a client certificate, because the TLS layer rejects an
+	// expired one before any handler could look at it.
+	PathRenewChallenge = "/agent/v1/renew-expired/challenge"
+	PathRenewExpired   = "/agent/v1/renew-expired"
 )
+
+// ExitReenrollRequired is the process exit code of `patchwright-agent run`
+// when the gateway says this identity can never connect again (revoked,
+// removed, or its certificate expired longer ago than the grace window).
+// The systemd unit lists it in RestartPreventExitStatus, so the service
+// stops instead of restarting every few seconds forever; the fix is a new
+// `install --force` with a fresh enrollment token.
+const ExitReenrollRequired = 3
+
+// CodeReenrollRequired is the ErrorResponse.Code that tells the agent to
+// stop retrying (see ExitReenrollRequired).
+const CodeReenrollRequired = "reenroll_required"
+
+// RenewChallenge is the reply to POST PathRenewChallenge: a short-lived,
+// gateway-signed random value the agent must sign with its private key.
+type RenewChallenge struct {
+	Nonce string `json:"nonce"`
+}
+
+// RenewExpiredRequest is the body of POST PathRenewExpired. It proves two
+// things without mTLS:
+//
+//   - "I was issued this certificate": CertPEM chains to our CA (its expiry
+//     is ignored, but it must have expired less than the grace window ago
+//     and must be the agent's most recently issued certificate);
+//   - "I hold its private key": Signature is an ECDSA (ASN.1) signature,
+//     made with that key, over RenewExpiredSigningInput(Nonce, CSRPEM).
+//
+// Signing a fresh gateway nonce (rather than, say, a timestamp) means a
+// recorded request cannot be replayed later.
+type RenewExpiredRequest struct {
+	CertPEM   string `json:"cert_pem"`
+	CSRPEM    string `json:"csr_pem"`
+	Nonce     string `json:"nonce"`
+	Signature []byte `json:"signature"` // base64 in JSON
+}
+
+// RenewExpiredSigningInput is the exact byte string that is hashed
+// (SHA-256) and signed for RenewExpiredRequest. The fixed prefix is a
+// "domain separator": the agent key never signs anything else with this
+// prefix, so a signature cannot be lifted from some other context.
+func RenewExpiredSigningInput(nonce, csrPEM string) []byte {
+	return []byte("patchwright renew-expired v1\n" + nonce + "\n" + csrPEM)
+}
 
 // EnrollRequest is the body of POST /agent/v1/enroll. It is sent over TLS
 // without a client certificate (the agent does not have one yet); the
@@ -305,4 +420,7 @@ type RenewRequest struct {
 // ErrorResponse is the JSON body of any non-2xx gateway HTTP reply.
 type ErrorResponse struct {
 	Error string `json:"error"`
+	// Code is a machine-readable reason, set where the agent must act on
+	// it (CodeReenrollRequired). Empty otherwise.
+	Code string `json:"code,omitempty"`
 }

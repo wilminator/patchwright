@@ -4,7 +4,8 @@
 //
 // Usage:
 //
-//	patchwright-agent install --server host:8443 --token TOKEN --ca-fingerprint SHA256:...
+//	patchwright-agent install --server host:8443 [--server fallback:8443 ...] --token TOKEN --ca-fingerprint SHA256:...
+//	    [--proxy http://[user:pass@]host:port|env]
 //	    [--run-as service|root|system] [--sudo-mode full|restricted] [--gmsa DOMAIN\name$]
 //	patchwright-agent run [--config-dir DIR]
 //	patchwright-agent uninstall [--purge] [--keep-account]
@@ -30,20 +31,42 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agent"
 	"github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/agent/install"
+	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/version"
 )
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "patchwright-agent:", err)
+		// A distinct exit code for "this identity is finished", so the
+		// service manager (systemd RestartPreventExitStatus) stops
+		// restarting us and monitoring can tell it apart from a crash.
+		if errors.Is(err, agent.ErrReenrollRequired) {
+			os.Exit(agentproto.ExitReenrollRequired)
+		}
 		os.Exit(1)
 	}
+}
+
+// listFlag is a flag that may be repeated (--server a --server b); each
+// value may also be a comma-separated list (--server a,b).
+type listFlag []string
+
+func (l *listFlag) String() string { return strings.Join(*l, ",") }
+func (l *listFlag) Set(v string) error {
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			*l = append(*l, p)
+		}
+	}
+	return nil
 }
 
 func usage() {
@@ -85,7 +108,9 @@ func run(args []string) error {
 
 func cmdInstall(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
-	server := fs.String("server", "", "gateway address, host:port (required)")
+	var servers listFlag
+	fs.Var(&servers, "server", "gateway address, host:port (required); repeat for fallback addresses, primary first")
+	proxy := fs.String("proxy", "", `reach the gateway through this HTTP proxy: http://[user:pass@]host:port, or "env" to use HTTPS_PROXY/NO_PROXY`)
 	token := fs.String("token", "", "one-time enrollment token (or set "+deploy.TokenEnv+")")
 	caFP := fs.String("ca-fingerprint", "", "SHA256 fingerprint of the Patchwright CA (required)")
 	dir := fs.String("config-dir", agent.DefaultDir(), "where to store the agent identity")
@@ -103,7 +128,7 @@ func cmdInstall(args []string) error {
 	if *token == "" {
 		*token = os.Getenv(deploy.TokenEnv)
 	}
-	if *server == "" || *token == "" || *caFP == "" {
+	if len(servers) == 0 || *token == "" || *caFP == "" {
 		fs.Usage()
 		return errors.New("--server, --token and --ca-fingerprint are required")
 	}
@@ -112,7 +137,7 @@ func cmdInstall(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cfg, err := agent.Enroll(ctx, agent.EnrollOptions{Server: *server, Token: *token, CAFingerprint: *caFP, Dir: *dir})
+	cfg, err := agent.Enroll(ctx, agent.EnrollOptions{Servers: servers, Token: *token, CAFingerprint: *caFP, Dir: *dir, Proxy: *proxy})
 	if err != nil {
 		return err
 	}
@@ -191,7 +216,7 @@ func cmdRun(args []string) error {
 		if err != nil {
 			return err
 		}
-		log.Info("starting", "version", version.Version, "agent", cfg.AgentID, "server", cfg.Server, "elevation", elev.Mode)
+		log.Info("starting", "version", version.Version, "agent", cfg.AgentID, "servers", cfg.Servers, "proxy", proxyLabel(cfg.Proxy), "elevation", elev.Mode)
 		onUninstall := func(req agent.UninstallRequest) error {
 			return agent.ScheduleSelfUninstall(*dir, elev, req)
 		}
@@ -213,6 +238,20 @@ func cmdRun(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return runFn(ctx)
+}
+
+// proxyLabel describes the proxy setting for the log without its password.
+func proxyLabel(p string) string {
+	switch p {
+	case "":
+		return "none"
+	case agent.ProxyFromEnv:
+		return "from environment"
+	}
+	if u, err := agent.ParseProxy(p); err == nil && u != nil {
+		return u.Redacted()
+	}
+	return "invalid"
 }
 
 // elevationFor maps the install record to how `run` honours Sudo requests.

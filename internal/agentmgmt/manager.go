@@ -42,6 +42,10 @@ type Gateway interface {
 	Agents() []gateway.AgentInfo
 	Disconnect(agentID string)
 	Uninstall(ctx context.Context, agentID string, o gateway.UninstallOptions) error
+	// SetServers pushes a gateway address list to a connected agent.
+	SetServers(ctx context.Context, agentID string, servers []string) error
+	// InvalidateServers drops the gateway's cached fleet-wide list.
+	InvalidateServers()
 }
 
 // Config configures a Manager.
@@ -50,9 +54,11 @@ type Config struct {
 	Core  store.Store // servers and the audit log
 	// Gateway is the in-process gateway, if this process runs that role.
 	Gateway Gateway
-	// GatewayAddr is the host:port agents dial (default for deploys and
-	// install commands), e.g. "pw.example.com:8443".
-	GatewayAddr string
+	// GatewayAddrs are the host:port addresses agents dial, primary first,
+	// from PATCHWRIGHT_GATEWAY_PUBLIC_ADDR (e.g. "pw.example.com:8443").
+	// They are the default until an admin stores a list through the API
+	// (see EffectiveServers).
+	GatewayAddrs []string
 	// DownloadBaseURL is where deploy scripts download the agent binary,
 	// e.g. "https://pw.example.com" (the script appends /agent/v1/download/...).
 	DownloadBaseURL string
@@ -154,17 +160,37 @@ func shellFor(osName string) transport.Shell {
 // ---- deploy_agent ----
 
 // DeployParams are the deploy_agent job parameters. Empty fields use the
-// Manager's defaults (gateway address, download URL, stored CA) and the
+// Manager's defaults (gateway addresses, download URL, stored CA) and the
 // agent's install defaults (dedicated account, full sudo).
 type DeployParams struct {
-	GatewayURL    string            `json:"gateway_url,omitempty"`  // host:port agents dial
-	DownloadURL   string            `json:"download_url,omitempty"` // base URL for the binary
-	CAFingerprint string            `json:"ca_fingerprint,omitempty"`
-	RunAs         string            `json:"run_as,omitempty"`    // service | root | system
-	SudoMode      string            `json:"sudo_mode,omitempty"` // full | restricted
-	GMSA          string            `json:"gmsa,omitempty"`      // DOMAIN\name$
-	SHA256        map[string]string `json:"sha256,omitempty"`    // "os/arch" -> hex digest
-	WaitMinutes   int               `json:"wait_minutes,omitempty"`
+	// GatewayServers overrides the gateway addresses (host:port, primary
+	// first). GatewayURL is the older single-address form.
+	GatewayServers []string          `json:"gateway_servers,omitempty"`
+	GatewayURL     string            `json:"gateway_url,omitempty"`  // host:port agents dial
+	DownloadURL    string            `json:"download_url,omitempty"` // base URL for the binary
+	CAFingerprint  string            `json:"ca_fingerprint,omitempty"`
+	RunAs          string            `json:"run_as,omitempty"`    // service | root | system
+	SudoMode       string            `json:"sudo_mode,omitempty"` // full | restricted
+	GMSA           string            `json:"gmsa,omitempty"`      // DOMAIN\name$
+	SHA256         map[string]string `json:"sha256,omitempty"`    // "os/arch" -> hex digest
+	WaitMinutes    int               `json:"wait_minutes,omitempty"`
+	// Proxy is passed to install --proxy (see agent.Config.Proxy).
+	Proxy string `json:"proxy,omitempty"`
+	// AllowLocalhost permits loopback gateway addresses, for an agent on
+	// the Patchwright machine itself (see CheckReachable).
+	AllowLocalhost bool `json:"allow_localhost,omitempty"`
+}
+
+// servers resolves the gateway address list for a deploy.
+func (p DeployParams) servers(ctx context.Context, m *Manager) ([]string, error) {
+	switch {
+	case len(p.GatewayServers) > 0:
+		return p.GatewayServers, nil
+	case p.GatewayURL != "":
+		return []string{p.GatewayURL}, nil
+	}
+	list, _, err := m.EffectiveServers(ctx)
+	return list, err
 }
 
 // DeployResult is stored on a finished deploy_agent job.
@@ -186,10 +212,18 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 	if err != nil {
 		return nil, err
 	}
-	gwAddr := firstNonEmpty(p.GatewayURL, m.cfg.GatewayAddr)
+	gwAddrs, err := p.servers(ctx, m)
+	if err != nil {
+		return nil, err
+	}
 	baseURL := firstNonEmpty(p.DownloadURL, m.cfg.DownloadBaseURL)
-	if gwAddr == "" || baseURL == "" {
-		return nil, errors.New("gateway_url and download_url are required (no server default configured)")
+	if baseURL == "" {
+		return nil, errors.New("download_url is required (PATCHWRIGHT_PUBLIC_URL is not set)")
+	}
+	// Checked again here (the API checks first) because a job can also be
+	// queued by other means, e.g. a retry with edited parameters.
+	if err := CheckReachable(gwAddrs, p.AllowLocalhost); err != nil {
+		return nil, err
 	}
 	fp := p.CAFingerprint
 	if fp == "" {
@@ -214,21 +248,25 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (any,
 		return nil, fmt.Errorf("create enrollment token: %w", err)
 	}
 	script := deploy.Script(deploy.Params{
-		OS: osName, BaseURL: baseURL, Server: gwAddr, Token: token, CAFingerprint: fp,
-		SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA,
+		OS: osName, BaseURL: baseURL, Servers: gwAddrs, Token: token, CAFingerprint: fp,
+		SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA, Proxy: p.Proxy,
 	})
 	// Never log the script: it contains the token. The output is filtered
 	// too, in case anything on the host echoes it back.
 	jc.logf("installing patchwright-agent on %s (%s) over %s; gateway %s, CA %s (enrollment token redacted)",
-		srv.Name, osName, t.Kind(), gwAddr, fp)
-	rw := newRedactWriter(jc.out, token)
+		srv.Name, osName, t.Kind(), strings.Join(gwAddrs, ", "), fp)
+	secrets := []string{token}
+	if pw := proxyPassword(p.Proxy); pw != "" {
+		secrets = append(secrets, pw)
+	}
+	rw := newRedactWriter(jc.out, secrets...)
 	res, err := t.Run(ctx, transport.Command{
 		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
 		Timeout: m.cfg.InstallTimeout, Stdout: rw, Stderr: rw,
 	})
 	_ = rw.Close()
 	if err != nil {
-		return nil, fmt.Errorf("install script: %s", redact(err.Error(), []string{token}))
+		return nil, fmt.Errorf("install script: %s", redact(err.Error(), secrets))
 	}
 	if res.ExitCode != 0 {
 		return nil, fmt.Errorf("install script exited with code %d (see job output)", res.ExitCode)
@@ -573,12 +611,12 @@ func (m *Manager) live() map[string]gateway.AgentInfo {
 	return out
 }
 
-// decorate fills Connected/RemoteAddr from the live gateway.
+// decorate fills Connected/RemoteAddr/AgentServers from the live gateway.
 func (m *Manager) decorate(list []Agent) {
 	live := m.live()
 	for i := range list {
 		if info, ok := live[list[i].ID]; ok {
-			list[i].Connected, list[i].RemoteAddr = true, info.RemoteAddr
+			list[i].Connected, list[i].RemoteAddr, list[i].AgentServers = true, info.RemoteAddr, info.Servers
 		}
 	}
 }

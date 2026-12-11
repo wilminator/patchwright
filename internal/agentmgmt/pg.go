@@ -73,8 +73,15 @@ type Agent struct {
 	RevokedAt    *time.Time `json:"revoked_at"`
 	RemovedAt    *time.Time `json:"removed_at"`
 	Status       string     `json:"status"`
-	Connected    bool       `json:"connected"`
-	RemoteAddr   string     `json:"remote_addr,omitempty"`
+	// GatewayServers is this agent's own gateway address list, overriding
+	// the fleet-wide one; nil means "use the fleet-wide list".
+	GatewayServers []string `json:"gateway_servers"`
+	Connected      bool     `json:"connected"`
+	RemoteAddr     string   `json:"remote_addr,omitempty"`
+	// AgentServers is the list the connected agent reports having (from
+	// the live gateway). Empty when offline or for agents too old to
+	// report it.
+	AgentServers []string `json:"agent_servers,omitempty"`
 }
 
 // PG is the Postgres agent store. It implements gateway.EnrollmentStore
@@ -179,7 +186,8 @@ func (p *PG) GetAgent(ctx context.Context, id string) (gateway.AgentRecord, erro
 		return gateway.AgentRecord{}, err
 	}
 	r := gateway.AgentRecord{ID: a.ID, ServerID: a.ServerID, Hostname: a.Hostname, OS: a.OS, Arch: a.Arch,
-		Version: a.Version, CertSerial: a.CertSerial, EnrolledAt: a.EnrolledAt, Revoked: a.RevokedAt != nil}
+		Version: a.Version, CertSerial: a.CertSerial, EnrolledAt: a.EnrolledAt, Revoked: a.RevokedAt != nil,
+		Servers: a.GatewayServers}
 	if a.CertNotAfter != nil {
 		r.CertNotAfter = *a.CertNotAfter
 	}
@@ -205,12 +213,12 @@ func (p *PG) TouchAgent(ctx context.Context, id string, at time.Time) error {
 // ---- registry ----
 
 const agentCols = `id, server_id, hostname, os, arch, version, cert_serial, cert_not_after,
-	enrolled_at, last_seen_at, revoked_at, removed_at, status`
+	enrolled_at, last_seen_at, revoked_at, removed_at, status, gateway_servers`
 
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
 	err := row.Scan(&a.ID, &a.ServerID, &a.Hostname, &a.OS, &a.Arch, &a.Version, &a.CertSerial, &a.CertNotAfter,
-		&a.EnrolledAt, &a.LastSeenAt, &a.RevokedAt, &a.RemovedAt, &a.Status)
+		&a.EnrolledAt, &a.LastSeenAt, &a.RevokedAt, &a.RemovedAt, &a.Status, &a.GatewayServers)
 	return a, mapErr(err)
 }
 
@@ -307,6 +315,31 @@ func (p *PG) ListStale(ctx context.Context, cutoff time.Time) ([]Agent, error) {
 	return p.queryAgents(ctx, `SELECT `+agentCols+` FROM agents
 		WHERE status = 'active' AND COALESCE(last_seen_at, enrolled_at) < $1
 		ORDER BY COALESCE(last_seen_at, enrolled_at)`, cutoff)
+}
+
+// SetAgentServers stores an agent's own gateway address list; nil clears
+// the override so the agent follows the fleet-wide list again.
+func (p *PG) SetAgentServers(ctx context.Context, agentID string, servers []string) (Agent, error) {
+	return scanAgent(p.DB.QueryRow(ctx, `UPDATE agents SET gateway_servers = $2 WHERE id = $1 RETURNING `+agentCols,
+		agentID, servers))
+}
+
+// ---- gateway addresses ----
+
+// GatewayServers returns the stored fleet-wide address list, or
+// store.ErrNotFound while no admin has saved one.
+func (p *PG) GatewayServers(ctx context.Context) ([]string, error) {
+	var out []string
+	err := p.DB.QueryRow(ctx, `SELECT servers FROM gateway_settings WHERE id = 1`).Scan(&out)
+	return out, mapErr(err)
+}
+
+// SetGatewayServers stores the fleet-wide address list.
+func (p *PG) SetGatewayServers(ctx context.Context, servers []string, by string) error {
+	_, err := p.DB.Exec(ctx, `INSERT INTO gateway_settings (id, servers, updated_at, updated_by) VALUES (1, $1, now(), $2)
+		ON CONFLICT (id) DO UPDATE SET servers = EXCLUDED.servers, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+		servers, by)
+	return mapErr(err)
 }
 
 // ---- gateway CA ----

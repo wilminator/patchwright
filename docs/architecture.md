@@ -222,7 +222,12 @@ How it works:
    generates a key pair, sends a CSR, and receives a client certificate signed
    by Patchwright's internal CA.
 2. **Connect out.** It opens a TLS connection to the gateway (mTLS, port 443
-   friendly) and keeps it open with heartbeats. Plan: gRPC bidirectional stream.
+   friendly) and keeps it open with heartbeats, multiplexed with yamux
+   (decision #8). It knows a list of gateway addresses (primary plus
+   fallbacks), can reach them through an HTTP CONNECT proxy, and the server
+   can push a new list through the tunnel; an expired certificate can be
+   renewed within a grace window. See docs/agent.md, "Connecting to the
+   gateway".
 3. **Act as a transport.** The gateway exposes that stream to workers as an
    `agent` transport, so jobs run exactly the same code path as SSH/WinRM.
 4. **Updates itself** when the server pushes a new version (signed binaries).

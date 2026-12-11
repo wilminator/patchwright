@@ -14,6 +14,10 @@ patchwright-agent install --server pw.example.com:8443 \
     --token pwe_... --ca-fingerprint SHA256:...
 ```
 
+Repeat `--server` for fallback addresses (primary first), and add
+`--proxy` when the host can only reach the gateway through an HTTP proxy;
+see [Connecting to the gateway](#connecting-to-the-gateway).
+
 `install`:
 
 1. enrolls with the gateway and writes the identity (key, certificate, CA)
@@ -33,6 +37,8 @@ Options:
 | | `system` (Windows) | the old behaviour: LocalSystem |
 | `--sudo-mode` | `full` (default), `restricted` | Linux: what the account may run through sudo |
 | `--gmsa` | `DOMAIN\name$` | Windows: run as a group managed service account |
+| `--server` | `host:port` | gateway address; repeat (or comma-separate) for fallbacks, primary first |
+| `--proxy` | `http://[user:pass@]host:port`, `env` | reach the gateway through an HTTP CONNECT proxy ([Proxies](#http-proxies)) |
 | `--no-service` | | only enroll |
 | `--force` | | re-enroll and reinstall over an existing install |
 
@@ -46,6 +52,213 @@ See [Removing the agent](#removing-the-agent) for every removal path.
 When the server deploys the agent over SSH/WinRM (the `deploy_agent` job,
 `internal/agent/deploy`), it runs the same `install` with the same defaults.
 `deploy.Params` has `RunAs`, `SudoMode` and `GMSA` to override them.
+
+## Connecting to the gateway
+
+### The connection model
+
+The agent always connects **out** to the gateway; nothing connects in to
+the managed host. Everything goes over one TLS 1.3 port (default 8443):
+
+1. **Enrollment** (once, at install): an HTTPS request carrying the
+   one-time token. The agent has no certificate yet, so it trusts the
+   gateway only if the gateway's chain contains the CA whose fingerprint
+   was given with `--ca-fingerprint`. It gets back its own client
+   certificate (its identity, the CN is the agent ID) and the CA, and
+   writes `agent.json`, `agent.key`, `agent.crt` and `ca.crt` to the config
+   directory.
+2. **The tunnel** (always): a TLS connection with that client certificate
+   (mutual TLS) and the ALPN protocol `patchwright-tunnel/1`. The agent
+   sends a Hello (hostname, OS, version, its address list) and then the
+   gateway opens one multiplexed stream per command. If the connection
+   drops, the agent reconnects with exponential backoff and jitter.
+3. **Renewal**: certificates last 90 days by default and are renewed
+   automatically through the same port well before they expire.
+
+The agent checks the gateway against the pinned CA, **not** against the
+host name. So the gateway can be reached by any name or IP (NAT, a new DNS
+name, a load balancer that passes TCP through) without new certificates.
+
+`agent.json` holds the connection settings:
+
+```json
+{
+  "servers": ["pw.example.com:8443", "10.0.0.5:8443"],
+  "server": "pw.example.com:8443",
+  "last_good": "pw.example.com:8443",
+  "proxy": "",
+  "agent_id": "agt_...",
+  "ca_fingerprint": "SHA256:..."
+}
+```
+
+`server` is always the first entry of `servers`. It is still written so an
+older agent binary (which only knows `server`) keeps working after a
+downgrade; a file written by an older agent, with only `server`, is read
+as a one-entry list.
+
+### Fallback addresses
+
+With more than one address the agent tries them in order:
+
+- the address that worked last (`last_good`) first, then the list order;
+- each address has **its own** backoff: when one fails, it waits
+  (1 s, 2 s, 4 s … up to 2 minutes, with jitter) before it is tried again,
+  while the next address is tried at once. A dead fallback therefore never
+  slows down reconnecting to a primary that just restarted, and a dead
+  primary costs only one failed dial before the agent fails over;
+- enrollment and certificate renewal fall back the same way, but only on
+  connection errors: a refusal from a real gateway (bad token, revoked) is
+  final.
+
+Typical lists: a DNS name plus the gateway's IP (DNS outage), an internal
+and an external address (laptops that roam), or two gateway replicas.
+
+### Changing the address centrally
+
+The fleet-wide list lives in the database once an admin has saved it on the
+Agents page ("Gateway addresses…") or with
+`PUT /api/v1/agents/gateway-addresses`; until then it comes from
+`PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` (a comma-separated list, primary first).
+New install commands and deploys always use the current list.
+
+Changing it updates agents that are already installed, through their
+tunnel (protocol op `set_servers`):
+
+- **Connected agents** get the new list pushed immediately (with
+  `push: true`, the default). Each one validates it (`host:port`, no
+  duplicates, at most 16), writes `agent.json` atomically, keeps its
+  current connection, and uses the new list from its next reconnect. The
+  response counts `pushed`, `failed` (connected but refused, e.g. an agent
+  version without `set_servers`; the reasons are listed) and `offline`.
+- **Offline agents** catch up when they next connect: every agent reports
+  its list in its Hello, and the gateway sends `set_servers` right after
+  the connect if it differs. The gateway also re-checks every few minutes,
+  so a change made through an API process that does not run the gateway
+  role still reaches connected agents.
+- **One agent** can get its own list (`POST /api/v1/agents/{id}/set-servers`,
+  or "Addresses…" on its row), e.g. a branch office behind its own relay.
+  That override is stored, so the sync does not "correct" it; an empty list
+  returns the agent to the fleet-wide list.
+
+Every change is written to the audit log
+(`agent.gateway_addresses.update` / `agent.gateway_addresses.set`, with
+the old and new lists).
+
+**Moving the gateway to a new address** without losing agents:
+
+1. Make the gateway reachable at the new address too (DNS, firewall,
+   port forward). Its certificate does not need the new name.
+2. Save the list with the **new address first and the old one second**.
+   Connected agents take it at once; offline ones when they come back.
+3. Wait until every agent has the new list (`agent_servers` in
+   `GET /api/v1/agents`, also shown in an agent's "Addresses…" dialog) or
+   has been cleaned up as stale, then remove the old address.
+
+If the old address is gone before an agent learned the new one, that agent
+cannot connect any more and has to be re-installed (`install --force` with
+a new token, or redeploy from the server page).
+
+### Localhost addresses
+
+An agent dials exactly the address it is given. `localhost` or
+`127.0.0.1` therefore means "this machine" **on the agent's host**: the
+agent connects to itself, finds nothing, and retries forever. This is the
+most common reason for "the agent installs but never connects", usually
+because `PATCHWRIGHT_PUBLIC_URL` was left at `http://localhost:8080` in a
+lab. So:
+
+- at startup, the gateway role logs a warning when
+  `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` (or the `PATCHWRIGHT_PUBLIC_URL` it is
+  derived from) is unset, is a loopback address, or resolves only to
+  loopback addresses;
+- the install command, enrollment tokens, `deploy_agent` and the address
+  APIs refuse (HTTP 400, naming the setting to change) a list that contains
+  a loopback address (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`,
+  `0.0.0.0`). Only the literal address counts here: a name that resolves
+  to `127.0.1.1` on the server may resolve correctly on the agents;
+- `allow_localhost: true` (a checkbox in the UI, `?allow_localhost=true`
+  for the install command) lifts the refusal, for an agent installed **on
+  the Patchwright machine itself**, e.g. a test lab on a laptop.
+
+### HTTP proxies
+
+Where hosts may only reach the outside through an HTTP proxy, install with
+
+```sh
+patchwright-agent install --server pw.example.com:8443 --proxy http://proxy.corp:3128 ...
+patchwright-agent install ... --proxy http://user:pass@proxy.corp:3128   # proxy with basic auth
+patchwright-agent install ... --proxy env    # use HTTPS_PROXY / NO_PROXY
+```
+
+The value is stored as `proxy` in `agent.json` and used for enrollment,
+renewal and the tunnel alike. The agent sends `CONNECT host:port` to the
+proxy (with `Proxy-Authorization: Basic …` when the URL has `user:pass`),
+and once the proxy answers `200` it runs its own TLS handshake through
+that pipe, end to end with the gateway. The proxy only sees the gateway's
+host name and encrypted bytes. The gateway name is resolved by the proxy,
+so it only has to resolve there.
+
+- Only `http://` proxy URLs are supported (the traffic inside is TLS
+  anyway). The password is never logged; the service logs the proxy as
+  `http://user:xxxxx@host:port`. It is stored in `agent.json`, which only
+  the agent's account and root/Administrators can read.
+- `HTTPS_PROXY`, `NO_PROXY` and friends are **ignored unless the setting
+  is `env`**, so a proxy configured for other software on the host never
+  silently captures the agent. With `env`, set them in the service's
+  environment (a systemd drop-in with `Environment=HTTPS_PROXY=…`, or the
+  Windows service's `Environment` registry value).
+- **SSL-inspecting proxies break the agent.** Such a proxy terminates TLS
+  and re-signs traffic with its own CA; the agent refuses that certificate
+  (it trusts only the Patchwright CA), and the proxy could not present the
+  agent's client certificate to the gateway anyway. Add the gateway host
+  to the proxy's TLS-inspection bypass list (the same applies to
+  `PATCHWRIGHT_PUBLIC_URL` if the agent binary is downloaded through it).
+  The agent's handshake error then mentions this.
+- With `deploy_agent`, pass `"proxy"` in the job parameters. A password in
+  it is redacted from the job log but stored with the job's parameters,
+  so prefer `env` or a proxy that authenticates by source address.
+
+### Certificate expiry and machines that were off for months
+
+Client certificates last `PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY`
+(default 90 days). A running agent renews when a third of the lifetime
+(at most 30 days) is left, checking at every connect and twice a day, so a
+machine that is on at least now and then never notices.
+
+A machine that was **off for longer than the lifetime** (a laptop in a
+drawer, a DR server) comes back with an expired certificate. TLS rejects an
+expired client certificate during the handshake, before any Patchwright
+code could look at it, so neither the tunnel nor the normal renewal works.
+For that case the agent renews through a separate path that needs no valid
+certificate:
+
+1. it asks the gateway for a nonce (`/agent/v1/renew-expired/challenge`: a
+   random value signed by the gateway, valid 5 minutes);
+2. it sends its expired certificate, a CSR for the same key and a signature
+   over nonce + CSR made with its private key
+   (`/agent/v1/renew-expired`).
+
+The gateway renews only if the certificate was issued by its CA, expired
+no more than `PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE` ago (default 180
+days), is the agent's most recent certificate, the signature proves
+possession of the key, and the agent is neither revoked nor removed. The
+certificate alone is not enough: it is not secret, the key is.
+
+When the gateway refuses for good (expired beyond the grace window,
+revoked, removed, unknown agent), the agent logs
+
+```
+agent stopped: re-enrollment required ... run `patchwright-agent install --force` with a new enrollment token
+```
+
+and exits with code **3** instead of retrying forever. The systemd unit
+has `RestartPreventExitStatus=3`, and the Windows service stops with
+service-specific exit code 3 (recovery actions only fire on crashes), so
+the service stays stopped. (Units installed by older versions lack that
+line and restart every few seconds, logging the same message, until the
+agent is reinstalled.) To recover, re-install with a fresh token or
+redeploy from the server page; the old identity is revoked as superseded.
 
 ## Why a dedicated account at all
 
@@ -306,12 +519,15 @@ revoked it runs in another process.
 |---|---|---|
 | `GET /agents` (`?server_id=`, `?include_removed=true`) | viewer | list agents you can see (by their server's groups) |
 | `GET /agents/{id}` | viewer | one agent, with `connected` from the live gateway |
-| `POST /agents/enrollment-tokens` `{server_id?, ttl?}` | admin | one-time token (default `24h`, max `168h`); **shown once**, only its hash is stored. Includes ready-to-paste install commands |
-| `GET /agents/install-command?os=linux\|windows` | operator | the manual install one-liner with a `<ENROLLMENT_TOKEN>` placeholder |
+| `POST /agents/enrollment-tokens` `{server_id?, ttl?, allow_localhost?, proxy?}` | admin | one-time token (default `24h`, max `168h`); **shown once**, only its hash is stored. Includes ready-to-paste install commands |
+| `GET /agents/install-command?os=linux\|windows` (`&allow_localhost=true`, `&proxy=`) | operator | the manual install one-liner with a `<ENROLLMENT_TOKEN>` placeholder |
 | `POST /servers/{id}/deploy-agent` | operator on the server | queues `deploy_agent` |
 | `POST /agents/{id}/remove` `{mode, purge, keep_account}` | operator on the agent's server | queues `remove_agent` |
 | `POST /agents/{id}/revoke` | admin | revoke now, touch nothing else |
 | `POST /agents/cleanup-stale` `{older_than_days, dry_run}` | admin | revoke agents not seen for N days |
+| `GET /agents/gateway-addresses` | viewer | `{servers, source: stored\|config, defaults, loopback}` |
+| `PUT /agents/gateway-addresses` `{servers, push?, allow_localhost?}` | admin | store the fleet-wide list and push it to connected agents; returns `pushed/failed/offline/skipped` counts |
+| `POST /agents/{id}/set-servers` `{servers, allow_localhost?}` | admin | give one agent its own list (empty = back to the fleet list) and push it if connected |
 
 ## Deploying the agent
 
@@ -320,12 +536,17 @@ revoked it runs in another process.
 `POST /api/v1/servers/{id}/deploy-agent` with optional parameters:
 
 ```json
-{"gateway_url": "pw.example.com:8443", "download_url": "https://pw.example.com",
+{"gateway_servers": ["pw.example.com:8443", "10.0.0.5:8443"],
+ "download_url": "https://pw.example.com",
  "ca_fingerprint": "SHA256:...", "run_as": "service", "sudo_mode": "full",
- "gmsa": "", "sha256": {"linux/amd64": "..."}, "wait_minutes": 5}
+ "gmsa": "", "sha256": {"linux/amd64": "..."}, "wait_minutes": 5,
+ "proxy": "", "allow_localhost": false}
 ```
 
-Empty values use the server's configured defaults and the stored CA.
+Empty values use the server's configured defaults (the current gateway
+address list) and the stored CA. `gateway_url` (one address) is still
+accepted. A loopback gateway address is refused with HTTP 400 unless
+`allow_localhost` is set ([Localhost addresses](#localhost-addresses)).
 The job:
 
 1. connects over **SSH or WinRM only**: `agent` is skipped in the
@@ -352,8 +573,10 @@ A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
 curl -fsSL -o /tmp/patchwright-agent https://pw.example.com/agent/v1/download/linux/$A && \
 chmod 0755 /tmp/patchwright-agent && \
 sudo env PATCHWRIGHT_ENROLL_TOKEN='pwe_...' /tmp/patchwright-agent install \
-    --server 'pw.example.com:8443' --ca-fingerprint 'SHA256:...'
+    --server 'pw.example.com:8443' --server '10.0.0.5:8443' --ca-fingerprint 'SHA256:...'
 ```
+
+There is one `--server` per configured gateway address.
 
 The token goes in an environment variable so it does not appear in
 `ps`. Bind the token to a server (`server_id`) so the new agent is linked

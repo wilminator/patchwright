@@ -1,17 +1,28 @@
 // Patchwright agents (internal/agentmgmt/http.go): list, manual install
-// commands with enrollment tokens, deploy over SSH/WinRM, remove, revoke
-// and stale cleanup.
+// commands with enrollment tokens, deploy over SSH/WinRM, remove, revoke,
+// stale cleanup, and the gateway addresses agents connect to.
 //
-// RBAC: list = viewer (filtered by server scope); install-command, deploy
-// and remove = operator (on the server); tokens, revoke and cleanup-stale =
-// global admin.
+// RBAC: list and gateway addresses (read) = viewer (filtered by server
+// scope); install-command, deploy and remove = operator (on the server);
+// tokens, revoke, cleanup-stale and changing gateway addresses = global
+// admin.
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, qs } from "../api/client";
 import { useServers } from "../api/queries";
-import type { Agent, EnrollmentToken, Job, List, Server, StaleResult } from "../api/types";
+import type {
+  Agent,
+  AgentPushResult,
+  EnrollmentToken,
+  GatewayAddresses,
+  GatewayPushResult,
+  Job,
+  List,
+  Server,
+  StaleResult,
+} from "../api/types";
 import { useAuth } from "../auth";
 import { Ago, Badge, ConfirmButton, CopyButton, ErrorBox, JobStatusBadge, Modal, PageHeader, QueryState, fmtTime } from "../components/ui";
 
@@ -22,8 +33,10 @@ export default function AgentsPage() {
   const servers = useServers();
   const serverById = new Map((servers.data ?? []).map((s) => [s.id, s]));
   const [includeRemoved, setIncludeRemoved] = useState(false);
-  const [dialog, setDialog] = useState<"install" | "stale" | null>(null);
+  const [dialog, setDialog] = useState<"install" | "stale" | "addresses" | null>(null);
   const [removing, setRemoving] = useState<Agent | null>(null);
+  const [addressing, setAddressing] = useState<Agent | null>(null);
+  const addresses = useGatewayAddresses();
 
   const list = useQuery({
     queryKey: ["agents", includeRemoved],
@@ -45,6 +58,11 @@ export default function AgentsPage() {
     <>
       <PageHeader title="Agents">
         {can("admin") && (
+          <button className="btn" onClick={() => setDialog("addresses")}>
+            Gateway addresses…
+          </button>
+        )}
+        {can("admin") && (
           <button className="btn" onClick={() => setDialog("stale")}>
             Clean up stale…
           </button>
@@ -58,7 +76,14 @@ export default function AgentsPage() {
       <div className="muted intro">
         The agent connects out to Patchwright's gateway, so servers need no inbound SSH/WinRM. Deploy it from a server's
         page (over SSH/WinRM) or install it by hand with a one-time enrollment token.
+        {addresses.data && addresses.data.servers.length > 0 && (
+          <>
+            {" "}
+            Agents connect to <span className="mono">{addresses.data.servers.join(", ")}</span>.
+          </>
+        )}
       </div>
+      {addresses.data && <AddressWarning addrs={addresses.data} />}
       <label className="check small">
         <input type="checkbox" checked={includeRemoved} onChange={(e) => setIncludeRemoved(e.target.checked)} />
         Include removed agents
@@ -118,6 +143,19 @@ export default function AgentsPage() {
                   <Ago iso={a.enrolled_at} />
                 </td>
                 <td className="row-actions">
+                  {can("admin") && a.status === "active" && (
+                    <button
+                      className="btn btn-small"
+                      title={
+                        a.gateway_servers
+                          ? `Own addresses: ${a.gateway_servers.join(", ")}`
+                          : "Follows the fleet-wide gateway addresses"
+                      }
+                      onClick={() => setAddressing(a)}
+                    >
+                      Addresses…
+                    </button>
+                  )}
                   {canOperateOn(a) && a.status !== "removed" && (
                     <button className="btn btn-small btn-danger-outline" onClick={() => setRemoving(a)}>
                       Remove…
@@ -142,6 +180,10 @@ export default function AgentsPage() {
       </QueryState>
       {dialog === "install" && <InstallCommandDialog servers={servers.data ?? []} onClose={() => setDialog(null)} />}
       {dialog === "stale" && <StaleDialog onClose={() => setDialog(null)} />}
+      {dialog === "addresses" && addresses.data && (
+        <GatewayAddressesDialog current={addresses.data} onClose={() => setDialog(null)} />
+      )}
+      {addressing && <AgentAddressesDialog agent={addressing} onClose={() => setAddressing(null)} />}
       {removing && (
         <RemoveDialog
           agent={removing}
@@ -159,15 +201,27 @@ function InstallCommandDialog({ servers, onClose }: { servers: Server[]; onClose
   const [os, setOs] = useState<"linux" | "windows">("linux");
   const [serverId, setServerId] = useState("");
   const [ttl, setTtl] = useState("24h");
+  const [allowLocalhost, setAllowLocalhost] = useState(false);
+  const [proxy, setProxy] = useState("");
+  const addresses = useGatewayAddresses();
+  const loopback = (addresses.data?.loopback ?? []).length > 0;
   // Admins get a real one-time token; operators get the command with a
   // placeholder (tokens are admin-only in the API).
   const token = useMutation({
     mutationFn: () =>
-      api.post<EnrollmentToken>("/agents/enrollment-tokens", { ttl, server_id: serverId ? Number(serverId) : null }),
+      api.post<EnrollmentToken>("/agents/enrollment-tokens", {
+        ttl,
+        server_id: serverId ? Number(serverId) : null,
+        allow_localhost: allowLocalhost,
+        proxy,
+      }),
   });
   const template = useQuery({
-    queryKey: ["agent-install-command", os],
-    queryFn: () => api.get<{ os: string; command: string }>(`/agents/install-command${qs({ os })}`),
+    queryKey: ["agent-install-command", os, allowLocalhost, proxy],
+    queryFn: () =>
+      api.get<{ os: string; command: string }>(
+        `/agents/install-command${qs({ os, allow_localhost: allowLocalhost || undefined, proxy: proxy || undefined })}`,
+      ),
     enabled: !isAdmin,
   });
   const cmd = isAdmin ? token.data?.commands?.[os] : template.data?.command;
@@ -182,6 +236,22 @@ function InstallCommandDialog({ servers, onClose }: { servers: Server[]; onClose
             <option value="windows">Windows (elevated PowerShell)</option>
           </select>
         </label>
+        {!token.data && (
+          <>
+            {loopback && (
+              <LocalhostCheckbox addrs={addresses.data?.loopback ?? []} checked={allowLocalhost} onChange={setAllowLocalhost} />
+            )}
+            <label>
+              HTTP proxy (optional)
+              <input value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder="http://proxy.corp:3128 or env" />
+              <span className="hint">
+                For hosts that can only reach the gateway through an HTTP proxy. Use <span className="mono">env</span> to take
+                HTTPS_PROXY/NO_PROXY from the service's environment. The proxy must not inspect TLS for the gateway host
+                (the agent's client certificate cannot pass through an inspecting proxy).
+              </span>
+            </label>
+          </>
+        )}
         {isAdmin && !token.data && (
           <>
             <label>
@@ -376,9 +446,13 @@ export function DeployAgentDialog({ server, onClose }: { server: Server; onClose
   const [runAs, setRunAs] = useState("");
   const [sudoMode, setSudoMode] = useState("");
   const [gmsa, setGmsa] = useState("");
+  const [allowLocalhost, setAllowLocalhost] = useState(false);
+  const addresses = useGatewayAddresses();
+  const loopback = addresses.data?.loopback ?? [];
   const deploy = useMutation({
     mutationFn: () =>
       api.post<Job>(`/servers/${server.id}/deploy-agent`, {
+        ...(allowLocalhost && { allow_localhost: true }),
         ...(runAs && { run_as: runAs }),
         ...(!isWindows && !runAs && sudoMode && { sudo_mode: sudoMode }),
         ...(isWindows && gmsa && { gmsa }),
@@ -423,6 +497,9 @@ export function DeployAgentDialog({ server, onClose }: { server: Server; onClose
             <input value={gmsa} onChange={(e) => setGmsa(e.target.value)} placeholder="CORP\svc-pw$" />
           </label>
         )}
+        {loopback.length > 0 && (
+          <LocalhostCheckbox addrs={loopback} checked={allowLocalhost} onChange={setAllowLocalhost} />
+        )}
         <ErrorBox error={deploy.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>
@@ -433,6 +510,210 @@ export function DeployAgentDialog({ server, onClose }: { server: Server; onClose
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+/** GET /agents/gateway-addresses, shared by the page and its dialogs. */
+function useGatewayAddresses() {
+  return useQuery({
+    queryKey: ["gateway-addresses"],
+    queryFn: () => api.get<GatewayAddresses>("/agents/gateway-addresses"),
+  });
+}
+
+/** Explains a missing or localhost gateway address, which no remote agent can use. */
+function AddressWarning({ addrs }: { addrs: GatewayAddresses }) {
+  if (addrs.servers.length === 0) {
+    return (
+      <div className="alert alert-warn">
+        No gateway address is configured, so agents have nowhere to connect. Set{" "}
+        <span className="mono">PATCHWRIGHT_GATEWAY_PUBLIC_ADDR</span> (host:port the managed machines can reach) or{" "}
+        <span className="mono">PATCHWRIGHT_PUBLIC_URL</span>, or set the addresses with "Gateway addresses…".
+      </div>
+    );
+  }
+  if (addrs.loopback.length === 0) return null;
+  return (
+    <div className="alert alert-warn">
+      The gateway address <span className="mono">{addrs.loopback.join(", ")}</span> points at this machine itself
+      (localhost). An agent on another machine would try to connect to <i>itself</i> and never reach Patchwright. Set{" "}
+      <span className="mono">PATCHWRIGHT_GATEWAY_PUBLIC_ADDR</span> (or <span className="mono">PATCHWRIGHT_PUBLIC_URL</span>)
+      to an address the managed machines can reach, or change it with "Gateway addresses…". Install commands and deploys
+      are refused until then, unless you allow localhost for an agent on the Patchwright machine itself.
+    </div>
+  );
+}
+
+function LocalhostCheckbox({
+  addrs,
+  checked,
+  onChange,
+}: {
+  addrs: string[];
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      Allow localhost ({addrs.join(", ")})
+      <span className="hint">
+        Only for an agent running on the Patchwright machine itself, e.g. a test lab on your laptop. An agent anywhere
+        else given this address connects to itself and never reaches Patchwright.
+      </span>
+    </label>
+  );
+}
+
+/** One address per line (commas also work), blanks dropped. */
+function parseList(text: string): string[] {
+  return text
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function GatewayAddressesDialog({ current, onClose }: { current: GatewayAddresses; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState(current.servers.join("\n"));
+  const [push, setPush] = useState(true);
+  const [allowLocalhost, setAllowLocalhost] = useState(false);
+  const save = useMutation({
+    mutationFn: () =>
+      api.put<GatewayPushResult>("/agents/gateway-addresses", {
+        servers: parseList(text),
+        push,
+        allow_localhost: allowLocalhost,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateway-addresses"] });
+      qc.invalidateQueries({ queryKey: ["agents"] });
+    },
+  });
+  const r = save.data;
+  return (
+    <Modal title="Gateway addresses" onClose={onClose} wide>
+      <div className="form">
+        <p className="muted">
+          The host:port addresses agents dial, one per line. The first is the primary; agents try the others in order when
+          it cannot be reached, and remember the last one that worked. New install commands and deploys use this list.
+          {current.source === "config" ? (
+            <>
+              {" "}
+              It currently comes from <span className="mono">PATCHWRIGHT_GATEWAY_PUBLIC_ADDR</span>; once saved here, the
+              saved list wins over that setting.
+            </>
+          ) : (
+            <>
+              {" "}
+              Saved here; the configured default is{" "}
+              <span className="mono">{current.defaults.length ? current.defaults.join(", ") : "(none)"}</span>.
+            </>
+          )}
+        </p>
+        <label>
+          Addresses
+          <textarea rows={4} className="mono" value={text} disabled={!!r} onChange={(e) => setText(e.target.value)} />
+          <span className="hint">
+            Changing the address? Add the new one first and keep the old one until every agent has been updated, then remove
+            it.
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={push} disabled={!!r} onChange={(e) => setPush(e.target.checked)} />
+          Push to connected agents now
+          <span className="hint">
+            They save the list and use it from their next reconnect; the current connection stays up. Offline agents get it
+            when they next connect.
+          </span>
+        </label>
+        <LocalhostCheckbox addrs={["localhost"]} checked={allowLocalhost} onChange={setAllowLocalhost} />
+        {r && (
+          <div className={r.failed ? "alert alert-warn" : "alert alert-ok"}>
+            Saved. Pushed to {r.pushed} agent(s); {r.offline} offline (they update on reconnect)
+            {r.skipped > 0 && `; ${r.skipped} skipped (own addresses)`}
+            {r.failed > 0 && `; ${r.failed} failed`}.{r.note && <div className="small">{r.note}</div>}
+            {r.failures.length > 0 && (
+              <ul className="small">
+                {r.failures.map((f) => (
+                  <li key={f.agent_id}>
+                    {f.hostname || f.agent_id}: {f.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <ErrorBox error={save.error} />
+        <div className="row-right">
+          <button type="button" className="btn" onClick={onClose}>
+            {r ? "Close" : "Cancel"}
+          </button>
+          {!r && (
+            <button className="btn btn-primary" disabled={save.isPending || parseList(text).length === 0} onClick={() => save.mutate()}>
+              Save
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function AgentAddressesDialog({ agent, onClose }: { agent: Agent; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState((agent.gateway_servers ?? []).join("\n"));
+  const [allowLocalhost, setAllowLocalhost] = useState(false);
+  const save = useMutation({
+    mutationFn: () =>
+      api.post<AgentPushResult>(`/agents/${agent.id}/set-servers`, {
+        servers: parseList(text),
+        allow_localhost: allowLocalhost,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["agents"] }),
+  });
+  const r = save.data;
+  return (
+    <Modal title={`Gateway addresses for ${agent.hostname || agent.id}`} onClose={onClose}>
+      <div className="form">
+        <p className="muted">
+          Give this one agent its own addresses (e.g. a branch office that goes through its own relay), one host:port per
+          line. Leave empty to follow the fleet-wide list.
+          {agent.agent_servers && (
+            <>
+              {" "}
+              The agent currently has <span className="mono">{agent.agent_servers.join(", ")}</span>.
+            </>
+          )}
+        </p>
+        <label>
+          Addresses
+          <textarea rows={3} className="mono" value={text} disabled={!!r} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <LocalhostCheckbox addrs={["localhost"]} checked={allowLocalhost} onChange={setAllowLocalhost} />
+        {r && (
+          <div className={r.error ? "alert alert-warn" : "alert alert-ok"}>
+            Saved ({r.override ? "own addresses" : "follows the fleet-wide list"}: {r.servers.join(", ")}).{" "}
+            {r.pushed
+              ? "The agent accepted it and uses it from its next reconnect."
+              : r.connected
+                ? `Push failed: ${r.error}`
+                : "The agent is offline; it gets the list when it next connects."}
+          </div>
+        )}
+        <ErrorBox error={save.error} />
+        <div className="row-right">
+          <button type="button" className="btn" onClick={onClose}>
+            {r ? "Close" : "Cancel"}
+          </button>
+          {!r && (
+            <button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>
+              Save
+            </button>
+          )}
+        </div>
+      </div>
     </Modal>
   );
 }

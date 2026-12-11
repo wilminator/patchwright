@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"reflect"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestJSONRoundTripLeavesRawBytes(t *testing.T) {
 	if err := ReadJSON(&buf, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got != h {
+	if !reflect.DeepEqual(got, h) {
 		t.Fatalf("got %+v want %+v", got, h)
 	}
 	if rest, _ := io.ReadAll(&buf); string(rest) != "hello" {

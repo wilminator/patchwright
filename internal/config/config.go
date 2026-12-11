@@ -30,6 +30,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -119,10 +120,38 @@ type Database struct {
 type Gateway struct {
 	// PATCHWRIGHT_GATEWAY_LISTEN, default ":8443".
 	Listen string `yaml:"listen"`
-	// PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: host:port agents dial. Its host goes
-	// into the gateway's TLS certificate. Defaults to the PublicURL host
-	// with the listen port.
+	// PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: host:port agents dial, or a
+	// comma-separated list of them, primary first, the rest fallbacks
+	// ("pw.example.com:8443,10.0.0.5:8443"). Every host goes into the
+	// gateway's TLS certificate. Defaults to the PublicURL host with the
+	// listen port. Once an admin saves a list on the Agents page, the
+	// stored list wins over this setting (docs/agent.md).
 	PublicAddr string `yaml:"public_addr"`
+	// PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY: lifetime of agent client
+	// certificates, as a Go duration ("2160h") or days ("90d"). Default
+	// 90d. Agents renew when a third of it (at most 30 days) is left.
+	AgentCertValidityRaw string `yaml:"agent_cert_validity"`
+	// PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE: how long after its
+	// certificate expired an agent may still renew it by proving it holds
+	// the key, e.g. after being switched off for months. Default 180d;
+	// "0" or "off" disables it (such agents must be re-enrolled).
+	ExpiredCertGraceRaw string `yaml:"expired_cert_grace"`
+
+	// Parsed forms of the two settings above, filled in by LoadFrom.
+	// ExpiredCertGrace is negative when disabled.
+	AgentCertValidity time.Duration `yaml:"-"`
+	ExpiredCertGrace  time.Duration `yaml:"-"`
+}
+
+// PublicAddrs splits PublicAddr into its addresses (primary first).
+func (g Gateway) PublicAddrs() []string {
+	var out []string
+	for _, p := range strings.Split(g.PublicAddr, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // OIDC configures single sign-on. Disabled while Issuer is empty.
@@ -171,6 +200,8 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.TLSKeyFile, "PATCHWRIGHT_TLS_KEY_FILE", "")
 	l.str(&c.Gateway.Listen, "PATCHWRIGHT_GATEWAY_LISTEN", "")
 	l.str(&c.Gateway.PublicAddr, "PATCHWRIGHT_GATEWAY_PUBLIC_ADDR", "")
+	l.str(&c.Gateway.AgentCertValidityRaw, "PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY", "")
+	l.str(&c.Gateway.ExpiredCertGraceRaw, "PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE", "")
 	l.int(&c.Workers, "PATCHWRIGHT_WORKERS")
 	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
 	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
@@ -214,8 +245,69 @@ func LoadFrom(env Env) (*Config, error) {
 		c.Warnings = append(c.Warnings, "PATCHWRIGHT_COOKIE_KEY is not set: using a random key, so SSO logins in progress fail after a restart and multiple replicas cannot share logins")
 	}
 
+	if err := c.Gateway.parseDurations(); err != nil {
+		return nil, err
+	}
 	c.applyDefaults()
 	return c, nil
+}
+
+// parseDurations fills AgentCertValidity and ExpiredCertGrace. Zero means
+// "use the gateway's default" (90 days, 180 days).
+func (g *Gateway) parseDurations() error {
+	if g.AgentCertValidityRaw != "" {
+		d, err := ParseDays(g.AgentCertValidityRaw)
+		if err != nil || d < time.Hour {
+			return fmt.Errorf("config: PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY: want a duration of at least 1h like \"90d\" or \"2160h\", got %q", g.AgentCertValidityRaw)
+		}
+		g.AgentCertValidity = d
+	}
+	switch v := strings.TrimSpace(strings.ToLower(g.ExpiredCertGraceRaw)); v {
+	case "":
+	case "0", "off", "disabled":
+		g.ExpiredCertGrace = -1
+	default:
+		d, err := ParseDays(v)
+		if err != nil || d < 0 {
+			return fmt.Errorf("config: PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE: want a duration like \"180d\" or \"off\", got %q", g.ExpiredCertGraceRaw)
+		}
+		g.ExpiredCertGrace = d
+	}
+	return nil
+}
+
+// ParseDays parses a Go duration ("36h", "90m") or a whole number of days
+// ("90d"). Go's time.ParseDuration has no day unit because days are not
+// always 24 hours (DST); for certificate lifetimes that does not matter,
+// and "90d" is far easier to read than "2160h".
+func ParseDays(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		days, err := strconv.Atoi(n)
+		if err != nil {
+			return 0, err
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(s)
+}
+
+// GatewayAddrWarnings explains what is wrong with the gateway addresses
+// for remote agents (unset, or pointing at localhost), or returns nil.
+// isLoopback decides whether one address is local; the caller passes a
+// check that may also consult DNS, which is fine for a start-up warning.
+func (c *Config) GatewayAddrWarnings(isLoopback func(addr string) bool) []string {
+	addrs := c.Gateway.PublicAddrs()
+	if len(addrs) == 0 {
+		return []string{"PATCHWRIGHT_GATEWAY_PUBLIC_ADDR and PATCHWRIGHT_PUBLIC_URL are not set: agents have no address to connect to, and install commands and agent deploys will be refused. Set PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=host:port (an address the managed machines can reach), or set the addresses on the Agents page"}
+	}
+	var out []string
+	for _, a := range addrs {
+		if isLoopback(a) {
+			out = append(out, fmt.Sprintf("gateway address %s points at this machine (localhost/loopback): agents on other machines cannot reach it. Set PATCHWRIGHT_GATEWAY_PUBLIC_ADDR (or PATCHWRIGHT_PUBLIC_URL) to an address the managed machines can reach. Only an agent on this machine itself can use it", a))
+		}
+	}
+	return out
 }
 
 func (c *Config) applyDefaults() {

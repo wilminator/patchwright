@@ -117,6 +117,9 @@ Type=simple
 	fmt.Fprintf(&b, "ExecStart=%s run --config-dir %s\n", o.Binary, o.ConfigDir)
 	b.WriteString(`Restart=always
 RestartSec=5
+# Exit code 3 means "re-enrollment required" (revoked, or the certificate
+# expired beyond the gateway's grace window): restarting cannot fix that.
+RestartPreventExitStatus=3
 # Only the agent process is stopped on restart; an in-flight package upgrade
 # (which may be replacing this very binary) keeps running to completion.
 KillMode=process
