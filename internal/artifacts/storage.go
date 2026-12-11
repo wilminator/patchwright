@@ -73,6 +73,11 @@ func (l *LocalDir) Save(ctx context.Context, key string, r io.Reader) (int64, er
 	if err != nil {
 		return 0, err
 	}
+	// The server wires LocalDir directly from config, so the directory
+	// may not exist yet on a fresh volume.
+	if err := os.MkdirAll(l.Dir, 0o700); err != nil {
+		return 0, fmt.Errorf("artifact dir: %w", err)
+	}
 	tmp, err := os.CreateTemp(l.Dir, ".upload-*")
 	if err != nil {
 		return 0, err

@@ -39,6 +39,8 @@ import (
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
+	"github.com/wilminator/patchwright/internal/winupdate"
+	"github.com/wilminator/patchwright/internal/winupdate/mucatalog"
 	"github.com/wilminator/patchwright/web"
 
 	// Blank imports register plug-ins with their package's registry:
@@ -124,6 +126,7 @@ type App struct {
 	scheduler *deploy.Scheduler
 	snapshots *snapshot.Service
 	importer  *importer.Service
+	muImport  *winupdate.Importer
 	handler   http.Handler
 
 	// BootstrapPassword is the generated first-admin password, when this
@@ -235,14 +238,18 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	if a.roles.Worker {
 		workers = cfg.Workers
 	}
+	// Windows update source settings (device config, or bypass WSUS for
+	// Microsoft Update / Windows Update) are read by scan and install jobs.
+	wu := &winupdate.Store{DB: pool}
 	a.Runner, err = jobs.New(jobs.Config{
-		Pool:    pool,
-		Store:   st,
-		Sealer:  sealer,
-		Dial:    d.Dial,
-		Detect:  detectOS,
-		Workers: workers,
-		Logger:  a.log.With("component", "jobs"),
+		Pool:          pool,
+		Store:         st,
+		Sealer:        sealer,
+		Dial:          d.Dial,
+		Detect:        detectOS,
+		Workers:       workers,
+		Logger:        a.log.With("component", "jobs"),
+		WindowsUpdate: &winupdate.Service{Store: wu},
 	})
 	if err != nil {
 		return nil, err
@@ -256,6 +263,10 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	artStore := artifacts.NewStore(pool)
 	artStorage := &artifacts.LocalDir{Dir: cfg.ArtifactDir}
 	a.Runner.Register(model.JobDeployArtifact, deployArtifactHandler(&artifacts.Deployer{Store: artStore, Storage: artStorage}))
+	// Microsoft Update Catalog imports land in the same artifact store, so
+	// an imported .msu deploys like any uploaded package.
+	a.muImport = &winupdate.Importer{Store: wu, Catalog: mucatalog.NewClient(cfg.MicrosoftCatalogURL),
+		Artifacts: artStore, Storage: artStorage, Log: a.log.With("component", "mu-catalog")}
 
 	var agentGW agentmgmt.Gateway // stays a nil interface without a gateway
 	if a.gw != nil {
@@ -314,6 +325,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
 	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
 	a.snapshots.Routes(mux)
@@ -466,6 +478,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	waitOrTimeout(sctx, &bg)
 	waitDone(sctx, a.snapshots.Wait) // snapshot/revert operations started over HTTP
+	waitDone(sctx, a.muImport.Close) // catalog downloads: cancelled, and recorded as failed
 	stopGW()
 	if gwDone != nil {
 		select {

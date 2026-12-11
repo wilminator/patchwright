@@ -36,8 +36,9 @@ func winScriptSource(name string) (string, error) {
 // winIncludes lists the helper files each script needs besides common.ps1.
 // Helpers are only included where used, to keep the command line short.
 var winIncludes = map[string][]string{
-	"updates":        {"wuhelpers"},
-	"install-worker": {"wuhelpers"},
+	"updates":            {"wuhelpers"},
+	"install-worker":     {"workercommon", "wuhelpers", "muregister"},
+	"mu-register-worker": {"workercommon", "wuhelpers", "muregister"},
 }
 
 // winAssemble concatenates common.ps1, the script's helpers and the script.
@@ -84,13 +85,14 @@ func winBuildScript(name string, params any) (string, error) {
 	return sb.String(), nil
 }
 
-// winWorkerScript is the file uploaded for the scheduled task. It is not
+// winWorkerScript is the file uploaded for a scheduled task
+// (install-worker or mu-register-worker). It is not
 // compacted (it is a file, not a command line), so the comments are there
 // for anyone reading it on the server. It reads its parameters from
 // params.json next to it. The scripts are pure ASCII (a test checks), which
 // matters because Windows PowerShell reads a BOM-less .ps1 as ANSI.
-func winWorkerScript() ([]byte, error) {
-	src, err := winAssemble("install-worker")
+func winWorkerScript(name string) ([]byte, error) {
+	src, err := winAssemble(name)
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import { useGroups, useServers } from "../api/queries";
 import type { Group } from "../api/types";
 import { useAuth } from "../auth";
 import { ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, SearchBox } from "../components/ui";
+import { GroupUpdateSourceCell, useGroupUpdateSources } from "./WindowsUpdateSource";
 
 export default function GroupsPage() {
   const { can } = useAuth();
@@ -16,6 +17,7 @@ export default function GroupsPage() {
   const groups = useGroups();
   const servers = useServers();
   const names = new Map((servers.data ?? []).map((s) => [s.id, s.name]));
+  const sources = new Map((useGroupUpdateSources().data ?? []).map((g) => [g.group_id, g.source]));
   const [editing, setEditing] = useState<Group | "new" | null>(null);
   const del = useMutation({
     mutationFn: (id: number) => api.del(`/groups/${id}`),
@@ -39,13 +41,14 @@ export default function GroupsPage() {
               <th>Name</th>
               <th>Description</th>
               <th>Servers</th>
+              <th title="Where Windows servers in this group get updates; a server's own setting wins">Windows update source</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {(groups.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={4} className="empty">
+                <td colSpan={5} className="empty">
                   No groups.
                 </td>
               </tr>
@@ -61,6 +64,9 @@ export default function GroupsPage() {
                       <Link to={`/servers/${id}`}>{names.get(id) ?? id}</Link>
                     </span>
                   ))}
+                </td>
+                <td>
+                  <GroupUpdateSourceCell groupId={g.id} source={sources.get(g.id) ?? "inherit"} canEdit={can("admin")} />
                 </td>
                 <td className="row-actions">
                   {can("admin") && (

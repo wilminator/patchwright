@@ -377,5 +377,8 @@ docs/                     this document and friends
 1. Should Phase 1 also manage which updates to install (e.g. "security only",
    exclude a package), or is "install all available" enough to start?
 2. Windows: do your servers use WSUS, or Microsoft Update directly? (Affects
-   whether we also read WSUS approvals.)
+   whether we also read WSUS approvals.) *Answered: the device's own
+   configuration by default, with a per-server/group bypass to Microsoft
+   Update or Windows Update and Microsoft Update Catalog imports; see
+   [windows-update-source.md](windows-update-source.md).*
 3. Do you want a CLI (`patchwright servers list`, etc.) in Phase 1, or UI only?

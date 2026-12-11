@@ -44,6 +44,7 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_OIDC_ROLE_CLAIM` | `groups` | server | ID-token claim whose values are matched against role mappings. Dots walk into nested objects (`realm_access.roles`). |
 | `PATCHWRIGHT_OIDC_DISPLAY_NAME` | `SSO` | server | Text on the login button, e.g. `Okta`. |
 | `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |
+| `PATCHWRIGHT_MICROSOFT_CATALOG_URL` | `https://www.catalog.update.microsoft.com` | server | Microsoft Update Catalog used to search for and import Windows updates as artifacts. Downloads also need outbound HTTPS to `*.download.windowsupdate.com`. See [Windows update source](../windows-update-source.md). |
 | `GITHUB_TOKEN` | | worker | Optional GitHub token (no scopes needed) for app version checks; raises the GitHub API limit from 60 to 5,000 requests per hour. |
 
 Agent-side: `PATCHWRIGHT_ENROLL_TOKEN` is read by `patchwright-agent

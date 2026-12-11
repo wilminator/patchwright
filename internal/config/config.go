@@ -96,6 +96,10 @@ type Config struct {
 	// GITHUB_TOKEN(_FILE): raises the GitHub API rate limit for catalog
 	// "latest version" lookups.
 	GitHubToken string `yaml:"-"`
+	// PATCHWRIGHT_MICROSOFT_CATALOG_URL: base URL of the Microsoft Update
+	// Catalog, default https://www.catalog.update.microsoft.com. Only
+	// changed for tests or an internal mirror/proxy of the catalog.
+	MicrosoftCatalogURL string `yaml:"microsoft_catalog_url"`
 
 	// Warnings collected while loading (e.g. "no cookie key"), logged by the
 	// caller once a logger exists.
@@ -182,6 +186,7 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.OIDC.DisplayName, "PATCHWRIGHT_OIDC_DISPLAY_NAME", "")
 	l.str(&c.AdminPassword, "PATCHWRIGHT_ADMIN_PASSWORD", "patchwright_admin_password")
 	l.str(&c.GitHubToken, "GITHUB_TOKEN", "")
+	l.str(&c.MicrosoftCatalogURL, "PATCHWRIGHT_MICROSOFT_CATALOG_URL", "")
 
 	var mk, prev, ck string
 	l.raw(&mk, "PATCHWRIGHT_MASTER_KEY", "patchwright_master_key")

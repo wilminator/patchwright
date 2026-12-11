@@ -4,7 +4,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api, qs } from "./client";
-import type { Credential, Group, List, Server } from "./types";
+import type { Artifact, ArtifactGroup, Credential, Group, List, Server } from "./types";
 
 export function useServers(filters: Record<string, string | boolean> = {}) {
   return useQuery({
@@ -32,4 +32,18 @@ export function useGroups() {
 export function useServerNames(): Map<number, string> {
   const q = useServers();
   return new Map((q.data ?? []).map((s) => [s.id, s.name]));
+}
+
+/**
+ * Every artifact version, newest first within a name. The API groups
+ * versions by name (GET /artifacts returns ArtifactGroup items); most
+ * screens want the flat list.
+ */
+export function useArtifacts(enabled = true) {
+  return useQuery({
+    queryKey: ["artifacts"],
+    queryFn: async (): Promise<Artifact[]> =>
+      ((await api.get<List<ArtifactGroup>>("/artifacts")).items ?? []).flatMap((g) => g.versions ?? []),
+    enabled,
+  });
 }

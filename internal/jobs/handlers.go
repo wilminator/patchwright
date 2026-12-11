@@ -64,6 +64,29 @@ func pickDriver(ctx context.Context, env *Env, t transport.Transport) (osdriver.
 	return info, d, nil
 }
 
+// windowsUpdateContext applies the server's Windows update source
+// (model.ResolveUpdateSource) to ctx, and logs which one and why. Any
+// failure to look it up falls back to the device configuration: it is the
+// behaviour the server had before the setting existed, so it is safe.
+func windowsUpdateContext(ctx context.Context, env *Env, serverID int64) context.Context {
+	policy := env.runner.cfg.WindowsUpdate
+	if policy == nil {
+		return ctx
+	}
+	src, why := model.UpdateSourceDevice, "default"
+	srv, err := env.Store.GetServer(ctx, serverID)
+	if err == nil {
+		src, why, err = policy.EffectiveSource(ctx, srv)
+	}
+	if err != nil {
+		env.Logf("warning: could not read the Windows update source setting, using the device configuration: %v", err)
+		src = model.UpdateSourceDevice
+	} else {
+		env.Logf("Windows update source: %s (%s)", src, why)
+	}
+	return osdriver.WithWindowsUpdateSource(ctx, src)
+}
+
 // fullScan gathers inventory, updates and reboot state and saves them.
 func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transport) (*ScanSummary, error) {
 	info, d, err := pickDriver(ctx, env, t)
@@ -71,8 +94,23 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 		return nil, err
 	}
 	env.Logf("detected %s (%s %s), driver %s", info.Name, info.ID, info.Version, d.Name())
-	pkgs, err := d.Inventory(ctx, t)
-	if err != nil {
+	var pkgs []model.Package
+	if info.Family == "windows" {
+		// Windows inventory also reports the device's update configuration
+		// (WSUS policy, registered services), which we record.
+		ctx = osdriver.WithWindowsProgress(windowsUpdateContext(ctx, env, serverID), env.Output)
+		inv, ierr := osdriver.InventoryWindows(ctx, t)
+		if ierr != nil {
+			return nil, fmt.Errorf("inventory: %w", ierr)
+		}
+		pkgs = inv.Packages
+		env.Logf("device update configuration: %s", inv.UpdateSource)
+		if p := env.runner.cfg.WindowsUpdate; p != nil {
+			if rerr := p.RecordDetected(context.WithoutCancel(ctx), serverID, inv.UpdateSource); rerr != nil {
+				env.runner.cfg.Logger.Warn("jobs: record windows update source", "server", serverID, "err", rerr)
+			}
+		}
+	} else if pkgs, err = d.Inventory(ctx, t); err != nil {
 		return nil, fmt.Errorf("inventory: %w", err)
 	}
 	ups, err := d.AvailableUpdates(ctx, t)
@@ -151,9 +189,12 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	defer raw.Close()
 	t := env.Stream(raw)
 
-	_, d, err := pickDriver(ctx, env, raw)
+	info, d, err := pickDriver(ctx, env, raw)
 	if err != nil {
 		return nil, err
+	}
+	if info.Family == "windows" {
+		ctx = windowsUpdateContext(ctx, env, srv.ID)
 	}
 	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 	res := InstallJobResult{}

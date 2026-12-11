@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -132,11 +133,45 @@ func (d *windowsDriver) Inventory(ctx context.Context, t transport.Transport) ([
 }
 
 func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
-	out, err := winRun(ctx, t, "updates", nil)
+	params := map[string]string{"source": winSourceParam(WindowsUpdateSourceFrom(ctx))}
+	out, err := winRun(ctx, t, "updates", params)
 	if err != nil {
 		return nil, err
 	}
+	ups, err := ParseWindowsUpdates(out)
+	if !errors.Is(err, ErrMicrosoftUpdateNotRegistered) {
+		return ups, err
+	}
+	// First use of microsoft_update on this server: register the service
+	// as SYSTEM (refused from a remote session), then search again.
+	if err := d.registerMicrosoftUpdate(ctx, t); err != nil {
+		return nil, err
+	}
+	if out, err = winRun(ctx, t, "updates", params); err != nil {
+		return nil, err
+	}
 	return ParseWindowsUpdates(out)
+}
+
+// registerMicrosoftUpdate runs mu-register-worker.ps1 as SYSTEM.
+func (d *windowsDriver) registerMicrosoftUpdate(ctx context.Context, t transport.Transport) error {
+	progress := winProgress(ctx)
+	fmt.Fprintf(progress, "Registering the Microsoft Update service on the server (one time)\n")
+	raw, err := d.runSystemTask(ctx, t, "mu-register-worker", "MURegister", struct{}{}, progress)
+	if err != nil {
+		return fmt.Errorf("register Microsoft Update: %w", err)
+	}
+	var v struct {
+		Registered bool   `json:"registered"`
+		Error      string `json:"error"`
+	}
+	if err := json.Unmarshal(bytes.TrimPrefix(bytes.TrimSpace(raw), []byte("\ufeff")), &v); err != nil {
+		return fmt.Errorf("register Microsoft Update: %w", err)
+	}
+	if !v.Registered {
+		return fmt.Errorf("register Microsoft Update: %s (choose the windows_update source if this server may not use Microsoft Update)", v.Error)
+	}
+	return nil
 }
 
 func (d *windowsDriver) RebootRequired(ctx context.Context, t transport.Transport) (bool, []string, error) {
@@ -185,10 +220,40 @@ func winProgress(ctx context.Context) io.Writer {
 	return io.Discard
 }
 
+type winSourceKey struct{}
+
+// WithWindowsUpdateSource returns a context that makes the Windows driver
+// search and install from src (see model.UpdateSource). Like the progress
+// writer, it rides on the context because Driver has no parameter for it.
+// Without it, or with inherit/device, the device's own configuration is
+// used, exactly as before the setting existed.
+func WithWindowsUpdateSource(ctx context.Context, src model.UpdateSource) context.Context {
+	return context.WithValue(ctx, winSourceKey{}, src)
+}
+
+// WindowsUpdateSourceFrom returns the source set by WithWindowsUpdateSource,
+// or model.UpdateSourceDevice.
+func WindowsUpdateSourceFrom(ctx context.Context) model.UpdateSource {
+	if s, ok := ctx.Value(winSourceKey{}).(model.UpdateSource); ok && s != "" && s != model.UpdateSourceInherit {
+		return s
+	}
+	return model.UpdateSourceDevice
+}
+
+// winSourceParam maps a source to the value the scripts understand: ""
+// leaves the Windows Update Agent on its default (the device's config).
+func winSourceParam(s model.UpdateSource) string {
+	if s.BypassesWSUS() {
+		return string(s)
+	}
+	return ""
+}
+
 // winInstallParams is params.json for the worker.
 type winInstallParams struct {
 	Packages     []string `json:"packages"`
 	SecurityOnly bool     `json:"securityOnly"`
+	Source       string   `json:"source"`
 }
 
 // Install installs updates through a one-shot scheduled task.
@@ -211,29 +276,57 @@ type winInstallParams struct {
 // letting it finish. Its log and result stay in the directory.
 func (d *windowsDriver) Install(ctx context.Context, t transport.Transport, p model.InstallParams) (InstallResult, error) {
 	start := time.Now()
-	progress := winProgress(ctx)
+	params := winInstallParams{Packages: p.Packages, SecurityOnly: p.SecurityOnly,
+		Source: winSourceParam(WindowsUpdateSourceFrom(ctx))}
+	raw, err := d.runSystemTask(ctx, t, "install-worker", "Install", params, winProgress(ctx))
+	if err != nil {
+		return InstallResult{Duration: time.Since(start)}, err
+	}
+	res, err := ParseWindowsInstallResult(raw)
+	res.Duration = time.Since(start)
+	return res, err
+}
+
+// runSystemTask runs one worker script (winscripts/<worker>.ps1) as SYSTEM
+// through a one-shot scheduled task and returns the contents of the
+// result.json it writes. Install and the Microsoft Update registration
+// both need it, because Windows refuses those from a remote session.
+//
+//  1. install-prepare: create C:\ProgramData\Patchwright\<kind>-<id>,
+//     locking the parent folder down to SYSTEM + Administrators.
+//  2. Put the worker script and params.json into that directory.
+//  3. install-start: register the task with schtasks.exe and run it.
+//  4. install-poll every pollInterval: stream new log lines, stop when
+//     result.json exists (or the worker died, or ctx was cancelled).
+//  5. install-cleanup: delete the task (and the directory on success).
+//
+// On cancellation the task registration is deleted but the running worker
+// is left alone: interrupting Windows servicing mid-install is riskier than
+// letting it finish. Its log and result stay in the directory.
+func (d *windowsDriver) runSystemTask(ctx context.Context, t transport.Transport, worker, kind string, params any, progress io.Writer) ([]byte, error) {
+	start := time.Now()
 	id := d.newRunID()
-	dir := winWorkRoot + `\install-` + id
-	task := "Patchwright-Install-" + id
+	dir := winWorkRoot + `\` + strings.ToLower(kind) + `-` + id
+	task := "Patchwright-" + kind + "-" + id
 	scriptPath := dir + `\worker.ps1`
 
 	if _, err := winRun(ctx, t, "install-prepare", map[string]string{"root": winWorkRoot, "dir": dir}); err != nil {
-		return InstallResult{}, err
+		return nil, err
 	}
 
-	worker, err := winWorkerScript()
+	script, err := winWorkerScript(worker)
 	if err != nil {
-		return InstallResult{}, err
+		return nil, err
 	}
-	params, err := json.Marshal(winInstallParams{Packages: p.Packages, SecurityOnly: p.SecurityOnly})
+	pj, err := json.Marshal(params)
 	if err != nil {
-		return InstallResult{}, err
+		return nil, err
 	}
-	if err := t.Put(ctx, scriptPath, bytes.NewReader(worker), 0o600); err != nil {
-		return InstallResult{}, fmt.Errorf("windows install: upload worker: %w", err)
+	if err := t.Put(ctx, scriptPath, bytes.NewReader(script), 0o600); err != nil {
+		return nil, fmt.Errorf("windows %s: upload worker: %w", worker, err)
 	}
-	if err := t.Put(ctx, dir+`\params.json`, bytes.NewReader(params), 0o600); err != nil {
-		return InstallResult{}, fmt.Errorf("windows install: upload params: %w", err)
+	if err := t.Put(ctx, dir+`\params.json`, bytes.NewReader(pj), 0o600); err != nil {
+		return nil, fmt.Errorf("windows %s: upload params: %w", worker, err)
 	}
 
 	// From here on a task may exist, so always try to remove it. cleanup
@@ -246,20 +339,16 @@ func (d *windowsDriver) Install(ctx context.Context, t transport.Transport, p mo
 	}()
 
 	if _, err := winRun(ctx, t, "install-start", map[string]string{"task": task, "script": scriptPath}); err != nil {
-		return InstallResult{}, err
+		return nil, err
 	}
 	fmt.Fprintf(progress, "Started scheduled task %s\n", task)
 
 	raw, err := d.waitForWorker(ctx, t, dir, progress, start)
 	if err != nil {
-		return InstallResult{Duration: time.Since(start)}, err
+		return nil, err
 	}
-	res, err := ParseWindowsInstallResult(raw)
-	res.Duration = time.Since(start)
-	if err == nil {
-		removeDir = true
-	}
-	return res, err
+	removeDir = true
+	return raw, nil
 }
 
 // waitForWorker polls until the worker writes result.json and returns it.
