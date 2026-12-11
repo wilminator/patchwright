@@ -19,7 +19,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('build', 'test', 'reset', 'remove', 'inspect')][string]$Action,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('build', 'test', 'reset', 'remove', 'inspect', 'stop')][string]$Action,
     [Parameter(Position = 1)][string[]]$Items = @(),
     [int]$TimeoutMinutes = 240
 )

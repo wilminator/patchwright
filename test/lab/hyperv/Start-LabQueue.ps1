@@ -4,7 +4,7 @@
   elevated task (Invoke-LabElevated.ps1), logging to C:\PatchwrightLab\queue.log.
 .DESCRIPTION
   Each step is "<action> [items]" (build/test/reset/inspect), or
-  "wait-file <path>" to wait until a file exists (e.g. an ISO download), or
+  "wait-memory <GB>" to wait for free memory, "wait-file <path>" to wait until a file exists (e.g. an ISO download), or
   "download <file> <url>" to fetch an ISO into D:\ISOs with resume.
   A failed step is logged and the queue goes on. STATUS.md is refreshed
   after each step. Start it detached so it outlives the window:
@@ -41,6 +41,16 @@ foreach ($s in $Steps) {
     $w = @($s -split '\s+' | Where-Object { $_ })
     Write-Q "step: $s"
     switch ($w[0]) {
+        'wait-memory' {
+            # Wait (up to 2 h) until this many GB of physical memory are free.
+            $need = [double]$w[1]
+            for ($i = 0; $i -lt 120; $i++) {
+                $free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
+                if ($free -ge $need) { Write-Q "  $free GB free"; break }
+                if ($i -eq 0) { Write-Q "  only $free GB free, waiting for $need GB" }
+                Start-Sleep -Seconds 60
+            }
+        }
         'wait-file' { while (-not (Test-Path $w[1])) { Start-Sleep -Seconds 60 }; Write-Q "  present: $($w[1])" }
         'download' {
             $dest = Join-Path $IsoDir $w[1]

@@ -80,7 +80,12 @@ function Invoke-LabAction([string]$action, [string]$list) {
             if (-not $items) { Write-Status 'remove needs VM names; ignored'; return }
             $script = Join-Path $here 'Remove-PatchwrightLab.ps1'; $prm.Name = $items; $prm.Confirm = $false
         }
-        default { Write-Status "unknown action '$action'; ignored"; return }
+        'stop' {
+            # Shut down lab VMs (only ones tagged as lab VMs) to free memory.
+            if (-not $items) { Write-Status 'stop needs VM names; ignored'; return }
+            $script = { param($Name) foreach ($n in $Name) { $v = Get-VM -Name $n -ErrorAction SilentlyContinue; if ($v -and $v.Notes -like 'patchwright-lab:*' -and $v.State -ne 'Off') { Write-Host "stopping $n"; Stop-VM -VM $v -Force } } }
+            $prm.Name = $items
+        }        default { Write-Status "unknown action '$action'; ignored"; return }
     }
     # One lab action at a time, also against a build started by hand (it
     # holds no lock, but two runs of this runner never overlap).
