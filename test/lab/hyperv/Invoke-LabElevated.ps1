@@ -34,6 +34,13 @@ if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) {
 $items = @($Items | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach ($i in $items) { if ($i -notmatch '^[a-z0-9-]+$') { throw "not a VM or stage name: '$i'" } }
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# One run at a time: the task ignores a start while it is running, so wait
+# for the current run to finish before writing a new request.
+$waitUntil = (Get-Date).AddMinutes($TimeoutMinutes)
+while ((Get-ScheduledTask -TaskName $name).State -eq 'Running') {
+    if ((Get-Date) -gt $waitUntil) { throw "$name is still busy after $TimeoutMinutes minutes" }
+    Start-Sleep -Seconds 15
+}
 $before = if (Test-Path $status) { @(Get-Content $status).Count } else { 0 }
 Set-Content -Path (Join-Path $dir 'request.txt') -Value ("$Action " + ($items -join ',')).Trim() -Encoding ascii
 & schtasks.exe /run /tn $name | Out-Null
@@ -52,7 +59,7 @@ while ($true) {
     }
     $done = $new | Where-Object { $_ -match " done  $Action exit (\d+)" } | Select-Object -First 1
     if ($done) { $code = [int]([regex]::Match($done, 'exit (\d+)').Groups[1].Value); Write-Host ''; return $code }
-    if ($new -match 'ignored') { throw ($new -join "`n") }
+    if ($new -match 'ignored|busy:') { throw ($new -join "`n") }
     if ((Get-Date) -gt $deadline) { throw "no result after $TimeoutMinutes minutes; see $status" }
     Start-Sleep -Seconds 5
 }

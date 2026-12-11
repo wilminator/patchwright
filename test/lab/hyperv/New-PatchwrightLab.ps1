@@ -309,6 +309,27 @@ function New-LinuxVM($d) {
     } else {
         $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hypervkvpd'
     }
+    $ipEarly = "$SubnetPrefix.$($d.Octet)"
+    $bootcmd = ''
+    if ($d.Distro -ne 'ubuntu') {
+        # RHEL family: write the NetworkManager connection ourselves, early
+        # (bootcmd runs before packages are installed), instead of relying on
+        # how this image's cloud-init renders network-config. On Hyper-V the
+        # rendered profile never came up, and nothing works without a network.
+        $nmDns = (($DnsServers | ForEach-Object { $_ }) -join ';') + ';'
+        $bootcmd = @"
+bootcmd:
+  - |
+    f=/etc/NetworkManager/system-connections/lab.nmconnection
+    if [ ! -f "`$f" ]; then
+      dev=`$(ls /sys/class/net | grep -v '^lo`$' | head -n1)
+      printf '%s\n' '[connection]' 'id=lab' 'type=ethernet' "interface-name=`$dev" 'autoconnect=true' '[ipv4]' 'method=manual' 'address1=$ipEarly/24,$HostIP' 'dns=$nmDns' '[ipv6]' 'method=disabled' > "`$f"
+      chmod 600 "`$f"
+      nmcli connection reload || true
+      nmcli connection up lab || true
+    fi
+"@
+    }
     # pwremote = the account Patchwright uses (docs/clients/ubuntu.md, rhel.md):
     # key only, usable only from the lab subnet, sudo to sh without a password.
     # labadmin = you, at the Hyper-V console (password) or over SSH (key).
@@ -317,6 +338,7 @@ function New-LinuxVM($d) {
 hostname: $($d.Name)
 manage_etc_hosts: true
 ssh_pwauth: false
+$bootcmd
 users:
   - name: labadmin
     gecos: Lab administrator
