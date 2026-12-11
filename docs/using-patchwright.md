@@ -97,6 +97,9 @@ The other tabs:
 - **Packages**: everything installed, with versions. Search by name.
 - **Third-party apps**: applications from the [app catalog](third-party-apps.md)
   and whether a newer version exists.
+- **Discovered apps**: programs found by walking the server's file systems,
+  including ones no package manager or installer owns. See
+  [discovery.md](discovery.md).
 - **Jobs**: every scan, install and reboot on this server.
 
   ![The jobs of one server](images/server-jobs.png)

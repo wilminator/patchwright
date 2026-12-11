@@ -11,6 +11,7 @@ import (
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
@@ -267,5 +268,26 @@ func deployArtifactHandler(d *artifacts.Deployer) jobs.Handler {
 			return nil, err
 		}
 		return map[string]any{"artifact_id": a.ID, "name": a.Name, "version": a.Version}, nil
+	}
+}
+
+// discoveryScanHandler runs discovery.JobKind: walk the server's file
+// system for the chosen definitions and store what was found.
+func discoveryScanHandler(sc *discovery.Scanner) jobs.Handler {
+	return func(ctx context.Context, job model.Job, env *jobs.Env) (any, error) {
+		var p discovery.JobParams
+		if err := json.Unmarshal(job.Params, &p); err != nil || len(p.DefinitionIDs) == 0 {
+			return nil, fmt.Errorf("bad discovery_scan params: %v", err)
+		}
+		srv, err := env.Store.GetServer(ctx, job.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		t, err := env.Connect(ctx, srv)
+		if err != nil {
+			return nil, err
+		}
+		defer t.Close()
+		return sc.Run(ctx, t, srv, job.ID, p, env.Output)
 	}
 }

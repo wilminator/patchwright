@@ -177,6 +177,8 @@ Group-scoped users see only rows for servers in their groups.
 |---|---|---|---|
 | `/reports/software` | viewer | `server_id, q, os_family, kind=package\|app` | installed packages and detected third-party apps per server, with `available_version` |
 | `/reports/software/summary` | viewer | `q, os_family, kind` | per name+version: `servers` running it, `versions` = distinct versions of that name |
+| `/reports/discovery` | viewer | `server_id, definition_id, q, os_family, managed=none\|managed\|<owner>` | files found by [discovery](discovery.md), with path, version, SHA-256 and what manages them |
+| `/reports/discovery/summary` | viewer | same filters | per program and version: servers, files and files nothing manages |
 | `/reports/update-history` | viewer | `server_id, q, change` | `package_history`: `installed`, `upgraded`, `downgraded`, `removed`, `os_changed`, `baseline` |
 | `/reports/available-updates` | viewer | `server_id, security_only, severity, q` | pending OS updates and newer apps; adds `"totals"` per server (total, security, critical, important, moderate, low, apps) |
 | `/reports/jobs` | viewer | `kind, status, server_id, requested_by` | jobs with `wait_seconds` (queued) and `duration_seconds` (running) |

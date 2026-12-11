@@ -78,6 +78,18 @@ export const SHOTS = [
     step: then((p) => p.getByRole("row", { name: /drain \(generic\)/ }).filter({ hasText: "Linux" }).getByRole("button", { name: "Copy" }).click()),
   },
   { name: "apps", path: "/apps" },
+  {
+    name: "discovery", path: "/discovery", height: 2100,
+    step: then(
+      (p) => p.getByLabel("Look for").selectOption([{ label: "Java (JRE/JDK) (Runtime)" }, { label: "Log4j 2 (log4j-core jar) (Java library)" }, { label: "PuTTY (Network tool)" }, { label: "OpenSSL libraries (Crypto library)" }]),
+      (p) => p.getByLabel("On groups").selectOption({ index: 0 }),
+      (p) => p.getByLabel("On servers").selectOption({ label: "file-01" }),
+      (p) => p.getByText("Scan limits and folders").click(),
+    ),
+  },
+  { name: "discovery-add-definition", path: "/discovery", height: 1100, step: then(click("Add definition"), click("Add a way to read the version")) },
+  { name: "report-discovered-apps", path: "/reports/discovery?managed=none" },
+  { name: "server-discovered-apps", path: `/servers/${SERVER["web-01"]}`, step: tab("Discovered apps") },
   { name: "artifacts", path: "/artifacts" },
   { name: "artifact-upload", path: "/artifacts", step: click(/Upload/) },
   {

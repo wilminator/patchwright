@@ -28,6 +28,7 @@ import (
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/importer"
@@ -293,6 +294,9 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	latest := &catalog.LatestService{Store: cat, Fetcher: &catalog.Fetcher{GitHubToken: cfg.GitHubToken}}
 	a.Runner.Register(model.JobAppCheck, appCheckHandler(&catalog.Checker{Store: cat, Latest: latest}))
 
+	disc := discovery.NewStore(pool)
+	a.Runner.Register(discovery.JobKind, discoveryScanHandler(&discovery.Scanner{Store: disc}))
+
 	artStore := artifacts.NewStore(pool)
 	artStorage := &artifacts.LocalDir{Dir: cfg.ArtifactDir}
 	a.Runner.Register(model.JobDeployArtifact, deployArtifactHandler(&artifacts.Deployer{Store: artStore, Storage: artStorage}))
@@ -380,6 +384,11 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		return nil, fmt.Errorf("seed app catalog: %w", err)
 	}
 
+	// Built-in discovery definitions (idempotent upsert).
+	if err := disc.SeedBuiltins(ctx); err != nil {
+		return nil, fmt.Errorf("seed discovery catalog: %w", err)
+	}
+
 	// 8. HTTP: one mux with every package's routes.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -389,6 +398,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.Auth.Routes(mux)
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
 	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	(&discovery.API{Store: disc, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
+		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	(&settings.API{Store: &settings.Store{DB: pool}, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)

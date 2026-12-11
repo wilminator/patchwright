@@ -54,7 +54,7 @@ const pct = (a: number, b: number) => (b === 0 ? "—" : `${Math.round((a / b) *
 const CHANGE_TONE: Record<string, string> = { installed: "info", upgraded: "ok", downgraded: "warn", removed: "danger" };
 const SEVERITY_TONE: Record<string, string> = { critical: "danger", important: "danger", high: "danger", moderate: "warn", medium: "warn", low: "neutral" };
 
-const JOB_KINDS = ["scan", "install", "reboot", "deploy_agent", "app_check", "deploy_artifact"];
+const JOB_KINDS = ["scan", "install", "reboot", "deploy_agent", "app_check", "deploy_artifact", "discovery_scan"];
 const JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"];
 
 // Status colors reuse the theme's status variables (separate light/dark
@@ -123,6 +123,80 @@ export const REPORTS: ReportDef[] = [
         { label: "Names with >1 version", value: drift, tone: drift ? "warn" : undefined },
       ];
     },
+  },
+  {
+    key: "discovery",
+    title: "Discovered apps",
+    tabGroup: "discovery",
+    tabLabel: "Per server",
+    description:
+      "Executables and libraries found by walking servers' file systems, including ones no package manager or installer put there. Run a scan from Software > Discover apps.",
+    path: "/reports/discovery",
+    filters: [
+      { kind: "search", param: "q", placeholder: "Name, path or version" },
+      { kind: "group" },
+      { kind: "server" },
+      { kind: "select", param: "os_family", label: "OS", options: [{ value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }] },
+      {
+        kind: "select",
+        param: "managed",
+        label: "Managed by",
+        options: [
+          { value: "none", label: "Nothing (not managed)" },
+          { value: "managed", label: "A package manager or installer" },
+        ],
+      },
+    ],
+    defaultSort: { key: "name" },
+    columns: [
+      { key: "name", label: "Found" },
+      serverCol,
+      monoCol("path", "Path"),
+      monoCol("version", "Version"),
+      {
+        key: "managed_by",
+        label: "Managed by",
+        render: (r) =>
+          r.managed_by === "none" ? <Badge tone="warn">nothing</Badge> : <span>{str(r.managed_by)}{r.managed_name ? <span className="muted"> {str(r.managed_name)}</span> : null}</span>,
+      },
+      { key: "sha256", label: "SHA-256", render: (r) => <span className="mono small" title={str(r.sha256)}>{str(r.sha256).slice(0, 12)}</span> },
+      timeCol("modified_at", "Modified"),
+      timeCol("last_seen", "Last seen"),
+    ],
+    tiles: (rows) => [
+      { label: "Files found", value: rows.length },
+      { label: "Not managed", value: count(rows, (r) => r.managed_by === "none"), tone: count(rows, (r) => r.managed_by === "none") ? "warn" : "ok" },
+      { label: "Servers", value: distinct(rows, "server_id") },
+      { label: "Distinct versions", value: new Set(rows.map((r) => str(r.name) + " " + str(r.version))).size },
+    ],
+  },
+  {
+    key: "discovery-summary",
+    title: "Discovered apps",
+    tabGroup: "discovery",
+    tabLabel: "Version summary",
+    description: "Each discovered program and version, with how many servers and files have it and how many are not managed by anything.",
+    path: "/reports/discovery/summary",
+    filters: [
+      { kind: "search", param: "q", placeholder: "Name or version" },
+      { kind: "group" },
+      { kind: "select", param: "os_family", label: "OS", options: [{ value: "linux", label: "Linux" }, { value: "windows", label: "Windows" }] },
+      {
+        kind: "select",
+        param: "managed",
+        label: "Managed by",
+        options: [
+          { value: "none", label: "Nothing (not managed)" },
+          { value: "managed", label: "A package manager or installer" },
+        ],
+      },
+    ],
+    defaultSort: { key: "name" },
+    columns: [{ key: "name", label: "Found" }, { key: "category", label: "Category" }, monoCol("version", "Version"), numCol("servers", "Servers"), numCol("instances", "Files"), numCol("unmanaged", "Not managed")],
+    tiles: (rows) => [
+      { label: "Name/version pairs", value: rows.length },
+      { label: "Programs", value: distinct(rows, "name") },
+    ],
   },
   {
     key: "update-history",
