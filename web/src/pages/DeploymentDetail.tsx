@@ -1,119 +1,161 @@
-// Phase 2: one deployment with per-server, per-stage status. Polls while
-// the deployment is active.
+// One deployment run (GET /deployments/{id}) with each server's stage,
+// snapshot and jobs. Polls while the run is active.
 
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useServerNames } from "../api/queries";
-import type { Loose } from "../api/types";
+import type { Deployment, ServerRun } from "../api/types";
 import { useAuth } from "../auth";
-import { ConfirmButton, ErrorBox, JobStatusBadge, PageHeader, QueryState, fmtTime } from "../components/ui";
+import { Badge, ConfirmButton, ErrorBox, JobStatusBadge, PageHeader, QueryState, fmtTime } from "../components/ui";
+import { snapshotRequired } from "./Deployments";
 
-/** Provisional per-server row: { server_id, stage, status, job_id, error, stages?: {stage: status} } */
-interface ServerProgress {
-  server_id: number;
-  stage?: string;
-  status?: string;
-  job_id?: number | null;
-  error?: string;
-  stages?: Record<string, string>;
-}
-
-const ACTIVE = new Set(["pending", "queued", "running", "waiting"]);
+const ACTIVE = new Set(["pending", "running", "cancelling"]);
 
 export default function DeploymentDetailPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
   const { can } = useAuth();
   const names = useServerNames();
+  const [openOutput, setOpenOutput] = useState<number | null>(null);
   const dep = useQuery({
     queryKey: ["deployments", id],
-    queryFn: () => api.get<Loose>(`/deployments/${id}`),
+    queryFn: () => api.get<Deployment>(`/deployments/${id}`),
     refetchInterval: (q) => (ACTIVE.has(String(q.state.data?.status)) ? 2000 : false),
   });
-  const action = useMutation({
-    mutationFn: (verb: "start" | "cancel") => api.post(`/deployments/${id}/${verb}`),
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/deployments/${id}/cancel`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["deployments"] }),
   });
 
   const d = dep.data;
-  const stages: string[] = Array.isArray(d?.stages) ? (d!.stages as string[]) : [];
-  const servers: ServerProgress[] = Array.isArray(d?.servers) ? (d!.servers as ServerProgress[]) : [];
-  const status = String(d?.status ?? "");
+  const servers: ServerRun[] = d?.servers ?? [];
+  const plan = d?.plan;
+  const unprotected = servers.filter((s) => s.snapshot_note).length;
 
   return (
     <QueryState query={dep}>
-      {d && (
+      {d && plan && (
         <>
           <PageHeader
             title={
               <>
-                {String(d.name ?? `Deployment #${id}`)} <JobStatusBadge status={status} />
+                Deployment #{d.id}: {plan.name} <JobStatusBadge status={d.status} />
               </>
             }
           >
-            {can("operator") && (status === "draft" || status === "pending" || status === "created") && (
-              <ConfirmButton
-                className="btn btn-primary"
-                label="Start"
-                title="Start deployment?"
-                message={`Stages: ${stages.join(" → ")} on ${servers.length} server(s).`}
-                confirmLabel="Start"
-                onConfirm={() => action.mutateAsync("start")}
-              />
-            )}
-            {can("operator") && ACTIVE.has(status) && (
+            {can("operator") && (d.status === "pending" || d.status === "running") && (
               <ConfirmButton
                 className="btn btn-danger-outline"
                 label="Cancel"
                 title="Cancel deployment?"
-                message="Queued work is cancelled; jobs already running finish first."
+                message="No new servers or stages are started; jobs already running finish first."
                 confirmLabel="Cancel deployment"
                 danger
-                onConfirm={() => action.mutateAsync("cancel")}
+                onConfirm={() => cancel.mutateAsync()}
               />
             )}
           </PageHeader>
-          <ErrorBox error={action.error} />
+          <ErrorBox error={cancel.error} />
+          {d.error && <div className="alert alert-error">{d.error}</div>}
           <dl className="props props-grid">
-            <dt>Stages</dt>
-            <dd>{stages.join(" → ")}</dd>
-            <dt>Created</dt>
-            <dd>{fmtTime(d.created_at as string)}</dd>
+            <dt>Plan</dt>
+            <dd>{d.plan_id ? `#${d.plan_id}` : "deleted"} (copy frozen at start)</dd>
+            <dt>Started by</dt>
+            <dd>{d.started_by || (d.schedule_id ? `schedule #${d.schedule_id}` : "—")}</dd>
+            <dt>Snapshot</dt>
+            <dd>
+              {plan.snapshot ? (
+                <>
+                  yes,{" "}
+                  {snapshotRequired(plan)
+                    ? "required (servers that can't be snapshotted are not patched)"
+                    : "best effort (servers that can't be snapshotted are patched without one)"}
+                  {plan.revert_on_failure && ", revert on failure"}
+                </>
+              ) : (
+                "no"
+              )}
+            </dd>
+            <dt>Reboot</dt>
+            <dd>
+              {plan.reboot}
+              {plan.reboot_window && ` in window ${plan.reboot_window.start}–${plan.reboot_window.end} ${plan.reboot_window.tz || "UTC"}`}
+            </dd>
             <dt>Started</dt>
-            <dd>{fmtTime(d.started_at as string)}</dd>
+            <dd>{fmtTime(d.started_at)}</dd>
             <dt>Finished</dt>
-            <dd>{fmtTime(d.finished_at as string)}</dd>
+            <dd>{fmtTime(d.finished_at)}</dd>
           </dl>
+          {unprotected > 0 && (
+            <div className="alert alert-warn">
+              {unprotected} server(s) were patched without a snapshot (the plan does not require one). See the Snapshot
+              column.
+            </div>
+          )}
           <table className="table">
             <thead>
               <tr>
                 <th>Server</th>
-                {stages.map((s) => (
-                  <th key={s}>{s}</th>
-                ))}
-                <th>Current</th>
-                <th>Job</th>
+                <th>Wave</th>
+                <th>Stage</th>
+                <th>Snapshot</th>
+                <th>Jobs</th>
                 <th>Error</th>
+                <th />
               </tr>
             </thead>
             <tbody>
               {servers.map((p) => (
-                <tr key={p.server_id}>
-                  <td>
-                    <Link to={`/servers/${p.server_id}`}>{names.get(p.server_id) ?? `server ${p.server_id}`}</Link>
-                  </td>
-                  {stages.map((s) => (
-                    <td key={s}>{p.stages?.[s] ? <JobStatusBadge status={p.stages[s]} /> : <span className="muted">—</span>}</td>
-                  ))}
-                  <td>
-                    {p.stage} {p.status && <JobStatusBadge status={p.status} />}
-                  </td>
-                  <td>{p.job_id ? <Link to={`/jobs/${p.job_id}`}>#{p.job_id}</Link> : null}</td>
-                  <td className="truncate" title={p.error}>
-                    {p.error}
-                  </td>
-                </tr>
+                <Fragment key={p.server_id}>
+                  <tr>
+                    <td>
+                      <Link to={`/servers/${p.server_id}`}>{names.get(p.server_id) ?? `server ${p.server_id}`}</Link>
+                    </td>
+                    <td>{p.wave + 1}</td>
+                    <td>
+                      <JobStatusBadge status={p.stage} />
+                      {p.rebooted && <Badge>rebooted</Badge>}
+                      {p.reverted && <Badge tone="warn">reverted</Badge>}
+                    </td>
+                    <td>
+                      {p.snapshot_id ? (
+                        <Link to={`/servers/${p.server_id}`} title="See the server's Snapshots tab">
+                          #{p.snapshot_id}
+                        </Link>
+                      ) : p.snapshot_note ? (
+                        <span title={p.snapshot_note}>
+                          <Badge tone="warn">none</Badge> <span className="small">{p.snapshot_note}</span>
+                        </span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td className="small">
+                      {p.install_job_id && <Link to={`/jobs/${p.install_job_id}`}>install</Link>}{" "}
+                      {p.scan_job_id && <Link to={`/jobs/${p.scan_job_id}`}>scan</Link>}{" "}
+                      {p.reboot_job_id && <Link to={`/jobs/${p.reboot_job_id}`}>reboot</Link>}
+                    </td>
+                    <td className="truncate" title={p.error}>
+                      {p.error}
+                    </td>
+                    <td>
+                      {p.output && (
+                        <button className="btn btn-small" onClick={() => setOpenOutput(openOutput === p.server_id ? null : p.server_id)}>
+                          {openOutput === p.server_id ? "Hide output" : "Validation output"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {openOutput === p.server_id && (
+                    <tr>
+                      <td colSpan={7}>
+                        <pre className="output">{p.output}</pre>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
