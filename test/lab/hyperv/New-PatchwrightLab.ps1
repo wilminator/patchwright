@@ -51,7 +51,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2012r2')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -65,6 +65,10 @@ param(
     # and patches the same way; the desktop is friendlier to poke around in.
     [switch]$ServerDesktop,
     [string]$WindowsServerIsoUrl = 'https://go.microsoft.com/fwlink/?linkid=2345730&clcid=0x409&culture=en-us&country=us',
+    # Official Microsoft Evaluation Center links (go.microsoft.com redirects).
+    [string]$WindowsServer2022IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195280&clcid=0x409&culture=en-us&country=US',
+    [string]$WindowsServer2019IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195167&clcid=0x409&culture=en-us&country=US',
+    [string]$WindowsServer2012R2IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195443&clcid=0x409&culture=en-us&country=US',
     [string]$Windows11IsoUrl = 'https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us',
     # WSL distro that does the Linux image work; empty = your default distro.
     [string]$WslDistro = '',
@@ -88,16 +92,26 @@ $Defs = [ordered]@{
     ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
     rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
-                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
+                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Opt-in (-VM ...,hv): a nested Hyper-V host, so Patchwright's hyperv
     # snapshot provider and import are tested against a host Patchwright
     # manages, never against this laptop. It holds one tiny VM, pw-nested.
     hv        = @{ Name = 'pw-hv';      Kind = 'windows'; Octet = 30; Cpu = 2; Start = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (nested Hyper-V host)'
-                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; NestedHyperV = $true }
+                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; NestedHyperV = $true }
     winserver = @{ Name = 'pw-win2025'; Kind = 'windows'; Octet = 21; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2025'
-                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false }
+                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false }
     win11     = @{ Name = 'pw-win11';   Kind = 'windows'; Octet = 22; Cpu = 2; Start = 4GB; Min = 2GB; Max = 4GB; Disk = 64GB; Os = 'Windows 11 Enterprise'
                    IsoPattern = '*CLIENTENTERPRISEEVAL*.iso'; IsoFile = 'Windows11-Enterprise-Eval.iso'; IsoUrl = $Windows11IsoUrl; Tpm = $true; Workgroup = $true }
+    # Opt-in older Windows Server versions (-VM ...,win2022,win2019,win2012r2),
+    # workgroup machines like pw-win11. 2012 R2 is the oldest supported
+    # platform: Windows PowerShell 4.0, no OpenSSH, no PowerShell Direct (the
+    # lab reaches it over WinRM HTTPS instead), and the Go agent does not run.
+    win2022   = @{ Name = 'pw-win2022'; Kind = 'windows'; Octet = 23; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2022'; Ver = '2022'
+                   IsoPattern = 'WindowsServer2022-Eval.iso'; IsoFile = 'WindowsServer2022-Eval.iso'; IsoUrl = $WindowsServer2022IsoUrl; Tpm = $false; Workgroup = $true }
+    win2019   = @{ Name = 'pw-win2019'; Kind = 'windows'; Octet = 24; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2019'; Ver = '2019'
+                   IsoPattern = 'WindowsServer2019-Eval.iso'; IsoFile = 'WindowsServer2019-Eval.iso'; IsoUrl = $WindowsServer2019IsoUrl; Tpm = $false; Workgroup = $true }
+    win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 4GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'
+                   IsoPattern = 'WindowsServer2012R2-Eval.iso'; IsoFile = 'WindowsServer2012R2-Eval.iso'; IsoUrl = $WindowsServer2012R2IsoUrl; Tpm = $false; Workgroup = $true; Legacy = $true }
 }
 
 function Write-Step($text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Cyan }
@@ -406,12 +420,21 @@ ethernets:
 # ---------------------------------------------------------------------------
 function Get-WindowsIso($d) {
     New-Item -ItemType Directory -Force -Path $IsoDir | Out-Null
-    $iso = Get-ChildItem -Path $IsoDir -Filter *.iso | Where-Object { $_.Name -like $d.IsoPattern -or $_.Name -eq $d.IsoFile } | Select-Object -First 1
+    # The exact file name first: several Server versions match the pattern.
+    $exact = Join-Path $IsoDir $d.IsoFile
+    if (Test-Path $exact) { return $exact }
+    $iso = Get-ChildItem -Path $IsoDir -Filter *.iso | Where-Object { $_.Name -like $d.IsoPattern -and ($d.IsoExclude -eq $null -or $_.Name -notmatch $d.IsoExclude) } | Select-Object -First 1
     if ($iso) { return $iso.FullName }
-    $dest = Join-Path $IsoDir $d.IsoFile
+    $dest = $exact
     Write-Note "Downloading the $($d.Os) evaluation ISO to $dest (about 5-7 GB)..."
-    # curl.exe ships with Windows 10 1803+ and resumes (-C -) if interrupted.
-    & curl.exe -L --fail -C - -o "$dest.part" $d.IsoUrl
+    # curl.exe ships with Windows 10 1803+. -C - resumes; a stall (under 50 KB/s
+    # for a minute, e.g. after a Wi-Fi drop) reconnects and resumes, up to 30 times.
+    for ($try = 1; $try -le 30; $try++) {
+        & curl.exe -L --fail -C - -s -S --speed-limit 50000 --speed-time 60 --connect-timeout 30 -o "$dest.part" $d.IsoUrl
+        if ($LASTEXITCODE -eq 0) { break }
+        Write-Note "  download interrupted (curl $LASTEXITCODE), resuming ($try/30)..."
+        Start-Sleep -Seconds 15
+    }
     if ($LASTEXITCODE -ne 0) { throw "Download failed. Get the ISO from the Microsoft Evaluation Center and put it in $IsoDir." }
     if ((Get-Item "$dest.part").Length -lt 1GB) {
         throw "The download is not an ISO (Microsoft may want the registration form). Download it in a browser into $IsoDir."
@@ -488,7 +511,8 @@ function New-Unattend($d) {
 # the copy. install.wim holds a *generalized* image (like after sysprep), so
 # copies are fine: each one gets its own machine SID during first boot.
 function Get-WindowsBaseDisk($d) {
-    $edition = if ($d.Tpm) { 'win11-enterprise' } elseif ($ServerDesktop) { 'server2025-desktop' } else { 'server2025-core' }
+    $ver = if ($d.Ver) { $d.Ver } else { '2025' }
+    $edition = if ($d.Tpm) { 'win11-enterprise' } elseif ($ServerDesktop) { "server$ver-desktop" } else { "server$ver-core" }
     $images = Join-Path $LabRoot 'images'
     New-Item -ItemType Directory -Force -Path $images | Out-Null
     $base = Join-Path $images "$edition.vhdx"
@@ -648,6 +672,11 @@ function Test-LabReady($d) {
     if (-not (Test-Port $ip 5986)) { return $false }
     # windows-setup.ps1 writes C:\Lab\setup.done as its very last step. On a
     # domain controller the local accounts are gone, so try the domain one.
+    if ($d.Legacy) {
+        # No PowerShell Direct before Windows 10 / Server 2016: ask over WinRM HTTPS.
+        $so = New-PSSessionOption -SkipCACheck -SkipCNCheck -SkipRevocationCheck
+        try { return [bool](Invoke-Command -ComputerName $ip -UseSSL -Port 5986 -SessionOption $so -Credential (Get-LabCred "$($d.Name)\Administrator") -ScriptBlock { Test-Path C:\Lab\setup.done } -ErrorAction Stop) } catch { return $false }
+    }
     foreach ($u in @("$($d.Name)\Administrator", "$DomainNetbios\Administrator")) {
         try { if (Invoke-InVM $d.Name (Get-LabCred $u) { Test-Path C:\Lab\setup.done }) { return $true } } catch { }
     }

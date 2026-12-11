@@ -28,6 +28,8 @@
     windows-update-source  update source per server/group (device, windows_update,
                       microsoft_update), WSUS bypass, MU registration, catalog import
                       + deploy, over every transport (skips until the feature exists)
+    older-windows     Server 2022/2019/2012 R2 if built: scan (WinRM, SSH, RPC), install,
+                      reboot, agent + remote removal; 2012 R2 must refuse the agent
     gmsa              Patchwright creates a gMSA (pw-dc), deploys the agent as it on
                       pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
@@ -63,7 +65,7 @@ param(
     [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source',
+    [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows',
         'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
@@ -79,7 +81,7 @@ $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
-$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source',
+$AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
@@ -87,7 +89,7 @@ $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
 $LabPassword = [IO.File]::ReadAllText((Join-Path $LabRoot 'keys\lab-password.txt')).Trim()
 $Gateway = "$SubnetPrefix.1:18443"
 $Download = "http://$SubnetPrefix.1:18080"
-$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30" }
+$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25" }
 
 # ---------------------------------------------------------------------------
 # Tiny test harness: every check is one result row; a failed check does not
@@ -231,6 +233,11 @@ function Get-VmCred([string]$vm) {
     New-Object System.Management.Automation.PSCredential($user, (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
 }
 function Invoke-Direct([string]$vm, [scriptblock]$block, [object[]]$arguments = @()) {
+    if ($vm -eq 'pw-win2012r2') {
+        # No PowerShell Direct before Server 2016: WinRM HTTPS to the lab IP.
+        $so = New-PSSessionOption -SkipCACheck -SkipCNCheck -SkipRevocationCheck
+        return Invoke-Command -ComputerName $Ip[$vm] -UseSSL -Port 5986 -SessionOption $so -Credential (Get-VmCred $vm) -ScriptBlock $block -ArgumentList $arguments -ErrorAction Stop
+    }
     Invoke-Command -VMName $vm -Credential (Get-VmCred $vm) -ScriptBlock $block -ArgumentList $arguments -ErrorAction Stop
 }
 function Test-IsLinuxVM([string]$vm) { @('pw-ubuntu', 'pw-rocky') -contains $vm }
@@ -275,7 +282,8 @@ function Get-AgentFootprint([string]$vm, [string]$sid = '') {
         }
         $admin = $false
         if ($sid -and -not ((Get-CimInstance Win32_ComputerSystem).DomainRole -ge 4)) {
-            $admin = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -eq $sid }).Count -gt 0
+            if (Get-Command Get-LocalGroupMember -ErrorAction SilentlyContinue) { $admin = @(Get-LocalGroupMember -SID S-1-5-32-544 -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -eq $sid }).Count -gt 0 }
+            else { $admin = [bool](([ADSI]'WinNT://./Administrators,group').psbase.Invoke('Members') | Where-Object { (New-Object Security.Principal.SecurityIdentifier($_.GetType().InvokeMember('objectSid', 'GetProperty', $null, $_, $null), 0)).Value -eq $sid }) }
         }
         $procs = @(Get-Process -Name patchwright-agent -ErrorAction SilentlyContinue)
         $conn = @(Get-NetTCPConnection -RemotePort 18443 -State Established -ErrorAction SilentlyContinue)
@@ -283,7 +291,7 @@ function Get-AgentFootprint([string]$vm, [string]$sid = '') {
             Service = [bool]$svc
             Binary = Test-Path 'C:\Program Files\Patchwright\patchwright-agent.exe'
             Elevation = ($rights.Count -gt 0) -or $admin
-            Account = [bool](Get-LocalUser -Name patchwright-svc -ErrorAction SilentlyContinue)
+            Account = [bool](Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND Name='patchwright-svc'" -ErrorAction SilentlyContinue)
             Config = Test-Path 'C:\ProgramData\Patchwright\agent'
             Process = $procs.Count -gt 0
             Connection = $conn.Count -gt 0
@@ -1136,6 +1144,92 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     }
     & $setServer $id 'inherit'
     foreach ($g in $grp.Values) { try { $null = Invoke-PwApi DELETE "/groups/$($g.id)" } catch { } }
+}
+
+# ===========================================================================
+Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, install, reboot, agent, removal, RPC' {
+    # Opt-in VMs (New-PatchwrightLab.ps1 -VM win2022,win2019,win2012r2). Each is
+    # a workgroup machine reached with its local .\pwremote account.
+    $olds = @('pw-win2022', 'pw-win2019', 'pw-win2012r2') | Where-Object {
+        $tc = New-Object System.Net.Sockets.TcpClient
+        try { $ok = $tc.BeginConnect($Ip[$_], 5986, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
+        $tc.Close(); $ok
+    }
+    if (-not $olds) { Add-Result SKIP 'older Windows Server' 'none of pw-win2022, pw-win2019, pw-win2012r2 is built'; return }
+    if (-not $script:Cred.ContainsKey('lab-windows')) { Update-CredMap }
+    foreach ($vm in $olds) {
+        $legacy = $vm -eq 'pw-win2012r2'
+        if (-not (Get-PwServer -Name $vm)) {
+            $null = New-PwServer -Name $vm -Address $Ip[$vm] -Transports winrm -CredentialId $script:Cred['lab-windows'].id -WinRMInsecure -Tags lab
+            Update-ServerMap
+        }
+        Reset-LabVM @($vm)
+        $id = Get-ServerId $vm
+
+        # Scans over every agentless transport the OS has.
+        $null = Test-ScanVia $vm @('winrm') 'lab-windows' 'windows' 'windows'
+        if ($legacy) { Add-Result SKIP "$vm via ssh" 'unsupported: no OpenSSH Server on 2012 R2' }
+        else { $null = Test-ScanVia $vm @('ssh') 'lab-ssh-win' 'windows' 'windows' }
+        $null = Test-ScanVia $vm @('rpc') 'lab-windows' 'windows' 'windows'
+        $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
+
+        $null = Test-Step "$vm`: install (artifact over WinRM)" {
+            $tmp = Join-Path $env:TEMP 'pwlab-artifacts'; New-Item -ItemType Directory -Force $tmp | Out-Null
+            $ver = 'old.' + (Get-Date -Format 'yyyyMMddHHmmss')
+            $ps = Join-Path $tmp 'lab-old.ps1'
+            [IO.File]::WriteAllText($ps, "Set-Content -Path C:\Lab\pw-old.txt -Value '$ver'`r`n")
+            $a = Send-PwArtifact -Name lab-old-windows -Version $ver -OSFamily windows -File $ps -InstallCommand 'powershell -NoProfile -ExecutionPolicy Bypass -File {file}'
+            $null = Install-PwArtifact $id -ArtifactId $a.id | Wait-PwJob -TimeoutSec 900
+            $t = Invoke-Direct $vm { Get-Content C:\Lab\pw-old.txt }
+            Assert-True ($t -eq $ver) "file says '$t'"
+            "artifact $ver installed"
+        }
+        if ($IncludeWindowsUpdates) {
+            $null = Test-Step "$vm`: Windows security updates install" { $j = Install-PwUpdates $id -SecurityOnly | Wait-PwJob -TimeoutSec 10800; "job $($j.id)" }
+        } else { Add-Result SKIP "$vm`: Windows updates install" 'slow; add -IncludeWindowsUpdates' }
+
+        $null = Test-Step "$vm`: reboot and reconnect" {
+            $before = Invoke-Direct $vm { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
+            $j = Restart-PwServer $id | Wait-PwJob -TimeoutSec 1800
+            $after = Invoke-Direct $vm { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
+            Assert-True ($after -gt $before) "last boot $before -> $after"
+            "job $($j.id), booted $after"
+        }
+
+        if ($legacy) {
+            # Go 1.21+ binaries do not run on Server 2012 R2: the deploy must be
+            # refused or fail clearly, not leave a half-installed agent behind.
+            $null = Test-Step "$vm`: agent deploy is refused as unsupported" {
+                $j = $null
+                try { $j = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download | Wait-PwJob -TimeoutSec 1200 -AllowFailure }
+                catch { return "refused by the API: $($_.Exception.Message)" }
+                Assert-True ($j.status -ne 'succeeded') 'deploy_agent succeeded on 2012 R2'
+                $f = Get-AgentFootprint $vm
+                Assert-True (-not $f.Service -and -not $f.Process) "left behind: $($f.Raw)"
+                "job $($j.status): $($j.error)"
+            }
+            $null = Set-PwServer $id @{ transports = @('winrm') }
+            continue
+        }
+        $agent = $null
+        if (-not (Test-Step "$vm`: agent deploys over WinRM and connects" {
+            $script:agent = Install-LabAgent $vm @('winrm') 'lab-windows'
+            "agent $($script:agent.id) $($script:agent.version)"
+        })) { continue }
+        $agent = $script:agent
+        $null = Set-PwServer $id @{ transports = @('agent') }
+        $null = Test-Step "$vm`: scan through the agent only" { $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500; "job $($j.id)" }
+        $null = Test-Step "$vm`: remote graceful removal with purge leaves nothing" {
+            $rm = Remove-PwAgent $agent.id -Purge
+            if ($rm.PSObject.Properties['kind']) { $null = Wait-PwJob $rm.id -TimeoutSec 900 }
+            Start-Sleep -Seconds 10
+            $f = Get-AgentFootprint $vm
+            Assert-True (-not ($f.Service -or $f.Binary -or $f.Account -or $f.Config -or $f.Process -or $f.Connection)) "left: $($f.Raw)"
+            $null = Set-PwServer $id @{ transports = @('winrm') }
+            Assert-AgentRemovedInApi $vm $agent
+        }
+        $null = Set-PwServer $id @{ transports = @('winrm') }
+    }
 }
 
 # ===========================================================================

@@ -13,10 +13,18 @@ $cfg = Get-Content C:\Lab\lab.json -Raw | ConvertFrom-Json
 
 # --- 1. The Patchwright account --------------------------------------------
 $pw = ConvertTo-SecureString $cfg.Password -AsPlainText -Force
-if (-not (Get-LocalUser -Name pwremote -ErrorAction SilentlyContinue)) {
-    New-LocalUser -Name pwremote -Password $pw -PasswordNeverExpires -Description 'Patchwright remote management' | Out-Null
+if (Get-Command New-LocalUser -ErrorAction SilentlyContinue) {
+    if (-not (Get-LocalUser -Name pwremote -ErrorAction SilentlyContinue)) {
+        New-LocalUser -Name pwremote -Password $pw -PasswordNeverExpires -Description 'Patchwright remote management' | Out-Null
+    }
+    Add-LocalGroupMember -SID S-1-5-32-544 -Member pwremote -ErrorAction SilentlyContinue   # Administrators
+} else {
+    # Windows PowerShell 4.0 (Server 2012 R2) has no LocalAccounts module.
+    & net.exe user pwremote $cfg.Password /add /expires:never /comment:"Patchwright remote management" | Out-Null
+    & wmic.exe useraccount where "name='pwremote'" set PasswordExpires=FALSE | Out-Null
+    $admins = (New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+    & net.exe localgroup $admins pwremote /add | Out-Null
 }
-Add-LocalGroupMember -SID S-1-5-32-544 -Member pwremote -ErrorAction SilentlyContinue   # Administrators
 # Local admins other than the built-in Administrator get a filtered token over
 # the network; this lab uses local accounts, so turn the filter off.
 New-ItemProperty -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System `
@@ -26,8 +34,13 @@ New-ItemProperty -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\
 # The network may come up as "Public" (no domain); -SkipNetworkProfileCheck
 # lets Enable-PSRemoting work anyway.
 Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null
-$cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME, $cfg.IP -CertStoreLocation Cert:\LocalMachine\My `
-    -NotAfter (Get-Date).AddYears(5)
+if ((Get-Command New-SelfSignedCertificate).Parameters.ContainsKey('NotAfter')) {
+    $cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME, $cfg.IP -CertStoreLocation Cert:\LocalMachine\My `
+        -NotAfter (Get-Date).AddYears(5)
+} else {
+    # Server 2012 R2: the old cmdlet has no -NotAfter (one year is plenty).
+    $cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME, $cfg.IP -CertStoreLocation Cert:\LocalMachine\My
+}
 Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTPS' } | Remove-Item -Recurse -Force
 New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbPrint $cert.Thumbprint `
     -HostName $env:COMPUTERNAME -Force | Out-Null
@@ -36,10 +49,10 @@ New-NetFirewallRule -Name PW-Lab-WinRM-HTTPS -DisplayName 'WinRM HTTPS (Patchwri
 
 # --- 3. OpenSSH Server -----------------------------------------------------
 # Built in (but disabled) on Server 2025; a Windows Update download on Windows 11.
-if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue) -and (Get-Command Add-WindowsCapability -ErrorAction SilentlyContinue)) {
     for ($i = 1; $i -le 10 -and -not (Get-Service sshd -ErrorAction SilentlyContinue); $i++) {
         Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
-        if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 30 }
+        if (-not (Get-Service sshd -ErrorAction SilentlyContinue) -and (Get-Command Add-WindowsCapability -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 30 }
     }
 }
 if (Get-Service sshd -ErrorAction SilentlyContinue) {
