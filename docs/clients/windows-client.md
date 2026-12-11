@@ -108,7 +108,7 @@ Restrict the `OpenSSH-Server-In-TCP` firewall rule to the worker
 addresses (`Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress 10.0.5.0/24`).
 In Patchwright use an `ssh_key` credential (the account must be an
 administrator) and transports `["ssh"]`. The host key is pinned on first
-contact.
+contact. If it changes later, see [SSH host keys](../maintenance/ssh-host-keys.md).
 
 ## Agent deployment
 

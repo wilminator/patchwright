@@ -44,7 +44,9 @@ with 400.
 | GET | `/servers` [viewer] | `?q=&os_family=&reboot_required=true&has_updates=true` | `{"items": [Server]}` |
 | POST | `/servers` [global admin] | `{"name","address","port","transports","credential_id","winrm_https","winrm_insecure","tags"}` | `Server` 201 |
 | GET | `/servers/{id}` [viewer] | | `Server` |
-| PATCH | `/servers/{id}` [admin] | any POST fields; `"host_key_fingerprint": ""` resets the pin (group membership is changed via `/groups`) | `Server` |
+| PATCH | `/servers/{id}` [admin] | any POST fields (group membership is changed via `/groups`). `host_key_fingerprint`: `""` = reset, a value = accept; prefer the endpoints below | `Server` |
+| POST | `/servers/{id}/host-key/accept` [admin] | `{"fingerprint": "SHA256:..." (or a whole ssh-keygen -lf line), "previous": "SHA256:..." (optional; 409 if the pin changed since)}` pins that key, clears a recorded mismatch, audited `server.host_key_accept` | `Server` |
+| DELETE | `/servers/{id}/host-key` [admin] | forget the pin; next connection trusts on first use; audited `server.host_key_reset` | `Server` |
 | DELETE | `/servers/{id}` [admin] | | 204 |
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
 | GET | `/servers/{id}/updates` [viewer] | | `{"items": [Update]}` |
@@ -98,7 +100,8 @@ reboot -> `{"boot_before","boot_after","downtime","after": <scan result>}`.
 OIDC users' roles are recomputed from claims at each login; config-file
 mappings and DB mappings are both applied (union).
 
-`Secret` is `{"password"}` for `ssh_password` / `winrm_password` and
+`Secret` is `{"password"}` for `ssh_password` / `winrm_password` /
+`winrm_kerberos` and
 `{"private_key","passphrase"}` for `ssh_key`. It is sealed by the vault on
 arrival and never returned.
 

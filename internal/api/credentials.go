@@ -10,6 +10,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/transport/winrm"
 )
 
 // Credentials are global-admin only: they are not tied to a group, and a
@@ -20,7 +21,7 @@ import (
 // store. No response ever includes a secret, because model.Credential has
 // no secret field at all.
 
-var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPassword, model.CredWinRMPassword}
+var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos}
 
 type credentialInput struct {
 	Name     *string               `json:"name"`
@@ -50,10 +51,17 @@ func validateCredential(c model.Credential) error {
 		return BadRequest("name is required")
 	}
 	if !slices.Contains(credentialKinds, c.Kind) {
-		return BadRequest("kind must be ssh_key, ssh_password or winrm_password")
+		return BadRequest("kind must be ssh_key, ssh_password, winrm_password or winrm_kerberos")
 	}
 	if c.Username == "" {
 		return BadRequest("username is required")
+	}
+	if c.Kind == model.CredWinRMKerberos {
+		// Kerberos needs the realm, which is the DNS domain name; catch a
+		// NetBIOS "CORP\\alice" now rather than at the first job.
+		if err := winrm.ValidateKerberosUser(c.Username); err != nil {
+			return BadRequest("%s", strings.TrimPrefix(err.Error(), "winrm: "))
+		}
 	}
 	return nil
 }

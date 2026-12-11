@@ -14,7 +14,13 @@ export interface Server {
   port: number; // 0 = transport default
   transports: Transport[];
   credential_id: number | null;
-  host_key_fingerprint: string;
+  host_key_fingerprint: string; // pinned SSH key, "" = trust on first use
+  host_key_ip: string; // IP that presented the pinned key, "" = unknown
+  // A key the server presented that did NOT match the pin ("" = none).
+  // Jobs over SSH fail until an admin accepts or resets it.
+  host_key_presented: string;
+  host_key_presented_ip: string;
+  host_key_mismatch_at: string | null;
   winrm_https: boolean;
   winrm_insecure: boolean;
   os_family: string; // linux | windows | ""
@@ -45,11 +51,11 @@ export interface ServerInput {
   winrm_https: boolean;
   winrm_insecure: boolean;
   tags: string[];
-  host_key_fingerprint?: string; // "" resets the SSH pin
+  host_key_fingerprint?: string; // prefer POST /servers/{id}/host-key/accept and DELETE /servers/{id}/host-key
 }
 
-export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password";
-export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password"];
+export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password" | "winrm_kerberos";
+export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password", "winrm_kerberos"];
 
 export interface Credential {
   id: number;

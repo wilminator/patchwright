@@ -38,6 +38,7 @@ import (
 	"github.com/wilminator/patchwright/internal/snapshot/kvm"
 	"github.com/wilminator/patchwright/internal/snapshot/ossnap"
 	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport/connect"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
 	"github.com/wilminator/patchwright/web"
@@ -258,6 +259,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 
 	// 5. The job runner. Without the worker role it is insert-only: the
 	// API can enqueue and cancel, and a worker process elsewhere runs them.
+	connect.KerberosConfig = cfg.Krb5Conf
 	d := &dialer{gw: a.gw, agents: agents}
 	workers := 0
 	if a.roles.Worker {
