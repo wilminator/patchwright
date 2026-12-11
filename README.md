@@ -31,6 +31,16 @@ docker compose up -d
 Open http://localhost:8080 and sign in as `admin` with the password in
 `secrets/patchwright_admin_password`. Agents connect to port 8443.
 
+On Windows with Docker Desktop (WSL2), from PowerShell in the repository
+root ([full guide](docs/deployment/windows-docker.md)):
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass    # this window only
+.\scripts\setup.ps1                          # creates deploy\secrets\ and deploy\.env
+docker compose -f deploy/compose.yaml up -d --build
+Get-Content deploy\secrets\patchwright_admin_password
+```
+
 Useful commands (inside the container: `docker compose exec patchwright patchwright <cmd>`):
 
 | Command | What it does |
