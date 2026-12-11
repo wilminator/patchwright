@@ -222,3 +222,30 @@ func TestNewClientMirrorHost(t *testing.T) {
 		t.Error("mirror host should be allowed in addition to Microsoft's")
 	}
 }
+
+func TestAppliesTo(t *testing.T) {
+	cases := []struct {
+		products, name, version string
+		applies, known          bool
+	}{
+		{"Windows Server 2025, Windows 11", "Windows Server 2025 Standard (Server)", "10.0.26100", true, true},
+		{"Microsoft Server operating system-24H2", "Windows Server 2025 Standard (Server)", "10.0.26100", true, true},
+		{"Windows 10, version 1903 and later", "Windows Server 2025 Standard (Server)", "10.0.26100", false, true},
+		{"Windows 10, Windows 10 LTSB", "Windows Server 2022 Datacenter (Server)", "10.0.20348", false, true},
+		{"Microsoft Server operating system-21H2", "Windows Server 2022 Standard (Server)", "10.0.20348", true, true},
+		{"Windows Server 2012 R2", "Windows Server 2012 Standard (Server)", "6.2.9200", false, true},
+		{"Windows Server 2012, Windows Server 2012 R2", "Windows Server 2012 R2 Standard (Server)", "6.3.9600", true, true},
+		{"Windows 11, version 24H2 and later", "Windows 11 Pro 24H2", "10.0.26100", true, true},
+		{"Windows Server 2025", "Windows 11 Pro 24H2", "10.0.26100", false, true},
+		{"Windows 10", "Windows 10 Pro 22H2", "10.0.19045", true, true},
+		{"Windows 11", "Windows 10 Pro 22H2", "10.0.19045", false, true},
+		{"Windows Server 2022", "Windows Server 2022", "weird", false, false},
+		{"Windows Server 2022", "Windows Server vNext", "10.0.99999", false, false},
+	}
+	for _, c := range cases {
+		a, k := AppliesTo(c.products, c.name, c.version)
+		if a != c.applies || k != c.known {
+			t.Errorf("%q on %s %s: applies=%v known=%v, want %v %v", c.products, c.name, c.version, a, k, c.applies, c.known)
+		}
+	}
+}
