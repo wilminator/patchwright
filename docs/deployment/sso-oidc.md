@@ -21,14 +21,16 @@ At every SSO login Patchwright:
    `groups`) from the ID token. It may be a string or a list. Dots walk
    into nested objects (`realm_access.roles`); a claim whose name itself
    contains dots (`https://example.com/roles`) is tried first;
-2. compares each value with the **role mappings** (Settings > Role
-   mappings, or `PUT /api/v1/role-mappings`);
+2. compares each value with the **role mappings** (**Administration > Role
+   mappings**, or `PUT /api/v1/role-mappings`);
 3. gives the user the union of all matching roles, replacing whatever
    they had before. Removing someone from the IdP group removes their
    role at their next login.
 
 A user with no matching mapping can log in but sees nothing. That is
 deliberate: membership in your IdP alone grants no access.
+
+![Role mappings](../images/role-mappings.png)
 
 A mapping looks like this:
 

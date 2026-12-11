@@ -165,7 +165,7 @@ flow is the same, with two differences: the service ticket is for
 HTTP header. SMB 3 then signs and encrypts the session with keys derived
 from the ticket. DNS, clock and FQDN rules are identical. Kerberos over
 RPC is implemented by go-msrpc's own Kerberos client (a gokrb5 fork) and
-has not yet been tested against a KDC; NTLM over RPC is tested against
+has not been tested against a KDC; NTLM over RPC is tested against
 Samba in CI (`test/smb/run.sh`).
 
 ## What has and has not been tested
@@ -177,7 +177,7 @@ Samba in CI (`test/smb/run.sh`).
   ticket it can decrypt. A wrong password produces the expected hint.
   Unit tests cover user-name parsing, SPN choice, the generated
   krb5.conf, HTTP vs HTTPS settings and the API validation.
-- **Not yet tested:** a real Active Directory domain and a real Windows
+- **Not tested:** a real Active Directory domain and a real Windows
   WinRM listener, including the HTTP + message-encryption path (that path
   is covered only by the WinRM library's own tests). Please report the
   first real-domain run.

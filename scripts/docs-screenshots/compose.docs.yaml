@@ -1,0 +1,26 @@
+# Override file for scripts/docs-screenshots/run.sh: the lab Compose stack
+# (deploy/compose.yaml) with throwaway secrets, another port and a public
+# address that does not look like "this machine". Used like
+#   docker compose -f deploy/compose.yaml -f scripts/docs-screenshots/compose.docs.yaml ...
+# Paths are relative to deploy/. DOCS_SECRETS is the temporary directory
+# run.sh fills with secret files.
+services:
+  patchwright:
+    # Build the image from this checkout instead of pulling a release.
+    pull_policy: never
+    environment:
+      PATCHWRIGHT_PUBLIC_URL: http://patchwright.lab.example:8080
+      PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: patchwright.lab.example:8443
+    ports: !override
+      - "127.0.0.1:${DOCS_HTTP_PORT:-18080}:8080"
+secrets:
+  patchwright_master_key:
+    file: ${DOCS_SECRETS}/patchwright_master_key
+  patchwright_master_key_previous:
+    file: ${DOCS_SECRETS}/patchwright_master_key_previous
+  patchwright_cookie_key:
+    file: ${DOCS_SECRETS}/patchwright_cookie_key
+  patchwright_admin_password:
+    file: ${DOCS_SECRETS}/patchwright_admin_password
+  patchwright_db_password:
+    file: ${DOCS_SECRETS}/patchwright_db_password

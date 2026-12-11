@@ -1,0 +1,117 @@
+-- Demo inventory for the documentation screenshots.
+--
+-- seed.mjs creates servers, groups, credentials and so on through the REST
+-- API, because that is the supported way in. A scan result cannot be made
+-- up through the API, so this file fills in what a real scan would have
+-- found: OS details, packages, pending updates, job history and agents.
+-- It only touches servers named below. Run it after seed.mjs.
+
+-- Dates are relative to now, so the screenshots always read "recent".
+UPDATE servers s SET
+  os_family = v.fam, os_id = v.osid, os_version = v.ver, os_name = v.osname, driver = v.drv,
+  last_scan_at = now() - v.ago * interval '1 minute',
+  last_scan_status = v.st, last_scan_error = v.err,
+  reboot_required = v.rb, reboot_reasons = v.rbr,
+  pending_updates = v.pend, security_updates = v.sec
+FROM (VALUES
+ ('web-01',  'linux',  'ubuntu', '24.04', 'Ubuntu 24.04.1 LTS',                 'apt',     12, 'ok', '', false, '{}'::text[], 4, 2),
+ ('web-02',  'linux',  'ubuntu', '24.04', 'Ubuntu 24.04.1 LTS',                 'apt',     14, 'ok', '', true,  '{/var/run/reboot-required}'::text[], 7, 3),
+ ('app-01',  'linux',  'rhel',   '9.4',   'Red Hat Enterprise Linux 9.4',       'dnf',     35, 'ok', '', false, '{}'::text[], 9, 4),
+ ('db-01',   'linux',  'rhel',   '9.4',   'Red Hat Enterprise Linux 9.4',       'dnf',     35, 'ok', '', true,  '{kernel (needs-restarting -r)}'::text[], 5, 2),
+ ('db-02',   'linux',  'debian', '12',    'Debian GNU/Linux 12 (bookworm)',     'apt',     50, 'ok', '', false, '{}'::text[], 0, 0),
+ ('amzn-01', 'linux',  'amzn',   '2023',  'Amazon Linux 2023',                  'dnf',     61, 'ok', '', false, '{}'::text[], 3, 1),
+ ('dc-01',   'windows','windows','10.0.20348','Windows Server 2022 Datacenter', 'windows', 20, 'ok', '', true,  '{Component-Based Servicing}'::text[], 3, 2),
+ ('dc-02',   'windows','windows','10.0.17763','Windows Server 2019 Standard',   'windows', 20, 'ok', '', false, '{}'::text[], 2, 1),
+ ('file-01', 'windows','windows','10.0.20348','Windows Server 2022 Standard',   'windows', 8,  'ok', '', false, '{}'::text[], 1, 0),
+ ('build-01','linux',  'ubuntu', '22.04', 'Ubuntu 22.04.5 LTS',                 'apt',     720,'failed','ssh: connect to host build-01.lab.example port 22: connection timed out', false, '{}'::text[], 0, 0)
+) AS v(name, fam, osid, ver, osname, drv, ago, st, err, rb, rbr, pend, sec)
+WHERE s.name = v.name;
+
+-- Installed packages (a short, plausible list per family).
+INSERT INTO server_packages (server_id, name, version, arch, source)
+SELECT s.id, p.name, p.version, 'amd64', 'apt'
+FROM servers s, (VALUES ('openssl','3.0.13-0ubuntu3.4'),('nginx','1.24.0-2ubuntu7'),('openssh-server','1:9.6p1-3ubuntu13.5'),
+  ('linux-image-generic','6.8.0.48.50'),('curl','8.5.0-2ubuntu10.4'),('bash','5.2.21-2ubuntu4')) AS p(name, version)
+WHERE s.name IN ('web-01','web-02');
+INSERT INTO server_packages (server_id, name, version, arch, source)
+SELECT s.id, p.name, p.version, 'x86_64', 'dnf'
+FROM servers s, (VALUES ('openssl','3.0.7-27.el9'),('postgresql-server','16.4-1.el9'),('openssh-server','8.7p1-38.el9'),
+  ('kernel','5.14.0-427.el9'),('curl','7.76.1-29.el9_4'),('bash','5.1.8-9.el9')) AS p(name, version)
+WHERE s.name IN ('app-01','db-01');
+INSERT INTO server_packages (server_id, name, version, arch, source)
+SELECT s.id, p.name, p.version, 'x64', 'wua'
+FROM servers s, (VALUES ('Microsoft .NET Runtime 8.0','8.0.10'),('Windows Defender','4.18.24090.11'),('Microsoft Edge','130.0.2849.56')) AS p(name, version)
+WHERE s.name IN ('dc-01','dc-02','file-01');
+
+-- Pending updates.
+INSERT INTO server_updates (server_id, name, current_version, new_version, arch, security, severity, advisory, kb, title, reboot_likely)
+SELECT s.id, u.name, u.cur, u.new, 'amd64', u.sec, u.sev, u.adv, '', '', u.rb
+FROM servers s, (VALUES
+ ('openssl','3.0.13-0ubuntu3.4','3.0.13-0ubuntu3.5', true,'important','USN-7018-1', false),
+ ('linux-image-generic','6.8.0.48.50','6.8.0.49.51', true,'important','USN-7022-1', true),
+ ('curl','8.5.0-2ubuntu10.4','8.5.0-2ubuntu10.5', false,'','', false),
+ ('nginx','1.24.0-2ubuntu7','1.24.0-2ubuntu7.1', false,'','', false)) AS u(name, cur, new, sec, sev, adv, rb)
+WHERE s.name IN ('web-01','web-02');
+INSERT INTO server_updates (server_id, name, current_version, new_version, arch, security, severity, advisory, kb, title, reboot_likely)
+SELECT s.id, u.name, u.cur, u.new, 'x86_64', u.sec, u.sev, u.adv, '', '', u.rb
+FROM servers s, (VALUES
+ ('openssl','3.0.7-27.el9','3.0.7-28.el9_4', true,'critical','RHSA-2024:7848', false),
+ ('kernel','5.14.0-427.el9','5.14.0-427.42.1.el9_4', true,'important','RHSA-2024:8617', true),
+ ('curl','7.76.1-29.el9_4','7.76.1-29.el9_4.1', false,'','', false)) AS u(name, cur, new, sec, sev, adv, rb)
+WHERE s.name IN ('app-01','db-01');
+INSERT INTO server_updates (server_id, name, current_version, new_version, arch, security, severity, advisory, kb, title, reboot_likely)
+SELECT s.id, u.name, '', '', 'x64', u.sec, u.sev, '', u.kb, u.title, u.rb
+FROM servers s, (VALUES
+ ('2024-11 Cumulative Update for Microsoft server operating system',true,'critical','KB5048654','2024-11 Cumulative Update for Microsoft server operating system version 21H2 for x64-based Systems (KB5048654)', true),
+ ('Windows Malicious Software Removal Tool',false,'','KB890830','Windows Malicious Software Removal Tool x64 - v5.130 (KB890830)', false)) AS u(name, sec, sev, kb, title, rb)
+WHERE s.name IN ('dc-01');
+
+-- Job history: one finished scan per scanned server, plus a few installs.
+INSERT INTO jobs (kind, server_id, status, params, result, error, output, requested_by, created_at, started_at, finished_at)
+SELECT 'scan', s.id, CASE WHEN s.last_scan_status = 'ok' THEN 'succeeded' ELSE 'failed' END, '{}'::jsonb,
+  CASE WHEN s.last_scan_status = 'ok' THEN jsonb_build_object('os', s.os_name, 'driver', s.driver, 'updates', s.pending_updates, 'security_updates', s.security_updates, 'reboot_required', s.reboot_required) END,
+  s.last_scan_error, 'scan finished', 'admin',
+  s.last_scan_at - interval '40 seconds', s.last_scan_at - interval '38 seconds', s.last_scan_at
+FROM servers s WHERE s.last_scan_at IS NOT NULL;
+INSERT INTO jobs (kind, server_id, status, params, result, output, requested_by, created_at, started_at, finished_at)
+SELECT 'install', s.id, 'succeeded', '{"security_only": true}'::jsonb, '{"install": {"installed": 3}}'::jsonb,
+  E'Reading package lists...\nThe following packages will be upgraded:\n  libssl3t64 openssl\n2 upgraded, 0 newly installed.\nDone.', 'pat.operator',
+  now() - interval '2 days', now() - interval '2 days', now() - interval '2 days' + interval '95 seconds'
+FROM servers s WHERE s.name IN ('web-01','db-02');
+INSERT INTO jobs (kind, server_id, status, params, result, output, requested_by, created_at, started_at, finished_at)
+SELECT 'reboot', s.id, 'succeeded', '{}'::jsonb, '{"downtime": "48s"}'::jsonb, 'server answered after 48s', 'pat.operator',
+  now() - interval '2 days' + interval '2 minutes', now() - interval '2 days' + interval '2 minutes', now() - interval '2 days' + interval '3 minutes'
+FROM servers s WHERE s.name = 'web-01';
+
+-- Update history for the reports.
+INSERT INTO package_history (server_id, name, arch, old_version, new_version, change, detected_at)
+SELECT s.id, h.name, 'amd64', h.old, h.new, h.change, now() - h.ago * interval '1 hour'
+FROM servers s, (VALUES
+ ('openssl','3.0.13-0ubuntu3.3','3.0.13-0ubuntu3.4','upgraded', 47),
+ ('libssl3t64','3.0.13-0ubuntu3.3','3.0.13-0ubuntu3.4','upgraded', 47),
+ ('nginx','','1.24.0-2ubuntu7','installed', 300)) AS h(name, old, new, change, ago)
+WHERE s.name = 'web-01';
+
+-- Agents: file-01 and web-01 run the agent.
+INSERT INTO agents (id, server_id, hostname, os, arch, version, cert_serial, cert_not_after, enrolled_at, last_seen_at, status)
+SELECT 'agt_' || s.name, s.id, s.name, CASE WHEN s.os_family = 'windows' THEN 'windows' ELSE 'linux' END, 'amd64', '1.0.0',
+  '0a1b2c' || s.id, now() + interval '61 days', now() - interval '12 days', now() - interval '20 seconds', 'active'
+FROM servers s WHERE s.name IN ('file-01','web-01')
+ON CONFLICT (id) DO NOTHING;
+
+-- SSH host keys: web-01 is pinned; db-02 presents a different key (the
+-- "SSH host key changed" banner described in maintenance/ssh-host-keys.md).
+UPDATE servers SET host_key_fingerprint = 'SHA256:q3Zk0bYkq0wq0Rk0cJx2sZb0dGm4yY0e2L7tZp1uNfA', host_key_ip = '10.20.1.11'
+ WHERE name = 'web-01';
+UPDATE servers SET host_key_fingerprint = 'SHA256:Vb1xH6nT0b3mQy7rEw2tLk9cZu4pOa8sDg5hJf1iMnE', host_key_ip = '10.20.3.32',
+  host_key_presented = 'SHA256:Hk8wP2dQe5nXc0vRt7yLb3mZa6uJf9sGi4oTq1pWnCs', host_key_presented_ip = '10.20.3.32',
+  host_key_mismatch_at = now() - interval '25 minutes'
+ WHERE name = 'db-02';
+
+-- What the last scan of dc-01 found about its update source (a WSUS policy).
+INSERT INTO windows_update_server_settings (server_id, source, detected, detected_at)
+SELECT id, 'inherit',
+  '{"wsus_server":"http://wsus01.lab.example:8530","wsus_status_server":"http://wsus01.lab.example:8530","use_wsus":true,"no_internet":false,"default_service":"Windows Server Update Service","microsoft_update_registered":true}'::jsonb,
+  now() - interval '20 minutes'
+FROM servers WHERE name = 'dc-01'
+ON CONFLICT (server_id) DO UPDATE SET detected = EXCLUDED.detected, detected_at = EXCLUDED.detected_at;

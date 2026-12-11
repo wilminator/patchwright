@@ -1,0 +1,61 @@
+# Roadmap and history
+
+The other pages describe what Patchwright does **today**. This page keeps
+what is planned, what was verified only against fakes, and how the project
+was built, so the other pages can stay free of "later", "not yet" and phase
+names. Why a thing works the way it does is in [decisions.md](decisions.md).
+
+## Planned
+
+| Area | Item | Notes |
+|---|---|---|
+| Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
+| Authentication | API tokens (`Authorization: Bearer`) | The REST API accepts a session cookie only; see the TODO in `internal/auth/service.go` |
+| Authentication | TOTP second factor for local accounts | |
+| Web UI | A page for device import (CSV, Active Directory, cloud) | Import works through the API ([importing-servers.md](importing-servers.md)) |
+| Deployment | Helm chart for the split-role (server, worker, gateway) setup | Compose files exist ([production.md](deployment/production.md)) |
+| Key storage | GCP KMS and PKCS#11 providers | Vault/OpenBao, AWS KMS and Azure Key Vault exist (decision 32) |
+| OS support | Image-based Linux: SLE Micro, openSUSE MicroOS / Leap Micro, Fedora CoreOS / Silverblue / IoT | Refused with `ErrImageBased` ([supported-platforms.md](supported-platforms.md)) |
+| Snapshots | `zectl` / `bectl` for ZFS boot environments | Plain ZFS commands are used |
+
+## Verified only against fakes
+
+These work against recorded or simulated output; nobody has run them on a
+real system yet. Reports from a real run, good or bad, are welcome.
+
+- Every OS driver, against fixtures in `internal/osdriver/testdata`
+  ([supported-platforms.md](supported-platforms.md)).
+- Snapshot providers for VMware, Nutanix, AWS, Azure, Hyper-V, KVM/libvirt,
+  OS-level methods and TrueNAS, against fakes ([snapshots.md](snapshots.md)).
+- The PowerShell setup scripts for a Windows Docker host
+  ([windows-docker.md](deployment/windows-docker.md)).
+- Kerberos over RPC and WinRM against a real Active Directory domain
+  ([kerberos.md](deployment/kerberos.md)); NTLM over RPC is tested against
+  Samba in CI.
+- Creating and deleting gMSAs in a real domain ([gmsa.md](gmsa.md)).
+
+The Hyper-V lab scripts in the project's shared files are how the Windows
+parts are meant to be checked end to end.
+
+## How it was built
+
+Early design documents split the work into phases. The names survive in
+commit messages and in [decisions.md](decisions.md).
+
+| Phase | Scope |
+|---|---|
+| 1 | Server registry, SSH and WinRM transports, apt / dnf / yum / zypper / Windows drivers, scan, manual install and separate reboot, job logs, audit log, local accounts and OIDC with claim-based roles, credential vault, reboot dependency entry |
+| Agent | Agent binary, enrollment, gateway, deploy from the app |
+| 2 | Server groups, deployments and scheduling, reboot dependency planner, validation scripts, snapshot providers with revert on failed validation, group-scoped roles |
+| Later additions | RPC over SMB transport, OS-level snapshots, Hyper-V and KVM, device import, gMSA, WinRM HTTPS tool, Windows update source and Microsoft Update Catalog import, reports, third-party app catalog, artifacts, groups as dependency endpoints |
+
+Questions that were open during the design, and their answers:
+
+1. *Should the first release manage which updates to install?* Yes:
+   install all, security only, or named packages.
+2. *WSUS or Microsoft Update?* The device's own configuration by default,
+   with a per-server or per-group override
+   ([windows-update-source.md](windows-update-source.md)).
+3. *A CLI (`patchwright servers list`)?* Not decided. Today the REST API and
+   the web UI are the interfaces; the binary has only operational
+   subcommands ([configuration.md](deployment/configuration.md)).

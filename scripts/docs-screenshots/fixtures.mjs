@@ -1,0 +1,43 @@
+// Canned answers for the few screens whose data cannot come from a seeded
+// database because the real thing needs a live Windows machine or the
+// internet (the WinRM HTTPS check and the Microsoft Update Catalog). The
+// capture script serves them with Playwright's page.route, so the UI itself
+// is real; only the HTTP answer is replaced.
+
+const finding = (id, area, status, source, message, fix = "", fixable = false) => ({ id, area, status, source, message, fix, fixable });
+
+export function winrmCheck(serverId, address) {
+  const thumb = "9F2B7C41D0A35E6B8C1D7F20A4E3B5C6D8E9F012";
+  return {
+    server_id: serverId, address, port: 5986, transport_used: "winrm",
+    report: {
+      tool_version: "1.0", mode: "Check", what_if: false, error: "",
+      computer: { name: "DC-01", fqdn: "dc-01.lab.example", domain: "lab.example", part_of_domain: true, os: "Windows Server 2022 Datacenter", version: "10.0.20348", product_type: 2, ps_version: "5.1.20348.2762" },
+      names: ["dc-01.lab.example", "dc-01", address], port: 5986,
+      findings: [
+        finding("service.running", "service", "ok", "default", "The WinRM service is running and starts automatically."),
+        finding("listener.https", "listener", "ok", "local", "An HTTPS listener exists on port 5986 and uses the certificate below."),
+        finding("cert.valid", "certificate", "ok", "local", "The certificate has a private key, allows server authentication and is valid until 2027-09-14."),
+        finding("auth.basic", "auth", "warn", "gpo", "Basic authentication is allowed by Group Policy (WinRM service \\ Allow Basic authentication). Patchwright cannot change a policy setting.", "Change the GPO, or accept it because the traffic is encrypted by HTTPS."),
+        finding("firewall.rule", "firewall", "warn", "local", "The firewall rule for port 5986 allows any remote address.", "Limit it to the Patchwright server's address.", true),
+      ],
+      actions: [], summary: { ok: 3, warn: 2, fail: 0, info: 0, healthy: true },
+      certificates: [{ thumbprint: thumb, subject: "CN=dc-01.lab.example", issuer: "CN=Lab Issuing CA, DC=lab, DC=example", dns_names: ["dc-01.lab.example"], not_after: "2027-09-14T10:00:00Z", has_private_key: true, server_auth: true, self_signed: false, template: "WebServer" }],
+      listeners: [{ address: "*", transport: "HTTPS", port: 5986, hostname: "dc-01.lab.example", enabled: true, thumbprint: thumb, source: "local" }],
+    },
+    tls: { address, port: 5986, reachable: true, error: "", subject: "CN=dc-01.lab.example", issuer: "CN=Lab Issuing CA, DC=lab, DC=example", dns_names: ["dc-01.lab.example"], ip_addresses: null, not_before: "2026-09-14T10:00:00Z", not_after: "2027-09-14T10:00:00Z", self_signed: false, thumbprint: thumb, sha256: "AB12CD34", trusted: true, trust_error: "", name_match: true, name_error: "", expired: false },
+    login: { tested: true, ok: true, insecure: false, error: "" },
+    patchwright: { transports: ["winrm"], port: 0, winrm_https: false, winrm_insecure: false, uses_https: false },
+    advice: [{ level: "ok", message: "WinRM over HTTPS works from Patchwright: the certificate is trusted, the name matches and a login succeeded. You can switch this server to HTTPS." }],
+    ready: true,
+  };
+}
+
+export function catalogSearch() {
+  return {
+    items: [
+      { id: "7b1c1c0e-1f0e-4b53-9a6a-0d2f5b6c1a01", title: "2024-11 Cumulative Update for Microsoft server operating system version 22H2 for x64-based Systems (KB5048654)", products: "Microsoft Server operating system-21H2", classification: "Security Updates", last_updated: "2024-11-12", version: "n/a", size: 1288490188, kb: "KB5048654" },
+      { id: "7b1c1c0e-1f0e-4b53-9a6a-0d2f5b6c1a02", title: "2024-11 Cumulative Update for Microsoft server operating system version 21H2 for x64-based Systems (KB5048654)", products: "Microsoft Server operating system-21H2", classification: "Security Updates", last_updated: "2024-11-12", version: "n/a", size: 1181116006, kb: "KB5048654" },
+    ],
+  };
+}

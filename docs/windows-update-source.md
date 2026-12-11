@@ -37,6 +37,8 @@ policy that blocks internet update locations is set.
 
 Linux servers ignore the setting.
 
+![The Windows update source card on a server page, showing a detected WSUS server](images/server-windows.png)
+
 ## Resolution
 
 `model.ResolveUpdateSource` picks the source for every scan and install:
@@ -106,7 +108,10 @@ Catalog](https://www.catalog.update.microsoft.com) and store it as an
 uploaded package: the file is copied over SSH/WinRM/agent, its SHA-256 is
 checked on the server, and the install command runs.
 
-1. **Artifacts → Import from Microsoft Update Catalog** (global admin).
+1. **Software > Artifacts > Import from Microsoft Update Catalog** (global admin).
+
+   ![Searching the Microsoft Update Catalog for a KB number](images/artifact-catalog-search.png)
+
 2. Search for the KB number (the server's *Updates* tab shows it) or title
    words, and choose the row for the right product and architecture.
 3. Pick the file if there are several. Check the suggested artifact:

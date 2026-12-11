@@ -5,7 +5,7 @@ IMAGE ?= ghcr.io/wilminator/patchwright
 export GOTOOLCHAIN := local
 export CGO_ENABLED := 0
 
-.PHONY: test test-db vet web build agents image run lab
+.PHONY: test test-db vet web build agents image run lab docs-check docs-screenshots
 test: vet
 	go test ./...
 # Database tests need Postgres, e.g.
@@ -41,3 +41,14 @@ run:
 	go run ./cmd/patchwright serve
 lab:
 	docker compose -f deploy/compose.yaml up --build
+
+# Documentation. docs-check needs only Node: every embedded image exists,
+# every screenshot can be regenerated, and the directions pages contain no
+# history or plans. docs-screenshots rebuilds the lab stack with Docker
+# Compose, loads demo data and retakes every screenshot in docs/images
+# (scripts/docs-screenshots/README.md). Run it, and commit the images,
+# whenever a change alters what the UI looks like.
+docs-check:
+	node scripts/docs-screenshots/check-docs.mjs
+docs-screenshots:
+	scripts/docs-screenshots/run.sh

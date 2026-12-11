@@ -619,6 +619,15 @@ it elevates with sudo if not root and does nothing extra if root.
 
 ## Central management (server side)
 
+**Administration > Agents** lists every agent with its status, version and last
+contact. **Get install command** creates an enrollment token and shows the
+command to run on the machine; **Addresses...**, **Remove...** and **Revoke**
+act on one agent.
+
+![The agent list](images/agents.png)
+
+![The Install the agent by hand dialog](images/agent-install-command.png)
+
 `internal/agentmgmt` keeps the agent registry in Postgres (tables
 `agents`, `agent_enrollment_tokens`, `agent_revoked_certs`, `gateway_ca`;
 migrations 00500+). The gateway's CA is created on first start and stored

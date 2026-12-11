@@ -1,0 +1,184 @@
+# Using Patchwright
+
+A tour of the web UI for the people who patch: sign in, see what needs
+updating, install, reboot, check the result. Add your machines first
+([Lab deployment, step 5](deployment/lab.md#5-add-your-first-machines)
+and the guide for each OS under [Managing clients](clients/README.md)).
+
+The screenshots show demo data: a small fleet of Linux and Windows
+servers, two groups of servers that depend on each other, one saved
+deployment plan and a few finished jobs.
+
+## Roles
+
+Every account has one or more roles, either for everything (global) or
+only for the servers in certain groups.
+
+| Role | Can |
+|---|---|
+| `viewer` | Read servers, updates, jobs, reports |
+| `operator` | Everything a viewer can, plus scan, install, reboot, cancel jobs, start deployments |
+| `admin` | Everything an operator can, plus add and change servers, credentials, groups, users, snapshot providers and the audit log |
+
+Pages you may not use are not shown in the sidebar.
+
+## Sign in
+
+![The sign-in page](images/login.png)
+
+Enter your user name and password. If your organization has configured
+single sign-on, a **Sign in with ...** button appears under the form
+([Single sign-on](deployment/sso-oidc.md)). **Sign out** is at the bottom
+of the sidebar.
+
+## The server list
+
+**Patching > Servers** is the home page.
+
+![The server list](images/servers.png)
+
+- Search by name, address or tag, and narrow the list by OS family, **Reboot
+  required** or **Has updates**.
+- **Pending** is the number of updates found by the last scan, **Security**
+  how many of them are security fixes, **Reboot** shows a server that
+  needs a restart.
+- Tick servers and click **Scan selected** to check several at once.
+- **Add server** opens the form described in
+  [Lab deployment](deployment/lab.md#5-add-your-first-machines).
+
+## One server: scan, install, reboot
+
+Click a server's name.
+
+![A server with four pending updates](images/server-updates.png)
+
+The top card shows the address, the package manager (driver), the last
+scan, and the transports Patchwright tries, in order. The buttons:
+
+| Button | Does |
+|---|---|
+| **Scan now** | Reads the installed packages and the pending updates |
+| **Reboot...** | Restarts the server after you confirm. Installing never reboots by itself |
+| **Deploy agent** / **Redeploy agent** | Installs or reinstalls the [agent](agent.md) |
+| **Edit**, **Delete** | Change the server's settings, or remove it from Patchwright (admins) |
+
+On the **Updates** tab:
+
+1. Tick the updates you want and click **Install selected**, or click
+   **Install all**, or **Security only** to install just the security fixes.
+2. Open the **Jobs** tab to follow the job. Each job keeps its full output.
+3. When the server shows **reboot required**, click **Reboot...** at a time
+   that suits you. Install and reboot are separate on purpose.
+4. Patchwright scans again after an install and after a reboot, so the page
+   shows the new state without another click.
+
+Only one install or reboot runs on a server at a time; a second request is
+refused until the first finishes.
+
+The other tabs:
+
+![The installed packages of a server](images/server-packages.png)
+
+- **Packages**: everything installed, with versions. Search by name.
+- **Third-party apps**: applications from the [app catalog](third-party-apps.md)
+  and whether a newer version exists.
+- **Jobs**: every scan, install and reboot on this server.
+
+  ![The jobs of one server](images/server-jobs.png)
+
+- **Reboot dependencies**: which servers must be rebooted before this one
+  (see [Reboot order](#reboot-order)).
+
+  ![The reboot dependencies of one server](images/server-reboot-dependencies.png)
+
+- **Snapshots**: the snapshot target and snapshots of this server
+  ([Snapshots](snapshots.md)).
+- **WinRM HTTPS** (Windows servers): [check and set up WinRM over HTTPS](clients/winrm-https.md).
+
+### Jobs
+
+Every action is a job. **Patching > Jobs** lists them for all servers you
+may see; filter by status at the top.
+
+![The job list with a failed scan](images/jobs.png)
+
+Click a job number to read its output and result. A failed job shows the
+error in the list as well. Operators can cancel a queued or running job from
+its page.
+
+### Windows servers
+
+A Windows server has a **Windows update source** card: whether it asks its
+own WSUS or Microsoft Update. See
+[Windows update source](windows-update-source.md).
+
+![A Windows server's page](images/server-windows.png)
+
+### A changed SSH host key
+
+When a server presents a different SSH host key than the one Patchwright
+pinned, the page shows a red banner and blocks SSH jobs until an admin
+decides. See [SSH host keys](maintenance/ssh-host-keys.md).
+
+![The host key changed banner](images/server-host-key-changed.png)
+
+## Reboot order
+
+A server that others depend on (a database, say) must be rebooted before
+the servers that use it. **Patching > Dependencies** draws these rules.
+
+![The reboot dependency graph](images/dependencies.png)
+
+An arrow A to B means B reboots only after A is back and healthy.
+[Deployments](deployments.md#seeing-the-dependency-graph) explains how to
+read and edit the graph.
+
+## Deployments and schedules
+
+A **deployment plan** patches many servers in one go: install, reboot in
+dependency order, validate, and optionally snapshot first and revert on
+failure.
+
+![Plans and runs](images/deployments.png)
+
+The full description, including every plan option, is in
+[Deployments](deployments.md).
+
+## Reports
+
+**Insight > Reports** answers "what is installed where", "what changed",
+"what is still pending" and "who did what".
+
+![The report overview](images/reports.png)
+
+Each report can be filtered and downloaded as CSV.
+
+![Available updates per server](images/report-available-updates.png)
+
+## Credentials
+
+Patchwright logs in to servers with the accounts stored under
+**Administration > Credentials** (admins). The secret of a credential is
+write-only: **Replace secret** sets a new one, nothing shows it again.
+
+![The credential list](images/credentials.png)
+
+## People and access
+
+Admins manage accounts under **Administration**.
+
+![Local users](images/users.png)
+
+- **Users**: local accounts and everyone who signed in with SSO. **Add local
+  user** asks for a name, e-mail, password, the global roles and optional
+  group-scoped roles (a role that applies only to the servers in a group).
+
+  ![The Add local user dialog](images/user-add.png)
+
+- **Role mappings**: for SSO, which value of the login token's role claim
+  grants which role ([Single sign-on](deployment/sso-oidc.md)).
+- **Audit log**: every change and every job started, with who and when.
+
+![Role mappings for SSO](images/role-mappings.png)
+
+![The audit log](images/audit.png)

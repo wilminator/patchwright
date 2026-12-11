@@ -99,6 +99,8 @@ user with the password from `deploy/secrets/patchwright_admin_password`.
 
 Open `PATCHWRIGHT_PUBLIC_URL` in a browser and log in as `admin`.
 
+![The sign-in page](../images/login.png)
+
 > **Plain HTTP is for a lab only.** Login passwords and session cookies
 > cross the network unencrypted. Before anyone uses it for real, put TLS
 > in front ([Production deployment](production.md#tls)). The agent
@@ -106,13 +108,26 @@ Open `PATCHWRIGHT_PUBLIC_URL` in a browser and log in as `admin`.
 
 ## 5. Add your first machines
 
-1. **Settings > Credentials**: add an SSH key (Linux) or a Windows account
-   (WinRM). Secrets are write-only: you can replace them, never read them
-   back.
-2. **Servers > Add**: name, address, transports, credential. Or import a
-   list ([Importing servers](../importing-servers.md)).
-3. Click **Scan**. The first scan detects the OS and lists installed
-   packages and pending updates.
+1. **Administration > Credentials > Add credential**: give it a name,
+   choose the kind (SSH private key, SSH password or Windows password),
+   and enter the account Patchwright logs in with. Secrets are write-only:
+   you can replace them with **Replace secret**, never read them back.
+
+   ![The Add credential dialog](../images/credential-add.png)
+
+2. **Patching > Servers > Add server**: name, address, the transports to
+   try in order (`ssh`, `winrm`, `rpc`, `agent`), the credential, tags and
+   groups. Or import a list ([Importing servers](../importing-servers.md)).
+
+   ![The Add server form](../images/server-add.png)
+
+3. Open the server and click **Scan now**. The first scan detects the OS and
+   lists installed packages and pending updates.
+
+   ![A scanned server with its pending updates](../images/server-updates.png)
+
+[Using Patchwright](../using-patchwright.md) shows what to do next:
+installing, rebooting and reading the results.
 
 The per-OS guides in [clients/](../clients/README.md) show exactly how to
 prepare each kind of machine.

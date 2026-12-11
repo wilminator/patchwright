@@ -18,6 +18,12 @@ to an app that is out of date.
 
 ## 1. App catalog
 
+**Software > Third-party apps** lists every definition, with how it is
+detected and where the newest version comes from. A server's
+**Third-party apps** tab shows the result of its last check.
+
+![The app definitions list](images/apps.png)
+
 ### How a check works
 
 `POST /api/v1/servers/{id}/app-check` (operator) queues an `app_check` job.
@@ -129,6 +135,13 @@ only admins can create or edit definitions.
 
 ## 2. Artifacts (uploaded update packages)
 
+**Software > Artifacts** lists the uploaded packages; **Upload artifact** (admin) asks
+for the file, a name and version, the OS and the install command.
+
+![The artifact list](images/artifacts.png)
+
+![The Upload artifact dialog](images/artifact-upload.png)
+
 ### Uploading
 
 `POST /api/v1/artifacts` (admin), `multipart/form-data` with fields
@@ -145,7 +158,7 @@ computed; it is never held in memory.
 - Size limit: 2 GiB by default (`API.MaxUploadBytes`); over the limit → 413.
 - Storage: a local directory, `PATCHWRIGHT_ARTIFACT_DIR`
   (default `/var/lib/patchwright/artifacts`; mount a volume there in
-  containers). The `Storage` interface allows other backends later.
+  containers).
 
 `install_command` must contain `{file}`, which is replaced with the quoted
 path of the copied file on the server:

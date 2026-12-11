@@ -46,6 +46,8 @@ warning sign than a new key from the same IP.
 All SSH jobs on that server keep failing until an admin decides what to
 do.
 
+![The red SSH host key changed banner on a server page](../images/server-host-key-changed.png)
+
 ## Accepting a rotated key (unplanned)
 
 1. **Verify on the host itself**, over the console, hypervisor or cloud
