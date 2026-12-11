@@ -47,12 +47,12 @@ const azureAPIVersion = "7.4"
 // new version: new wraps use it at once, older versions keep unwrapping
 // while enabled, and rewrap-secrets moves stored blobs to the new version.
 type Azure struct {
-	cred    azcore.TokenCredential
-	client  *http.Client
-	keyURL  string // versionless
-	suffix  string // service domain, e.g. "vault.azure.net"
-	scope   string
-	alg     string
+	cred     azcore.TokenCredential
+	client   *http.Client
+	keyURL   string // versionless
+	suffix   string // service domain, e.g. "vault.azure.net"
+	scope    string
+	alg      string
 	mu       sync.Mutex
 	current  string    // versioned kid new wraps use
 	resolved time.Time // when current was last looked up

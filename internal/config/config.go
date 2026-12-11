@@ -77,9 +77,15 @@ type Config struct {
 
 	OIDC OIDC `yaml:"oidc"`
 
+	// PATCHWRIGHT_KRB5_CONF: path of a krb5.conf for winrm_kerberos
+	// credentials, e.g. a Docker config or bind mount. Not secret. Empty
+	// means use /etc/krb5.conf if it exists, otherwise generate one per
+	// realm that finds domain controllers through DNS SRV records.
+	Krb5Conf string `yaml:"krb5_conf"`
+
 	// KMS (enterprise): when KMS.Provider is set, data keys are wrapped by
 	// a key in HashiCorp Vault/OpenBao Transit, AWS KMS or Azure Key
-	// Vault instead of the local master key (decisions.md #12, #30;
+	// Vault instead of the local master key (decisions.md #12, #31;
 	// docs/maintenance/keys-and-rotation.md).
 	KMS kms.Settings `yaml:"kms"`
 
@@ -183,6 +189,7 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
 	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
 	l.str(&c.LogLevel, "PATCHWRIGHT_LOG_LEVEL", "")
+	l.str(&c.Krb5Conf, "PATCHWRIGHT_KRB5_CONF", "")
 	l.str(&c.OIDC.Issuer, "PATCHWRIGHT_OIDC_ISSUER", "")
 	l.str(&c.OIDC.ClientID, "PATCHWRIGHT_OIDC_CLIENT_ID", "")
 	l.str(&c.OIDC.ClientSecret, "PATCHWRIGHT_OIDC_CLIENT_SECRET", "")
@@ -266,6 +273,11 @@ func (c *Config) applyDefaults() {
 	def(&c.Database.User, "patchwright")
 	def(&c.Database.Name, "patchwright")
 	def(&c.Database.SSLMode, "disable")
+	if c.Krb5Conf == "" {
+		if _, err := os.Stat("/etc/krb5.conf"); err == nil {
+			c.Krb5Conf = "/etc/krb5.conf"
+		}
+	}
 	if c.Database.Port == 0 {
 		c.Database.Port = 5432
 	}

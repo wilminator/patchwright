@@ -66,7 +66,8 @@ make your browser send the cookie, but cannot add that header.
      "secret": {"private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\n...", "passphrase": ""}}'
    ```
 
-   Kinds: `ssh_key`, `ssh_password`, `winrm_password`. Secrets are
+   Kinds: `ssh_key`, `ssh_password`, `winrm_password` (NTLM),
+   `winrm_kerberos` (domain accounts, [Kerberos](../deployment/kerberos.md)). Secrets are
    encrypted on arrival and can never be read back.
 2. Create the **server**:
 

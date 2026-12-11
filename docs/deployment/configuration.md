@@ -44,6 +44,7 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_OIDC_CLIENT_SECRET` | | server | Client secret. Secret: use `PATCHWRIGHT_OIDC_CLIENT_SECRET_FILE`. |
 | `PATCHWRIGHT_OIDC_ROLE_CLAIM` | `groups` | server | ID-token claim whose values are matched against role mappings. Dots walk into nested objects (`realm_access.roles`). |
 | `PATCHWRIGHT_OIDC_DISPLAY_NAME` | `SSO` | server | Text on the login button, e.g. `Okta`. |
+| `PATCHWRIGHT_KRB5_CONF` | `/etc/krb5.conf` if present, else generated | worker | krb5.conf for `winrm_kerberos` credentials. Not secret. When unset and no `/etc/krb5.conf` exists, one is generated per realm that finds domain controllers through DNS SRV records. See [Kerberos](kerberos.md). |
 | `PATCHWRIGHT_KMS` | | all | Enterprise key storage: `transit` (HashiCorp Vault / OpenBao), `awskms` or `azurekv`. When set, a KMS key wraps every data key and the master key file becomes optional. Provider settings (`PATCHWRIGHT_KMS_TRANSIT_*`, `PATCHWRIGHT_KMS_AWS_*`, `PATCHWRIGHT_KMS_AZURE_*`) are listed in [Keys and rotation](../maintenance/keys-and-rotation.md#settings). |
 | `PATCHWRIGHT_KMS_PREVIOUS` | | all | A second provider used only to unwrap, while moving between KMSs or back to a key file. |
 | `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |

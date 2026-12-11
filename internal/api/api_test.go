@@ -327,3 +327,19 @@ func TestBodyLimitsAndTrailingData(t *testing.T) {
 }
 
 func itoa(i int64) string { return strconv.FormatInt(i, 10) }
+
+func TestKerberosCredentialNeedsDNSDomain(t *testing.T) {
+	f := newFixture()
+	mk := func(user string) int {
+		return f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "ad-" + user, "kind": "winrm_kerberos", "username": user, "secret": map[string]string{"password": "x"}}, nil)
+	}
+	if code := mk(`CORP\svc`); code != 400 {
+		t.Errorf("NetBIOS name: %d", code)
+	}
+	if code := mk("svc"); code != 400 {
+		t.Errorf("bare name: %d", code)
+	}
+	if code := mk("svc@corp.example.com"); code != 201 {
+		t.Errorf("UPN: %d", code)
+	}
+}

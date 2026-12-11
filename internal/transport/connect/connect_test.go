@@ -181,3 +181,39 @@ func TestCancelledContext(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestWinRMKerberosCredential(t *testing.T) {
+	s := stubDialers(t, nil, nil)
+	old := KerberosConfig
+	KerberosConfig = "/run/config/krb5.conf"
+	t.Cleanup(func() { KerberosConfig = old })
+
+	cred := &model.Credential{Name: "ad", Kind: model.CredWinRMKerberos, Username: "svc@corp.example.com"}
+	srv := model.Server{Name: "win1", Address: "win1.corp.example.com", WinRMHTTPS: true}
+	// No transport list: inferred from the credential kind.
+	tr, err := Dial(context.Background(), srv, cred, winSec, nil)
+	if err != nil || tr.Kind() != transport.WinRM {
+		t.Fatalf("got %v, %v", tr, err)
+	}
+	got := s.winrmCfgs[0]
+	if got.Auth != winrm.AuthKerberos || got.Krb5Conf != "/run/config/krb5.conf" || got.Username != "svc@corp.example.com" || got.UseHTTP {
+		t.Errorf("config: %+v", got)
+	}
+
+	// NTLM credentials stay NTLM.
+	if _, err := Dial(context.Background(), srv, winCred, winSec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.winrmCfgs[1].Auth != winrm.AuthNTLM {
+		t.Errorf("winrm_password switched to %q", s.winrmCfgs[1].Auth)
+	}
+
+	// The same account can log in over Windows OpenSSH with its password.
+	srv.Transports = []string{"ssh"}
+	if _, err := Dial(context.Background(), srv, cred, winSec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.sshCfgs[0].Password != "pw" {
+		t.Errorf("ssh config: %+v", s.sshCfgs[0])
+	}
+}

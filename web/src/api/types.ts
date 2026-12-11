@@ -48,8 +48,8 @@ export interface ServerInput {
   host_key_fingerprint?: string; // "" resets the SSH pin
 }
 
-export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password";
-export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password"];
+export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password" | "winrm_kerberos";
+export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password", "winrm_kerberos"];
 
 export interface Credential {
   id: number;
