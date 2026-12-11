@@ -28,7 +28,7 @@ directory. **Back up `deploy/secrets/` separately from database backups.**
 ## Rotating keys and passwords
 
 ```sh
-scripts/rotate-keys.sh [--dry-run] [--yes] master|cookie|db-password|admin-password
+scripts/rotate-keys.sh [--dry-run] [--yes] master|cookie|db-password|admin-password|rewrap
 ```
 
 | What | Effect |

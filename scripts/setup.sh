@@ -97,6 +97,10 @@ write_secret patchwright_master_key_previous ""   # must exist, may be empty
 write_secret patchwright_cookie_key "$(gen_key)"
 write_secret patchwright_admin_password "$(gen_password)"
 write_secret patchwright_db_password "$(gen_password)"
+# Placeholders for deploy/compose.kms.yaml (enterprise KMS); empty = unused.
+for n in patchwright_kms_transit_token patchwright_kms_transit_secret_id patchwright_kms_azure_client_secret; do
+  [[ -e "$SECRETS_DIR/$n" ]] || write_secret "$n" ""
+done
 
 # --- 4. deploy/.env -----------------------------------------------------------
 # Copy the example and replace the values of the keys we know. Every other

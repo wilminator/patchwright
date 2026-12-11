@@ -287,7 +287,9 @@ stored **encrypted** with envelope encryption:
 - each secret is encrypted with its own data key (AES-256-GCM),
 - data keys are encrypted with a **master key** that never touches the
   database: from a file/env var in a lab, or from an external KMS
-  (HashiCorp Vault Transit, AWS KMS, Azure Key Vault) in an enterprise.
+  (HashiCorp Vault/OpenBao Transit, AWS KMS, Azure Key Vault / Managed
+  HSM) in an enterprise (`PATCHWRIGHT_KMS`, decisions.md #30,
+  docs/maintenance/keys-and-rotation.md).
 - Secrets are **write-only** through the API and UI; they can be replaced but
   never read back.
 - Only workers decrypt, only at job time, and every use is audit logged.
