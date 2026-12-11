@@ -123,7 +123,8 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 	}
 	r := store.ScanResult{
 		OSFamily: info.Family, OSID: info.ID, OSVersion: info.Version, OSName: info.Name,
-		Driver: d.Name(), Packages: pkgs, Updates: ups,
+		Timezone: osdriver.DetectTimezone(ctx, t, info.Family),
+		Driver:   d.Name(), Packages: pkgs, Updates: ups,
 		RebootRequired: reboot, RebootReasons: reasons,
 	}
 	if err := env.Store.SaveScanResult(context.WithoutCancel(ctx), serverID, r); err != nil {

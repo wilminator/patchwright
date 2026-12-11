@@ -204,6 +204,9 @@ type snapshotter struct{ svc *snapshot.Service }
 // deploy.ErrSnapshotUnavailable, which the plan's snapshot_required option
 // handles. Every other error still fails the server.
 func (s snapshotter) Take(ctx context.Context, serverID int64, label string) (int64, error) {
+	if deploy.SnapshotAllFrom(ctx) {
+		ctx = snapshot.WithForce(ctx)
+	}
 	rec, err := s.svc.TakeSnapshot(ctx, serverID, label)
 	if errors.Is(err, snapshot.ErrDisabled) {
 		return 0, fmt.Errorf("%w: %w", deploy.ErrSnapshotDisabled, err)

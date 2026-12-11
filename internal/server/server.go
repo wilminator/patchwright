@@ -34,6 +34,7 @@ import (
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/reports"
+	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/snapshot/hyperv"
 	"github.com/wilminator/patchwright/internal/snapshot/kvm"
@@ -384,6 +385,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
 	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	(&settings.API{Store: &settings.Store{DB: pool}, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)

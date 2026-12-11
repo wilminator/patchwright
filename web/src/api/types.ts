@@ -30,6 +30,7 @@ export interface Server {
   os_id: string;
   os_version: string;
   os_name: string;
+  timezone: string; // IANA name from the last scan, "" = unknown
   driver: string;
   tags: string[] | null;
   group_ids: number[] | null;
@@ -416,6 +417,41 @@ export interface StaleResult {
 
 export type RebootMode = "never" | "if_required" | "always";
 
+export type PlanSnapshotMode = "default" | "all" | "skip";
+
+/** A window's tz of "server" means each server's own local time zone. */
+export const TZ_SERVER = "server";
+
+export interface Schedule {
+  id: number;
+  plan_id: number;
+  name: string;
+  cron: string;
+  tz: string;
+  enabled: boolean;
+  maintenance_window: TimeWindow | null;
+  /** When set, replace the plan's targets for runs this schedule starts. */
+  target_group_ids: number[] | null;
+  target_server_ids: number[] | null;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_deployment_id: number | null;
+}
+
+export interface PlanDefaults {
+  max_parallel: number;
+  max_failures: number;
+  health_check_timeout_sec: number;
+  snapshot_mode: PlanSnapshotMode;
+  snapshot_required: boolean;
+  reboot: RebootMode;
+  security_only: boolean;
+}
+
+export interface Settings {
+  plan_defaults: PlanDefaults;
+}
+
 export interface TimeWindow {
   weekdays: number[] | null; // 0 = Sunday; empty = every day
   start: string; // HH:MM
@@ -435,6 +471,8 @@ export interface DeploymentPlan {
   target_group_ids: number[] | null;
   target_server_ids: number[] | null;
   snapshot: boolean;
+  /** Plan-level override of the per-server/group snapshot policies. */
+  snapshot_mode?: PlanSnapshotMode;
   /** Omitted/null = true: a server that cannot be snapshotted fails instead of being patched unprotected. */
   snapshot_required?: boolean | null;
   install: InstallParams;

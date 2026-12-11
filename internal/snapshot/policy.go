@@ -26,6 +26,15 @@ const (
 	ModeOS Mode = "os"
 )
 
+type forceKey struct{}
+
+// WithForce marks ctx so servers whose policy is "none" are snapshotted
+// anyway (as "auto"). A deployment plan's "snapshot all" override uses it;
+// a server's explicit hypervisor/os policy is still honoured.
+func WithForce(ctx context.Context) context.Context { return context.WithValue(ctx, forceKey{}, true) }
+
+func forced(ctx context.Context) bool { v, _ := ctx.Value(forceKey{}).(bool); return v }
+
 // ErrDisabled means the effective policy is "none": nobody asked for this
 // server to be snapshotted, so callers skip it instead of failing it.
 var ErrDisabled = errors.New("snapshots are turned off for this server")

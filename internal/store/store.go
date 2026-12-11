@@ -26,11 +26,11 @@ type ServerFilter struct {
 
 // ScanResult is everything a scan job learned about a server.
 type ScanResult struct {
-	OSFamily, OSID, OSVersion, OSName, Driver string
-	Packages                                  []model.Package
-	Updates                                   []model.Update
-	RebootRequired                            bool
-	RebootReasons                             []string
+	OSFamily, OSID, OSVersion, OSName, Driver, Timezone string
+	Packages                                            []model.Package
+	Updates                                             []model.Update
+	RebootRequired                                      bool
+	RebootReasons                                       []string
 }
 
 // JobFilter narrows ListJobs. Cursor is an opaque string from a previous page.

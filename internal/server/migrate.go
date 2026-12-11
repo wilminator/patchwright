@@ -15,6 +15,7 @@ import (
 	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/jobs"
+	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
@@ -42,6 +43,7 @@ var packageMigrations = []struct {
 	{"gmsa", gmsa.Migrations, gmsa.MigrationsTable},
 	// After artifacts: catalog imports reference the artifacts table.
 	{"winupdate", winupdate.Migrations, winupdate.MigrationsTable},
+	{"settings", settings.Migrations, settings.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,

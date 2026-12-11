@@ -368,12 +368,12 @@ func (g *PG) SaveServerRun(ctx context.Context, deploymentID int64, r ServerRun)
 
 // --- schedules ---
 
-const schedCols = `id, plan_id, name, cron, tz, enabled, maintenance_window, next_run_at, last_run_at, last_deployment_id, created_at, updated_at`
+const schedCols = `id, plan_id, name, cron, tz, enabled, maintenance_window, target_group_ids, target_server_ids, next_run_at, last_run_at, last_deployment_id, created_at, updated_at`
 
 func scanSchedule(row pgx.Row) (Schedule, error) {
 	var s Schedule
 	var win []byte
-	err := row.Scan(&s.ID, &s.PlanID, &s.Name, &s.Cron, &s.TZ, &s.Enabled, &win, &s.NextRunAt, &s.LastRunAt, &s.LastDeploymentID, &s.CreatedAt, &s.UpdatedAt)
+	err := row.Scan(&s.ID, &s.PlanID, &s.Name, &s.Cron, &s.TZ, &s.Enabled, &win, &s.TargetGroupIDs, &s.TargetServerIDs, &s.NextRunAt, &s.LastRunAt, &s.LastDeploymentID, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return s, mapErr(err)
 	}
@@ -382,6 +382,14 @@ func scanSchedule(row pgx.Row) (Schedule, error) {
 		err = json.Unmarshal(win, s.MaintenanceWindow)
 	}
 	return s, err
+}
+
+// nonNil keeps a nil slice from being stored as SQL NULL.
+func nonNil(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+	return ids
 }
 
 func windowJSON(w *TimeWindow) []byte {
@@ -414,8 +422,9 @@ func (g *PG) GetSchedule(ctx context.Context, id int64) (Schedule, error) {
 }
 
 func (g *PG) CreateSchedule(ctx context.Context, s Schedule) (Schedule, error) {
-	out, err := scanSchedule(g.Pool.QueryRow(ctx, `INSERT INTO deployment_schedules (plan_id, name, cron, tz, enabled, maintenance_window, next_run_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+schedCols, s.PlanID, s.Name, s.Cron, s.TZ, s.Enabled, windowJSON(s.MaintenanceWindow), s.NextRunAt))
+	out, err := scanSchedule(g.Pool.QueryRow(ctx, `INSERT INTO deployment_schedules (plan_id, name, cron, tz, enabled, maintenance_window, next_run_at, target_group_ids, target_server_ids)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+schedCols, s.PlanID, s.Name, s.Cron, s.TZ, s.Enabled, windowJSON(s.MaintenanceWindow), s.NextRunAt,
+		nonNil(s.TargetGroupIDs), nonNil(s.TargetServerIDs)))
 	if errors.Is(err, ErrConflict) {
 		return out, ErrNotFound // FK violation: the plan doesn't exist
 	}
@@ -424,8 +433,9 @@ func (g *PG) CreateSchedule(ctx context.Context, s Schedule) (Schedule, error) {
 
 func (g *PG) UpdateSchedule(ctx context.Context, s Schedule) (Schedule, error) {
 	return scanSchedule(g.Pool.QueryRow(ctx, `UPDATE deployment_schedules SET plan_id=$2, name=$3, cron=$4, tz=$5, enabled=$6,
-		maintenance_window=$7, next_run_at=$8, updated_at=now() WHERE id=$1 RETURNING `+schedCols,
-		s.ID, s.PlanID, s.Name, s.Cron, s.TZ, s.Enabled, windowJSON(s.MaintenanceWindow), s.NextRunAt))
+		maintenance_window=$7, next_run_at=$8, target_group_ids=$9, target_server_ids=$10, updated_at=now() WHERE id=$1 RETURNING `+schedCols,
+		s.ID, s.PlanID, s.Name, s.Cron, s.TZ, s.Enabled, windowJSON(s.MaintenanceWindow), s.NextRunAt,
+		nonNil(s.TargetGroupIDs), nonNil(s.TargetServerIDs)))
 }
 
 func (g *PG) DeleteSchedule(ctx context.Context, id int64) error {

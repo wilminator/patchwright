@@ -21,6 +21,24 @@ type TimeWindow struct {
 	TZ       string         `json:"tz"`       // IANA name; "" = UTC
 }
 
+// TZServer as a window's TZ means "each server's own local time zone".
+const TZServer = "server"
+
+// PerServer reports whether the window follows each server's own zone.
+func (w TimeWindow) PerServer() bool { return w.TZ == TZServer }
+
+// ForServer returns the window pinned to a server's zone (UTC when the
+// zone is not known yet); other windows are returned unchanged.
+func (w TimeWindow) ForServer(zone string) TimeWindow {
+	if w.PerServer() {
+		if _, err := loadTZ(zone); err != nil || zone == "" {
+			zone = "UTC"
+		}
+		w.TZ = zone
+	}
+	return w
+}
+
 // Validate checks the window's fields.
 func (w TimeWindow) Validate() error {
 	if _, err := parseHHMM(w.Start); err != nil {
@@ -29,8 +47,10 @@ func (w TimeWindow) Validate() error {
 	if _, err := parseHHMM(w.End); err != nil {
 		return fmt.Errorf("window end: %w", err)
 	}
-	if _, err := loadTZ(w.TZ); err != nil {
-		return err
+	if !w.PerServer() {
+		if _, err := loadTZ(w.TZ); err != nil {
+			return err
+		}
 	}
 	for _, d := range w.Weekdays {
 		if d < time.Sunday || d > time.Saturday {

@@ -50,6 +50,8 @@ with 400.
 | GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
 | POST | `/servers/{id}/winrm-https/configure` [admin] | `{"thumbprint","create_self_signed","open_firewall","firewall_remote_address","harden_auth","install_renewal_task","remove_renewal_task","what_if","port"}`; audited `server.winrm_https.configure` unless `what_if` | WinRM HTTPS result |
 | GET | `/winrm-https/script` [viewer] | | `winrm-https.ps1` |
+| GET | `/settings` [viewer] | | `{"plan_defaults": {"max_parallel","max_failures","health_check_timeout_sec","snapshot_mode","snapshot_required","reboot","security_only"}}`; built-in defaults until saved |
+| PUT | `/settings` [admin] | the same document; audited `settings.update` | the saved document |
 | DELETE | `/servers/{id}` [admin] | | 204 |
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
 | GET | `/servers/{id}/updates` [viewer] | | `{"items": [Update]}` |

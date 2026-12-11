@@ -18,6 +18,10 @@ const then = (...steps) => async (p) => { for (const s of steps) await s(p); };
 /** @type {{name: string, path: string, step?: (p: import("playwright").Page) => Promise<void>, height?: number}[]} */
 export const SHOTS = [
   { name: "servers", path: "/servers" },
+  {
+    name: "servers-os-filter", path: "/servers", height: 640,
+    step: then((p) => p.getByLabel("OS family").selectOption("ubuntu"), (p) => p.getByLabel("OS release").selectOption({ index: 1 })),
+  },
   { name: "server-add", path: "/servers/new" },
   { name: "server-updates", path: `/servers/${SERVER["web-01"]}` },
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
@@ -55,8 +59,14 @@ export const SHOTS = [
     name: "deployment-progress", path: "/deployments", height: 800,
     step: then((p) => p.getByRole("link", { name: /^#\d+$/ }).first().click(), (p) => p.getByText("in this stage").first().waitFor()),
   },
-  { name: "deployment-plan-new", path: "/deployments", height: 1300, step: click(/New plan/) },
+  {
+    name: "deployment-plan-new", path: "/deployments", height: 1900,
+    step: then(click(/New plan/), (p) => p.getByRole("listbox").nth(1).selectOption([{ label: "web-01" }, { label: "web-02" }]),
+      (p) => p.getByText("Maintenance windows for the selected servers").waitFor()),
+  },
   { name: "schedules", path: "/schedules" },
+  { name: "schedule-new", path: "/schedules", height: 1500, step: click("New schedule") },
+  { name: "settings", path: "/settings" },
   { name: "validation-scripts", path: "/validation-scripts" },
   { name: "apps", path: "/apps" },
   { name: "artifacts", path: "/artifacts" },
