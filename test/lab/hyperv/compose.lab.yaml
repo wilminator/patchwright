@@ -1,0 +1,27 @@
+# Overlay for deploy/compose.yaml that points Patchwright at the Hyper-V lab
+# (test/lab/hyperv). Start-LabStack.ps1 uses it; by hand, from the repo root:
+#
+#   docker compose -p patchwright-lab -f deploy/compose.yaml -f test/lab/hyperv/compose.lab.yaml up -d --build
+#
+# Relative paths below are relative to deploy/ (the first compose file).
+services:
+  patchwright:
+    environment:
+      # The lab VMs reach the laptop at 192.168.250.1 (the lab switch).
+      # Agents dial the gateway there, and deploy-agent jobs download the
+      # agent binary from the web port there. The gateway certificate names
+      # this address (and always localhost).
+      PATCHWRIGHT_PUBLIC_URL: http://192.168.250.1:8080
+      PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: 192.168.250.1:8443
+      # Kerberos for WinRM against the lab domain (docs/deployment/kerberos.md).
+      PATCHWRIGHT_KRB5_CONF: /etc/patchwright/krb5.conf
+    volumes:
+      - ../test/lab/hyperv/krb5.conf:/etc/patchwright/krb5.conf:ro
+    # Kerberos needs the servers' DNS names. Docker Desktop's resolver does
+    # not know pwlab.test, so the names are pinned here instead of pointing
+    # the container's DNS at pw-dc (which would break everything else while
+    # pw-dc is off).
+    extra_hosts:
+      - "pw-dc.pwlab.test:192.168.250.20"
+      - "pw-win2025.pwlab.test:192.168.250.21"
+      - "pw-win11.pwlab.test:192.168.250.22"

@@ -507,6 +507,10 @@ disks *are* reverted) so the deployment stops and a human looks.
 Patchwright in Docker under WSL2, the agent on the laptop as the Hyper-V
 host transport, and a test VM.
 
+For a ready-made lab that keeps the laptop itself out of Patchwright (a
+nested Hyper-V host VM, plus Linux, Windows and Active Directory VMs and an
+end-to-end test suite), see [Hyper-V lab](testing/hyperv-lab.md).
+
 1. **Hyper-V**: Windows 11 Pro/Enterprise/Education, elevated PowerShell:
    `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`,
    reboot. Create a test VM (Hyper-V Manager → Quick Create, e.g. an

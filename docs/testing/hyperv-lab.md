@@ -1,0 +1,139 @@
+# Hyper-V lab: end-to-end tests on a Windows laptop
+
+The unit tests and the Docker end-to-end test (`test/e2e`) run in CI, but
+containers cannot reboot, have no Windows, no Active Directory and no
+hypervisor. This lab fills that gap: real VMs on a Windows 10/11 laptop's
+Hyper-V, and a test suite (`test/lab/hyperv/Invoke-LabTests.ps1`) that
+proves Patchwright does what these docs say, against every transport.
+
+Quick reference (files, commands): [test/lab/hyperv/README.md](../../test/lab/hyperv/README.md).
+
+## What you need
+
+- Windows 10/11 Pro, Enterprise or Education (Hyper-V), 16 GB RAM or more
+  (the default lab starts with 6 GB, grows to 11 GB), ~100 GB disk.
+- WSL with an Ubuntu distro, and in it `qemu-utils` and `cloud-image-utils`
+  (`wsl sudo apt-get install -y qemu-utils cloud-image-utils`).
+- Docker Desktop ([Windows host guide](../deployment/windows-docker.md)).
+- The Windows Server 2025 evaluation ISO (the script downloads it, 8 GB).
+
+## How the lab is built
+
+**Network.** Hyper-V's *Default Switch* hands out a new subnet after every
+reboot, so VM addresses would keep changing. The script makes an
+*Internal* switch (a virtual network only the laptop and the VMs are on),
+gives the laptop `192.168.250.1` on it, and adds a Windows NAT
+(`New-NetNat`) so the VMs reach the internet through the laptop, the same
+way a home router works. Each VM gets a fixed MAC address and its static IP
+is tied to that MAC, so nothing depends on interface names. The firewall
+lets the lab subnet reach the laptop on TCP 8443 (agent gateway) and 8080
+(agent download).
+
+**Linux VMs: cloud images + cloud-init.** Distros publish "cloud images"
+(a disk with the OS already installed) that configure themselves on first
+boot from a small *seed* disk, using `cloud-init`. WSL downloads the image,
+checks its SHA-256, converts it from QEMU's `qcow2` to Hyper-V's `VHDX`
+(`qemu-img`), and builds the seed ISO (`cloud-localds`) with `user-data`
+(users, keys, sudo rule, packages), `meta-data` (the VM's name) and
+`network-config` (the static IP).
+
+**Windows VMs: apply the image, skip the installer.** A Windows ISO
+contains `sources\install.wim`, an archive of the installed OS per edition.
+The script partitions a VHDX like a real UEFI disk, unpacks the edition
+onto it (`Expand-WindowsImage`) and makes it bootable (`bcdboot`), once per
+edition. Each VM gets a copy plus its own *answer file*
+(`Windows\Panther\unattend.xml`: name, IP, passwords) and
+`SetupComplete.cmd`, which runs `guest\windows-setup.ps1` as SYSTEM after
+setup: WinRM over HTTPS, OpenSSH with the lab key, firewall rules, as in
+[the Windows Server client guide](../clients/windows-server.md).
+
+**Active Directory.** `pw-dc` is promoted to the domain controller of a new
+forest `pwlab.test` (`.test` is reserved for testing, so it never clashes
+with a real domain). The script creates `svc-patchwright` (the Kerberos
+account Patchwright uses), the group *Patchwright Server Admins* (local
+admins on the members, and in the domain's built-in Administrators so the
+DC itself can be patched), `svc-ldap-read` for the AD import, and gives
+the DC a self-signed certificate so LDAPS works. `pw-win2025` joins the
+domain. All of this goes through **PowerShell Direct**
+(`Invoke-Command -VMName`), which talks to a VM over Hyper-V's VMBus and
+needs no network at all.
+
+**Nested Hyper-V (optional).** Patchwright must never manage the laptop, so
+the Hyper-V snapshot provider is tested against `pw-hv`, a VM with the
+Hyper-V role (nested virtualization: static memory, virtualization
+extensions exposed, MAC spoofing on). It holds `pw-nested`, a tiny VM
+without an OS: a checkpoint does not care what is inside. Its *Notes* field
+is saved in every checkpoint, which is how the test proves a revert
+happened.
+
+**Baselines.** When a VM's setup (and domain join) is finished, the script
+takes a Production checkpoint `lab-baseline`. `Reset-PatchwrightLab.ps1`
+restores it in seconds, so each transport is tested on a clean VM without
+rebuilding. Patchwright's own snapshots have other names and the suite
+never deletes `lab-baseline`.
+
+## How Patchwright is run for the lab
+
+`Start-LabStack.ps1` starts the normal stack (`deploy/compose.yaml`) with
+an overlay, `compose.lab.yaml`, as its own Compose project
+`patchwright-lab` (its own database, so a real deployment's data is never
+touched). The overlay:
+
+- sets `PATCHWRIGHT_PUBLIC_URL=http://192.168.250.1:8080` and
+  `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=192.168.250.1:8443`, so agents in the
+  VMs download the binary from and dial back to the laptop;
+- mounts `krb5.conf` (realm `PWLAB.TEST`, KDC `192.168.250.20`) and pins
+  the lab's DNS names with `extra_hosts`, because the container's DNS
+  (Docker Desktop's) does not know `pwlab.test`
+  ([Kerberos](../deployment/kerberos.md) explains why Kerberos needs both).
+
+Docker Desktop sends the container's outbound traffic from Windows itself,
+so the container reaches `192.168.250.x` directly.
+
+## What the suite checks
+
+Each stage prints one line per check (PASS, FAIL or SKIP) and the run ends
+with a summary and `C:\PatchwrightLab\test-results\<time>.json`.
+
+| Stage | Proves |
+|---|---|
+| `health`, `setup` | the API answers, admin logs in; credentials of every kind can be created, a Kerberos user without `@domain` is refused |
+| `import` | CSV import preview + apply creates the servers and groups; applying twice changes nothing |
+| `ssh-linux` | SSH with a key and `sudo -n sh` on Ubuntu (apt) and Rocky (dnf); the host key is pinned |
+| `ssh-windows` | SSH to Windows (OpenSSH, key in `administrators_authorized_keys`) |
+| `winrm-ntlm` | WinRM HTTPS with a local account |
+| `winrm-kerberos` | WinRM with a domain account to a member and to the DC; Kerberos to an IP fails with a hint |
+| `rpc` | skipped until Patchwright has an RPC/SMB transport; lights up automatically when the API accepts `"rpc"` |
+| `agent` | `deploy_agent` over SSH/WinRM, the agent connects, a scan works with **only** the agent transport, it runs as the `patchwright` account, `remove_agent` uninstalls it |
+| `patching` | security updates install, a reboot changes the boot id, update history records it, a second mutating job gets 409 |
+| `os-snapshots` | the `os` provider's capabilities; on Rocky a snapshot, a package installed afterwards, a revert that removes it |
+| `hyperv-snapshots` | `hyperv` provider with `host_server_id`, Test, hyperv import with snapshot targets, checkpoint, revert (proved by the VM's Notes), delete |
+| `deployments` | versioned validation scripts, reboot dependencies (and cycle refusal), a plan that succeeds in two reboot waves, a plan whose validation fails and reverts, schedules |
+| `artifacts` | upload and deploy a `.sh` and a `.ps1`, duplicate version refused, OS mismatch refused |
+| `apps` | third-party app check |
+| `rbac` | a group-scoped viewer sees only its servers (404 outside, 403 on scan); a group-scoped operator can scan its own only; the CSRF header is required |
+| `ad-import` | AD import over LDAPS finds the domain computers |
+| `reports`, `audit` | every report in JSON and CSV, compliance summary, audit log and user activity |
+
+Windows Update installs take 30-90 minutes, so they only run with
+`-IncludeWindowsUpdates`.
+
+## Testing one transport at a time
+
+The VMs are cheap to reset, so it is normal to run one stage again and
+again while working on one feature:
+
+```powershell
+.\Reset-PatchwrightLab.ps1 -Name pw-win2025
+.\Invoke-LabTests.ps1 -Stage health,winrm-kerberos
+```
+
+`PatchwrightLab.psm1` has the same commands for poking around by hand:
+
+```powershell
+Import-Module .\PatchwrightLab.psm1
+Connect-Patchwright -PasswordFile ..\..\..\deploy\secrets\patchwright_admin_password
+$s = Get-PwServer -Name pw-rocky
+Start-PwScan $s.id | Wait-PwJob
+Install-PwAgent $s.id -GatewayUrl 192.168.250.1:8443 -DownloadUrl http://192.168.250.1:8080 | Wait-PwJob
+```

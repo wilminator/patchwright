@@ -1,0 +1,6 @@
+# Shell scripts run inside Linux (WSL): LF, or bash fails on the CR.
+*.sh   text eol=lf
+# Windows PowerShell 5.1 and cmd.exe are happiest with CRLF.
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
+*.cmd  text eol=crlf
