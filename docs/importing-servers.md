@@ -184,9 +184,19 @@ Central v4 VM list. Address = the first IPv4 on any NIC. The OS hint comes
 from Nutanix Guest Tools when installed; otherwise set `transports` in the
 apply options.
 
+**Microsoft Hyper-V** (`hyperv`): `include_powered_off` (running only by
+default; Saved/Paused count as off), `address` (`ip` default, or
+`hostname` = guest FQDN), `name` (`vm` default, or `hostname`), `tags`.
+Lists the VMs of one Hyper-V host (the provider's `host_server_id` or
+WinRM address). Guest IPs, FQDN and OS name come from the integration
+services (KVP); link-local and APIPA addresses are ignored, and a VM
+without any falls back to its VM name as address. Identity is the VMId,
+which survives live migration. Each candidate is tagged
+`hyperv-host:<host>`.
+
 With `snapshot_targets`, each imported server gets a snapshot target with
 the explicit VM id (instance id + region, resource id + group, MoRef +
-instance UUID, extId), so snapshots never have to guess which VM is meant.
+instance UUID, extId, Hyper-V VMId), so snapshots never have to guess which VM is meant.
 An existing target is never overwritten.
 
 ## Scheduled re-sync

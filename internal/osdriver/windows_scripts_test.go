@@ -2,8 +2,9 @@ package osdriver
 
 import (
 	"io/fs"
-	"regexp"
 	"testing"
+
+	"github.com/wilminator/patchwright/internal/pslint"
 )
 
 // winFindForbidden is PowerShell4Problems (ps4compat.go), which other
@@ -20,45 +21,11 @@ func TestWindowsScriptsArePowerShell4Compatible(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, problem := range winFindForbidden(string(b)) {
+		// The rules (PowerShell 4.0 syntax, no here-strings, ASCII only)
+		// live in package pslint so every package with scripts shares them.
+		for _, problem := range pslint.ScriptProblems(string(b)) {
 			t.Errorf("%s: %s", f, problem)
 		}
-		// winCompact trims every line, which would corrupt a here-string.
-		if m := regexp.MustCompile(`(?m)@["']\s*$`).FindString(string(b)); m != "" {
-			t.Errorf("%s: here-strings are not allowed (winCompact would change them)", f)
-		}
-		// Windows PowerShell reads a .ps1 without a BOM in the ANSI code
-		// page, so non-ASCII characters would be mangled in the worker.
-		for i, r := range string(b) {
-			if r > 127 {
-				t.Errorf("%s: non-ASCII character %q at byte %d", f, r, i)
-				break
-			}
-		}
-	}
-}
-
-// The scanner itself must catch what it claims to; otherwise the test above
-// would pass vacuously.
-func TestWinFindForbiddenCatchesPS5Syntax(t *testing.T) {
-	bad := []string{
-		"class Foo { }",
-		"$x = [System.Text.StringBuilder]::new()",
-		"$a = $b ?? 'x'",
-		"$n = $obj?.Name",
-		"$v = $ok ? 'yes' : 'no'",
-		"git pull && echo ok",
-		"$h = $s | ConvertFrom-Json -AsHashtable",
-		"Get-ComputerInfo",
-	}
-	for _, s := range bad {
-		if len(winFindForbidden(s)) == 0 {
-			t.Errorf("not caught: %s", s)
-		}
-	}
-	ok := "# a comment may mention ::new() and ?? freely\n$x = New-Object System.Text.StringBuilder\nif ($a -and $b) { 'yes' } else { 'no' }"
-	if p := winFindForbidden(ok); len(p) != 0 {
-		t.Errorf("false positive: %v", p)
 	}
 }
 

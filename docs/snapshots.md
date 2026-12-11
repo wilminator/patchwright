@@ -261,3 +261,174 @@ backoff like the reboot job, up to `reboot_timeout_minutes`.
   points out itself).
 - Every method is tested against recorded command output (fake transport),
   not yet against live hosts of every distribution.
+
+## Hyper-V (`hyperv`)
+
+Code: [`internal/snapshot/hyperv`](../internal/snapshot/hyperv). Works with
+Hyper-V on Windows Server 2012 R2 and later and with client Hyper-V on
+Windows 10/11 Pro/Enterprise; both use the same PowerShell module.
+
+### How it works
+
+Hyper-V has no REST API, so Patchwright runs small PowerShell scripts
+(`internal/snapshot/hyperv/scripts/*.ps1`) **on the Hyper-V host** using
+the Hyper-V module, the same way it runs Windows Update scripts on a
+patched server: JSON between `===PW-BEGIN===` / `===PW-END===` markers,
+PowerShell 4.0 syntax (checked by `internal/pslint`), parameters passed
+as base64 JSON so no value can break the script.
+
+| Step | Cmdlets |
+|---|---|
+| Locate | `Get-VM` (+ network adapters' `IPAddresses`), KVP data exchange via CIM `Msvm_KvpExchangeComponent` for the guest FQDN / OS name |
+| Snapshot | `Checkpoint-VM -Passthru`; the VM state is recorded |
+| Revert | `Stop-VM -TurnOff` (if running), `Restore-VMSnapshot`, `Start-VM` if it was running, then poll until `State=Running` and `Heartbeat=Ok*` |
+| Delete | `Remove-VMSnapshot`, then wait (max 10 min) for `MergingDisks` to clear |
+| Test | Hyper-V module present; account is Administrators, Hyper-V Administrators or SYSTEM |
+
+### Settings and secret
+
+Choose **one** way to reach the host:
+
+| Setting | Meaning |
+|---|---|
+| `host_server_id` | **Recommended.** The id of a Patchwright server that *is* the Hyper-V host. Its own transport list and credential are used, including the **agent** tunnel, so no extra credential is stored and no WinRM port has to be open. The secret is ignored. |
+| `address`, `port`, `use_http`, `insecure` | Direct WinRM to a host Patchwright does not manage (HTTPS/5986 by default; `use_http` = 5985). Secret: `{"username": "HV01\\svc-pw", "password": "..."}`. |
+| `checkpoint_type` | `""` (default) = use the VM's own setting; `"standard"` or `"production"` (= ProductionOnly) forces one for Patchwright's checkpoint. |
+| `heartbeat_timeout_seconds` | How long Revert waits for the guest heartbeat (default 300). |
+| `skip_heartbeat` | Return right after the VM is started. |
+
+Target fields: `vm_id` = the VM's **VMId** GUID (`(Get-VM name).Id`,
+braces and case don't matter), `vm_name` = Hyper-V VM name (names need not
+be unique on a host; duplicates are reported as ambiguous). Automatic
+match: guest IP → guest FQDN (KVP) → VM name. IP and FQDN need the
+integration services running in the guest (built into current Windows and
+Linux kernels; Linux also needs the `hv_kvp_daemon`, package
+`hyperv-daemons` / `linux-cloud-tools`).
+
+### Setup on the Hyper-V host
+
+1. The account Patchwright uses must be in the local **Hyper-V
+   Administrators** group (or Administrators). Without it `Get-VM`
+   silently returns no VMs; the provider's **Test** checks membership.
+2. Reaching the host:
+   - **agent** (simplest): install `patchwright-agent` on the host. Its
+     service account is a local administrator, so nothing else is needed.
+   - **WinRM**: `Enable-PSRemoting`, and a non-administrator account also
+     needs **Remote Management Users**. Local (non-domain) admin accounts
+     over WinRM are filtered by UAC unless
+     `LocalAccountTokenFilterPolicy=1`; prefer Hyper-V Administrators +
+     Remote Management Users.
+3. The VM must allow checkpoints (Settings → Checkpoints → "Enable
+   checkpoints").
+
+### Checkpoint types
+
+- **Production** (Hyper-V's default since 2016 / Windows 10): the guest's
+  VSS (Windows) or file-system freeze (Linux) makes the checkpoint
+  application-consistent; no memory is saved. If the guest cannot do it,
+  Hyper-V falls back to a Standard checkpoint. Restoring one leaves the VM
+  **off**.
+- **ProductionOnly**: as Production, but fails instead of falling back.
+  `checkpoint_type: "production"` uses this for Patchwright's checkpoint.
+- **Standard**: saves memory and device state as well (crash-consistent
+  disks plus the running state). Restoring leaves the VM **saved**.
+
+Revert starts the VM again in both cases when it was running at snapshot
+time, then waits for the heartbeat. A timeout returns an error (the
+disks *are* reverted) so the deployment stops and a human looks.
+
+### Limitations
+
+- **Failover clusters are not supported.** Scripts only see VMs on the
+  node they run on; a VM that live-migrated is "not found". Managing
+  another node from inside a remote session needs credential delegation
+  (Kerberos double hop: CredSSP or constrained delegation), so the
+  `-ComputerName <owner node>` approach is not reliable. Workaround: one
+  provider per node and explicit targets, and pin patch-window VMs to a
+  node (preferred owners).
+- Windows Server 2012 R2 has no checkpoint types: leave `checkpoint_type`
+  empty there.
+- Checkpoints are not backups and slow the VM's disk I/O while they exist
+  (differencing `.avhdx` disks); keep `retention_hours` short.
+- VMs with pass-through disks or shared VHDX cannot be checkpointed.
+- Tested against fakes of the PowerShell output, not yet a live host.
+
+### Try it on a Windows 11 laptop
+
+Patchwright in Docker under WSL2, the agent on the laptop as the Hyper-V
+host transport, and a test VM.
+
+1. **Hyper-V**: Windows 11 Pro/Enterprise/Education, elevated PowerShell:
+   `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`,
+   reboot. Create a test VM (Hyper-V Manager → Quick Create, e.g. an
+   Ubuntu image) on the **Default Switch** and start it.
+2. **Patchwright**: follow [the lab guide](deployment/lab.md) inside WSL2,
+   with `PATCHWRIGHT_PUBLIC_URL=http://localhost:8080` and
+   `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=localhost:8443` in `deploy/.env`.
+   WSL2 forwards `localhost` ports to Windows, and the gateway certificate
+   always includes `localhost`.
+3. **Log in** (from WSL; cookie + CSRF header as in [api.md](api.md)):
+   ```sh
+   PW=http://localhost:8080/api/v1
+   H='X-Requested-With: patchwright'
+   curl -s -c jar -H "$H" -d '{"username":"admin","password":"..."}' $PW/auth/login
+   ```
+4. **The laptop as a server**, reached only through the agent:
+   ```sh
+   curl -s -b jar -H "$H" -d '{"name":"laptop","address":"localhost","transports":["agent"]}' $PW/servers
+   # -> {"id": 1, ...}
+   curl -s -b jar -H "$H" -d '{"server_id":1}' $PW/agents/enrollment-tokens
+   ```
+   Run the returned **Windows** install command in an elevated PowerShell
+   on the laptop. `GET $PW/agents?server_id=1` should show it connected.
+5. **The provider**, then **Test**:
+   ```sh
+   curl -s -b jar -H "$H" -d '{"name":"laptop hyper-v","kind":"hyperv","settings":{"host_server_id":1},"retention_hours":24}' $PW/snapshot-providers
+   curl -s -b jar -H "$H" -X POST $PW/snapshot-providers/1/test   # {"ok": true}
+   ```
+6. **The test VM as a server** with an explicit target (the address does
+   not have to be reachable just to snapshot it):
+   ```sh
+   curl -s -b jar -H "$H" -d '{"name":"testvm","address":"testvm","transports":["ssh"]}' $PW/servers   # id 2
+   curl -s -b jar -H "$H" -X PUT -d '{"provider_id":1,"vm_name":"Ubuntu 22.04 LTS"}' $PW/servers/2/snapshot-target
+   curl -s -b jar -H "$H" -X POST $PW/servers/2/snapshot-target/locate
+   ```
+7. **Take, change, revert**:
+   ```sh
+   curl -s -b jar -H "$H" -d '{"label":"laptop test"}' $PW/servers/2/snapshots   # 202, status creating
+   curl -s -b jar $PW/snapshots/1                                               # ready
+   ```
+   Create a file in the VM, then
+   `curl -s -b jar -H "$H" -X POST $PW/snapshots/1/revert` and poll until
+   `reverted`: the VM restarts and the file is gone. `Get-VMSnapshot
+   -VMName *` on the laptop shows the checkpoint; delete it with
+   `curl -s -b jar -H "$H" -X DELETE $PW/snapshots/1`.
+
+Instead of steps 6-7 by hand, an **import source** of kind `hyperv` with
+`provider_id: 1` lists the laptop's VMs and creates their targets
+([importing-servers.md](importing-servers.md)).
+
+**Networking gotchas**
+
+- WSL2 (and the containers in it) and the Default Switch are two separate
+  NAT networks on the laptop. The snapshot path doesn't care (it goes
+  container → agent tunnel → laptop), but *patching* the test VM needs
+  Patchwright to reach it or the VM's agent to reach Patchwright:
+  - Easiest: install the agent **in the VM** too, with `--server
+    <laptop's Default Switch IP>:8443` (`ipconfig` → "vEthernet (Default
+    Switch)"). With plain Docker Engine in WSL2 that port is only on the
+    laptop's `localhost`; forward it once with `netsh interface portproxy
+    add v4tov4 listenaddress=<that IP> listenport=8443
+    connectaddress=127.0.0.1 connectport=8443` and allow TCP 8443 in
+    Windows Firewall (the Default Switch is a *Public* network). Docker
+    Desktop publishes on all interfaces, so only the firewall rule is
+    needed. The gateway certificate must then also name that IP: set
+    `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=<that IP>:8443` (the laptop's own
+    agent keeps working via `localhost`, which is always included).
+  - Or use WSL "mirrored" networking (`networkingMode=mirrored` in
+    `%UserProfile%\.wslconfig`, Windows 11 22H2+), which puts WSL on the
+    laptop's own interfaces.
+- The Default Switch hands out a **new subnet after every reboot**, so a
+  VM's IP changes: use `vm_name`/`vm_id` targets (or the agent), not IPs.
+  An External or Internal switch with a fixed subnet avoids this.
+- A laptop that sleeps drops the agent tunnel; it reconnects on wake.

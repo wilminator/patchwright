@@ -34,13 +34,14 @@ import (
 	"github.com/wilminator/patchwright/internal/reports"
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/snapshot/ossnap"
+	"github.com/wilminator/patchwright/internal/snapshot/hyperv"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
 	"github.com/wilminator/patchwright/web"
 
 	// Blank imports register plug-ins with their package's registry:
-	// snapshot providers (vmware, nutanix, aws, azure) and import sources
+	// snapshot providers (vmware, nutanix, aws, azure, hyperv) and import sources
 	// (ad + clouds). Without them the kinds exist in the API but fail with
 	// "unknown kind" at run time.
 	_ "github.com/wilminator/patchwright/internal/importer/all"
@@ -277,6 +278,10 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.snapshots = &snapshot.Service{Store: snapshot.NewPG(pool), Servers: st, Sealer: sealer, Auditor: st,
 		NewProvider: ossnap.WithConnector(snapshot.New, conn),
 		Log:         a.log.With("component", "snapshot")}
+	// Hyper-V providers reach the Hyper-V host through a managed server's
+	// transport. Package-level because snapshot provider constructors take
+	// no runtime dependencies; every process wires the same thing.
+	hyperv.SetConnector(hypervConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
 	repo := deploy.NewPG(pool) // also the advisory Locker
 	a.orch = &deploy.Orchestrator{
 		Repo:      repo,

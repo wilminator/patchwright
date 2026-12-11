@@ -147,7 +147,7 @@ func (s *Service) ValidateSource(ctx context.Context, cfg SourceConfig) error {
 		if cfg.CredentialID == nil {
 			return errors.New("credential_id (the bind account) is required for Active Directory")
 		}
-	case KindAWS, KindAzure, KindVMware, KindNutanix:
+	case KindAWS, KindAzure, KindVMware, KindNutanix, KindHyperV:
 		if cfg.ProviderID == nil {
 			return errors.New("provider_id (a snapshot provider of the same kind) is required for cloud sources")
 		}
