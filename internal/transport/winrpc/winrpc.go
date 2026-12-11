@@ -23,7 +23,7 @@
 // Why not DCOM/WMI (Win32_Process.Create)? WMI needs TCP 135 plus a
 // dynamic port from 49152-65535, which firewalls block more often than
 // 445, and it cannot return output by itself: wmiexec-style tools read it
-// back over SMB anyway. See decision 34 in docs/decisions.md.
+// back over SMB anyway. See decision 35 in docs/decisions.md.
 //
 // The protocol work is done by github.com/oiweiwei/go-msrpc (DCE/RPC,
 // SCMR, NTLM, Kerberos) and its SMB 2/3 client fork, all pure Go.

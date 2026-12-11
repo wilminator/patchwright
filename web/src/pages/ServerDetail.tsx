@@ -494,7 +494,8 @@ function RebootDepsTab({ server, canEdit }: { server: Server; canEdit: boolean }
     <QueryState query={deps}>
       <p className="muted">
         A dependency means one server may reboot only after another has rebooted and passed its health check.
-        Deployments (Phase 2) use these to order reboots.
+        Deployments (Phase 2) use these to order reboots.{" "}
+        <Link to={`/dependencies${qs({ server: server.id, all: 1 })}`}>View on the dependency graph</Link>
       </p>
       <h3>{server.name} must reboot after</h3>
       <ul className="dep-list">

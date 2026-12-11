@@ -125,7 +125,7 @@ type Transport interface {
 |-----------|---------|---------|------|
 | SSH | Linux; Windows with OpenSSH Server | `golang.org/x/crypto/ssh` | key (preferred), password, SSH certificates |
 | WinRM | Windows | `github.com/masterzen/winrm` | NTLM, Kerberos, HTTPS with cert validation |
-| RPC | Windows (SMB 3) | `github.com/oiweiwei/go-msrpc` + its SMB 2/3 client | NTLM, Kerberos; SMB 3 signing + encryption required (decision 34) |
+| RPC | Windows (SMB 3) | `github.com/oiweiwei/go-msrpc` + its SMB 2/3 client | NTLM, Kerberos; SMB 3 signing + encryption required (decision 35) |
 | Agent | anything running the agent | our own (see §6) | mTLS client cert issued at enrollment |
 
 Transport is a **per-server setting with an ordered fallback list**, e.g.
