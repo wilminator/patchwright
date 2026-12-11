@@ -28,6 +28,7 @@ for their OS under **Managing clients**.
 | [Keys and rotation](maintenance/keys-and-rotation.md) | Master key ring and rewrap, cookie key, DB and admin passwords, gateway CA and agent certificates |
 | [Monitoring, health and logs](maintenance/monitoring-and-logs.md) | Health checks, what to alert on, where every log lives |
 | [Database maintenance](maintenance/database.md) | Growth, retention of jobs / audit / package history, vacuum |
+| [SSH host keys](maintenance/ssh-host-keys.md) | Pinning, what happens when a key rotates, verifying and accepting the new key, planned rotation, audit trail |
 | [Troubleshooting](maintenance/troubleshooting.md) | Host key mismatch, WinRM auth, `sudo -n`, WUA access denied, agent not connecting |
 
 ## Managing clients (one guide per OS)

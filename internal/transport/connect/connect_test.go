@@ -163,10 +163,10 @@ func TestOnNewHostKeyPassedThrough(t *testing.T) {
 	s := stubDialers(t, nil, nil)
 	called := false
 	srv := model.Server{Name: "x", Address: "x", Transports: []string{"ssh"}}
-	if _, err := Dial(context.Background(), srv, keyCred, keySec, func(string) error { called = true; return nil }); err != nil {
+	if _, err := Dial(context.Background(), srv, keyCred, keySec, func(string, string) error { called = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	_ = s.sshCfgs[0].OnNewHostKey("SHA256:x")
+	_ = s.sshCfgs[0].OnNewHostKey("SHA256:x", "10.0.0.1")
 	if !called {
 		t.Fatal("callback not wired")
 	}

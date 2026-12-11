@@ -1,10 +1,12 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
@@ -150,7 +152,11 @@ func TestServerCRUD(t *testing.T) {
 	if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/11", map[string]any{"host_key_fingerprint": "", "tags": []string{"prod"}}, &s); code != 200 || s.HostKeyFingerprint != "" || s.Address != "10.0.0.11" || s.Tags[0] != "prod" {
 		t.Fatalf("patch: %d %+v", code, s)
 	}
-	if a := f.st.lastAudit(); a.Action != "server.update" {
+	// The pin change is audited on its own, with the old value.
+	if a := f.st.audits[len(f.st.audits)-2]; a.Action != "server.update" || strings.Contains(string(a.Details), "host_key") {
+		t.Fatalf("audit %+v", a)
+	}
+	if a := f.st.lastAudit(); a.Action != "server.host_key_reset" || !strings.Contains(string(a.Details), `"previous":"SHA256:x"`) {
 		t.Fatalf("audit %+v", a)
 	}
 	if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/12", map[string]any{"name": "x"}, nil); code != 403 {
@@ -327,3 +333,94 @@ func TestBodyLimitsAndTrailingData(t *testing.T) {
 }
 
 func itoa(i int64) string { return strconv.FormatInt(i, 10) }
+
+func TestHostKeyRotation(t *testing.T) {
+	const (
+		oldFP = "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+		newFP = "SHA256:ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs"
+		other = "SHA256:PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0"
+	)
+	f := newFixture()
+	at := time.Now()
+	f.st.servers[11] = model.Server{ID: 11, Name: "web1", Address: "web1.lab", Transports: []string{"ssh"}, GroupIDs: []int64{1},
+		HostKeyFingerprint: oldFP, HostKeyIP: "10.0.0.11",
+		HostKeyPresented: newFP, HostKeyPresentedIP: "10.0.0.99", HostKeyMismatchAt: &at}
+	accept := func(p *auth.Principal, body map[string]any, out any) int {
+		return f.do(t, p, "POST", "/api/v1/servers/11/host-key/accept", body, out)
+	}
+
+	// RBAC: operators (who can run jobs) cannot change trust; admins of
+	// another group cannot either.
+	if code := accept(&webOp, map[string]any{"fingerprint": newFP}, nil); code != 403 {
+		t.Fatalf("operator accept: %d", code)
+	}
+	if code := f.do(t, &webAdmin, "POST", "/api/v1/servers/12/host-key/accept", map[string]any{"fingerprint": newFP}, nil); code != 403 {
+		t.Fatalf("other group accept: %d", code)
+	}
+	if code := f.do(t, &webOp, "DELETE", "/api/v1/servers/11/host-key", nil, nil); code != 403 {
+		t.Fatalf("operator reset: %d", code)
+	}
+	// Garbage and MD5 fingerprints are rejected.
+	for _, bad := range []string{"", "SHA256:short", "aa:bb:cc:dd"} {
+		if code := accept(&webAdmin, map[string]any{"fingerprint": bad}, nil); code != 400 {
+			t.Fatalf("accept %q: %d", bad, code)
+		}
+	}
+	// Stale view: the admin saw another pin, so nothing changes.
+	if code := accept(&webAdmin, map[string]any{"fingerprint": newFP, "previous": other}, nil); code != 409 {
+		t.Fatalf("stale accept: %d", code)
+	}
+	if f.st.servers[11].HostKeyFingerprint != oldFP {
+		t.Fatal("stale accept changed the pin")
+	}
+
+	// Accept the presented key, pasted as ssh-keygen -lf output.
+	var s model.Server
+	if code := accept(&webAdmin, map[string]any{"fingerprint": "256 " + newFP + " root@web1 (ED25519)", "previous": oldFP}, &s); code != 200 {
+		t.Fatalf("accept: %d", code)
+	}
+	if s.HostKeyFingerprint != newFP || s.HostKeyIP != "10.0.0.99" || s.HostKeyPresented != "" || s.HostKeyMismatchAt != nil {
+		t.Fatalf("after accept: %+v", s)
+	}
+	a := f.st.lastAudit()
+	var d map[string]any
+	_ = json.Unmarshal(a.Details, &d)
+	if a.Action != "server.host_key_accept" || a.Actor != "wanda" || a.Target != "server:11" ||
+		d["previous"] != oldFP || d["previous_ip"] != "10.0.0.11" || d["fingerprint"] != newFP ||
+		d["ip"] != "10.0.0.99" || d["ip_changed"] != true || d["source"] != "presented" || d["address"] != "web1.lab" {
+		t.Fatalf("accept audit %+v %v", a, d)
+	}
+
+	// Planned rotation: pin a fingerprint read on the host before the
+	// change. No IP is known for it yet.
+	if code := accept(&webAdmin, map[string]any{"fingerprint": other}, &s); code != 200 || s.HostKeyFingerprint != other || s.HostKeyIP != "" {
+		t.Fatalf("manual accept: %d %+v", code, s)
+	}
+	_ = json.Unmarshal(f.st.lastAudit().Details, &d)
+	if d["source"] != "manual" || d["ip_changed"] != false || d["previous_ip"] != "10.0.0.99" {
+		t.Fatalf("manual accept audit %v", d)
+	}
+
+	// PATCH with a fingerprint goes through the same validation and audit.
+	if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/11", map[string]any{"host_key_fingerprint": "nope", "name": "renamed"}, nil); code != 400 {
+		t.Fatalf("patch bad fp: %d", code)
+	}
+	if f.st.servers[11].Name != "web1" {
+		t.Fatal("a rejected PATCH must not apply other fields")
+	}
+	if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/11", map[string]any{"host_key_fingerprint": oldFP}, &s); code != 200 || s.HostKeyFingerprint != oldFP {
+		t.Fatalf("patch fp: %d %+v", code, s)
+	}
+	if a := f.st.lastAudit(); a.Action != "server.host_key_accept" {
+		t.Fatalf("patch audit %+v", a)
+	}
+
+	// Reset: back to trust on first use, old value in the audit.
+	if code := f.do(t, &webAdmin, "DELETE", "/api/v1/servers/11/host-key", nil, &s); code != 200 || s.HostKeyFingerprint != "" {
+		t.Fatalf("reset: %d %+v", code, s)
+	}
+	_ = json.Unmarshal(f.st.lastAudit().Details, &d)
+	if f.st.lastAudit().Action != "server.host_key_reset" || d["previous"] != oldFP {
+		t.Fatalf("reset audit %v", d)
+	}
+}

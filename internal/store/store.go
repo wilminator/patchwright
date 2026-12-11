@@ -63,8 +63,10 @@ type Store interface {
 	CreateServer(ctx context.Context, s model.Server) (model.Server, error)
 	UpdateServer(ctx context.Context, s model.Server) (model.Server, error) // full replace of editable fields
 	DeleteServer(ctx context.Context, id int64) error
-	SetHostKeyFingerprint(ctx context.Context, id int64, fp string) error
-	SaveScanResult(ctx context.Context, serverID int64, r ScanResult) error // replaces packages+updates, updates server summary
+	SetHostKeyFingerprint(ctx context.Context, id int64, fp, ip string) error                          // pins (or "" resets) and clears a recorded mismatch
+	ReplaceHostKeyFingerprint(ctx context.Context, id int64, previous, fp, ip string) error            // compare-and-swap; ErrConflict if the pin is no longer previous
+	RecordHostKeyMismatch(ctx context.Context, id int64, presented, ip string) (isNew bool, err error) // never changes the pin
+	SaveScanResult(ctx context.Context, serverID int64, r ScanResult) error                            // replaces packages+updates, updates server summary
 	SaveScanError(ctx context.Context, serverID int64, msg string) error
 	ListPackages(ctx context.Context, serverID int64, query string) ([]model.Package, error)
 	ListUpdates(ctx context.Context, serverID int64) ([]model.Update, error)

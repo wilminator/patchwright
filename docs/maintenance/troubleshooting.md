@@ -8,7 +8,7 @@ server lists several transports, the error lists every attempt, e.g.
 ## SSH host key mismatch
 
 ```
-ssh: host key fingerprint mismatch: pinned SHA256:AAAA..., server presented SHA256:BBBB...
+ssh: host key fingerprint mismatch: pinned SHA256:AAAA..., server at 10.0.0.99 presented SHA256:BBBB...
 ```
 
 **What it means.** The first time Patchwright connects to a server over
@@ -34,16 +34,16 @@ different machine (a DHCP or cloud IP that was reused).
    Get-ChildItem C:\ProgramData\ssh\ssh_host_*_key.pub | % { ssh-keygen -lf $_.FullName }   # Windows OpenSSH
    ```
    One of them must equal the "server presented" value.
-2. If it matches and you expected the change, reset the pin by clearing
-   the server's host key fingerprint (server edit page, or the API):
-   ```sh
-   curl -b cookies -H 'X-Requested-With: patchwright' -H 'Content-Type: application/json' \
-     -X PATCH https://patchwright.example.com/api/v1/servers/42 -d '{"host_key_fingerprint": ""}'
-   ```
-3. Scan the server. The new key is pinned on first contact.
+2. If it matches and you expected the change, open the server page. The
+   red **SSH host key changed** banner shows the pinned and presented
+   fingerprints with the IP each came from. Click **Verify and trust new
+   key…**. This pins exactly the key you checked and is audited.
+3. Scan the server.
 
-If you **cannot** explain the change, do not reset. Find out what answers
-on that address first.
+If the banner says **IP changed**, or you **cannot** explain the change,
+do not accept it. Find out what answers on that address first. The full
+process, planned rotations and the API are in
+[SSH host keys](ssh-host-keys.md).
 
 ## WinRM authentication and connection failures
 

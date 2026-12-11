@@ -57,7 +57,7 @@ func (riverArgs) Kind() string { return RiverKind }
 // onNewHostKey is called when SSH sees a host key and the server has no
 // pinned fingerprint yet (trust on first use, decisions.md #10); returning
 // an error aborts the connection.
-type DialFunc func(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp string) error) (transport.Transport, error)
+type DialFunc func(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error) (transport.Transport, error)
 
 // DetectFunc identifies the OS behind a transport (osdriver's DetectLinux /
 // DetectWindows, combined by the caller).

@@ -112,10 +112,10 @@ func TestServers(t *testing.T) {
 	_, err = p.UpdateServer(ctx, model.Server{ID: 9999, Name: "zz"})
 	wantErr(t, err, ErrNotFound)
 
-	if err := p.SetHostKeyFingerprint(ctx, s.ID, "SHA256:abc"); err != nil {
+	if err := p.SetHostKeyFingerprint(ctx, s.ID, "SHA256:abc", "10.0.0.2"); err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, p.SetHostKeyFingerprint(ctx, 9999, "x"), ErrNotFound)
+	wantErr(t, p.SetHostKeyFingerprint(ctx, 9999, "x", ""), ErrNotFound)
 
 	err = p.SaveScanResult(ctx, s.ID, ScanResult{
 		OSFamily: "linux", OSID: "ubuntu", OSVersion: "24.04", Driver: "apt",
@@ -193,6 +193,8 @@ func TestServers(t *testing.T) {
 	if len(got.GroupIDs) != 0 {
 		t.Fatalf("empty GroupIDs should clear membership: %+v", got.GroupIDs)
 	}
+
+	testHostKeyRotation(t, p, s.ID)
 
 	if err := p.DeleteServer(ctx, s.ID); err != nil {
 		t.Fatal(err)
@@ -642,5 +644,55 @@ func TestCursorRoundTrip(t *testing.T) {
 		if _, err := decodeCursor(bad); err == nil {
 			t.Fatalf("%q should be invalid", bad)
 		}
+	}
+}
+
+// testHostKeyRotation walks a key rotation: mismatch recorded (pin kept),
+// recorded once per key/IP, UpdateServer cannot touch the pin, accept is
+// compare-and-swap and clears the mismatch.
+func testHostKeyRotation(t *testing.T, p *PG, id int64) {
+	ctx := context.Background()
+	get := func() model.Server {
+		t.Helper()
+		s, err := p.GetServer(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := get(); s.HostKeyFingerprint != "SHA256:abc" || s.HostKeyIP != "10.0.0.2" || s.HostKeyPresented != "" || s.HostKeyMismatchAt != nil {
+		t.Fatalf("after pin: %+v", s)
+	}
+	isNew, err := p.RecordHostKeyMismatch(ctx, id, "SHA256:new", "10.0.0.9")
+	if err != nil || !isNew {
+		t.Fatalf("first mismatch: %v %v", isNew, err)
+	}
+	if isNew, err = p.RecordHostKeyMismatch(ctx, id, "SHA256:new", "10.0.0.9"); err != nil || isNew {
+		t.Fatalf("repeat mismatch should not be new: %v %v", isNew, err)
+	}
+	if isNew, _ = p.RecordHostKeyMismatch(ctx, id, "SHA256:new", "10.0.0.10"); !isNew {
+		t.Fatal("same key from another IP should be new")
+	}
+	_, err = p.RecordHostKeyMismatch(ctx, 9999, "x", "")
+	wantErr(t, err, ErrNotFound)
+	s := get()
+	if s.HostKeyFingerprint != "SHA256:abc" || s.HostKeyPresented != "SHA256:new" || s.HostKeyPresentedIP != "10.0.0.10" || s.HostKeyMismatchAt == nil {
+		t.Fatalf("after mismatch: %+v", s)
+	}
+	// A full update with a stale pin value must not change the pin.
+	s.HostKeyFingerprint = ""
+	if _, err := p.UpdateServer(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if get().HostKeyFingerprint != "SHA256:abc" {
+		t.Fatal("UpdateServer changed the pin")
+	}
+	wantErr(t, p.ReplaceHostKeyFingerprint(ctx, id, "SHA256:stale", "SHA256:new", "10.0.0.10"), ErrConflict)
+	wantErr(t, p.ReplaceHostKeyFingerprint(ctx, 9999, "", "x", ""), ErrNotFound)
+	if err := p.ReplaceHostKeyFingerprint(ctx, id, "SHA256:abc", "SHA256:new", "10.0.0.10"); err != nil {
+		t.Fatal(err)
+	}
+	if s := get(); s.HostKeyFingerprint != "SHA256:new" || s.HostKeyIP != "10.0.0.10" || s.HostKeyPresented != "" || s.HostKeyPresentedIP != "" || s.HostKeyMismatchAt != nil {
+		t.Fatalf("after accept: %+v", s)
 	}
 }
