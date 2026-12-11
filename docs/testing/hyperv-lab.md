@@ -66,6 +66,21 @@ without an OS: a checkpoint does not care what is inside. Its *Notes* field
 is saved in every checkpoint, which is how the test proves a revert
 happened.
 
+**Older Windows Server (optional).** `-VM win2022,win2019,win2012r2` adds
+`pw-win2022` (.23), `pw-win2019` (.24) and `pw-win2012r2` (.25), workgroup
+machines built from the official Evaluation Center ISOs the same way. Server
+2012 R2 is the oldest platform Patchwright supports. It has Windows PowerShell
+4.0, so the guest setup uses `net user` and the old `New-SelfSignedCertificate`.
+It has no OpenSSH, so it is managed over WinRM and RPC only. It has no
+PowerShell Direct either, so the lab reaches it over WinRM HTTPS. The
+`older-windows` stage runs scans (WinRM, SSH, RPC), an install, a reboot, and
+the agent with remote removal against each of them. On 2012 R2 it expects the
+agent deploy to be refused, because Go binaries no longer run there.
+
+On Rocky, `cloud-init` writes the NetworkManager profile itself in `bootcmd`.
+That happens before any package step, because the profile rendered from
+`network-config` never came up on Hyper-V.
+
 **Baselines.** When a VM's setup (and domain join) is finished, the script
 takes a Production checkpoint `lab-baseline`. `Reset-PatchwrightLab.ps1`
 restores it in seconds, so each transport is tested on a clean VM without
@@ -154,6 +169,8 @@ with a summary and `C:\PatchwrightLab\test-results\<time>.json`.
 | `agent` | the agent with **local accounts only**: pw-win11 (a workgroup machine, never joined) deployed over WinRM, SSH and RPC with `.\pwremote`, pw-win2025 (a domain member) with `.\pwremote` too, and both Linux VMs; install creates its own service account (`patchwright-svc` / `patchwright`); scan, install and reboot through the agent alone; remote removal, then a direct look at the VM (ssh.exe, PowerShell Direct) that nothing is left |
 | `agent-removal` | remote removal in every mode on every OS: graceful (config kept, account deleted), purge with `keep_account`, the agent stopped first so the server falls back to SSH/WinRM/RPC, and `force` (host untouched, agent revoked) followed by `patchwright-agent uninstall --purge` by hand. After each: service, binary, sudoers/shims or logon rights, account, config, process and gateway connection checked on the VM directly, and the API shows the agent removed with no agent transport |
 | `gmsa` | [Patchwright-managed gMSA](../gmsa.md): profile, `check`, `provision` (gMSA and hosts group appear in AD), a DC refused as host, agent deployed on pw-win2025 with `gmsa_id` (host added to the group, `Test-ADServiceAccount` True, service runs as `PWLAB\pwlabagent$`, no local account), scan and install through it, removal (host out of the group, gMSA kept), `teardown` (gMSA and group gone), audit entries |
+| `windows-update-source` | [Windows update source](../windows-update-source.md), skipped until the server has it: each value (`device`, `windows_update`, `microsoft_update`, `inherit`) scanned and named in the job log; precedence (server wins, agreeing groups apply, disagreeing groups fall back to `device`); the first `microsoft_update` scan registers Microsoft Update without changing the Automatic Updates default; a WSUS policy pointing to a dead server (`device` fails or finds nothing, the bypass still works), then *Do not connect to any Windows Update Internet locations* (warning on the card, bypass scan fails); catalog import of MSRT (KB890830) and a `.msu` deployed as artifacts; the scan over SSH, WinRM NTLM and Kerberos, RPC and the agent |
+| `older-windows` | only for VMs that are built: Server 2022, 2019 and 2012 R2 scanned over WinRM, SSH (not on 2012 R2) and RPC, an artifact installed, a reboot, the agent deployed, scanned and removed remotely, with nothing left on the VM; on 2012 R2 the agent deploy must be refused and leave nothing behind |
 | `patching` | security updates install, a reboot changes the boot id, update history records it, a second mutating job gets 409 |
 | `os-snapshots` | the `os` provider's capabilities; on Rocky a snapshot, a package installed afterwards, a revert that removes it |
 | `hyperv-snapshots` | `hyperv` provider with `host_server_id`, Test, hyperv import with snapshot targets, checkpoint, revert (proved by the VM's Notes), delete |
