@@ -42,6 +42,8 @@ if ($All -and $PSCmdlet.ShouldProcess('lab network', 'Remove switch, NAT and fir
     Get-VMSwitch -Name PatchwrightLab -ErrorAction SilentlyContinue | Remove-VMSwitch -Force
     Get-NetFirewallRule -Name PW-Lab-Gateway, PW-Lab-Web -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Write-Host 'Removed the lab switch, NAT and firewall rules.'
+    & (Join-Path $PSScriptRoot 'Register-LabRunner.ps1') -Unregister
+    Remove-Item (Join-Path $LabRoot 'unattended') -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($IncludeImages) { Remove-Item (Join-Path $LabRoot 'images') -Recurse -Force -ErrorAction SilentlyContinue }
 if ($IncludeKeys) { Remove-Item (Join-Path $LabRoot 'keys') -Recurse -Force -ErrorAction SilentlyContinue }

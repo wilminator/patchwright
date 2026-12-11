@@ -71,7 +71,10 @@ param(
     [int]$WaitMinutes = 30,
     # Adds you to the local "Hyper-V Administrators" group, so Reset-PatchwrightLab.ps1
     # and the test suite work without an elevated window (after you sign out and in).
-    [switch]$AddMeToHyperVAdministrators
+    [switch]$AddMeToHyperVAdministrators,
+    # Skip registering the on-demand task PatchwrightLab-Elevated (Register-LabRunner.ps1),
+    # which lets the lab scripts run elevated later without a UAC prompt.
+    [switch]$NoElevatedRunner
 )
 
 $ErrorActionPreference = 'Stop'
@@ -843,6 +846,11 @@ if ($AddMeToHyperVAdministrators) {
 New-Item -ItemType Directory -Force -Path $LabRoot | Out-Null
 Confirm-Network
 Confirm-Secrets
+if (-not $NoElevatedRunner) {
+    Write-Step 'Elevated lab runner (scheduled task PatchwrightLab-Elevated)'
+    & (Join-Path $PSScriptRoot 'Register-LabRunner.ps1') -WslDistro $WslDistro
+    Write-Note 'Runs only the lab scripts in this folder, on demand. Remove: .\Register-LabRunner.ps1 -Unregister'
+}
 
 # Build in a fixed order: the DC before the machines that join it.
 $want = @($Defs.Keys | Where-Object { $VM -contains $_ } | ForEach-Object { $Defs[$_] })

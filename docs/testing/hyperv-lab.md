@@ -72,6 +72,44 @@ restores it in seconds, so each transport is tested on a clean VM without
 rebuilding. Patchwright's own snapshots have other names and the suite
 never deletes `lab-baseline`.
 
+## Running elevated without a UAC prompt (and what that costs)
+
+Building VMs, resetting them to `lab-baseline` and PowerShell Direct all
+need administrator rights. So that a long run (overnight, or a test suite
+that resets VMs between stages) does not stop at a UAC prompt,
+`New-PatchwrightLab.ps1` registers an **on-demand scheduled task**,
+`PatchwrightLab-Elevated`, during its own (elevated) run:
+
+- It has **no trigger**. It runs only when started with
+  `schtasks /run /tn PatchwrightLab-Elevated`, as you, with your highest
+  rights, and only while you are signed in.
+- It runs `Start-LabUnattended.ps1 -Once` **from the checkout it was
+  registered from**, which reads `C:\PatchwrightLab\unattended\request.txt`
+  and accepts only `build`, `test`, `reset` and `remove` of lab VMs / test
+  stages (names limited to `[a-z0-9-]`), each mapped to one of the lab
+  scripts in that folder. Each run is logged to
+  `C:\PatchwrightLab\unattended\<time>-<action>.log`, and `status.txt`
+  records its start and exit code.
+- `Invoke-LabElevated.ps1 reset pw-ubuntu` writes the request, starts the
+  task, streams the log and returns the exit code. `Invoke-LabTests.ps1`
+  uses it for VM resets when it is not itself elevated.
+
+**The trade-off.** The task runs the repository's lab scripts as
+administrator. Anyone who can edit those scripts in the checkout, or write
+the request file, can therefore get administrator rights through it
+without a prompt: that is you, and any tool running as you (including an
+AI assistant working in the checkout). It is a convenience for a personal
+lab machine, not something to leave on a shared or production one.
+
+- Skip it: `New-PatchwrightLab.ps1 -NoElevatedRunner`.
+- Remove it when you are not testing: `.\Register-LabRunner.ps1 -Unregister`
+  (elevated). `Remove-PatchwrightLab.ps1 -All` removes it too.
+- Check it is there: `Get-ScheduledTask PatchwrightLab-Elevated`.
+
+`Start-LabUnattended.ps1` can also be started by hand in an elevated window
+for an unattended run: it waits for ISO downloads to finish, builds,
+optionally runs the suite (`-RunTests`), then serves requests for `-Hours`.
+
 ## How Patchwright is run for the lab
 
 `Start-LabStack.ps1` starts the normal stack (`deploy/compose.yaml`) with

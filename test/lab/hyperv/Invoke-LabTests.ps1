@@ -130,9 +130,17 @@ function Reset-LabVM([string[]]$names) {
     if ($null -eq $script:CanReset) {
         $script:CanReset = $false
         try { $script:CanReset = @(Get-VM -ErrorAction Stop | Where-Object { $_.Notes -like 'patchwright-lab:*' }).Count -gt 0 } catch { }
-        if (-not $script:CanReset) { Write-Warning 'Cannot see the lab VMs (not elevated / not in Hyper-V Administrators): VMs are NOT reset between stages.' }
+        if (-not $script:CanReset -and (Get-ScheduledTask -TaskName PatchwrightLab-Elevated -ErrorAction SilentlyContinue)) { $script:CanReset = 'task' }
+        if (-not $script:CanReset) { Write-Warning 'Cannot see the lab VMs (not elevated / not in Hyper-V Administrators) and no PatchwrightLab-Elevated task: VMs are NOT reset between stages.' }
     }
     if (-not $script:CanReset) { return }
+    if ($script:CanReset -eq 'task') {
+        # Not elevated: the on-demand task does the reset (Invoke-LabElevated.ps1).
+        Write-Host "  .... resetting $($names -join ', ') to lab-baseline (elevated task)" -ForegroundColor DarkGray
+        $null = & (Join-Path $PSScriptRoot 'Invoke-LabElevated.ps1') reset $names *>&1
+        Start-Sleep -Seconds 20
+        return
+    }
     Write-Host "  .... resetting $($names -join ', ') to lab-baseline" -ForegroundColor DarkGray
     & (Join-Path $PSScriptRoot 'Reset-PatchwrightLab.ps1') -Name $names -SubnetPrefix $SubnetPrefix | Out-Null
     # SSH and WinRM answer before every service is up; give them a moment.
