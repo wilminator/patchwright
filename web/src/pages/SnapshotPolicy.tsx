@@ -95,7 +95,7 @@ export function PolicyForm({
             <input type="radio" name="snap-mode" checked={choice === m} onChange={() => setChoice(m)} />
             {MODE_LABEL[m]}
           </label>
-          <span className="hint">{MODE_HELP[m]}</span>
+          <span className="hint" style={{ display: "block", marginLeft: 24 }}>{MODE_HELP[m]}</span>
         </div>
       ))}
       {choice === "hypervisor" && (

@@ -132,6 +132,53 @@ run `snapshot.Migrations` (goose, 00300+) after the core migrations.
 - **HTTP snapshot/revert/delete run in the background** (202 + polling);
   the service methods the orchestrator uses are synchronous.
 
+## Snapshot policy
+
+A **policy** says whether and how a server is snapshotted before patching.
+Code: [`internal/snapshot/policy.go`](../internal/snapshot/policy.go).
+
+| Mode | Before patching |
+|---|---|
+| `auto` (default) | the server's hypervisor/cloud target if it has one, else the [OS-level provider](#os-level-snapshots) if one exists |
+| `none` | no snapshot; the server is patched unprotected on purpose |
+| `hypervisor` | a hypervisor/cloud provider only, never the OS level. `provider_id` picks the provider; without it the server's own [target](#target-fields) is used |
+| `os` | the OS-level provider only. `method` forces one [method](#capability-matrix); without it the best available is used |
+
+Set a policy per server (Server → **Snapshots** tab → **Snapshot policy**)
+or as a default for a group (**Groups** page, **Pre-patch snapshot**
+column). A server's own policy wins over its groups'; with neither, the
+mode is `auto`.
+
+![A server's snapshot policy](images/snapshots/server-policy.png)
+
+![Choosing a policy: inherit, automatic, none, hypervisor/cloud or OS level](images/snapshots/server-policy-edit.png)
+
+![Group defaults on the Groups page](images/snapshots/groups-snapshot-column.png)
+
+- **Several groups.** A group whose default snapshots beats one that says
+  `none` (a server in a protected group stays protected); among the rest,
+  the lowest group id wins.
+- **`hypervisor` with a provider** and no target row for the server: the
+  VM is matched by address and name, like a target without explicit ids.
+  If the server has a target on that same provider, its ids are used.
+- **`os` with a forced method** the server does not offer fails the
+  snapshot with the reason, instead of using another method.
+- **`none` and deployments.** A deployment skips the snapshot step for
+  that server and notes `installed without a snapshot: its snapshot policy
+  is none` on its row. The plan's `snapshot_required` only governs servers
+  that are *expected* to be snapshotted, so `none` is never a failure. A
+  plan with `revert_on_failure` cannot revert such a server.
+- **Manual snapshots** (`POST /servers/{id}/snapshots`) on a `none` server
+  answer 409 `snapshots are turned off for this server`.
+- A provider named by a policy cannot be deleted until the policy changes.
+
+REST (admin): `GET|PUT|DELETE /servers/{id}/snapshot-policy` and
+`GET|PUT|DELETE /groups/{id}/snapshot-policy`; the body is
+`{"mode": "...", "provider_id": 0, "method": ""}`. `GET` on a server
+returns `{"override": Policy|null, "effective": {mode, provider_id, method,
+source: "server"|"group"|"default", group_id}}`; `GET` on a group is 404
+when it has no default.
+
 ## OS-level snapshots
 
 Code: [`internal/snapshot/ossnap`](../internal/snapshot/ossnap).
@@ -153,12 +200,13 @@ POST /api/v1/snapshot-providers
  "settings": {"lvm_snapshot_percent": 20, "enable_system_protection": false}}
 ```
 
-From then on, **every server without a `snapshot-target` uses it**: the
-deployment snapshot step, and manual `POST /servers/{id}/snapshots`. A
-server that has a hypervisor/cloud target always uses that target, even if
-locating its VM fails (an admin chose it; silently downgrading would hide
-a broken target). You can also point a server's target at the `os`
-provider explicitly, e.g. a VM whose hypervisor you don't want used.
+From then on, every server whose [policy](#snapshot-policy) is `auto` and
+that has no `snapshot-target` uses it, as does every server whose policy
+is `os`: the deployment snapshot step, and manual
+`POST /servers/{id}/snapshots`. An `auto` server that has a hypervisor/cloud
+target always uses that target, even if locating its VM fails (an admin
+chose it; silently downgrading would hide a broken target). To keep a VM
+off its hypervisor, give it policy `os`.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -202,9 +250,12 @@ not be reached.
 
 ### Deployments
 
-When a plan has `snapshot: true`, each server gets: its hypervisor/cloud
-target if it has one → else the `os` provider if it is configured and finds
-a method → else the plan's `snapshot_required` decides: `true` (default,
+When a plan has `snapshot: true`, each server gets what its
+[policy](#snapshot-policy) says: `none` → no snapshot (never a failure);
+`auto` → its hypervisor/cloud target if it has one, else the `os` provider
+if it is configured and finds a method; `hypervisor` / `os` → that kind
+only. If the policy cannot be satisfied, the plan's `snapshot_required`
+decides: `true` (default,
 also for plans saved before this option existed) fails that server before
 installing; `false` installs without a snapshot and sets the server's
 `snapshot_note`. Errors other than "nothing can snapshot this server"
