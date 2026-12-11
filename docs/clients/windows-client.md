@@ -38,6 +38,10 @@ OpenSSH Server is not installed, and the firewall blocks file sharing
 
 ### Option A: WinRM over HTTPS
 
+The [WinRM HTTPS setup and check tool](winrm-https.md) checks and does
+the steps below (UI tab or downloadable script) and works on Windows 10
+and 11 as well as Server.
+
 1. **Account.** A domain account in the local Administrators group via
    Group Policy is best. With a local account you must also set
    `LocalAccountTokenFilterPolicy` (below), because UAC gives remote

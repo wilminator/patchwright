@@ -23,6 +23,7 @@ import HostKeyPanel from "../components/HostKeyPanel";
 import JobsTable from "../components/JobsTable";
 import { DeployAgentDialog } from "./Agents";
 import ServerSnapshotsTab from "./ServerSnapshots";
+import ServerWinRMTab from "./ServerWinRM";
 import {
   Ago,
   Badge,
@@ -36,7 +37,7 @@ import {
   fmtTime,
 } from "../components/ui";
 
-type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot" | "snapshots";
+type Tab = "updates" | "packages" | "apps" | "jobs" | "reboot" | "snapshots" | "winrm";
 
 export default function ServerDetailPage() {
   const id = Number(useParams().id);
@@ -193,6 +194,8 @@ export default function ServerDetailPage() {
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
+              // WinRM is Windows only; before the first scan the OS is unknown.
+              ...(s.os_family !== "linux" && isOperator ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }] : []),
             ]}
           />
           <div className="tab-panel">
@@ -211,6 +214,7 @@ export default function ServerDetailPage() {
             {tab === "jobs" && <JobsTable serverId={id} />}
             {tab === "reboot" && <RebootDepsTab server={s} canEdit={can("admin")} />}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
+            {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
         </>
       )}

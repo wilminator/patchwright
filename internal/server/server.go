@@ -42,6 +42,7 @@ import (
 	"github.com/wilminator/patchwright/internal/transport/connect"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
+	"github.com/wilminator/patchwright/internal/winrmhttps"
 	"github.com/wilminator/patchwright/web"
 
 	// Blank imports register plug-ins with their package's registry:
@@ -376,6 +377,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
+	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&gmsa.API{S: gmsaSvc}).Routes(mux)

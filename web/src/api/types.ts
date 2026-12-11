@@ -450,3 +450,107 @@ export interface Deployment {
   started_at: string | null;
   finished_at: string | null;
 }
+
+// ---- WinRM HTTPS setup and check (internal/winrmhttps) ----
+
+export type WinRMFindingStatus = "ok" | "warn" | "fail" | "info";
+
+export interface WinRMFinding {
+  id: string;
+  area: string;
+  status: WinRMFindingStatus;
+  source: string; // gpo | local | default | compatibility | registry | ""
+  message: string;
+  fix: string;
+  fixable: boolean;
+}
+
+export interface WinRMAction {
+  action: string;
+  status: "done" | "whatif" | "chosen" | "unchanged" | "skipped" | "blocked" | "failed";
+  detail: string;
+}
+
+export interface WinRMCertificate {
+  thumbprint: string;
+  subject: string;
+  issuer: string;
+  dns_names: string[] | null;
+  not_after: string;
+  has_private_key: boolean;
+  server_auth: boolean;
+  self_signed: boolean;
+  template: string;
+}
+
+export interface WinRMListener {
+  address: string;
+  transport: string;
+  port: number;
+  hostname: string;
+  enabled: boolean;
+  thumbprint: string;
+  source: string;
+}
+
+export interface WinRMReport {
+  tool_version: string;
+  mode: string;
+  what_if: boolean;
+  error: string;
+  computer: { name: string; fqdn: string; domain: string; part_of_domain: boolean; os: string; version: string; product_type: number; ps_version: string };
+  names: string[] | null;
+  port: number;
+  findings: WinRMFinding[];
+  before?: WinRMFinding[] | null;
+  actions: WinRMAction[];
+  summary: { ok: number; warn: number; fail: number; info: number; healthy: boolean };
+  certificates: WinRMCertificate[] | null;
+  listeners: WinRMListener[] | null;
+}
+
+export interface WinRMTLSProbe {
+  address: string;
+  port: number;
+  reachable: boolean;
+  error: string;
+  subject: string;
+  issuer: string;
+  dns_names: string[] | null;
+  ip_addresses: string[] | null;
+  not_before: string;
+  not_after: string;
+  self_signed: boolean;
+  thumbprint: string;
+  sha256: string;
+  trusted: boolean;
+  trust_error: string;
+  name_match: boolean;
+  name_error: string;
+  expired: boolean;
+}
+
+export interface WinRMHttpsResult {
+  server_id: number;
+  address: string;
+  port: number;
+  transport_used: string;
+  report: WinRMReport;
+  tls: WinRMTLSProbe | null;
+  login: { tested: boolean; ok: boolean; insecure: boolean; error: string };
+  patchwright: { transports: Transport[]; port: number; winrm_https: boolean; winrm_insecure: boolean; uses_https: boolean };
+  advice: { level: WinRMFindingStatus; message: string }[];
+  ready: boolean;
+}
+
+export interface WinRMConfigureInput {
+  port?: number;
+  thumbprint?: string;
+  create_self_signed?: boolean;
+  open_firewall?: boolean;
+  firewall_remote_address?: string[];
+  harden_auth?: boolean;
+  install_renewal_task?: boolean;
+  remove_renewal_task?: boolean;
+  what_if?: boolean;
+}
