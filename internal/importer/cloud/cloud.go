@@ -1,5 +1,6 @@
 // Package cloud imports VMs from cloud and hypervisor inventories: AWS
-// EC2, Azure, VMware vSphere, Nutanix AHV and Microsoft Hyper-V.
+// EC2, Azure, VMware vSphere, Nutanix AHV, Microsoft Hyper-V, KVM/libvirt
+// hosts and TrueNAS.
 //
 // Each cloud source borrows a snapshot provider (internal/snapshot) of the
 // same kind for its endpoint and sealed credentials, so an admin configures
@@ -32,6 +33,8 @@ func init() {
 	importer.Register(importer.KindVMware, buildVMware)
 	importer.Register(importer.KindNutanix, buildNutanix)
 	importer.Register(snaphyperv.Kind, buildHyperV)
+	importer.Register(importer.KindKVM, buildKVM)
+	importer.Register(importer.KindTrueNAS, buildTrueNAS)
 }
 
 // provider loads the borrowed snapshot provider and checks its kind. It

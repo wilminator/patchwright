@@ -11,7 +11,9 @@ import (
 	_ "github.com/wilminator/patchwright/internal/snapshot/aws"
 	_ "github.com/wilminator/patchwright/internal/snapshot/azure"
 	_ "github.com/wilminator/patchwright/internal/snapshot/hyperv"
+	_ "github.com/wilminator/patchwright/internal/snapshot/kvm"
 	_ "github.com/wilminator/patchwright/internal/snapshot/nutanix"
 	_ "github.com/wilminator/patchwright/internal/snapshot/ossnap"
+	_ "github.com/wilminator/patchwright/internal/snapshot/truenas"
 	_ "github.com/wilminator/patchwright/internal/snapshot/vmware"
 )

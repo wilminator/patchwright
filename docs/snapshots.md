@@ -49,6 +49,8 @@ set, because the snapshot still exists. Status changes are guarded in SQL
 | `nutanix` | v4 recovery point (`CRASH_CONSISTENT` / `APPLICATION_CONSISTENT`) | vmm `$actions/revert`, then power on if it was on | 1-5 min |
 | `aws` | `CreateSnapshots` (all EBS volumes, same instant) | data volumes: stop, new volume from snapshot, detach/attach, start; root: `CreateReplaceRootVolumeTask` | 5-20 min |
 | `azure` | incremental snapshot per managed disk | deallocate, new disk per snapshot, swap OS + data disks on the VM, start | 5-15 min |
+| `kvm` | libvirt internal snapshot (all-qcow2 VMs) or ZFS/LVM snapshot of the VM's block devices | `snapshot-revert`, or power off + `zfs rollback` / `lvconvert --merge` + start | < 1 min + boot |
+| `truenas` | `pool.snapshot.create` on each zvol | power off, `pool.snapshot.rollback` each zvol, start | < 1 min + boot |
 
 Each subpackage's package comment documents the exact procedure, settings,
 secret and the minimum permissions.
@@ -61,6 +63,8 @@ secret and the minimum permissions.
 | `nutanix` | `endpoint` (Prism Central, port 9440 default), `insecure`, `quiesce` | `{"username","password"}` |
 | `aws` | `region` (required), `endpoint`, `skip_data_volumes`, `delete_replaced_volumes` | optional `{"access_key_id","secret_access_key","session_token"}`; empty = default chain (instance role) |
 | `azure` | `subscription_id` (required), `snapshot_resource_group`, `delete_replaced_disks` | optional `{"tenant_id","client_id","client_secret"}`; empty = DefaultAzureCredential |
+| `kvm` | see [KVM / libvirt](#kvm--libvirt-kvm) | direct SSH only: `{"username", "password" or "private_key" (+ "passphrase")}` |
+| `truenas` | see [TrueNAS](#truenas-truenas) | `{"api_key"}` |
 
 Unknown settings keys are rejected (catches typos). The provider is built
 once on save, so malformed settings/secrets fail at save time.
@@ -432,3 +436,243 @@ Instead of steps 6-7 by hand, an **import source** of kind `hyperv` with
   VM's IP changes: use `vm_name`/`vm_id` targets (or the agent), not IPs.
   An External or Internal switch with a fixed subnet avoids this.
 - A laptop that sleeps drops the agent tunnel; it reconnects on wake.
+
+## KVM / libvirt (`kvm`)
+
+Code: [`internal/snapshot/kvm`](../internal/snapshot/kvm). For plain Linux
+KVM hosts managed with libvirt (RHEL/Rocky/Alma, Debian/Ubuntu, Fedora,
+SUSE ...: anything where `virsh list` shows your VMs). **Not** for Proxmox
+VE (it runs QEMU with its own `qm` tool, not libvirt) and not recommended
+for TrueNAS (use [`truenas`](#truenas-truenas)).
+
+### How it works
+
+There is no cgo in the Patchwright binary, so the libvirt C library (and
+its Go binding) is out; libvirt's own wire protocol would mean a large
+hand-written client. Instead, like the Hyper-V provider, Patchwright runs
+small POSIX shell scripts **on the KVM host** that call `virsh`, `zfs` and
+LVM tools, through a normal transport, as root (`sudo -n` when the
+credential is not root).
+
+| Step | Commands |
+|---|---|
+| Locate | one script per host: `virsh list --all --uuid`, then per domain `dominfo`, `dumpxml` (disks, MACs, guest-agent channel), and for running ones `domifaddr --source lease/arp/agent` and `domhostname --source agent` (falls back to `qemu-agent-command guest-get-host-name`) |
+| Snapshot, all disks qcow2 files | `virsh snapshot-create-as --atomic` (an **internal** snapshot inside the qcow2 files) |
+| Snapshot, all disks zvols / LVM LVs | freeze guest file systems (`virsh domfsfreeze`, needs the guest agent) or `virsh suspend` → `zfs snapshot ds1@n ds2@n` (atomic) / `lvcreate -s` → thaw/resume from an `EXIT` trap |
+| Revert (internal) | `virsh snapshot-revert [--running]` |
+| Revert (storage) | checks first (snapshot exists; no newer ZFS snapshot) → `virsh destroy` → `zfs rollback` / `lvconvert --merge` → `virsh start` if it was running |
+| After revert | poll until `domstate` = running and, if the VM had a connected guest agent, until `guest-ping` answers |
+| Delete | `snapshot-delete` / `zfs destroy` / `lvremove`, each only if it still exists |
+| Test | `virsh` installed and `virsh -c <uri> list` works for the account |
+
+**Why internal snapshots for qcow2, and not external ones?** libvirt's
+recommended *external* snapshots (overlay files) cannot be reverted with
+one command: you repoint each disk at the base image and block-commit or
+discard the overlay by hand, which is exactly the step that must be
+boring and reliable when a patch has failed. Internal snapshots revert
+with `snapshot-revert`. The cost: for a **running** VM QEMU only supports
+internal snapshots that include RAM, so the VM pauses while its memory is
+written into the qcow2 (a few seconds per GB) and a revert resumes it in
+the running state at that moment (its clock jumps; NTP fixes that).
+
+**Why the storage layer for zvols and LVM?** Internal snapshots need
+qcow2; raw block devices have no place to keep one. ZFS and LVM snapshots
+are instant and revert reliably with the VM off.
+
+**Refused** (`ErrUnsupported`, so `snapshot_required` decides): raw image
+files (`.img`), network disks (Ceph RBD, iSCSI), libvirt `volume` disks,
+and VMs that mix qcow2 files with block devices. CD-ROMs and read-only
+disks are ignored.
+
+### Settings and secret
+
+| Setting | Meaning |
+|---|---|
+| `host_server_id` | **Recommended.** A Patchwright server that *is* the KVM host; its transports/credential are used (including the agent). |
+| `address`, `port`, `host_key_fingerprint`, `sudo` | Direct SSH to a host Patchwright does not manage. The fingerprint (`SHA256:...`, `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) is required: there is no server record to pin a first-use key to. `sudo`: the user is not root but has passwordless sudo. Secret `{"username": "...", "private_key": "..."}` or `"password"`. |
+| `uri` | libvirt URI on the host, default `qemu:///system`. |
+| `consistency` | Storage snapshots of a running VM: `auto` (default: freeze via guest agent, else suspend for the instant of the snapshot), `freeze` (fail without an agent), `suspend`, `none` (crash-consistent). `quiesce` on a snapshot request means `freeze`. |
+| `lvm_snapshot_size` | Copy-on-write space for **thick** LVM snapshots, default `20%ORIGIN` (`-l`), or a size like `10G` (`-L`). If the VM writes more than this before the snapshot is deleted, LVM invalidates the snapshot. Thin LVs need no size. |
+| `force_rollback` | Allow `zfs rollback -r`, which **destroys snapshots newer than ours** (e.g. from a snapshot schedule). Off: the revert is refused before the VM is touched. |
+| `agent_timeout_seconds`, `skip_agent_wait` | Wait after revert (default 300 s). |
+
+Target fields: `vm_id` = the domain **UUID** (`virsh domuuid name`), or
+the domain name, or a NIC **MAC address**; `vm_name` = domain name.
+Automatic match: server address against guest IPs (guest agent, DHCP
+leases of libvirt networks, host ARP table), then hostname against the
+guest's hostname (agent), then the domain name.
+
+### Setup on the KVM host
+
+1. Patchwright's account must reach `qemu:///system` as root: root
+   itself, passwordless sudo, or the Patchwright agent (whose Linux
+   account has sudo by default). Membership in the `libvirt` group is
+   enough for virsh but **not** for `zfs`/`lvcreate`.
+2. Install **qemu-guest-agent** in each guest and make sure the domain
+   has the agent channel (virt-install / virt-manager add it by default):
+   it gives IPs and hostnames to Locate, `domfsfreeze` for consistent
+   storage snapshots, and `guest-ping` for the post-revert wait.
+3. UEFI guests: many libvirt/QEMU versions refuse *internal* snapshots
+   of VMs whose firmware variables live in a raw NVRAM file ("internal
+   snapshots of a VM with pflash based firmware are not supported"). The
+   error is passed through. Use a zvol/LVM-backed disk for such VMs, or a
+   libvirt that supports qcow2 NVRAM.
+
+### Limitations
+
+- Internal qcow2 snapshots slow down writes a little while they exist and
+  include RAM for running VMs; keep `retention_hours` short.
+- An LVM snapshot is **used up by a revert** (`lvconvert --merge` merges
+  it into the volume and removes it): a second revert to the same
+  snapshot is impossible. A thick snapshot that runs out of space is
+  invalid and cannot be reverted.
+- A ZFS revert refuses when newer snapshots of the zvol exist (see
+  `force_rollback`).
+- Live migration between hosts: a VM that moved is "not found" on the
+  old host. One provider per host.
+- Tested against fakes of virsh/zfs/lvs output, not yet a live host.
+
+## TrueNAS (`truenas`)
+
+Code: [`internal/snapshot/truenas`](../internal/snapshot/truenas).
+Targets **TrueNAS Community Edition / SCALE 25.04.2 and later, 25.10
+"Goldeye" and 26** (the current releases as of December 2026).
+
+### Which TrueNAS virtualization this covers
+
+TrueNAS has changed its VM stack twice recently:
+
+| Release | VMs | API |
+|---|---|---|
+| 24.10 and earlier | libvirt/QEMU "classic" VMs | `vm.*` (REST and WebSocket) |
+| 25.04.0 / 25.04.1 | VMs moved to **Incus** ("Instances") | `virt.instance.*` |
+| 25.04.2 | classic libvirt VMs **restored**; Incus VMs still shown as "legacy" | `vm.*` again |
+| 25.10 | classic VMs; Incus limited to LXC **Containers** | `vm.*`, `container.*` |
+| 26 | Incus VMs from 25.04.0/.1 **removed** (disks kept, re-create the VM) | `vm.*`; REST API removed |
+
+So the provider drives **classic VMs through `vm.*`**. Incus VMs from
+25.04.0/.1 are not supported (they have to be re-created as VMs before
+upgrading to 26 anyway); LXC containers are not VMs.
+
+### Why the API and not virsh
+
+TrueNAS VMs are libvirt domains, so the `kvm` provider could reach them
+(`uri: qemu+unix:///system?socket=/run/truenas_libvirt/libvirt-sock` over
+SSH as root). But TrueNAS is an appliance: its middleware owns the VM
+definitions, and changes behind its back are unsupported and may be
+undone. The API needs only an API key, no shell account, and has
+everything required: `vm.query/poweroff/start/status/suspend/resume`
+and `pool.snapshot.create/query/rollback/delete`.
+
+The API is **JSON-RPC 2.0 over a WebSocket** at
+`wss://<nas>/api/current`. The old REST API (`/api/v2.0`) was deprecated
+in 25.04 and is **removed in 26**, so it is not used. Login uses
+`auth.login_ex` with mechanism `API_KEY_PLAIN` (the older
+`auth.login_with_api_key` is deprecated in 26, removed in 27). Only
+`wss://` is offered: TrueNAS **revokes** a user-linked API key that is
+sent over plain HTTP.
+
+### How it works
+
+| Step | API calls |
+|---|---|
+| Locate | `vm.query`: match `vm_id` (numeric VM id, UUID, or NIC MAC), `vm_name`, else the server's hostname against VM names (first label; `-`/`_` ignored since VM names are alphanumeric). The API knows no guest IPs. |
+| Snapshot | each DISK device's `/dev/zvol/<dataset>` → `pool.snapshot.create {dataset, name}`; with `suspend_vm` (or `quiesce`), `vm.suspend` before and `vm.resume` after |
+| Revert | for every zvol: the snapshot exists (`pool.snapshot.query`) and no newer snapshot of that zvol exists (compares `createtxg`); then `vm.poweroff`, wait for STOPPED, `pool.snapshot.rollback`, `vm.start` if it was running, wait for RUNNING |
+| Delete | `pool.snapshot.delete` for each snapshot that still exists |
+| Test | log in and `vm.query` |
+
+Snapshots are **crash-consistent** by default (like pulling the plug,
+which journaling file systems handle; the same guarantee EBS snapshots
+give). `suspend_vm` pauses the VM for the second the snapshots take,
+which also makes a multi-disk VM consistent *across* its disks. TrueNAS
+does not expose the QEMU guest agent's fsfreeze through its API.
+
+RAW devices (disk image files on a dataset) are refused: snapshotting
+the dataset would also capture, and a rollback would also undo,
+everything else stored in it.
+
+**Newer snapshots block a revert.** ZFS can only roll back to the
+*latest* snapshot; going further back destroys the newer ones. On a NAS
+those are often a **periodic snapshot task's** backups, so by default
+the revert is refused (before the VM is touched) with the names of the
+newer snapshots. `force_rollback: true` allows destroying them
+(`recursive: true`). Exclude VM zvols from frequent periodic tasks or
+keep patch windows short if this gets in the way.
+
+### Settings and secret
+
+| Setting | Meaning |
+|---|---|
+| `address` | Host or `host:port` of the TrueNAS web UI (HTTPS). |
+| `username` | The TrueNAS user the API key belongs to (`truenas_admin` on 24.10+ installs, `root` on older ones). |
+| `insecure` | Skip TLS certificate verification (TrueNAS ships a self-signed certificate). Better: give the NAS a real certificate. |
+| `api_version` | `current` (default) or a pinned version like `v25.10.0`. |
+| `suspend_vm` | Pause the VM while its zvols are snapshotted. |
+| `force_rollback` | Allow a revert to destroy newer snapshots of the zvols. |
+| `start_timeout_seconds` | Wait for RUNNING after revert (default 300). |
+
+Secret: `{"api_key": "..."}`.
+
+The key's user needs to read and control VMs and create/roll back/delete
+snapshots. A full admin works; on Enterprise/role-based setups the roles
+are `VM_READ`, `VM_WRITE` and `SNAPSHOT_READ`, `SNAPSHOT_WRITE`.
+
+### Test it on your TrueNAS
+
+You need a TrueNAS 25.04.2+ (25.10 or 26 recommended) with one VM whose
+disk is a zvol (the VM wizard's default), and Patchwright running
+somewhere that can reach the NAS on HTTPS (e.g. [the lab
+guide](deployment/lab.md); Patchwright can even run as a custom app on
+the same NAS).
+
+1. **API key**: TrueNAS web UI → user menu (top right) → **API Keys** →
+   **Add**. Name it `patchwright`, user `truenas_admin` (or your admin
+   user), no expiry for a test. Copy the key; it is shown once.
+2. **Log in to Patchwright** (cookie + CSRF header as in [api.md](api.md)):
+   ```sh
+   PW=http://localhost:8080/api/v1
+   H='X-Requested-With: patchwright'
+   curl -s -c jar -H "$H" -d '{"username":"admin","password":"..."}' $PW/auth/login
+   ```
+3. **The provider**, then **Test**:
+   ```sh
+   curl -s -b jar -H "$H" -d '{"name":"truenas","kind":"truenas",
+     "settings":{"address":"truenas.lan","username":"truenas_admin","insecure":true},
+     "secret":{"api_key":"PASTE-KEY"},"retention_hours":24}' $PW/snapshot-providers
+   curl -s -b jar -H "$H" -X POST $PW/snapshot-providers/1/test   # {"ok": true}
+   ```
+   `AUTH_ERR` = wrong key or wrong `username` for that key.
+4. **The VM as a server** with an explicit target (the VM name as shown
+   under **Virtualization**; the address need not be reachable just to
+   snapshot):
+   ```sh
+   curl -s -b jar -H "$H" -d '{"name":"testvm","address":"testvm.lan","transports":["ssh"]}' $PW/servers   # id 2
+   curl -s -b jar -H "$H" -X PUT -d '{"provider_id":1,"vm_name":"testvm"}' $PW/servers/2/snapshot-target
+   curl -s -b jar -H "$H" -X POST $PW/servers/2/snapshot-target/locate
+   ```
+5. **Take, change, revert**:
+   ```sh
+   curl -s -b jar -H "$H" -d '{"label":"nas test"}' $PW/servers/2/snapshots   # 202, creating
+   curl -s -b jar $PW/snapshots/1                                            # ready
+   ```
+   The snapshot shows up under **Datasets → the zvol → Snapshots** as
+   `pw-1-testvm-nas-test-...`. Create a file in the VM, then
+   `curl -s -b jar -H "$H" -X POST $PW/snapshots/1/revert` and poll until
+   `reverted`: the VM is powered off, rolled back and started; the file
+   is gone. Finally `curl -s -b jar -H "$H" -X DELETE $PW/snapshots/1`.
+6. If the revert says *newer snapshots exist*: a periodic snapshot task
+   ran in between. Delete those snapshots, or set `force_rollback`.
+
+Instead of step 4, an **import source** of kind `truenas` lists the
+NAS's VMs and creates their targets
+([importing-servers.md](importing-servers.md)).
+
+### Limitations
+
+- Only zvol disks; RAW file disks are refused.
+- No guest IPs in the API: Locate matches names, so use `vm_name`/`vm_id`
+  targets (the import source sets them).
+- Multi-disk VMs are snapshotted one zvol at a time; use `suspend_vm` for
+  cross-disk consistency.
+- Tested against a fake of the JSON-RPC API, not yet a live NAS.

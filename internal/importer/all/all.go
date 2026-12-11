@@ -6,5 +6,5 @@ package all
 
 import (
 	_ "github.com/wilminator/patchwright/internal/importer/ad"    // Active Directory
-	_ "github.com/wilminator/patchwright/internal/importer/cloud" // AWS, Azure, VMware, Nutanix, Hyper-V
+	_ "github.com/wilminator/patchwright/internal/importer/cloud" // AWS, Azure, VMware, Nutanix, Hyper-V, KVM, TrueNAS
 )
