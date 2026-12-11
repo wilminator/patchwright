@@ -75,6 +75,8 @@ $out.Add('.\Invoke-LabElevated.ps1 inspect pw-win2012r2          # state, IPs, c
 $out.Add('.\Invoke-LabElevated.ps1 build win2012r2               # builds missing VMs only')
 $out.Add('```')
 $out.Add('')
+$out.Add('Overnight on a laptop: plug it in and keep it awake with the lid shut (`powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0`, then `powercfg /setactive SCHEME_CURRENT`). On a new computer: clone the repo, put the ISOs in place, start Docker Desktop, run `.\Register-LabRunner.ps1` once elevated, then queue `build ubuntu,rocky,dc,winserver,win11,hv,win2022,win2019,win2012r2` and `test` (docs/testing/hyperv-lab.md).')
+$out.Add('')
 $out.Add('Unattended: one step per line in `C:\PatchwrightLab\queue.txt` (for example `test`), then `schtasks /run /tn PatchwrightLab-Queue`. Create `C:\PatchwrightLab\pause` to stop a run after its current stage.')
 $out.Add('')
 $out.Add('Logs: `C:\PatchwrightLab\unattended\<time>-<action>.log`. Results: `C:\PatchwrightLab\test-results\`. Screenshots: `C:\PatchwrightLab\screenshots\`.')
