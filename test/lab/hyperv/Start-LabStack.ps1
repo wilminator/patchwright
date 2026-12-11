@@ -9,8 +9,9 @@
   It runs as its own Compose project, "patchwright-lab", with its own
   database volume, so it never touches a real deployment's data. It does
   share deploy\secrets\ and deploy\.env (made by scripts\setup.ps1, which
-  this script runs first if they are missing) and ports 8080/8443, so only
-  one of the two can run at a time.
+  this script runs first if they are missing), but publishes on its own
+  ports, 18080 (web/API) and 18443 (agent gateway), so it can run next to
+  a normal deployment on 8080/8443.
 
   The image is built from this checkout by default, so the tests always
   run the code you are looking at. -Pull uses PATCHWRIGHT_IMAGE_TAG from
@@ -42,12 +43,10 @@ if ($Down) {
     return
 }
 
-# Ports 8080/8443 must be free: a real deployment (project "patchwright")
-# would hold them.
-$other = Invoke-PwQuiet 'docker' @('ps', '--filter', 'label=com.docker.compose.project=patchwright', '--format', '{{.Names}}')
-if ($other) {
-    Stop-Pw "Another Patchwright stack is running ($(@($other) -join ', ')). Stop it first: docker compose -f deploy/compose.yaml down"
-}
+# deploy/compose.yaml publishes ${PATCHWRIGHT_HTTP_PORT} and
+# ${PATCHWRIGHT_GATEWAY_PORT}; a value in the environment beats deploy\.env.
+$env:PATCHWRIGHT_HTTP_PORT = '18080'
+$env:PATCHWRIGHT_GATEWAY_PORT = '18443'
 
 if (-not (Test-Path (Join-Path $script:SecretsDir 'patchwright_master_key'))) {
     Write-PwInfo 'No deploy\secrets yet: running scripts\setup.ps1'
@@ -62,5 +61,5 @@ if ($Pull) {
     $null = Invoke-PwComposeChange @('up', '-d', '--build')
 }
 Wait-PwHealthy $HealthTimeout
-Write-PwInfo 'Patchwright is up: http://localhost:8080 (user admin, password in deploy\secrets\patchwright_admin_password)'
-Write-PwInfo 'Lab VMs reach it at http://192.168.250.1:8080 and 192.168.250.1:8443 (agents).'
+Write-PwInfo 'Patchwright is up: http://localhost:18080 (user admin, password in deploy\secrets\patchwright_admin_password)'
+Write-PwInfo 'Lab VMs reach it at http://192.168.250.1:18080 and 192.168.250.1:18443 (agents).'

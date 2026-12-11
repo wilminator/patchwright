@@ -151,17 +151,17 @@ function Confirm-Network {
         }
     }
     # Agents in the VMs connect back to the Patchwright gateway on the laptop
-    # (8443), and a deploy-agent job makes the VM download the agent binary
-    # from Patchwright's web port (8080).
+    # (18443), and a deploy-agent job makes the VM download the agent binary
+    # from Patchwright's web port (18080).
     if (-not (Get-NetFirewallRule -Name PW-Lab-Gateway -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -Name PW-Lab-Gateway -DisplayName 'Patchwright lab: agent gateway 8443' -Direction Inbound `
-            -Protocol TCP -LocalPort 8443 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
-        Write-Note 'Firewall: VMs may reach the laptop on TCP 8443 (Patchwright agent gateway).'
+        New-NetFirewallRule -Name PW-Lab-Gateway -DisplayName 'Patchwright lab: agent gateway 18443' -Direction Inbound `
+            -Protocol TCP -LocalPort 18443 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
+        Write-Note 'Firewall: VMs may reach the laptop on TCP 18443 (Patchwright agent gateway).'
     }
     if (-not (Get-NetFirewallRule -Name PW-Lab-Web -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -Name PW-Lab-Web -DisplayName 'Patchwright lab: web/agent download 8080' -Direction Inbound `
-            -Protocol TCP -LocalPort 8080 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
-        Write-Note 'Firewall: VMs may reach the laptop on TCP 8080 (agent binary download).'
+        New-NetFirewallRule -Name PW-Lab-Web -DisplayName 'Patchwright lab: web/agent download 18080' -Direction Inbound `
+            -Protocol TCP -LocalPort 18080 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
+        Write-Note 'Firewall: VMs may reach the laptop on TCP 18080 (agent binary download).'
     }
 }
 
@@ -836,7 +836,7 @@ $csv = Write-Inventory $want
 
 Write-Step 'Done'
 Write-Host @"
-    Lab network : $LabSubnet, laptop = $HostIP (Patchwright agents use $HostIP`:8443)
+    Lab network : $LabSubnet, laptop = $HostIP (Patchwright agents use $HostIP`:18443)
     Password    : $LabRoot\keys\lab-password.txt (labadmin, Administrator, pwremote on Windows; $DomainNetbios accounts)
     SSH key     : $($script:KeyPath)  (pwremote and labadmin on Linux; administrators on Windows)
     Import CSV  : $csv

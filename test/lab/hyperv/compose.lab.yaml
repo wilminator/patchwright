@@ -11,8 +11,8 @@ services:
       # Agents dial the gateway there, and deploy-agent jobs download the
       # agent binary from the web port there. The gateway certificate names
       # this address (and always localhost).
-      PATCHWRIGHT_PUBLIC_URL: http://192.168.250.1:8080
-      PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: 192.168.250.1:8443
+      PATCHWRIGHT_PUBLIC_URL: http://192.168.250.1:18080
+      PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: 192.168.250.1:18443
       # Kerberos for WinRM against the lab domain (docs/deployment/kerberos.md).
       PATCHWRIGHT_KRB5_CONF: /etc/patchwright/krb5.conf
     volumes:

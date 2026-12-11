@@ -26,7 +26,7 @@ gives the laptop `192.168.250.1` on it, and adds a Windows NAT
 (`New-NetNat`) so the VMs reach the internet through the laptop, the same
 way a home router works. Each VM gets a fixed MAC address and its static IP
 is tied to that MAC, so nothing depends on interface names. The firewall
-lets the lab subnet reach the laptop on TCP 8443 (agent gateway) and 8080
+lets the lab subnet reach the laptop on TCP 18443 (agent gateway) and 18080
 (agent download).
 
 **Linux VMs: cloud images + cloud-init.** Distros publish "cloud images"
@@ -79,8 +79,8 @@ an overlay, `compose.lab.yaml`, as its own Compose project
 `patchwright-lab` (its own database, so a real deployment's data is never
 touched). The overlay:
 
-- sets `PATCHWRIGHT_PUBLIC_URL=http://192.168.250.1:8080` and
-  `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=192.168.250.1:8443`, so agents in the
+- sets `PATCHWRIGHT_PUBLIC_URL=http://192.168.250.1:18080` and
+  `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=192.168.250.1:18443`, so agents in the
   VMs download the binary from and dial back to the laptop;
 - mounts `krb5.conf` (realm `PWLAB.TEST`, KDC `192.168.250.20`) and pins
   the lab's DNS names with `extra_hosts`, because the container's DNS
@@ -103,7 +103,7 @@ with a summary and `C:\PatchwrightLab\test-results\<time>.json`.
 | `ssh-windows` | SSH to Windows (OpenSSH, key in `administrators_authorized_keys`) |
 | `winrm-ntlm` | WinRM HTTPS with a local account |
 | `winrm-kerberos` | WinRM with a domain account to a member and to the DC; Kerberos to an IP fails with a hint |
-| `rpc` | skipped until Patchwright has an RPC/SMB transport; lights up automatically when the API accepts `"rpc"` |
+| `rpc` | skipped until Patchwright has an RPC/SMB transport; lights up automatically when the API accepts `"rpc"`, then scans pw-win2025 with **WinRM stopped and disabled** (local and domain account), since reaching Windows without WinRM is the point of RPC |
 | `agent` | `deploy_agent` over SSH/WinRM, the agent connects, a scan works with **only** the agent transport, it runs as the `patchwright` account, `remove_agent` uninstalls it |
 | `patching` | security updates install, a reboot changes the boot id, update history records it, a second mutating job gets 409 |
 | `os-snapshots` | the `os` provider's capabilities; on Rocky a snapshot, a package installed afterwards, a revert that removes it |
@@ -135,5 +135,5 @@ Import-Module .\PatchwrightLab.psm1
 Connect-Patchwright -PasswordFile ..\..\..\deploy\secrets\patchwright_admin_password
 $s = Get-PwServer -Name pw-rocky
 Start-PwScan $s.id | Wait-PwJob
-Install-PwAgent $s.id -GatewayUrl 192.168.250.1:8443 -DownloadUrl http://192.168.250.1:8080 | Wait-PwJob
+Install-PwAgent $s.id -GatewayUrl 192.168.250.1:18443 -DownloadUrl http://192.168.250.1:18080 | Wait-PwJob
 ```

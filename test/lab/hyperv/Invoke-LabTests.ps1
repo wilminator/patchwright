@@ -47,7 +47,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$BaseUrl = 'http://localhost:8080',
+    [string]$BaseUrl = 'http://localhost:18080',
     [string]$AdminPasswordFile = (Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password'),
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'rpc', 'agent',
@@ -67,8 +67,8 @@ if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
 $LabPassword = [IO.File]::ReadAllText((Join-Path $LabRoot 'keys\lab-password.txt')).Trim()
-$Gateway = "$SubnetPrefix.1:8443"
-$Download = "http://$SubnetPrefix.1:8080"
+$Gateway = "$SubnetPrefix.1:18443"
+$Download = "http://$SubnetPrefix.1:18080"
 $Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-hv' = "$SubnetPrefix.30" }
 
 # ---------------------------------------------------------------------------
@@ -314,7 +314,19 @@ Invoke-Stage 'rpc' 'RPC/SMB transport (Windows)' {
     if (-not $ok) { Add-Result SKIP 'scan over rpc' 'RPC transport not available yet (the server refuses transport "rpc")'; return }
     try {
         Reset-LabVM @('pw-win2025')
+        # The point of RPC is reaching Windows where WinRM is off or blocked,
+        # so turn WinRM off first (PowerShell Direct; the next reset undoes it).
+        $cred = New-Object System.Management.Automation.PSCredential('pw-win2025\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
+        $null = Test-Step 'pw-win2025: WinRM stopped and disabled before the RPC scan' {
+            Invoke-Command -VMName pw-win2025 -Credential $cred -ScriptBlock { Stop-Service WinRM -Force; Set-Service WinRM -StartupType Disabled } -ErrorAction Stop
+            $c = New-Object System.Net.Sockets.TcpClient
+            $open = $false
+            try { $open = $c.ConnectAsync($Ip['pw-win2025'], 5986).Wait(3000) } catch { }
+            $c.Close()
+            Assert-True (-not $open) 'port 5986 still answers'; $true
+        }
         $null = Test-ScanVia 'pw-win2025' @('rpc') 'lab-windows' 'windows' 'windows'
+        if (Get-PwServer -Name 'pw-win2025-kerberos') { $null = Test-ScanVia 'pw-win2025-kerberos' @('rpc') 'lab-kerberos' 'windows' 'windows' }
     } finally {
         $null = Set-PwServer $id @{ transports = @($before.transports) }
     }
