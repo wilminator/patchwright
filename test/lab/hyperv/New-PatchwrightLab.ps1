@@ -596,8 +596,11 @@ function Wait-InVM([string]$vmName, $cred, [scriptblock]$test, [int]$minutes, [s
 
 function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
     # BatchMode: never prompt. The lab VMs are rebuilt often, so their host
-    # keys change: don't record them in your known_hosts.
-    $out = & ssh.exe -i $script:KeyPath -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no `
+    # keys change: don't record them in your known_hosts. -F NUL: ignore your
+    # own ~/.ssh/config (elevated, ssh.exe refuses one it thinks is unsafe).
+    # Continue: in 5.1 anything on stderr would otherwise stop the script.
+    $ErrorActionPreference = 'Continue'
+    $out = & ssh.exe -F NUL -i $script:KeyPath -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no `
         -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$user@$ip" $command 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     ($out | Out-String).Trim()

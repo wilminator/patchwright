@@ -141,7 +141,7 @@ function Reset-LabVM([string[]]$names) {
 
 function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
     $ErrorActionPreference = 'Continue'
-    $out = & ssh.exe -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no `
+    $out = & ssh.exe -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no `
         -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$user@$ip" $command 2>&1
     [pscustomobject]@{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { [string]$_ }) -join "`n").Trim() }
 }
