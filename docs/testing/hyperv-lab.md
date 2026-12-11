@@ -103,7 +103,7 @@ with a summary and `C:\PatchwrightLab\test-results\<time>.json`.
 | `ssh-windows` | SSH to Windows (OpenSSH, key in `administrators_authorized_keys`) |
 | `winrm-ntlm` | WinRM HTTPS with a local account |
 | `winrm-kerberos` | WinRM with a domain account to a member and to the DC; Kerberos to an IP fails with a hint |
-| `rpc` | skipped until Patchwright has an RPC/SMB transport; lights up automatically when the API accepts `"rpc"`, then scans pw-win2025 with **WinRM stopped and disabled** (local and domain account), since reaching Windows without WinRM is the point of RPC |
+| `rpc` | the [RPC over SMB transport](../clients/windows-server.md#agentless-alternative-rpc-over-smb-tcp-445) ([decision 38](../decisions.md)) with **WinRM stopped and disabled**: scans with a local account (NTLM), a domain account (NTLM) and Kerberos (`cifs/<fqdn>`), fallback from `winrm` to `rpc`, a script run as SYSTEM, a cancelled job leaves no process or `patchwright-rpc-*` file, agent deploy over rpc, no `PatchwrightRPC-*` service left; reports the System log events (7045/7000/7009, 1053) and any Defender detections |
 | `agent` | `deploy_agent` over SSH/WinRM, the agent connects, a scan works with **only** the agent transport, it runs as the `patchwright` account, `remove_agent` uninstalls it |
 | `patching` | security updates install, a reboot changes the boot id, update history records it, a second mutating job gets 409 |
 | `os-snapshots` | the `os` provider's capabilities; on Rocky a snapshot, a package installed afterwards, a revert that removes it |

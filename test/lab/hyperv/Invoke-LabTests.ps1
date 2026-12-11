@@ -15,7 +15,8 @@
     ssh-windows       scan pw-win2025 over OpenSSH (administrators_authorized_keys)
     winrm-ntlm        scan pw-win2025 over WinRM HTTPS with a local account (NTLM)
     winrm-kerberos    scan pw-win2025 and pw-dc over WinRM with a domain account (Kerberos)
-    rpc               RPC/SMB transport: SKIPPED until Patchwright accepts "rpc"
+    rpc               RPC over SMB 445 with WinRM off: local/domain NTLM, Kerberos, fallback,
+                      cancel cleanup, agent deploy, no leftover service, Defender
     agent             deploy the agent over SSH/WinRM, scan through it, remove it
     patching          install updates, reboot (boot id changes), update history
     os-snapshots      os provider: capabilities, snapshot, change, revert, delete
@@ -306,30 +307,128 @@ Invoke-Stage 'winrm-kerberos' 'agentless WinRM with a domain account (Kerberos)'
 }
 
 # ===========================================================================
-Invoke-Stage 'rpc' 'RPC/SMB transport (Windows)' {
+Invoke-Stage 'rpc' 'RPC over SMB (TCP 445) with WinRM switched off' {
+    # docs/clients/windows-server.md "Agentless alternative: RPC over SMB" and
+    # decision 38: SMB 3 on 445, a temporary PatchwrightRPC-* service per
+    # connection, files in ADMIN$ (C:\Windows\Temp\patchwright-rpc-*).
     $id = Get-ServerId 'pw-win2025'
     $before = Get-PwServer -Id $id
     $ok = $true
-    try { $null = Set-PwServer $id @{ transports = @('rpc') } } catch { $ok = $false; $why = $_.Exception.Message }
+    try { $null = Set-PwServer $id @{ transports = @('rpc') } } catch { $ok = $false }
     if (-not $ok) { Add-Result SKIP 'scan over rpc' 'RPC transport not available yet (the server refuses transport "rpc")'; return }
-    try {
-        Reset-LabVM @('pw-win2025')
-        # The point of RPC is reaching Windows where WinRM is off or blocked,
-        # so turn WinRM off first (PowerShell Direct; the next reset undoes it).
-        $cred = New-Object System.Management.Automation.PSCredential('pw-win2025\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
-        $null = Test-Step 'pw-win2025: WinRM stopped and disabled before the RPC scan' {
-            Invoke-Command -VMName pw-win2025 -Credential $cred -ScriptBlock { Stop-Service WinRM -Force; Set-Service WinRM -StartupType Disabled } -ErrorAction Stop
-            $c = New-Object System.Net.Sockets.TcpClient
-            $open = $false
-            try { $open = $c.ConnectAsync($Ip['pw-win2025'], 5986).Wait(3000) } catch { }
-            $c.Close()
-            Assert-True (-not $open) 'port 5986 still answers'; $true
-        }
-        $null = Test-ScanVia 'pw-win2025' @('rpc') 'lab-windows' 'windows' 'windows'
-        if (Get-PwServer -Name 'pw-win2025-kerberos') { $null = Test-ScanVia 'pw-win2025-kerberos' @('rpc') 'lab-kerberos' 'windows' 'windows' }
-    } finally {
-        $null = Set-PwServer $id @{ transports = @($before.transports) }
+    $null = Set-PwServer $id @{ transports = @($before.transports) }
+
+    Reset-LabVM @('pw-win2025')
+    $cred = New-Object System.Management.Automation.PSCredential('pw-win2025\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
+    $inVM = { param([scriptblock]$b, $a) Invoke-Command -VMName pw-win2025 -Credential $cred -ScriptBlock $b -ArgumentList $a -ErrorAction Stop }
+    # Defender detections and SCM events before the RPC runs, to compare after.
+    $mark = & $inVM { [pscustomobject]@{ Threats = @(Get-MpThreatDetection -ErrorAction SilentlyContinue).Count; Since = Get-Date } }
+
+    # The point of RPC is reaching Windows where WinRM is off or blocked.
+    $null = Test-Step 'pw-win2025: WinRM stopped and disabled, SMB 445 answers' {
+        & $inVM { Stop-Service WinRM -Force; Set-Service WinRM -StartupType Disabled }
+        $p5986 = $false; $p445 = $false
+        $c = New-Object System.Net.Sockets.TcpClient; try { $p5986 = $c.ConnectAsync($Ip['pw-win2025'], 5986).Wait(3000) } catch { }; $c.Close()
+        $c = New-Object System.Net.Sockets.TcpClient; try { $p445 = $c.ConnectAsync($Ip['pw-win2025'], 445).Wait(3000) } catch { }; $c.Close()
+        Assert-True (-not $p5986) 'port 5986 still answers'
+        Assert-True $p445 'port 445 does not answer'; $true
     }
+
+    # Three ways to log on over SMB: local account (NTLM), domain account
+    # (NTLM), domain account (Kerberos, SPN cifs/<fqdn>, so the FQDN address).
+    $null = Test-ScanVia 'pw-win2025' @('rpc') 'lab-windows' 'windows' 'windows'
+    if (Get-PwServer -Name 'pw-dc') {
+        if (-not $script:Cred.ContainsKey('lab-domain-ntlm')) {
+            $null = New-PwCredential -Name lab-domain-ntlm -Kind winrm_password -Username 'PWLAB\svc-patchwright' -Password $LabPassword
+            Update-CredMap
+        }
+        $null = Test-ScanVia 'pw-win2025' @('rpc') 'lab-domain-ntlm' 'windows' 'windows'
+        if (-not (Get-PwServer -Name 'pw-win2025-kerberos')) {
+            $null = New-PwServer -Name 'pw-win2025-kerberos' -Address "pw-win2025.$DomainName" -Transports rpc -CredentialId $script:Cred['lab-kerberos'].id -WinRMInsecure -Tags lab
+            Update-ServerMap
+        }
+        $null = Test-ScanVia 'pw-win2025-kerberos' @('rpc') 'lab-kerberos' 'windows' 'windows'
+    } else {
+        Add-Result SKIP 'rpc with domain accounts (NTLM, Kerberos)' 'pw-dc is not in the lab'
+    }
+
+    # Fallback: winrm first, rpc second. WinRM is off, so the scan must still work.
+    $null = Test-ScanVia 'pw-win2025' @('winrm', 'rpc') 'lab-windows' 'windows' 'windows'
+
+    $null = Set-PwServer $id @{ transports = @('rpc'); credential_id = $script:Cred['lab-windows'].id }
+    $null = Test-Step 'artifact deploy over rpc runs a script as SYSTEM' {
+        $tmp = Join-Path $env:TEMP 'pwlab-artifacts'; New-Item -ItemType Directory -Force $tmp | Out-Null
+        $ver = 'rpc.' + (Get-Date -Format 'yyyyMMddHHmmss')
+        $ps = Join-Path $tmp 'lab-rpc.ps1'
+        [IO.File]::WriteAllText($ps, "Set-Content -Path C:\Lab\pw-rpc.txt -Value ('$ver ' + [Security.Principal.WindowsIdentity]::GetCurrent().Name)`r`n")
+        $a = Send-PwArtifact -Name lab-rpc-windows -Version $ver -OSFamily windows -File $ps -InstallCommand 'powershell -NoProfile -ExecutionPolicy Bypass -File {file}'
+        $null = Install-PwArtifact $id -ArtifactId $a.id | Wait-PwJob -TimeoutSec 600
+        $t = & $inVM { Get-Content C:\Lab\pw-rpc.txt }
+        Assert-True ($t -match [regex]::Escape($ver)) "file says: $t"; "file says: $t"
+    }
+    if ($IncludeWindowsUpdates) {
+        $null = Test-Step 'install security updates over rpc' { $j = Install-PwUpdates $id -SecurityOnly | Wait-PwJob -TimeoutSec 7200; "job $($j.id)" }
+    } else {
+        Add-Result SKIP 'install over rpc' 'slow; add -IncludeWindowsUpdates'
+    }
+
+    $null = Test-Step 'cancel a running rpc job: process killed, temp files removed' {
+        $j = Start-PwScan $id
+        $deadline = (Get-Date).AddSeconds(120)
+        do { Start-Sleep -Seconds 3; $s = (Invoke-PwApi GET "/jobs/$($j.id)").status } while ($s -eq 'queued' -and (Get-Date) -lt $deadline)
+        Start-Sleep -Seconds 8   # let the remote PowerShell start
+        $null = Invoke-PwApi POST "/jobs/$($j.id)/cancel" -ExpectStatus 200, 202, 409
+        $r = Wait-PwJob $j.id -AllowFailure -TimeoutSec 300
+        if ($r.status -eq 'succeeded') { return 'the scan finished before the cancel arrived; nothing to check' }
+        Start-Sleep -Seconds 20
+        $left = & $inVM {
+            [pscustomobject]@{
+                Procs = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*patchwright-rpc*' }).Count
+                Files = @(Get-ChildItem C:\Windows\Temp -Filter 'patchwright-rpc-*' -ErrorAction SilentlyContinue).Count
+            }
+        }
+        Assert-True ($r.status -eq 'cancelled') "job status $($r.status)"
+        Assert-True ($left.Procs -eq 0) "$($left.Procs) process(es) still running"
+        Assert-True ($left.Files -eq 0) "$($left.Files) patchwright-rpc-* file(s) left in C:\Windows\Temp"
+        $true
+    }
+
+    $null = Test-Step 'agent deployed over rpc connects, then is removed' {
+        $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200
+        $null = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download | Wait-PwJob -TimeoutSec 1200
+        $a = @(Get-PwAgent -ServerId $id | Where-Object { $_.status -eq 'active' }) | Select-Object -First 1
+        Assert-True ($a -and $a.connected) 'no connected agent'
+        $r = Remove-PwAgent $a.id -Purge
+        if ($r.PSObject.Properties['kind']) { $null = Wait-PwJob $r.id -TimeoutSec 900 }
+        "agent $($a.id) $($a.version)"
+    }
+
+    $null = Test-Step 'no PatchwrightRPC-* service is left behind' {
+        Start-Sleep -Seconds 10
+        $svc = & $inVM { @(Get-Service -Name 'PatchwrightRPC-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) }
+        Assert-True (@($svc).Count -eq 0) ("left: " + (@($svc) -join ', ')); $true
+    }
+    # Facts the RPC work could not check without real Windows (decision 38).
+    $null = Test-Step 'System log during the rpc runs (7045 install, 7000/7009 start, 1053 timeouts)' {
+        $since = $mark.Since
+        $ev = & $inVM {
+            param($t)
+            $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7045, 7000, 7009; StartTime = $t } -ErrorAction SilentlyContinue)
+            [pscustomobject]@{
+                Installed = @($e | Where-Object { $_.Id -eq 7045 -and $_.Message -like '*PatchwrightRPC*' }).Count
+                StartFail = @($e | Where-Object { $_.Id -eq 7000 }).Count
+                Timeout30 = @($e | Where-Object { $_.Id -eq 7009 }).Count
+                Err1053 = @($e | Where-Object { $_.Message -like '*1053*' }).Count
+            }
+        } $since
+        "7045=$($ev.Installed) 7000=$($ev.StartFail) 7009(30 s timeout)=$($ev.Timeout30) mentions 1053=$($ev.Err1053)"
+    }
+    $null = Test-Step 'Microsoft Defender raised no detections during the rpc runs' {
+        $now = & $inVM { @(Get-MpThreatDetection -ErrorAction SilentlyContinue) | ForEach-Object { "$($_.ThreatID) $($_.Resources -join ',')" } }
+        $n = @($now).Count
+        Assert-True ($n -le $mark.Threats) ("new detections: " + (@($now) -join '; ')); "$n detections in total (before: $($mark.Threats))"
+    }
+    $null = Set-PwServer $id @{ transports = @($before.transports); credential_id = $before.credential_id }
 }
 
 # ===========================================================================
