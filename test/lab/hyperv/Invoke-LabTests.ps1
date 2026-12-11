@@ -889,7 +889,7 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
             $sid = (Get-AgentFootprint $vm).Sid
             if ($c.Offline) {
                 $null = Test-Step "$label`: agent service stopped on the host" {
-                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'pwremote' 'sudo -n sh -c "systemctl stop patchwright-agent"'; Assert-True ($r.Code -eq 0) $r.Text }
+                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c 'systemctl stop patchwright-agent'"; Assert-True ($r.Code -eq 0) $r.Text }
                     else { Invoke-Direct $vm { Stop-Service PatchwrightAgent -Force } }
                     $deadline = (Get-Date).AddMinutes(2)
                     do { Start-Sleep -Seconds 5; $a = Get-PwAgent -Id $agent.id } while ($a.connected -and (Get-Date) -lt $deadline)
@@ -911,7 +911,7 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
                     $a = Get-PwAgent -Id $agent.id; Assert-True (-not $a.connected) 'revoked agent still connected'; $true
                 }
                 $null = Test-Step "$label`: 'patchwright-agent uninstall --purge' on the host cleans up" {
-                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'pwremote' 'sudo -n sh -c "/usr/local/bin/patchwright-agent uninstall --purge"'; Assert-True ($r.Code -eq 0) $r.Text }
+                    if ($linux) { $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c '/usr/local/bin/patchwright-agent uninstall --purge'"; Assert-True ($r.Code -eq 0) $r.Text }
                     else { Invoke-Direct $vm { & 'C:\Program Files\Patchwright\patchwright-agent.exe' uninstall --purge; if ($LASTEXITCODE) { throw "exit $LASTEXITCODE" } } }
                     $true
                 }
@@ -927,7 +927,7 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
             }
             # Leave the next case a clean host: drop a kept account / config.
             if ($c.Keep -or -not $c.Purge) {
-                if ($linux) { $null = Invoke-LabSsh $Ip[$vm] 'pwremote' 'sudo -n sh -c "userdel -r patchwright 2>/dev/null; groupdel patchwright 2>/dev/null; rm -rf /etc/patchwright-agent /var/lib/patchwright-agent"' }
+                if ($linux) { $null = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c 'userdel -r patchwright 2>/dev/null; groupdel patchwright 2>/dev/null; rm -rf /etc/patchwright-agent /var/lib/patchwright-agent'" }
                 else { Invoke-Direct $vm { Remove-LocalUser -Name patchwright-svc -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force 'C:\ProgramData\Patchwright' -ErrorAction SilentlyContinue } }
             }
         }
