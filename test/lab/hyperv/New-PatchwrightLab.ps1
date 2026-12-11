@@ -968,7 +968,9 @@ if ($WaitMinutes -gt 0) {
         Set-LabBaseline $d -Replace:$replace
     }
 }
-$csv = Write-Inventory $want
+# Every lab VM that exists, not only the ones this run built: a later
+# partial build (e.g. -VM rocky) must not drop the others from the import.
+$csv = Write-Inventory @($Defs.Values | Where-Object { $v = Get-VM -Name $_.Name -ErrorAction SilentlyContinue; $v -and $v.Notes -like 'patchwright-lab:*' })
 
 Write-Step 'Done'
 Write-Host @"

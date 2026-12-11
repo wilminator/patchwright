@@ -71,6 +71,9 @@ if (Get-Service sshd -ErrorAction SilentlyContinue) {
         New-NetFirewallRule -Name OpenSSH-Server-In-TCP -DisplayName 'OpenSSH Server (sshd)' -Direction Inbound `
             -Protocol TCP -LocalPort 22 -Action Allow -Profile Any | Out-Null
     }
+    # The capability's own rule is Private only; after a domain join the
+    # network is Domain and SSH would be blocked.
+    Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any
 } else {
     Write-Warning 'OpenSSH Server could not be installed (no internet?). WinRM still works.'
 }
