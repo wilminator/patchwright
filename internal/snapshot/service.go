@@ -140,7 +140,17 @@ func (s *Service) TargetFor(ctx context.Context, serverID int64) (Target, Server
 	}
 	st, err := s.Store.GetTarget(ctx, serverID)
 	if errors.Is(err, store.ErrNotFound) {
-		return Target{}, st, ErrNoTarget
+		// No hypervisor/cloud target: fall back to the OS-level provider
+		// if the admin created one. A configured target always wins, even
+		// if it later fails to locate the VM: an admin chose it, and
+		// silently downgrading to a weaker OS-level snapshot would hide a
+		// broken target.
+		osp, oerr := s.OSProvider(ctx)
+		if oerr != nil {
+			return Target{}, st, oerr
+		}
+		st = ServerTarget{ServerID: serverID, ProviderID: osp.ID}
+		return Target{ServerID: serverID, Hostname: srv.Name, Address: srv.Address}, st, nil
 	}
 	if err != nil {
 		return Target{}, st, err
@@ -150,6 +160,22 @@ func (s *Service) TargetFor(ctx context.Context, serverID int64) (Target, Server
 		VMID: st.VMID, VMName: st.VMName, InstanceUUID: st.InstanceUUID,
 		Region: st.Region, ResourceGroup: st.ResourceGroup,
 	}, st, nil
+}
+
+// OSProvider returns the OS-level provider config (kind "os"). A unique
+// index allows at most one. It returns ErrNoTarget when there is none, so
+// callers keep their "no snapshot possible" handling unchanged.
+func (s *Service) OSProvider(ctx context.Context) (ProviderConfig, error) {
+	ps, err := s.Store.ListProviders(ctx)
+	if err != nil {
+		return ProviderConfig{}, err
+	}
+	for _, p := range ps {
+		if p.Kind == KindOS {
+			return p, nil
+		}
+	}
+	return ProviderConfig{}, ErrNoTarget
 }
 
 // LocateServer resolves a server to its VM without taking a snapshot.

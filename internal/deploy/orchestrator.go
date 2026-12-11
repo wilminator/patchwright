@@ -459,17 +459,31 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 		}
 	}
 	if sr.Stage == StageSnapshot {
-		if sr.SnapshotID == nil {
+		if sr.SnapshotID == nil && sr.SnapshotNote == "" {
+			var err error
 			if r.o.Snapshots == nil {
-				return r.fail(ctx, sr, errors.New("plan requests a snapshot but no snapshot provider is configured"))
+				err = fmt.Errorf("%w: no snapshot provider is configured", ErrSnapshotUnavailable)
+			} else {
+				var sid int64
+				if sid, err = r.o.Snapshots.Take(ctx, sr.ServerID, fmt.Sprintf("patchwright-deploy-%d", r.d.ID)); err == nil {
+					r.mu.Lock()
+					sr.SnapshotID = &sid
+					r.mu.Unlock()
+				}
 			}
-			sid, err := r.o.Snapshots.Take(ctx, sr.ServerID, fmt.Sprintf("patchwright-deploy-%d", r.d.ID))
-			if err != nil {
+			switch {
+			case err == nil:
+			case errors.Is(err, ErrSnapshotUnavailable) && !p.RequiresSnapshot():
+				// snapshot_required=false: install unprotected, and say so
+				// on the server's row so nobody assumes a rollback exists.
+				r.mu.Lock()
+				sr.SnapshotNote = "installed without a snapshot: " + err.Error()
+				r.mu.Unlock()
+			case errors.Is(err, ErrSnapshotUnavailable):
+				return r.fail(ctx, sr, fmt.Errorf("snapshot required: %w", err))
+			default:
 				return r.fail(ctx, sr, fmt.Errorf("snapshot: %w", err))
 			}
-			r.mu.Lock()
-			sr.SnapshotID = &sid
-			r.mu.Unlock()
 		}
 		if err := r.setStage(ctx, sr, StageInstall); err != nil {
 			return err

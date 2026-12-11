@@ -118,11 +118,11 @@ func TestPGRepo(t *testing.T) {
 		t.Fatalf("CAS: %v", err)
 	}
 	job := int64(77)
-	if err := g.SaveServerRun(ctx, d.ID, ServerRun{ServerID: 2, Stage: StageInstall, InstallJobID: &job, Wave: 1}); err != nil {
+	if err := g.SaveServerRun(ctx, d.ID, ServerRun{ServerID: 2, Stage: StageInstall, InstallJobID: &job, Wave: 1, SnapshotNote: "no snapshot"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := g.GetDeployment(ctx, d.ID)
-	if err != nil || got.Status != DeployRunning || got.StartedAt == nil || got.Servers[1].InstallJobID == nil ||
+	if err != nil || got.Status != DeployRunning || got.StartedAt == nil || got.Servers[1].InstallJobID == nil || got.Servers[1].SnapshotNote != "no snapshot" ||
 		*got.Servers[1].InstallJobID != 77 || got.Prereqs[2][0] != 1 || got.Plan.Name != "web" {
 		t.Fatalf("%+v %v", got, err)
 	}

@@ -278,7 +278,7 @@ func (g *PG) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
 		return d, err
 	}
 	rows, err := g.Pool.Query(ctx, `SELECT server_id, stage, wave, snapshot_id, install_job_id, scan_job_id, reboot_job_id,
-		rebooted, reverted, error, output, updated_at FROM deployment_servers WHERE deployment_id=$1 ORDER BY position`, id)
+		rebooted, reverted, error, output, snapshot_note, updated_at FROM deployment_servers WHERE deployment_id=$1 ORDER BY position`, id)
 	if err != nil {
 		return d, err
 	}
@@ -287,7 +287,7 @@ func (g *PG) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
 	for rows.Next() {
 		var s ServerRun
 		if err := rows.Scan(&s.ServerID, &s.Stage, &s.Wave, &s.SnapshotID, &s.InstallJobID, &s.ScanJobID, &s.RebootJobID,
-			&s.Rebooted, &s.Reverted, &s.Error, &s.Output, &s.UpdatedAt); err != nil {
+			&s.Rebooted, &s.Reverted, &s.Error, &s.Output, &s.SnapshotNote, &s.UpdatedAt); err != nil {
 			return d, err
 		}
 		d.Servers = append(d.Servers, s)
@@ -347,9 +347,9 @@ func (g *PG) SetDeploymentStatus(ctx context.Context, id int64, status Deploymen
 
 func (g *PG) SaveServerRun(ctx context.Context, deploymentID int64, r ServerRun) error {
 	tag, err := g.Pool.Exec(ctx, `UPDATE deployment_servers SET stage=$3, snapshot_id=$4, install_job_id=$5, scan_job_id=$6,
-		reboot_job_id=$7, rebooted=$8, reverted=$9, error=$10, output=$11, updated_at=now()
+		reboot_job_id=$7, rebooted=$8, reverted=$9, error=$10, output=$11, snapshot_note=$12, updated_at=now()
 		WHERE deployment_id=$1 AND server_id=$2`,
-		deploymentID, r.ServerID, r.Stage, r.SnapshotID, r.InstallJobID, r.ScanJobID, r.RebootJobID, r.Rebooted, r.Reverted, r.Error, r.Output)
+		deploymentID, r.ServerID, r.Stage, r.SnapshotID, r.InstallJobID, r.ScanJobID, r.RebootJobID, r.Rebooted, r.Reverted, r.Error, r.Output, r.SnapshotNote)
 	if err != nil {
 		return err
 	}
