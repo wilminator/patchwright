@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -306,5 +307,49 @@ func TestSkipsNonQueued(t *testing.T) {
 	}
 	if len(h.dialed) != 0 {
 		t.Fatal("cancelled job ran")
+	}
+}
+
+func TestInstallRecordsPhases(t *testing.T) {
+	h := newHarness(t, nil)
+	j := h.run(t, context.Background(), model.JobInstall, model.InstallParams{})
+	if j.Status != model.JobSucceeded {
+		t.Fatalf("status %s err %q", j.Status, j.Error)
+	}
+	got, err := h.st.GetJobProgress(context.Background(), j.ID)
+	if err != nil || got == nil || got.Phase != model.PhaseVerifying || got.PhaseSince.IsZero() {
+		t.Fatalf("progress = %+v, %v", got, err)
+	}
+}
+
+func TestProgressSinkThrottlesPercentButNotSteps(t *testing.T) {
+	st := newMemStore()
+	st.jobs[1] = &model.Job{ID: 1}
+	clock := time.Unix(1000, 0)
+	p := &progressSink{st: st, id: 1, log: slog.Default(), now: func() time.Time { return clock }}
+	ctx := context.Background()
+
+	p.report(model.PhaseDownloading, 1, 3, "a", 10)
+	since := st.jobs[1].Progress.PhaseSince
+	clock = clock.Add(200 * time.Millisecond)
+	p.report(model.PhaseDownloading, 1, 3, "a", 20) // same step, too soon: held back
+	if got := *st.jobs[1].Progress.Percent; got != 10 {
+		t.Fatalf("percent written too early: %d", got)
+	}
+	p.report(model.PhaseDownloading, 2, 3, "b", 5) // new update: written at once
+	if pr := st.jobs[1].Progress; pr.Current != 2 || *pr.Percent != 5 || !pr.PhaseSince.Equal(since) {
+		t.Fatalf("step change: %+v", pr)
+	}
+	clock = clock.Add(time.Minute)
+	p.report(model.PhaseInstalling, 0, 0, "", -1) // phase change: PhaseSince moves
+	if pr, _ := st.GetJobProgress(ctx, 1); pr.Phase != model.PhaseInstalling || !pr.PhaseSince.After(since) {
+		t.Fatalf("phase change: %+v", pr)
+	}
+	p.report(model.PhaseInstalling, 1, 3, "b", 50)
+	clock = clock.Add(10 * time.Millisecond)
+	p.report(model.PhaseInstalling, 1, 3, "b", 60)
+	p.flush()
+	if pr, _ := st.GetJobProgress(ctx, 1); *pr.Percent != 60 {
+		t.Fatalf("flush did not write the last percent: %+v", pr)
 	}
 }

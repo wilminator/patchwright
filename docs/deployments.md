@@ -54,6 +54,20 @@ level, so servers without dependencies go in the first wave. Each level is
 split into chunks of `max_parallel`. Edges through servers that are *not*
 in the deployment still carry order (`A → X → B` keeps A before B).
 
+### Following a run
+
+![A deployment while two servers are installing](images/deployment-progress.png)
+
+Each server has a row with its stage (snapshot, install, reboot, validate,
+revert, then done, failed or skipped). A row that is working also shows how
+long the server has been in that stage and, for an install or reboot, the
+live progress of its job: the phase, the update number, the percentage where
+the OS reports one and the update's name. A server that failed, was
+reverted or was skipped shows the reason in the Error column. The page
+header shows the run's total time. The page refreshes every two seconds
+while the run is active; the Jobs links open each server's job with its full
+output.
+
 ### Crash safety and multiple replicas
 
 Every stage change is written to `deployment_servers` before the next
@@ -123,7 +137,7 @@ Base `/api/v1`; minimum role in brackets. Errors follow
 | DELETE | `/deployment-plans/{id}` [admin] | | 204 (schedules deleted, past runs kept) |
 | GET | `/deployments` [viewer] | `?limit=100` | `{"items": [Deployment]}` (no `servers`) |
 | POST | `/deployments` [operator] | `{"plan_id"}` | `Deployment` 202 |
-| GET | `/deployments/{id}` [viewer] | | `Deployment` with `servers` stages |
+| GET | `/deployments/{id}` [viewer] | | `Deployment` with `servers` stages; a server in `install` or `reboot` also has `progress` (the job's `JobProgress`) |
 | POST | `/deployments/{id}/cancel` [operator] | | `Deployment`; 409 if finished |
 | GET | `/schedules` [viewer] | | `{"items": [Schedule]}` |
 | POST | `/schedules` [admin] | `{"plan_id","name","cron","tz","enabled","maintenance_window"}` | 201 |

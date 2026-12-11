@@ -50,6 +50,7 @@ try {
     $searcher = $session.CreateUpdateSearcher()
     Set-PWServerSelection $searcher $source
     Write-PWLog 'Searching for updates'
+    Write-PWProgress 'scanning'
     $search = $searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
 
     $selected = New-Object System.Collections.ArrayList
@@ -90,7 +91,19 @@ try {
                 $downloader = $session.CreateUpdateDownloader()
                 Set-PWServerSelection $downloader $source
                 $downloader.Updates = $coll
-                $dr = $downloader.Download()
+                Write-PWProgress 'downloading' $i $selected.Count $info.title 0
+                $dr = $null; $dj = $null
+                try {
+                    # Asynchronous, so the job's percent can be read while it runs.
+                    $dj = $downloader.BeginDownload($null, $null, $null)
+                    while (-not $dj.IsCompleted) {
+                        Start-Sleep -Seconds 2
+                        Write-PWProgress 'downloading' $i $selected.Count $info.title ($dj.GetProgress().PercentComplete)
+                    }
+                    $dr = $downloader.EndDownload($dj)
+                } catch {
+                    if ($null -eq $dj) { $dr = $downloader.Download() } else { throw }
+                }
                 if ($dr.ResultCode -ne 2 -and $dr.ResultCode -ne 3) {
                     $info.error = 'download failed, result code ' + [int]$dr.ResultCode + ', hresult ' + ('0x{0:X8}' -f $dr.HResult)
                     [void]$failed.Add($info)
@@ -102,7 +115,18 @@ try {
             $installer = $session.CreateUpdateInstaller()
             try { $installer.ForceQuiet = $true } catch { }
             $installer.Updates = $coll
-            $ir = $installer.Install()
+            Write-PWProgress 'installing' $i $selected.Count $info.title 0
+            $ir = $null; $ij = $null
+            try {
+                $ij = $installer.BeginInstall($null, $null, $null)
+                while (-not $ij.IsCompleted) {
+                    Start-Sleep -Seconds 2
+                    Write-PWProgress 'installing' $i $selected.Count $info.title ($ij.GetProgress().PercentComplete)
+                }
+                $ir = $installer.EndInstall($ij)
+            } catch {
+                if ($null -eq $ij) { $ir = $installer.Install() } else { throw }
+            }
             $ur = $ir.GetUpdateResult(0)
             $info.resultCode = [int]$ur.ResultCode
             $info.hresult = '0x{0:X8}' -f $ur.HResult

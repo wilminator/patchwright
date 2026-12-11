@@ -454,7 +454,7 @@ func (d rpmDriver) Install(ctx context.Context, t transport.Transport, p model.I
 		case p.SecurityOnly:
 			script = d.f.upgradeSecurity
 		}
-		_, err := linuxRun(ctx, t, script, true, 0)
+		_, err := linuxRunTo(ctx, t, script, true, linuxProgressWriter(ctx, d.f.name, len(sel)), 0)
 		return err
 	})
 }

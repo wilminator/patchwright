@@ -163,20 +163,55 @@ type InstallParams struct {
 	SecurityOnly bool     `json:"security_only,omitempty"`
 }
 
+// Job phases reported in JobProgress.Phase.
+const (
+	PhasePreparing   = "preparing"   // connecting, detecting the OS
+	PhaseScanning    = "scanning"    // listing installed packages and pending updates
+	PhaseDownloading = "downloading" // fetching update packages
+	PhaseInstalling  = "installing"  // applying them
+	PhaseVerifying   = "verifying"   // re-scanning after the change
+	PhaseRebooting   = "rebooting"   // reboot issued
+	PhaseWaitingBoot = "waiting_for_boot"
+)
+
+// JobProgress is the live, structured progress of a running job: which
+// phase it is in, which update it is on, and how far along that step is.
+// Handlers and drivers report it; the UI shows it next to the job's start
+// and end times, so "time in this phase" and "total time" need no field
+// beyond PhaseSince.
+type JobProgress struct {
+	Phase string `json:"phase"`
+	// Current of Total counts updates (1-based) within the phase. Total is
+	// 0 when the package manager has not said how many there are.
+	Current int `json:"current,omitempty"`
+	Total   int `json:"total,omitempty"`
+	// Item names the update being worked on.
+	Item string `json:"item,omitempty"`
+	// Percent (0-100) is how far the current step is, where the OS reports
+	// it (Windows Update, apt); nil otherwise.
+	Percent *int `json:"percent,omitempty"`
+	// PhaseSince is when Phase last changed; UpdatedAt when anything did.
+	PhaseSince time.Time `json:"phase_since"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 // Job is one unit of work against one server.
 type Job struct {
-	ID          int64           `json:"id"`
-	Kind        JobKind         `json:"kind"`
-	ServerID    int64           `json:"server_id"`
-	Status      JobStatus       `json:"status"`
-	Params      json.RawMessage `json:"params"`
-	Result      json.RawMessage `json:"result"`
-	Error       string          `json:"error"`
-	Output      string          `json:"output,omitempty"` // only on GET /jobs/{id}
-	RequestedBy string          `json:"requested_by"`
-	CreatedAt   time.Time       `json:"created_at"`
-	StartedAt   *time.Time      `json:"started_at"`
-	FinishedAt  *time.Time      `json:"finished_at"`
+	ID       int64           `json:"id"`
+	Kind     JobKind         `json:"kind"`
+	ServerID int64           `json:"server_id"`
+	Status   JobStatus       `json:"status"`
+	Params   json.RawMessage `json:"params"`
+	Result   json.RawMessage `json:"result"`
+	Error    string          `json:"error"`
+	Output   string          `json:"output,omitempty"` // only on GET /jobs/{id}
+	// Progress is what the job is doing right now; nil until a handler
+	// reports something. It stays at its last value when the job ends.
+	Progress    *JobProgress `json:"progress,omitempty"`
+	RequestedBy string       `json:"requested_by"`
+	CreatedAt   time.Time    `json:"created_at"`
+	StartedAt   *time.Time   `json:"started_at"`
+	FinishedAt  *time.Time   `json:"finished_at"`
 }
 
 // RebootDependency is an edge: After may reboot only once Before has

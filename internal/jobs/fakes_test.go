@@ -77,6 +77,19 @@ func (m *memStore) AppendJobOutput(_ context.Context, id int64, chunk string) er
 	return nil
 }
 
+func (m *memStore) SetJobProgress(_ context.Context, id int64, p model.JobProgress) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.jobs[id].Progress = &p
+	return nil
+}
+
+func (m *memStore) GetJobProgress(_ context.Context, id int64) (*model.JobProgress, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.jobs[id].Progress, nil
+}
+
 func (m *memStore) FinishJob(_ context.Context, id int64, st model.JobStatus, result []byte, msg string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import { useServers } from "../api/queries";
 import type { Job } from "../api/types";
 import { useAuth } from "../auth";
+import { ACTIVE_JOB, ProgressSummary, jobElapsed, useNow } from "../components/JobProgress";
 import { ErrorBox, JobStatusBadge, PageHeader, QueryState, fmtTime } from "../components/ui";
 
 const ACTIVE = new Set(["queued", "running"]);
@@ -39,6 +40,7 @@ export default function JobDetailPage() {
   }, [job.data?.output]);
 
   const j = job.data;
+  const now = useNow(!!j && ACTIVE_JOB.has(j.status));
   return (
     <QueryState query={job}>
       {j && (
@@ -70,6 +72,16 @@ export default function JobDetailPage() {
             <dd>{fmtTime(j.started_at)}</dd>
             <dt>Finished</dt>
             <dd>{fmtTime(j.finished_at)}</dd>
+            <dt>Total time</dt>
+            <dd data-testid="job-total-time">{j.started_at || j.status === "queued" ? jobElapsed(j, now) : "—"}</dd>
+            {ACTIVE.has(j.status) && j.progress && (
+              <>
+                <dt>Progress</dt>
+                <dd data-testid="job-progress">
+                  <ProgressSummary progress={j.progress} now={now} />
+                </dd>
+              </>
+            )}
             {j.params != null && (
               <>
                 <dt>Params</dt>

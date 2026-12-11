@@ -364,7 +364,8 @@ func (r *Runner) execute(ctx context.Context, id int64) (retErr error) {
 	}
 
 	out := newOutputBuffer(bg, st, id, r.cfg.OutputFlush, r.cfg.Logger)
-	env := &Env{Store: st, Output: out, runner: r, job: job}
+	prog := &progressSink{st: st, id: id, log: r.cfg.Logger, now: time.Now}
+	env := &Env{Store: st, Output: out, runner: r, job: job, prog: prog}
 
 	// A panicking handler must not leave the row "running" forever.
 	defer func() {
@@ -377,6 +378,7 @@ func (r *Runner) execute(ctx context.Context, id int64) (retErr error) {
 
 	result, herr := h(ctx, job, env)
 	out.Close()
+	prog.flush()
 
 	var resJSON []byte
 	if result != nil {

@@ -86,6 +86,8 @@ type Store interface {
 	ListJobs(ctx context.Context, f JobFilter) (jobs []model.Job, nextCursor string, err error)
 	MarkJobRunning(ctx context.Context, id int64) error
 	AppendJobOutput(ctx context.Context, id int64, chunk string) error
+	SetJobProgress(ctx context.Context, id int64, p model.JobProgress) error
+	GetJobProgress(ctx context.Context, id int64) (*model.JobProgress, error) // cheap: no output
 	FinishJob(ctx context.Context, id int64, status model.JobStatus, result []byte, errMsg string) error
 
 	// Reboot dependencies

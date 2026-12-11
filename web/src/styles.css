@@ -304,3 +304,7 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .steps select { max-width: 260px; }
 .steps .hint { flex-basis: 100%; }
+
+/* Live job progress (components/JobProgress.tsx) */
+.job-progress progress { width: 14rem; max-width: 100%; height: 8px; display: block; margin: 4px 0; }
+.active-job > div + .job-progress { margin-top: 4px; }

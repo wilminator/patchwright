@@ -9,6 +9,7 @@ import { useServerNames } from "../api/queries";
 import type { Deployment, ServerRun } from "../api/types";
 import { useAuth } from "../auth";
 import { Badge, ConfirmButton, ErrorBox, JobStatusBadge, PageHeader, QueryState, fmtTime } from "../components/ui";
+import { ProgressSummary, fmtDuration, secondsSince, useNow } from "../components/JobProgress";
 import { snapshotRequired } from "./Deployments";
 
 const ACTIVE = new Set(["pending", "running", "cancelling"]);
@@ -30,6 +31,7 @@ export default function DeploymentDetailPage() {
   });
 
   const d = dep.data;
+  const now = useNow(!!d && ACTIVE.has(d.status));
   const servers: ServerRun[] = d?.servers ?? [];
   const plan = d?.plan;
   const unprotected = servers.filter((s) => s.snapshot_note).length;
@@ -87,6 +89,8 @@ export default function DeploymentDetailPage() {
             <dd>{fmtTime(d.started_at)}</dd>
             <dt>Finished</dt>
             <dd>{fmtTime(d.finished_at)}</dd>
+            <dt>Total time</dt>
+            <dd>{d.started_at ? fmtDuration(secondsSince(d.started_at, now, d.finished_at)) : "—"}</dd>
           </dl>
           {unprotected > 0 && (
             <div className="alert alert-warn">
@@ -118,6 +122,12 @@ export default function DeploymentDetailPage() {
                       <JobStatusBadge status={p.stage} />
                       {p.rebooted && <Badge>rebooted</Badge>}
                       {p.reverted && <Badge tone="warn">reverted</Badge>}
+                      {!p.stage.match(/^(done|failed|skipped|pending)$/) && (
+                        <div className="muted small" title="Time since this server last changed stage">
+                          {fmtDuration(secondsSince(p.updated_at, now))} in this stage
+                        </div>
+                      )}
+                      <ProgressSummary progress={p.progress} now={now} />
                     </td>
                     <td>
                       {p.snapshot_id ? (

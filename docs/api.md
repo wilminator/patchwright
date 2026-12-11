@@ -72,9 +72,16 @@ returns 409 `conflict`.
 ## Jobs
 | Method | Path | Query | Response |
 |---|---|---|---|
-| GET | `/jobs` [viewer] | `?server_id=&status=&limit=50&cursor=` | `{"items": [Job], "next_cursor"}` (no `output`) |
+| GET | `/jobs` [viewer] | `?server_id=&status=&limit=50&cursor=` | `{"items": [Job], "next_cursor"}` (no `output`; `progress` included) |
 | GET | `/jobs/{id}` [viewer] | | `Job` with `output` |
 | POST | `/jobs/{id}/cancel` [operator] | | `Job`; 409 if already finished |
+
+A `Job` has `progress` once its handler reports something:
+`{"phase", "current", "total", "item", "percent", "phase_since", "updated_at"}`.
+`phase` is `preparing`, `scanning`, `downloading`, `installing`, `verifying`,
+`rebooting` or `waiting_for_boot`; `current` of `total` counts updates;
+`percent` (0-100, current step) is omitted when the OS reports none. Total
+time is `finished_at` (or now) minus `started_at`.
 
 For group-scoped users `/jobs` is filtered after paging, so a page may hold
 fewer than `limit` items; keep following `next_cursor` until it is empty.

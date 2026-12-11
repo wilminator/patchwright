@@ -20,6 +20,7 @@ import type {
 import { useAuth } from "../auth";
 import HostKeyPanel from "../components/HostKeyPanel";
 import JobsTable from "../components/JobsTable";
+import { ActiveJobBanner } from "../components/JobProgress";
 import { DeployAgentDialog } from "./Agents";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
@@ -161,6 +162,7 @@ export default function ServerDetailPage() {
             )}
           </PageHeader>
           <ErrorBox error={startJob.error} />
+          <ActiveJobBanner serverId={id} />
           {deployingAgent && (
             <DeployAgentDialog
               server={s}

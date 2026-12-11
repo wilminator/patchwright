@@ -14,6 +14,16 @@ function Write-PWLog {
     [IO.File]::AppendAllText($logPath, $line, $utf8)
 }
 
+# Write-PWProgress tells the driver (not people) what the worker is doing.
+# The driver turns these lines into structured job progress and does not
+# copy them to the job log. Percent is optional.
+function Write-PWProgress {
+    param([string]$Phase, [int]$Current = 0, [int]$Total = 0, [string]$Item = '', $Percent = $null)
+    $o = @{ phase = $Phase; current = $Current; total = $Total; item = $Item }
+    if ($null -ne $Percent) { $o.percent = [int]$Percent }
+    Write-PWLog ('PWPROGRESS ' + (ConvertTo-Json -InputObject $o -Compress))
+}
+
 # Write to a temp file and rename so the poller never reads half a file.
 function Save-PWResult {
     param($Object)

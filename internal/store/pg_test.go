@@ -796,3 +796,32 @@ func testHostKeyRotation(t *testing.T, p *PG, id int64) {
 		t.Fatalf("after accept: %+v", s)
 	}
 }
+
+func TestJobProgressRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestPG(t)
+	srv, err := s.CreateServer(ctx, model.Server{Name: "p1", Address: "10.0.0.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.CreateJob(ctx, model.Job{Kind: model.JobInstall, ServerID: srv.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.GetJobProgress(ctx, j.ID); err != nil || p != nil {
+		t.Fatalf("new job progress = %+v, %v", p, err)
+	}
+	pct := 40
+	want := model.JobProgress{Phase: model.PhaseDownloading, Current: 2, Total: 5, Item: "KB1", Percent: &pct, PhaseSince: time.Now().UTC().Truncate(time.Second), UpdatedAt: time.Now().UTC().Truncate(time.Second)}
+	if err := s.SetJobProgress(ctx, j.ID, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetJob(ctx, j.ID)
+	if err != nil || got.Progress == nil || got.Progress.Current != 2 || *got.Progress.Percent != 40 || !got.Progress.PhaseSince.Equal(want.PhaseSince) {
+		t.Fatalf("GetJob progress = %+v, %v", got.Progress, err)
+	}
+	list, _, err := s.ListJobs(ctx, JobFilter{ServerID: &srv.ID})
+	if err != nil || len(list) != 1 || list[0].Progress == nil || list[0].Progress.Phase != model.PhaseDownloading {
+		t.Fatalf("ListJobs progress = %+v, %v", list, err)
+	}
+}

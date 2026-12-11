@@ -44,7 +44,7 @@ const aptEnv = "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a\n"
 //     config file the admin edited, keep the admin's file instead of asking.
 //   - Lock::Timeout: wait up to 5 minutes for unattended-upgrades or another
 //     apt run to release the dpkg lock instead of failing at once.
-const aptOpts = "-o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+const aptOpts = "-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 
 func (aptDriver) Inventory(ctx context.Context, t transport.Transport) ([]model.Package, error) {
 	res, err := linuxRun(ctx, t, aptInventoryScript, false, 0)
@@ -193,7 +193,7 @@ func (d aptDriver) Install(ctx context.Context, t transport.Transport, p model.I
 			}
 			script = aptEnv + "apt-get -y -q " + aptOpts + " install --only-upgrade " + strings.Join(names, " ")
 		}
-		_, err := linuxRun(ctx, t, script, true, 0)
+		_, err := linuxRunTo(ctx, t, script, true, linuxProgressWriter(ctx, "apt", len(sel)), 0)
 		return err
 	})
 }
