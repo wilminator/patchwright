@@ -102,6 +102,34 @@ Options:
 - `-NoReset` keeps the VMs as they are between stages.
 - `-NoScreenshots` skips the web UI screenshots.
 
+## Run unattended and watch progress
+
+To run several steps one after another without staying at the computer, put
+one step per line in `C:\PatchwrightLab\queue.txt` (a `build ...` or `test ...`
+action, `download <file> <url>`, or `wait-file <path>`), then start the queue
+task:
+
+```powershell
+schtasks /run /tn PatchwrightLab-Queue
+```
+
+A status window opens and redraws every few seconds. It shows each step as
+`[x]` done, `[~]` running, `[ ]` waiting or `[!]` failed, with the milestones
+the running step has reached (VMs created, first-boot setup finished, each test
+stage with its pass/fail/skip counts).
+
+![Lab status window during a build](../images/hyperv-lab/status-window.png)
+
+Closing the window stops nothing. To open it again, or to see more detail:
+
+```powershell
+.\Show-LabStatus.ps1 -Verbosity 2
+```
+
+`-Verbosity 0` shows only the steps and failures; `1` (the default) adds the
+running step's milestones; `2` adds every check and the latest log lines.
+Run `Start-LabQueue.ps1` yourself with `-NoWindow` to run a queue without the window.
+
 ## Read the results
 
 Each check prints one line: PASS, FAIL or SKIP, with a short detail. The run

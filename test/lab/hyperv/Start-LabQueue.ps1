@@ -19,8 +19,17 @@ param(
     [string[]]$Steps = @(),
     [string]$StepsFile = '',
     [string]$IsoDir = 'D:\ISOs',
-    [int]$TimeoutMinutes = 600
+    [int]$TimeoutMinutes = 600,
+    # Status window (Show-LabStatus.ps1): 0 steps only, 1 plus milestones of
+    # the running step, 2 plus every check and the latest log lines.
+    [ValidateRange(0, 2)][int]$Verbosity = 1,
+    # No status window. The window only views the run; closing it stops nothing.
+    [switch]$NoWindow
 )
+if (-not $NoWindow) {
+    $viewer = Join-Path $PSScriptRoot 'Show-LabStatus.ps1'
+    Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$viewer`" -Verbosity $Verbosity" | Out-Null
+}
 $ErrorActionPreference = 'Continue'
 $ConfirmPreference = 'None'
 $log = 'C:\PatchwrightLab\queue.log'
