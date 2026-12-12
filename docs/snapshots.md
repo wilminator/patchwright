@@ -512,13 +512,13 @@ host transport, and a test VM.
    reboot. Create a test VM (Hyper-V Manager → Quick Create, e.g. an
    Ubuntu image) on the **Default Switch** and start it.
 2. **Patchwright**: follow [the lab guide](deployment/lab.md) inside WSL2,
-   with `PATCHWRIGHT_PUBLIC_URL=http://localhost:8080` and
+   with `PATCHWRIGHT_PUBLIC_URL=https://localhost:8444` and
    `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=localhost:8443` in `deploy/.env`.
    WSL2 forwards `localhost` ports to Windows, and the gateway certificate
    always includes `localhost`.
 3. **Log in** (from WSL; cookie + CSRF header as in [api.md](api.md)):
    ```sh
-   PW=http://localhost:8080/api/v1
+   PW=https://localhost:8444/api/v1
    H='X-Requested-With: patchwright'
    curl -s -c jar -H "$H" -d '{"username":"admin","password":"..."}' $PW/auth/login
    ```
@@ -776,7 +776,7 @@ the same NAS).
    user), no expiry for a test. Copy the key; it is shown once.
 2. **Log in to Patchwright** (cookie + CSRF header as in [api.md](api.md)):
    ```sh
-   PW=http://localhost:8080/api/v1
+   PW=https://localhost:8444/api/v1
    H='X-Requested-With: patchwright'
    curl -s -c jar -H "$H" -d '{"username":"admin","password":"..."}' $PW/auth/login
    ```

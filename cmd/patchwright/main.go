@@ -263,17 +263,13 @@ func resetAdminPassword(args []string) error {
 // reasons other than "the server is down": a config error falls back to
 // the default port.
 func healthcheck() error {
-	listen := ":8080"
-	scheme := "http"
+	listen := ":8444"
 	if cfg, err := config.Load(); err == nil {
 		listen = cfg.Listen
-		if cfg.TLSCertFile != "" {
-			scheme = "https"
-		}
 	}
 	_, port, err := net.SplitHostPort(listen)
 	if err != nil || port == "" {
-		port = "8080"
+		port = "8444"
 	}
 	client := &http.Client{
 		Timeout: 3 * time.Second,
@@ -281,7 +277,7 @@ func healthcheck() error {
 		// for the public name, so it cannot verify against 127.0.0.1.
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, //nolint:gosec
 	}
-	resp, err := client.Get(scheme + "://127.0.0.1:" + port + "/healthz")
+	resp, err := client.Get("https://127.0.0.1:" + port + "/healthz")
 	if err != nil {
 		return err
 	}

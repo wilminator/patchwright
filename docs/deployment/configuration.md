@@ -30,10 +30,11 @@ setting is ambiguous: set only one.
 | Variable | Default | Roles | Meaning |
 |---|---|---|---|
 | `PATCHWRIGHT_DATABASE_URL` | (required) | all | Postgres URL, e.g. `postgres://patchwright@postgres:5432/patchwright?sslmode=disable` (lab) or `...?sslmode=verify-full` (production). |
-| `PATCHWRIGHT_LISTEN` | `:8080` | server | Address the UI/API listens on inside the container. |
-| `PATCHWRIGHT_PUBLIC_URL` | | server | The URL users reach, e.g. `https://patchwright.example.com`. Used for the SSO redirect URL (`<public URL>/api/v1/auth/oidc/callback`), for the agent download URL in install commands, and to decide whether cookies are `Secure` (when it starts with `https://`). |
-| `PATCHWRIGHT_TLS_CERT_FILE` | | server | PEM certificate (full chain) to serve HTTPS directly on `PATCHWRIGHT_LISTEN`. Leave unset behind a TLS-terminating proxy. |
+| `PATCHWRIGHT_LISTEN` | `:8444` | server | Address the UI/API listens on inside the container (HTTPS only). |
+| `PATCHWRIGHT_PUBLIC_URL` | | server | The URL users reach, e.g. `https://patchwright.example.com`. Used for the SSO redirect URL (`<public URL>/api/v1/auth/oidc/callback`), for the agent download URL in install commands, Must start with `https://`: Patchwright serves HTTPS only and refuses to start with an `http://` URL. |
+| `PATCHWRIGHT_TLS_CERT_FILE` | | server | PEM certificate (full chain) the UI/API serves. Set together with the key, or leave both unset to use the generated self-signed certificate. Reloaded when the file changes. |
 | `PATCHWRIGHT_TLS_KEY_FILE` | | server | Matching PEM private key. |
+| `PATCHWRIGHT_TLS_DIR` | `/var/lib/patchwright/tls` | server | Where the generated self-signed certificate (`tls.crt`, `tls.key`) is kept. |
 | `PATCHWRIGHT_GATEWAY_LISTEN` | `:8443` | gateway | Address the agent gateway listens on. |
 | `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` | `<PUBLIC_URL host>:<gateway listen port>` | gateway, server, worker | `host:port` agents dial, e.g. `patchwright.example.com:8443`, or a comma-separated list, primary first, the rest fallbacks: `patchwright.example.com:8443,10.0.0.5:8443`. An entry may also be `srv:<domain>` (no port), e.g. `srv:corp.example.com,10.0.0.5:8443`: agents then look up the DNS SRV records `_patchwright._tcp.corp.example.com` and dial their targets ([DNS discovery](../agent.md#dns-discovery)); the server stores and forwards such an entry as text and leaves it out of its certificate. Goes into install commands and deploys (one `--server` flag each) and into the gateway's TLS certificate. It must be an address the **managed machines** can reach: at startup the gateway logs a warning when it is unset or points at localhost, and install commands / `deploy_agent` refuse a loopback address unless `allow_localhost` is set (an agent on the Patchwright machine itself). Once an admin saves a list on the Agents page (`PUT /api/v1/agents/gateway-addresses`), the saved list wins over this setting. See [docs/agent.md](../agent.md#connecting-to-the-gateway). |
 | `PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY` | `90d` | gateway | Lifetime of agent client certificates, as days (`30d`) or a Go duration (`720h`); at least `1h`. Agents renew automatically when a third of the lifetime (at most 30 days) is left. |
@@ -78,7 +79,7 @@ a subcommand with `docker compose run --rm patchwright <subcommand>`.
 
 | Port | Service | Protocol |
 |---|---|---|
-| 8080 | UI and REST API (`PATCHWRIGHT_LISTEN`) | HTTP, or HTTPS with `PATCHWRIGHT_TLS_*` |
+| 8444 | UI and REST API (`PATCHWRIGHT_LISTEN`) | HTTPS (your certificate, or a self-signed one Patchwright generates) |
 | 8443 | Agent gateway (`PATCHWRIGHT_GATEWAY_LISTEN`) | TLS with client certificates (never terminate at a proxy) |
 
 ## Helper scripts

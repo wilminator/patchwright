@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	agentdeploy "github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/api"
@@ -35,6 +36,7 @@ import (
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/pki"
 	"github.com/wilminator/patchwright/internal/reports"
 	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
@@ -119,10 +121,11 @@ type Options struct {
 
 // App is one assembled Patchwright process.
 type App struct {
-	cfg   *config.Config
-	opts  Options
-	log   *slog.Logger
-	roles Roles
+	webCert *pki.FileCertificate // UI/API certificate (server role)
+	cfg     *config.Config
+	opts    Options
+	log     *slog.Logger
+	roles   Roles
 
 	Store  *store.PG
 	Runner *jobs.Runner
@@ -336,7 +339,13 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Audit:     st.Audit,
 		Log:       a.log.With("component", "gmsa"),
 	}
+	if a.roles.Server {
+		if a.webCert, err = setupWebTLS(cfg); err != nil {
+			return nil, fmt.Errorf("web TLS: %w", err)
+		}
+	}
 	mgr := agentmgmt.New(agentmgmt.Config{
+		DownloadPin:     func() agentdeploy.TLSPin { return webPin(cfg) },
 		Store:           agents,
 		Core:            st,
 		Gateway:         agentGW,
@@ -523,15 +532,11 @@ func (a *App) Run(ctx context.Context) error {
 		// legitimately take minutes. ReadHeaderTimeout stops slow-loris.
 		srv = &http.Server{Handler: a.handler, ReadHeaderTimeout: 10 * time.Second,
 			ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelWarn)}
-		tls := a.cfg.TLSCertFile != "" && a.cfg.TLSKeyFile != ""
-		a.log.Info("http listening", "addr", ln.Addr().String(), "tls", tls)
+		srv.TLSConfig = webTLSConfig(a.webCert)
+		a.log.Info("https listening", "addr", ln.Addr().String(), "self_signed", a.cfg.TLSCertFile == "")
 		go func() {
-			var err error
-			if tls {
-				err = srv.ServeTLS(ln, a.cfg.TLSCertFile, a.cfg.TLSKeyFile)
-			} else {
-				err = srv.Serve(ln)
-			}
+			// The certificate comes from TLSConfig, so no file names here.
+			err := srv.ServeTLS(ln, "", "")
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- fmt.Errorf("http: %w", err)
 			}

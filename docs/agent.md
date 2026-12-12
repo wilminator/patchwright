@@ -287,7 +287,7 @@ An agent dials exactly the address it is given. `localhost` or
 `127.0.0.1` therefore means "this machine" **on the agent's host**: the
 agent connects to itself, finds nothing, and retries forever. This is the
 most common reason for "the agent installs but never connects", usually
-because `PATCHWRIGHT_PUBLIC_URL` was left at `http://localhost:8080` in a
+because `PATCHWRIGHT_PUBLIC_URL` was left at `https://localhost:8444` in a
 lab. So:
 
 - at startup, the gateway role logs a warning when

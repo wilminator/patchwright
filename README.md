@@ -29,7 +29,7 @@ chmod 644 secrets/*                         # containers run as non-root
 docker compose up -d
 ```
 
-Open http://localhost:8080 and sign in as `admin` with the password in
+Open https://localhost:8444 (accept the self-signed certificate warning) and sign in as `admin` with the password in
 `secrets/patchwright_admin_password`. Agents connect to port 8443.
 
 On Windows with Docker Desktop (WSL2), from PowerShell in the repository
