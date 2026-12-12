@@ -262,7 +262,7 @@ when a package ships a new default config file and you changed yours,
 **your file is kept** and the new one is saved as `*.dpkg-dist`. Review
 those after big upgrades (`find /etc -name '*.dpkg-dist'`).
 
-apt waits up to 5 minutes for the dpkg lock (`DPkg::Lock::Timeout=300`),
+apt waits up to 30 minutes for the dpkg lock (`DPkg::Lock::Timeout=1800`),
 so an `unattended-upgrades` run in progress delays a job rather than
 failing it.
 
