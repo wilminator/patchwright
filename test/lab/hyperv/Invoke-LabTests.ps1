@@ -1873,7 +1873,8 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
             name = 'lab-plan-ok'; description = 'lab: security updates, snapshot, reboot in order, validate'
             target_server_ids = @($ubuntu, $rocky); target_group_ids = @()
             snapshot = $true; snapshot_required = $false; install = @{ security_only = $true }; reboot = 'always'
-            checks = @(@{ kind = 'host_reachable' }, @{ kind = 'tcp_port'; arg = '22' }, @{ kind = 'service_running'; arg = 'sshd' })
+            # A service both have: SSH is ssh on Ubuntu and sshd on Rocky.
+            checks = @(@{ kind = 'host_reachable' }, @{ kind = 'tcp_port'; arg = '22' }, @{ kind = 'service_running'; arg = 'systemd-logind' })
             validations = @(@{ script_id = $script:ok.id; version = 0 })
             revert_on_failure = $true; max_parallel = 2; max_failures = 0; health_check_timeout_sec = 900 }
         $true
