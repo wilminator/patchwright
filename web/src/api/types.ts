@@ -737,3 +737,26 @@ export interface ServerSnapshotPolicy {
   override: (SnapshotPolicy & { server_id: number }) | null;
   effective: SnapshotPolicy & { source: "server" | "group" | "default"; group_id?: number };
 }
+
+/** Result of POST /deployment-plans/{id}/preflight for one target server. */
+export interface UndoReport {
+  manager: string;
+  total: number;
+  not_undoable: number;
+  names?: string[];
+  unknown?: boolean;
+  reason?: string;
+}
+
+export interface ServerPreflight {
+  server_id: number;
+  name: string;
+  /** full | package | none | disabled | skipped */
+  protection: string;
+  protection_detail?: string;
+  undo?: UndoReport;
+  /** No real snapshot and the updates cannot all be undone: needs an acknowledgment. */
+  blocked: boolean;
+  reason?: string;
+  error?: string;
+}

@@ -41,3 +41,19 @@ export function catalogSearch() {
     ],
   };
 }
+
+// A preflight answer with one server whose updates cannot be undone and that
+// has no real snapshot (the docs lab has no reachable servers to ask).
+export function preflightBlocked() {
+  return {
+    items: [
+      { server_id: 1, name: "web-01", protection: "full", blocked: false },
+      {
+        server_id: 4, name: "db-01", protection: "package", blocked: true,
+        protection_detail: "package_versions: reinstall the previous package versions",
+        reason: "only a package-level snapshot is possible, not a snapshot of the whole system, and 93 of 133 updates cannot be undone: the installed versions are no longer in the repositories",
+        undo: { manager: "apt", total: 133, not_undoable: 93, names: ["libc6 2.39-0ubuntu8.3", "libssl3t64 3.0.13-0ubuntu3.1", "openssh-server 1:9.6p1-3ubuntu13.4", "systemd 255.4-1ubuntu8.4", "tzdata 2024a-2ubuntu1"] },
+      },
+    ],
+  };
+}

@@ -37,7 +37,7 @@ or *Skip snapshots*.
    scripts are pinned to their current version, and a frozen copy of the plan
    is stored with the run. Editing the plan later does not change a run in
    flight.
-2. **Install phase.** Every server is snapshotted (if `snapshot`) and gets
+2. **Install phase.** Every server is snapshotted (if `snapshot`); a server with no snapshot of the whole system whose updates cannot all be undone is blocked unless it was [acknowledged](snapshots.md#installs-that-cannot-be-undone) when the run was started. Then it gets
    an `install` job, at most `max_parallel` at a time. With
    `reboot: if_required` a `scan` job follows so we know whether the server
    now needs a reboot. This phase finishes for *all* servers before any

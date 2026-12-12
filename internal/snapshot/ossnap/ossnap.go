@@ -407,3 +407,28 @@ func (p *Provider) sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+var _ snapshot.Protector = (*Provider)(nil)
+
+// Protection says what Snapshot would give the host: a full rollback
+// (snapper, LVM, ZFS, restore point), a package-level one, or nothing. It
+// probes the host and changes nothing. A target whose method the host does
+// not offer, or a host with no usable method, is "none", not an error:
+// that is what the deployment's snapshot step would conclude too.
+func (p *Provider) Protection(ctx context.Context, tg snapshot.Target) (snapshot.Protection, error) {
+	caps, err := p.Probe(ctx, tg.ServerID)
+	if err != nil {
+		return snapshot.Protection{}, err
+	}
+	if err := forceMethod(&caps, tg.Method); err != nil {
+		return snapshot.Protection{Level: snapshot.LevelNone, Detail: err.Error()}, nil
+	}
+	if caps.Best == nil {
+		return snapshot.Protection{Level: snapshot.LevelNone, Detail: strings.Join(caps.Notes, "; ")}, nil
+	}
+	level := snapshot.LevelPackage
+	if caps.Best.FullRollback {
+		level = snapshot.LevelFull
+	}
+	return snapshot.Protection{Level: level, Method: string(caps.Best.Method), Detail: caps.Best.Detail}, nil
+}

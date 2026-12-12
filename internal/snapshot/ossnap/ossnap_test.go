@@ -403,3 +403,27 @@ func TestWithConnectorRoutesOnlyOSKind(t *testing.T) {
 		t.Fatal("vmware not delegated")
 	}
 }
+
+func TestProtectionLevels(t *testing.T) {
+	for _, tc := range []struct {
+		name, detect, method string
+		want                 snapshot.Level
+	}{
+		{"snapper is a real snapshot", detectSnapper, "", snapshot.LevelFull},
+		{"apt on plain ext4 is package-level only", detectPlain, "", snapshot.LevelPackage},
+		{"forcing a method the host lacks is none", detectPlain, "zfs", snapshot.LevelNone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProvider(&fakeConn{srv: linuxSrv(), before: linuxHost(tc.detect)}, Settings{})
+			got, err := p.Protection(context.Background(), snapshot.Target{ServerID: 7, Method: tc.method})
+			if err != nil || got.Level != tc.want {
+				t.Fatalf("%+v %v", got, err)
+			}
+		})
+	}
+	// Package-level methods switched off: a plain host cannot be protected.
+	p := newProvider(&fakeConn{srv: linuxSrv(), before: linuxHost(detectPlain)}, Settings{DisablePackageRollback: true})
+	if got, _ := p.Protection(context.Background(), snapshot.Target{ServerID: 7}); got.Level != snapshot.LevelNone {
+		t.Fatalf("%+v", got)
+	}
+}

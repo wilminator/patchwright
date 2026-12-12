@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useGroups, useServers } from "../api/queries";
-import type { BuiltinCheck, Deployment, DeploymentPlan, List, Loose, RebootMode, PlanSnapshotMode, TimeWindow } from "../api/types";
+import type { BuiltinCheck, Deployment, ServerPreflight, DeploymentPlan, List, Loose, RebootMode, PlanSnapshotMode, TimeWindow } from "../api/types";
 import { useAuth } from "../auth";
 import { MultiSelect } from "../components/MultiSelect";
 import { WindowEditor, newWindow } from "../components/WindowEditor";
@@ -28,6 +28,113 @@ export function usePlans() {
 /** Effective snapshot_required: omitted/null means true (the safe default). */
 export const snapshotRequired = (p: Pick<DeploymentPlan, "snapshot_required">) => p.snapshot_required !== false;
 
+/**
+ * Start button with two confirmation steps. Step 1 is the usual "start this
+ * plan?". Step 2 appears only when the plan's preflight finds servers that
+ * have no real snapshot AND whose updates cannot all be put back (see
+ * docs/snapshots.md): it names them and offers a checkbox to proceed without
+ * a snapshot. Unticked, those servers do not install.
+ */
+function StartPlan({ plan, message, onStart }: { plan: DeploymentPlan; message: string; onStart: (ack: number[]) => Promise<unknown> }) {
+  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [blocked, setBlocked] = useState<ServerPreflight[]>([]);
+  const [proceed, setProceed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const close = () => !busy && setStep(0);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirmFirst = () =>
+    run(async () => {
+      const pre = (await api.post<List<ServerPreflight>>(`/deployment-plans/${plan.id}/preflight`, {})).items ?? [];
+      const bad = pre.filter((s) => s.blocked);
+      if (bad.length === 0) {
+        await onStart([]);
+        setStep(0);
+        return;
+      }
+      setBlocked(bad);
+      setProceed(false);
+      setStep(2);
+    });
+  const confirmSecond = () =>
+    run(async () => {
+      await onStart(proceed ? blocked.map((s) => s.server_id) : []);
+      setStep(0);
+    });
+  return (
+    <>
+      <button type="button" className="btn btn-small btn-primary" onClick={() => setStep(1)}>
+        Start
+      </button>
+      {step === 1 && (
+        <Modal title={`Start "${plan.name}"?`} onClose={close}>
+          <div className="stack" style={{ whiteSpace: "normal" }}>
+            <div>{message}</div>
+            <ErrorBox error={err} />
+            <div className="row-right">
+              <button className="btn" onClick={close} disabled={busy}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={confirmFirst} disabled={busy}>
+                {busy ? "Checking..." : "Start deployment"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {step === 2 && (
+        <Modal title="Some updates cannot be undone" onClose={close} wide>
+          {/* The button sits in a nowrap table cell; the dialog text must wrap. */}
+          <div className="stack" style={{ whiteSpace: "normal" }}>
+            <div>
+              {blocked.length === 1 ? "This server has" : `These ${blocked.length} servers have`} no snapshot of the whole system, and some of
+              the updates cannot be put back because the package repositories no longer offer the installed versions. If an update goes
+              wrong there is no way back.
+            </div>
+            <ul className="small">
+              {blocked.map((s) => (
+                <li key={s.server_id}>
+                  <strong>{s.name || `server ${s.server_id}`}</strong>: {s.reason}
+                  {s.undo?.names && s.undo.names.length > 0 && (
+                    <div className="muted">
+                      e.g. {s.undo.names.slice(0, 5).join(", ")}
+                      {s.undo.names.length > 5 || s.undo.not_undoable > s.undo.names.length ? ", ..." : ""}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <label className="check">
+              <input type="checkbox" checked={proceed} onChange={(e) => setProceed(e.target.checked)} />
+              Proceed without a snapshot on {blocked.length === 1 ? "this server" : "these servers"}
+            </label>
+            {!proceed && <div className="muted small">Left unticked, the listed servers are not installed; the rest of the deployment runs.</div>}
+            <ErrorBox error={err} />
+            <div className="row-right">
+              <button className="btn" onClick={close} disabled={busy}>
+                Cancel
+              </button>
+              <button className={proceed ? "btn btn-danger" : "btn btn-primary"} onClick={confirmSecond} disabled={busy}>
+                {proceed ? "Start and proceed without a snapshot" : "Start without these servers"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 export default function DeploymentsPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
@@ -41,7 +148,8 @@ export default function DeploymentsPage() {
     refetchInterval: 5000,
   });
   const start = useMutation({
-    mutationFn: (planId: number) => api.post<Deployment>("/deployments", { plan_id: planId }),
+    mutationFn: ({ planId, ack }: { planId: number; ack: number[] }) =>
+      api.post<Deployment>("/deployments", { plan_id: planId, acknowledge_unprotected_server_ids: ack }),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ["deployments"] });
       navigate(`/deployments/${d.id}`);
@@ -119,13 +227,10 @@ export default function DeploymentsPage() {
                 </td>
                 <td className="row-actions">
                   {can("operator") && (
-                    <ConfirmButton
-                      className="btn btn-small btn-primary"
-                      label="Start"
-                      title={`Start "${p.name}"?`}
+                    <StartPlan
+                      plan={p}
                       message={`Patches ${targets(p) || "the plan's targets"} now${p.reboot !== "never" ? " and reboots them as configured" : ""}.`}
-                      confirmLabel="Start deployment"
-                      onConfirm={() => start.mutateAsync(p.id)}
+                      onStart={(ack) => start.mutateAsync({ planId: p.id, ack })}
                     />
                   )}
                   {can("admin") && (

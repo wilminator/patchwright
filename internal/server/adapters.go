@@ -17,6 +17,7 @@ import (
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/snapshot/undo"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/connect"
@@ -290,4 +291,42 @@ func discoveryScanHandler(sc *discovery.Scanner) jobs.Handler {
 		defer t.Close()
 		return sc.Run(ctx, t, srv, job.ID, p, env.Output)
 	}
+}
+
+// updateLister is the slice of the store the undo check needs.
+type updateLister interface {
+	ListUpdates(ctx context.Context, serverID int64) ([]model.Update, error)
+}
+
+// safety answers deploy.Safety: what snapshot a server would get, and
+// whether its pending updates could be put back without one.
+type safety struct {
+	svc     *snapshot.Service
+	conn    deploy.Connector
+	updates updateLister
+}
+
+func (s safety) Protection(ctx context.Context, serverID int64) (string, string, error) {
+	if deploy.SnapshotAllFrom(ctx) {
+		ctx = snapshot.WithForce(ctx)
+	}
+	p, err := s.svc.Protection(ctx, serverID)
+	if err != nil {
+		return "", "", err
+	}
+	return string(p.Level), p.Detail, nil
+}
+
+func (s safety) Undo(ctx context.Context, serverID int64, params model.InstallParams) (undo.Report, error) {
+	all, err := s.updates.ListUpdates(ctx, serverID)
+	if err != nil {
+		return undo.Report{}, err
+	}
+	ups := undo.Select(all, params)
+	t, srv, err := s.conn.Connect(ctx, serverID)
+	if err != nil {
+		return undo.Report{}, err
+	}
+	defer t.Close()
+	return undo.Check(ctx, t, srv, ups), nil
 }

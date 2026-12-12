@@ -275,6 +275,64 @@ installing; `false` installs without a snapshot and sets the server's
 `snapshot_note`. Errors other than "nothing can snapshot this server"
 (an unreachable vCenter, a failed `lvcreate`) always fail the server.
 
+#### Installs that cannot be undone
+
+Without a snapshot of the whole system the only way back is to reinstall
+the old package versions, and that works only while the repositories still
+offer them (Ubuntu, for one, drops superseded versions quickly). Before a
+deployment installs on a server, Patchwright works out two things:
+
+1. **What snapshot the server would get.** *Full* (hypervisor/cloud
+   snapshot, or an OS-level snapper, LVM, ZFS snapshot or Windows restore
+   point) restores the whole system. *Package* (the `dnf_history`,
+   `package_versions` and `kb_uninstall` methods) only restores package
+   versions. *None* means nothing can snapshot the server.
+2. **Whether the pending updates can be undone.** For every update that
+   replaces an installed package, the package manager (`apt-cache madison`,
+   `dnf`/`yum list --showduplicates`, `zypper search -s`) is asked whether
+   the version that is installed now can still be downloaded. A check that
+   cannot be done (no package manager found, the query failed) and every
+   Windows server count as *cannot be undone*, because many Windows updates
+   cannot be uninstalled.
+
+A server is **blocked** when it has no *full* snapshot **and** its updates
+cannot all be undone. A blocked server does not install unless the
+deployment was started with an acknowledgment for that server; it fails
+before anything is installed, with `blocked: ...` as its error. With an
+acknowledgment it installs and its row's `snapshot_note` says `installed
+although ... (acknowledged by <user>)`.
+
+In the UI this is a second step after the usual **Start** confirmation. It
+appears only when at least one server is blocked, lists those servers and why,
+and offers the checkbox **Proceed without a snapshot on these servers**. With
+the box ticked the blocked servers install; unticked, they are left out and the
+rest of the deployment runs.
+
+![The usual confirmation](images/deployment-start-confirm.png)
+
+![The second step: servers whose updates cannot be undone](images/deployment-start-unprotected.png)
+
+These cases never block, because the choice was made explicitly:
+
+- the server's [snapshot policy](#snapshot-policy) is `none` (unless the plan
+  says *Snapshot all servers*, which snapshots it and applies the check);
+- the plan's snapshot mode is `skip`.
+
+Plans started by a [schedule](deployments.md) cannot be acknowledged: a
+blocked server in a scheduled run does not install. Fix its protection
+(add a hypervisor/cloud target or an OS-level method), or start the plan by
+hand and tick the box.
+
+REST: `POST /api/v1/deployment-plans/{id}/preflight` (operator on every
+target) returns `{"items": [{server_id, name, protection:
+full|package|none|disabled|skipped, protection_detail, undo: {manager, total,
+not_undoable, names, unknown, reason}, blocked, reason, error}]}`. It only
+reads from the servers. `POST /api/v1/deployments` takes
+`"acknowledge_unprotected_server_ids": [ids]` (each must be a target of the
+plan); the run keeps them as `acknowledged_unprotected_server_ids`. The
+check runs again when each server's turn comes, so a deployment started
+through the API without a preflight is gated the same way.
+
 Reverts that restart the host wait until it answers with a **new boot id**
 (`/proc/sys/kernel/random/boot_id`, Windows `LastBootUpTime`), polling with
 backoff like the reboot job, up to `reboot_timeout_minutes`.

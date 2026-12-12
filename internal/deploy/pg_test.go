@@ -106,7 +106,7 @@ func TestPGRepo(t *testing.T) {
 
 	// Deployments.
 	d, err := g.CreateDeployment(ctx, Deployment{PlanID: &p.ID, Plan: p, Status: DeployPending, StartedBy: "alice",
-		Waves: [][]int64{{1}, {2}}, Prereqs: map[int64][]int64{2: {1}},
+		Waves: [][]int64{{1}, {2}}, Prereqs: map[int64][]int64{2: {1}}, AckUnprotected: []int64{2},
 		Servers: []ServerRun{{ServerID: 1, Stage: StagePending}, {ServerID: 2, Stage: StagePending, Wave: 1}}})
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +122,9 @@ func TestPGRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := g.GetDeployment(ctx, d.ID)
+	if err == nil && !got.Acknowledged(2) {
+		t.Fatalf("acknowledged servers not stored: %v", got.AckUnprotected)
+	}
 	if err != nil || got.Status != DeployRunning || got.StartedAt == nil || got.Servers[1].InstallJobID == nil || got.Servers[1].SnapshotNote != "no snapshot" ||
 		*got.Servers[1].InstallJobID != 77 || got.Prereqs[2][0] != 1 || got.Plan.Name != "web" {
 		t.Fatalf("%+v %v", got, err)

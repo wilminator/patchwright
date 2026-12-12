@@ -265,12 +265,17 @@ type Deployment struct {
 	Prereqs map[int64][]int64 `json:"prereqs"`
 	// Clusters are the HA-cluster groups among the targets (cluster.go),
 	// frozen at start like Waves.
-	Clusters   []ClusterPolicy `json:"clusters"`
-	Error      string          `json:"error"`
-	Servers    []ServerRun     `json:"servers,omitempty"` // only on GET /deployments/{id}
-	CreatedAt  time.Time       `json:"created_at"`
-	StartedAt  *time.Time      `json:"started_at"`
-	FinishedAt *time.Time      `json:"finished_at"`
+	Clusters []ClusterPolicy `json:"clusters"`
+	// AckUnprotected lists the servers whose installs were explicitly allowed
+	// to go ahead without a real snapshot although their updates cannot be
+	// undone (preflight.go). A server that needs this and is not listed does
+	// not install.
+	AckUnprotected []int64     `json:"acknowledged_unprotected_server_ids"`
+	Error          string      `json:"error"`
+	Servers        []ServerRun `json:"servers,omitempty"` // only on GET /deployments/{id}
+	CreatedAt      time.Time   `json:"created_at"`
+	StartedAt      *time.Time  `json:"started_at"`
+	FinishedAt     *time.Time  `json:"finished_at"`
 }
 
 // ScriptShell is the interpreter a validation script runs with.

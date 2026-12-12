@@ -10,6 +10,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/snapshot/undo"
 )
 
 func apiCall(t *testing.T, mux *http.ServeMux, p auth.Principal, method, path string, body any, out any) int {
@@ -95,8 +96,27 @@ func TestHTTPFlow(t *testing.T) {
 	if c := apiCall(t, mux, scopedOp, "POST", "/api/v1/deployments", map[string]any{"plan_id": p.ID}, nil); c != 403 {
 		t.Fatal(c)
 	}
+	// The second confirmation step: preflight lists blocked servers, and an
+	// acknowledgment for a server outside the plan is refused.
+	h.o.Safety = fakeSafety{level: map[int64]string{2: ProtectionNone}, undo: map[int64]undo.Report{2: gone}}
+	var pre struct{ Items []ServerPreflight }
+	var snapPlan DeploymentPlan
+	if c := apiCall(t, mux, admin, "POST", "/api/v1/deployment-plans", map[string]any{"name": "snap", "target_server_ids": []int64{1, 2}, "snapshot": true}, &snapPlan); c != 201 {
+		t.Fatal(c)
+	}
+	if c := apiCall(t, mux, scopedOp, "POST", "/api/v1/deployment-plans/"+itoa(snapPlan.ID)+"/preflight", nil, nil); c != 403 {
+		t.Fatalf("scoped preflight: %d", c)
+	}
+	if c := apiCall(t, mux, admin, "POST", "/api/v1/deployment-plans/"+itoa(snapPlan.ID)+"/preflight", nil, &pre); c != 200 ||
+		len(pre.Items) != 2 || pre.Items[0].Blocked || !pre.Items[1].Blocked || pre.Items[1].Undo == nil || pre.Items[1].Undo.NotUndoable != 93 {
+		t.Fatal(c, pre)
+	}
+	if c := apiCall(t, mux, admin, "POST", "/api/v1/deployments", map[string]any{"plan_id": snapPlan.ID, "acknowledge_unprotected_server_ids": []int64{99}}, nil); c != 400 {
+		t.Fatalf("ack of a non-target: %d", c)
+	}
+	h.o.Safety = nil
 	var d Deployment
-	if c := apiCall(t, mux, admin, "POST", "/api/v1/deployments", map[string]any{"plan_id": p.ID}, &d); c != 202 || d.Status != DeployPending {
+	if c := apiCall(t, mux, admin, "POST", "/api/v1/deployments", map[string]any{"plan_id": p.ID, "acknowledge_unprotected_server_ids": []int64{2}}, &d); c != 202 || !d.Acknowledged(2) || d.Status != DeployPending {
 		t.Fatal(c, d)
 	}
 	if c := apiCall(t, mux, admin, "POST", "/api/v1/deployments/"+itoa(d.ID)+"/cancel", nil, &d); c != 200 || d.Status != DeployCancelling {

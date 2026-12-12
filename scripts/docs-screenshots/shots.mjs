@@ -2,7 +2,7 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, winrmCheck } from "./fixtures.mjs";
+import { catalogSearch, preflightBlocked, winrmCheck } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
@@ -63,6 +63,16 @@ export const SHOTS = [
     name: "deployment-plan-new", path: "/deployments", height: 1900,
     step: then(click(/New plan/), (p) => p.getByRole("listbox").nth(1).selectOption([{ label: "web-01" }, { label: "web-02" }]),
       (p) => p.getByText("Maintenance windows for the selected servers").waitFor()),
+  },
+  {
+    name: "deployment-start-confirm", path: "/deployments", height: 520,
+    step: (p) => p.getByRole("row", { name: /Weekend security updates/ }).getByRole("button", { name: "Start" }).click(),
+  },
+  {
+    name: "deployment-start-unprotected", path: "/deployments", height: 760,
+    step: then(mock("**/api/v1/deployment-plans/*/preflight", preflightBlocked),
+      (p) => p.getByRole("row", { name: /Weekend security updates/ }).getByRole("button", { name: "Start" }).click(),
+      click("Start deployment"), (p) => p.getByText("Proceed without a snapshot on this server").waitFor()),
   },
   { name: "schedules", path: "/schedules" },
   { name: "schedule-new", path: "/schedules", height: 1500, step: click("New schedule") },

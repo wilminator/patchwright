@@ -271,12 +271,12 @@ func (g *PG) DeleteScript(ctx context.Context, id int64) error {
 
 // --- deployments ---
 
-const depCols = `id, plan_id, plan, status, started_by, schedule_id, waves, prereqs, clusters, error, created_at, started_at, finished_at`
+const depCols = `id, plan_id, plan, status, started_by, schedule_id, waves, prereqs, clusters, acknowledged, error, created_at, started_at, finished_at`
 
 func scanDeployment(row pgx.Row) (Deployment, error) {
 	var d Deployment
-	var plan, waves, prereqs, clusters []byte
-	err := row.Scan(&d.ID, &d.PlanID, &plan, &d.Status, &d.StartedBy, &d.ScheduleID, &waves, &prereqs, &clusters, &d.Error, &d.CreatedAt, &d.StartedAt, &d.FinishedAt)
+	var plan, waves, prereqs, clusters, ack []byte
+	err := row.Scan(&d.ID, &d.PlanID, &plan, &d.Status, &d.StartedBy, &d.ScheduleID, &waves, &prereqs, &clusters, &ack, &d.Error, &d.CreatedAt, &d.StartedAt, &d.FinishedAt)
 	if err != nil {
 		return d, mapErr(err)
 	}
@@ -287,6 +287,9 @@ func scanDeployment(row pgx.Row) (Deployment, error) {
 		return d, err
 	}
 	if err := json.Unmarshal(clusters, &d.Clusters); err != nil {
+		return d, err
+	}
+	if err := json.Unmarshal(ack, &d.AckUnprotected); err != nil {
 		return d, err
 	}
 	return d, json.Unmarshal(prereqs, &d.Prereqs)
@@ -303,12 +306,16 @@ func (g *PG) CreateDeployment(ctx context.Context, d Deployment) (Deployment, er
 		d.Clusters = []ClusterPolicy{}
 	}
 	clusters, _ := json.Marshal(d.Clusters)
+	if d.AckUnprotected == nil {
+		d.AckUnprotected = []int64{}
+	}
+	ack, _ := json.Marshal(d.AckUnprotected)
 	servers := d.Servers
 	err := pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
 		var err error
-		d, err = scanDeployment(tx.QueryRow(ctx, `INSERT INTO deployments (plan_id, plan, status, started_by, schedule_id, waves, prereqs, clusters)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+depCols,
-			d.PlanID, plan, d.Status, d.StartedBy, d.ScheduleID, waves, prereqs, clusters))
+		d, err = scanDeployment(tx.QueryRow(ctx, `INSERT INTO deployments (plan_id, plan, status, started_by, schedule_id, waves, prereqs, clusters, acknowledged)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+depCols,
+			d.PlanID, plan, d.Status, d.StartedBy, d.ScheduleID, waves, prereqs, clusters, ack))
 		if err != nil {
 			return err
 		}

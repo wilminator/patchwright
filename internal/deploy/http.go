@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,8 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/deployment-plans/{id}", viewer(h.getPlan))
 	mux.Handle("PATCH "+p+"/deployment-plans/{id}", admin(h.updatePlan))
 	mux.Handle("DELETE "+p+"/deployment-plans/{id}", admin(h.deletePlan))
+
+	mux.Handle("POST "+p+"/deployment-plans/{id}/preflight", operator(h.preflightPlan))
 
 	mux.Handle("GET "+p+"/deployments", viewer(h.listDeployments))
 	mux.Handle("POST "+p+"/deployments", operator(h.startDeployment))
@@ -366,9 +369,44 @@ func (h *Handler) mayOperate(r *http.Request, serverIDs []int64) (bool, error) {
 	return true, nil
 }
 
+// preflightPlan reports, per target server, whether a deployment of the plan
+// would be blocked because its updates cannot be undone and no real snapshot
+// protects it. It runs read-only checks on the servers, so it needs operator
+// rights on every target, like starting the deployment.
+func (h *Handler) preflightPlan(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	plan, err := h.Repo.GetPlan(r.Context(), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	targets, err := h.Orch.ResolveTargets(r.Context(), plan)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if ok, err := h.mayOperate(r, targets); err != nil || !ok {
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		auth.WriteError(w, http.StatusForbidden, "forbidden", "operator role required on every target server")
+		return
+	}
+	writeJSON(w, http.StatusOK, items(h.Orch.PreflightPlan(r.Context(), plan, targets)))
+}
+
 func (h *Handler) startDeployment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		PlanID int64 `json:"plan_id"`
+		// AcknowledgeUnprotected lists servers that may install without a
+		// real snapshot although their updates cannot be undone (the
+		// second confirmation step; see POST /deployment-plans/{id}/preflight).
+		AcknowledgeUnprotected []int64 `json:"acknowledge_unprotected_server_ids"`
 	}
 	if err := decode(r, &body); err != nil {
 		h.fail(w, err)
@@ -396,12 +434,18 @@ func (h *Handler) startDeployment(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusForbidden, "forbidden", "operator role required on every target server")
 		return
 	}
-	d, err := h.Orch.Start(r.Context(), body.PlanID, actor(r), nil)
+	for _, id := range body.AcknowledgeUnprotected {
+		if !slices.Contains(targets, id) {
+			h.fail(w, badRequest(fmt.Sprintf("acknowledge_unprotected_server_ids: server %d is not a target of this plan", id)))
+			return
+		}
+	}
+	d, err := h.Orch.StartAck(r.Context(), body.PlanID, actor(r), nil, body.AcknowledgeUnprotected)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	h.audit(r, "deployment.start", fmt.Sprintf("deployment:%d", d.ID), map[string]int64{"plan_id": body.PlanID})
+	h.audit(r, "deployment.start", fmt.Sprintf("deployment:%d", d.ID), map[string]any{"plan_id": body.PlanID, "acknowledged_unprotected": body.AcknowledgeUnprotected})
 	writeJSON(w, http.StatusAccepted, d)
 }
 

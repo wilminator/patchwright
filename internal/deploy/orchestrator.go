@@ -33,6 +33,8 @@ type Orchestrator struct {
 	Jobs      JobRunner
 	Snapshots Snapshotter // may be nil if no plan uses snapshots
 	Validator ValidationRunner
+	// Safety, when set, gates installs that cannot be undone (preflight.go).
+	Safety    Safety
 	Inventory Inventory
 	Locker    Locker
 	Log       *slog.Logger
@@ -111,6 +113,13 @@ func (o *Orchestrator) openNow(ctx context.Context, ids []int64, w TimeWindow) (
 // versions), resolves groups to servers, and computes reboot waves now, so
 // a cycle is reported to the caller immediately rather than mid-run.
 func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string, scheduleID *int64) (Deployment, error) {
+	return o.StartAck(ctx, planID, startedBy, scheduleID, nil)
+}
+
+// StartAck is Start with the servers (ack) whose installs are explicitly
+// allowed to go ahead without a real snapshot although their updates cannot
+// be undone. See preflight.go.
+func (o *Orchestrator) StartAck(ctx context.Context, planID int64, startedBy string, scheduleID *int64, ack []int64) (Deployment, error) {
 	o.init()
 	plan, err := o.Repo.GetPlan(ctx, planID)
 	if err != nil {
@@ -173,6 +182,8 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 		Waves:      waves,
 		Prereqs:    prerequisites(targets, deps),
 		Clusters:   clusters,
+
+		AckUnprotected: ack,
 	}
 	for wi, wave := range waves {
 		for _, id := range wave {
@@ -498,6 +509,28 @@ func (r *run) snapCtx(ctx context.Context) context.Context {
 	return ctx
 }
 
+// gateUnprotected stops an install that could not be undone. When the server
+// has no real snapshot and its updates cannot all be put back by reinstalling
+// old versions, it is blocked (blocked=true, note says why) unless the
+// deployment was started with an acknowledgment for it; then it goes ahead
+// and note (non-empty) is added to its row so nobody assumes a rollback.
+func (r *run) gateUnprotected(ctx context.Context, sr *ServerRun) (blocked bool, note string, err error) {
+	if r.o.Safety == nil {
+		return false, "", nil
+	}
+	pf, err := r.o.Preflight(ctx, r.d.Plan, sr.ServerID)
+	if err != nil {
+		return false, "", fmt.Errorf("preflight: %w", err)
+	}
+	if !pf.Blocked {
+		return false, "", nil
+	}
+	if r.d.Acknowledged(sr.ServerID) {
+		return false, fmt.Sprintf("installed although %s (acknowledged by %s).", pf.Reason, r.d.StartedBy), nil
+	}
+	return true, "blocked: " + pf.Reason + ". Start the deployment again and tick \"proceed without a snapshot\" for this server to allow it", nil
+}
+
 func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 	p := r.d.Plan
 	if sr.Stage == StagePending {
@@ -510,7 +543,15 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 		}
 	}
 	if sr.Stage == StageSnapshot {
+		var ackNote string
 		if sr.SnapshotID == nil && sr.SnapshotNote == "" {
+			if blocked, note, err := r.gateUnprotected(ctx, sr); err != nil {
+				return r.fail(ctx, sr, err)
+			} else if blocked {
+				return r.fail(ctx, sr, errors.New(note))
+			} else {
+				ackNote = note
+			}
 			var err error
 			if r.o.Snapshots == nil {
 				err = fmt.Errorf("%w: no snapshot provider is configured", ErrSnapshotUnavailable)
@@ -541,6 +582,11 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 			default:
 				return r.fail(ctx, sr, fmt.Errorf("snapshot: %w", err))
 			}
+		}
+		if ackNote != "" {
+			r.mu.Lock()
+			sr.SnapshotNote = strings.TrimSpace(sr.SnapshotNote + " " + ackNote)
+			r.mu.Unlock()
 		}
 		if err := r.setStage(ctx, sr, StageInstall); err != nil {
 			return err

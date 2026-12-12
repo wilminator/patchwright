@@ -50,6 +50,7 @@ with 400.
 | GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
 | POST | `/servers/{id}/winrm-https/configure` [admin] | `{"thumbprint","create_self_signed","open_firewall","firewall_remote_address","harden_auth","install_renewal_task","remove_renewal_task","what_if","port"}`; audited `server.winrm_https.configure` unless `what_if` | WinRM HTTPS result |
 | GET | `/winrm-https/script` [viewer] | | `winrm-https.ps1` |
+| POST | `/deployment-plans/{id}/preflight` [operator on every target] | | `{"items": [ServerPreflight]}`: per server, its snapshot protection and whether its updates can be undone ([details](snapshots.md#installs-that-cannot-be-undone)) |
 | GET | `/settings` [viewer] | | `{"plan_defaults": {"max_parallel","max_failures","health_check_timeout_sec","snapshot_mode","snapshot_required","reboot","security_only"}}`; built-in defaults until saved |
 | PUT | `/settings` [admin] | the same document; audited `settings.update` | the saved document |
 | DELETE | `/servers/{id}` [admin] | | 204 |
