@@ -1369,7 +1369,7 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
         # Per node: boot time (btime) and the script lines.
         $n = @{}
         foreach ($vm in 'pw-ubuntu', 'pw-rocky') {
-            $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "awk '/^btime/{print `"boot`", `$2}' /proc/stat; sudo -n sh -c 'cat $log'"
+            $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sed -n 's/^btime/boot/p' /proc/stat; sudo -n sh -c 'cat $log'"
             $x = @{}
             foreach ($l in ($r.Text -split "`n")) { $p = $l.Trim() -split '\s+'; if ($p.Count -ge 2) { $x[$p[0]] = [long]$p[-1] } }
             Assert-True ($x['drain'] -and $x['boot'] -and $x['resume']) "$vm log incomplete: $($r.Text -replace '\s+', ' ')"
