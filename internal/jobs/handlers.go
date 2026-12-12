@@ -64,6 +64,21 @@ func pickDriver(ctx context.Context, env *Env, t transport.Transport) (osdriver.
 	return info, d, nil
 }
 
+// checkSubscription fails a RHEL job when the host's Red Hat subscription is
+// not working, so an unregistered or expired machine is flagged instead of
+// looking fully patched. Other distributions skip it.
+func checkSubscription(ctx context.Context, env *Env, info osdriver.OSInfo, t transport.Transport) error {
+	if !osdriver.NeedsSubscriptionCheck(info) {
+		return nil
+	}
+	note, err := osdriver.CheckRHELSubscription(ctx, t)
+	if err != nil {
+		return err
+	}
+	env.Logf("RHEL subscription OK: %s", note)
+	return nil
+}
+
 // windowsUpdateContext applies the server's Windows update source
 // (model.ResolveUpdateSource) to ctx, and logs which one and why. Any
 // failure to look it up falls back to the device configuration: it is the
@@ -94,6 +109,9 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 		return nil, err
 	}
 	env.Logf("detected %s (%s %s), driver %s", info.Name, info.ID, info.Version, d.Name())
+	if err := checkSubscription(ctx, env, info, t); err != nil {
+		return nil, err
+	}
 	var pkgs []model.Package
 	if info.Family == "windows" {
 		// Windows inventory also reports the device's update configuration
@@ -198,6 +216,9 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	}
 	if info.Family == "windows" {
 		ctx = windowsUpdateContext(ctx, env, srv.ID)
+	}
+	if err := checkSubscription(ctx, env, info, raw); err != nil {
+		return nil, err
 	}
 	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 	res := InstallJobResult{}
