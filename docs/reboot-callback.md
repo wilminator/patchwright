@@ -86,6 +86,8 @@ invalidate the token
    and says so in the log ("callback removed itself", or "callback had not
    removed itself; removed by Patchwright").
 
+The finished reboot job records what ended the wait (`signal`: `callback`, `agent`, or absent for plain polling) and the reported `reboot_needed` in its result.
+
 If no report arrives, for example because a firewall blocks the server's
 connection to Patchwright, the job simply keeps polling until the reboot
 timeout. **A blocked callback never fails a reboot.** The script then removes

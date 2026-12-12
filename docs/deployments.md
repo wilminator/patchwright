@@ -54,7 +54,9 @@ every server is protected.
 3. **Reboot phase.** Waves run one after another. Before a server reboots
    the orchestrator waits for the plan's `reboot_window`. After the
    `reboot` job, the server must answer within `health_check_timeout_sec`
-   (default 10 min), then validation runs. A server whose reboot
+   (default 10 min), then validation runs. With the opt-in
+   [reboot callback](reboot-callback.md) the server can report back itself,
+   which ends the wait early. A server whose reboot
    prerequisite did not end `done` is `skipped`, not rebooted.
    Servers that need no reboot go straight to validation.
 4. **Failures.** If validation (or the post-reboot health check) fails and
