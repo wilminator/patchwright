@@ -38,6 +38,7 @@ type wsman struct {
 	input    strings.Builder
 	sendErr  string   // answer to every Send, when set
 	receives []string // answers to Receive, in order
+	cmdFault []string // faults for the first Command requests
 }
 
 var reStdin = regexp.MustCompile(`Name="stdin"[^>]*>([^<]*)<`)
@@ -58,6 +59,9 @@ func (s *wsman) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = soapOpen + soapShell
 		case "command":
 			out = soapOpen + soapCmd
+			if len(s.cmdFault) > 0 {
+				out, s.cmdFault = s.cmdFault[0], s.cmdFault[1:]
+			}
 		case "send":
 			if m := reStdin.FindStringSubmatch(body); m != nil {
 				b, _ := base64.StdEncoding.DecodeString(m[1])
@@ -141,6 +145,31 @@ func TestRunInputFault(t *testing.T) {
 	}
 	if got := strings.Join(s.log, " "); !strings.HasSuffix(got, "signal delete") {
 		t.Errorf("shell not cleaned up: %q", got)
+	}
+}
+
+// Windows refuses to start a command while the account's old profile is
+// being unloaded. Nothing ran yet, so both ways to run a command try again.
+func TestProfileUnloading(t *testing.T) {
+	old := profileRetryDelay
+	profileRetryDelay = 0
+	t.Cleanup(func() { profileRetryDelay = old })
+	busy := soapFault(faultProfileUnloading, "marked for deletion")
+
+	s := &wsman{cmdFault: []string{busy, busy}, receives: []string{soapDone(0, "")}}
+	if code, err := s.remote(t).runInput(context.Background(), "x", pieces("ab"), io.Discard, io.Discard); err != nil || code != 0 {
+		t.Fatalf("runInput: code %d, err %v", code, err)
+	}
+	if s.input.String() != "ab" {
+		t.Errorf("input %q", s.input.String())
+	}
+	s = &wsman{cmdFault: []string{busy, busy}, receives: []string{soapDone(0, "")}}
+	if code, err := s.remote(t).run(context.Background(), "x", io.Discard, io.Discard); err != nil || code != 0 {
+		t.Fatalf("run: code %d, err %v", code, err)
+	}
+	s = &wsman{cmdFault: []string{busy, busy, busy, busy}}
+	if _, err := s.remote(t).run(context.Background(), "x", io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "marked for deletion") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

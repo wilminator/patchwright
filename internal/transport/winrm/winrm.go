@@ -334,8 +334,15 @@ type libRemote struct {
 }
 
 func (l libRemote) run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error) {
-	code, err := l.c.RunWithContext(ctx, line, stdout, stderr)
-	return code, withFault(err)
+	var code int
+	err := retryProfile(ctx, func() error {
+		var err error
+		code, err = l.c.RunWithContext(ctx, line, stdout, stderr)
+		// withFault finds a fault only where the library opens the shell or
+		// starts the command, so a retry never runs a command twice.
+		return withFault(err)
+	})
+	return code, err
 }
 
 // teeWriter captures output and also streams it to an optional writer,
