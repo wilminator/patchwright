@@ -353,6 +353,9 @@ func pendingCount(s *ScanSummary, p model.InstallParams) int {
 // rebootHandler reboots, waits for the server to come back, proves it
 // really rebooted (boot time moved forward), then re-scans: Windows often
 // surfaces new updates and clears its reboot flags only after a restart.
+// A failed re-scan is retried on a new connection: a server that finishes
+// installing updates can drop connections, or restart again, shortly after
+// it first answers.
 //
 // Driver.Reboot is expected to return once the reboot is scheduled (e.g.
 // "shutdown -r +0" in the background), so an error from it is a real
@@ -413,7 +416,7 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 	deadline := time.Now().Add(limit)
 	wait := cfg.RebootInitialWait
 	backoff := cfg.RebootPollMin
-	var scanErr error
+	scans, scanErr := 0, error(nil)
 	for attempt := 1; ; attempt++ {
 		if !sleepCtx(ctx, min(wait, time.Until(deadline))) {
 			return res, nil, ctx.Err()
@@ -430,7 +433,16 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 		default:
 			env.Logf("back up; booted %s", after.Format(time.RFC3339))
 			env.SetPhase(model.PhaseVerifying)
-			res = RebootJobResult{BootBefore: before, BootAfter: after, Downtime: time.Since(issued).Round(time.Second).String()}
+			res.BootBefore, res.BootAfter = before, after
+			if scans == 0 {
+				res.Downtime = time.Since(issued).Round(time.Second).String()
+				// A slow boot must not use up the time for the re-scan.
+				if d := time.Now().Add(rebootScanGrace); limit > rebootScanGrace && d.After(deadline) {
+					deadline = d
+				}
+				backoff = cfg.RebootPollMin
+			}
+			scans++
 			res.After, scanErr = fullScan(ctx, env, srv.ID, t2)
 			if scanErr == nil {
 				return res, t2, nil
@@ -438,13 +450,18 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 			t2.Close()
 			var sub *osdriver.SubscriptionError
 			var wu *osdriver.WindowsUpdateError
+			isWU := errors.As(scanErr, &wu)
 			// Waiting does not fix a search that could not get updates.
-			if errors.As(scanErr, &sub) || (errors.As(scanErr, &wu) && !wu.NotReady()) || ctx.Err() != nil {
+			if errors.As(scanErr, &sub) || (isWU && !wu.NotReady()) || ctx.Err() != nil {
 				return res, nil, fmt.Errorf("re-scan after reboot: %w", scanErr)
 			}
-			// Windows can accept a login while it is still finishing its
-			// updates: the reboot only counts once updates can be listed.
-			env.Logf("attempt %d: up, but cannot list updates yet (%v)", attempt, scanErr)
+			// An update service that is not ready yet is waited for until the
+			// reboot timeout; anything else (a dropped connection) gets a few
+			// scans. The reboot only counts once updates can be listed.
+			if !isWU && scans >= rebootScanTries {
+				return res, nil, fmt.Errorf("re-scan after reboot: %w", scanErr)
+			}
+			env.Logf("re-scan %d of %d failed, trying again: %v", scans, rebootScanTries, scanErr)
 		}
 		if !time.Now().Before(deadline) {
 			if scanErr != nil {
@@ -456,6 +473,13 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 		backoff = min(backoff*2, cfg.RebootPollMax)
 	}
 }
+
+// After a reboot, the re-scan gets up to rebootScanTries tries, and at least
+// rebootScanGrace from the moment the server is back.
+const (
+	rebootScanTries = 5
+	rebootScanGrace = 5 * time.Minute
+)
 
 func tryBootTime(ctx context.Context, env *Env, srv model.Server, family string) (time.Time, transport.Transport, error) {
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)

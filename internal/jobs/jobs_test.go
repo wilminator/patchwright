@@ -318,6 +318,51 @@ func TestReboot(t *testing.T) {
 	}
 }
 
+// A server that drops the connection during the re-scan (Windows still
+// finishing its updates) is scanned again on a new connection. A scan that
+// keeps failing ends the job with the scan's error.
+func TestRebootRetriesScan(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		failScans int
+		status    model.JobStatus
+	}{
+		{"drops twice", 2, model.JobSucceeded},
+		{"keeps failing", 100, model.JobFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			h.r.cfg.RebootInitialWait = time.Millisecond
+			h.r.cfg.RebootPollMin = time.Millisecond
+			h.r.cfg.RebootPollMax = 2 * time.Millisecond
+			calls, detects := 0, 0
+			h.r.cfg.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string, string) error) (transport.Transport, error) {
+				calls++
+				up := "3.01 4.00\n"
+				if calls == 1 {
+					up = "1000.5 2000.1\n"
+				}
+				return fake.New(transport.SSH).On("dpkg-query", fake.Response{}).On("shutdown", fake.Response{}).On("/proc/uptime", fake.Response{Stdout: up}), nil
+			}
+			detect := h.r.cfg.Detect
+			h.r.cfg.Detect = func(ctx context.Context, tr transport.Transport) (osdriver.OSInfo, error) {
+				detects++ // the first one is before the reboot
+				if detects > 1 && detects <= 1+c.failScans {
+					return osdriver.OSInfo{}, errors.New("EOF")
+				}
+				return detect(ctx, tr)
+			}
+			j := h.run(t, context.Background(), model.JobReboot, nil)
+			if j.Status != c.status || !contains(j.Output, "re-scan 1 of 5 failed, trying again") {
+				t.Fatalf("status %s err %q output %q", j.Status, j.Error, j.Output)
+			}
+			if c.status == model.JobFailed && (!contains(j.Error, "re-scan after reboot") || detects != 1+rebootScanTries) {
+				t.Fatalf("error %q after %d detects", j.Error, detects)
+			}
+		})
+	}
+}
+
 func TestRebootTimeout(t *testing.T) {
 	h := newHarness(t, nil)
 	h.r.cfg.RebootTimeout = 20 * time.Millisecond
