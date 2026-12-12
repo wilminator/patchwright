@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -58,7 +59,8 @@ func TestServeEndToEnd(t *testing.T) {
 		ArtifactDir:      t.TempDir(),
 		AgentDownloadDir: t.TempDir(),
 		Workers:          2,
-		PublicURL:        "http://patchwright.test",
+		PublicURL:        "https://patchwright.test",
+		TLSDir:           t.TempDir(),
 		LogLevel:         "info",
 	}
 	cfg.Gateway.PublicAddr = "patchwright.test:8443"
@@ -102,9 +104,12 @@ func TestServeEndToEnd(t *testing.T) {
 		}
 	}()
 
-	base := "http://" + ln.Addr().String()
+	base := "https://" + ln.Addr().String()
+	// The test server presents a generated self-signed certificate.
+	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
+	defer tr.CloseIdleConnections()
 	jar, _ := cookiejar.New(nil)
-	c := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	c := &http.Client{Jar: jar, Timeout: 10 * time.Second, Transport: tr}
 	call := func(method, path string, body any, want int) []byte {
 		t.Helper()
 		var rd io.Reader
@@ -129,7 +134,7 @@ func TestServeEndToEnd(t *testing.T) {
 
 	// Wait for the listener goroutine.
 	for i := 0; ; i++ {
-		resp, err := http.Get(base + "/healthz")
+		resp, err := c.Get(base + "/healthz")
 		if err == nil {
 			resp.Body.Close()
 			break

@@ -71,9 +71,9 @@ compose build target-ubuntu target-alma
 info "Starting the stack with $PATCHWRIGHT_E2E_IMAGE"
 compose up -d --no-build
 
-# 6. The published port comes from deploy/.env (default 8080).
+# 6. The published port comes from deploy/.env (default 8444).
 port="$(grep -E '^PATCHWRIGHT_HTTP_PORT=' "$ENV_FILE" | cut -d= -f2- || true)"
-BASE_URL="http://localhost:${port:-8080}" \
+BASE_URL="https://localhost:${port:-8444}" \
   ADMIN_PASSWORD_FILE="$SECRETS_DIR/patchwright_admin_password" \
   SSH_KEY_FILE="$WORK/id_ed25519" \
   "$E2E_DIR/e2e.sh"
