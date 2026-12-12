@@ -129,6 +129,9 @@ func stubs(t *testing.T, services, failed, ports []string) string {
 `+fc.String()+`X
 ;;
 "is-system-running") echo running;;
+show*firstboot.service) printf 'Type=oneshot\nConditionResult=no\nConditionTimestampMonotonic=1521499\n';;
+show*disabled.service) printf 'Type=oneshot\nConditionResult=no\nConditionTimestampMonotonic=0\n';;
+show*) printf 'Type=simple\nConditionResult=no\nConditionTimestampMonotonic=1521499\n';;
 is-active*) n=$3; [ -z "$n" ] && n=$2; grep -q "^$n " `+filepath.Join(dir, "active")+`;;
 esac`)
 	os.WriteFile(filepath.Join(dir, "active"), []byte(sc.String()), 0o644)
@@ -168,6 +171,15 @@ func TestLinuxCapturedStateRoundTrip(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
+	}
+	// A one-shot unit this boot did not need is fine, a disabled one is not.
+	ran := stubs(t, []string{"sshd.service", "firstboot.service", "disabled.service"}, nil, []string{"tcp:22"})
+	if out, code := runSh(t, "linux-capture-state", ran, state); code != 0 {
+		t.Fatalf("capture: %d %s", code, out)
+	}
+	out, code = runSh(t, "linux-validate-captured-state", stubs(t, []string{"sshd.service"}, nil, []string{"tcp:22"}), state)
+	if code == 0 || strings.Contains(out, "firstboot") || !strings.Contains(out, "MISSING service (was active): disabled.service") {
+		t.Fatalf("one-shot units: %d %s", code, out)
 	}
 	// Without a baseline it only checks that the system booted.
 	empty := filepath.Join(t.TempDir(), "none")
