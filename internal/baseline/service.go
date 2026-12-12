@@ -420,3 +420,75 @@ func (s *Service) followers(ctx context.Context, baselineID int64) ([]int64, err
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
 }
+
+// Alert is one decision that needs attention on one server.
+type Alert struct {
+	ServerID int64    `json:"server_id"`
+	Baseline string   `json:"baseline"` // "name rev N"
+	Decision Decision `json:"decision"`
+}
+
+// Alerts evaluates every server that a baseline reaches (directly or
+// through a group) and returns the decisions that need attention: a denied
+// version installed, a floor that cannot be met, a hold the minimum lifted,
+// or an entry that blocks a plan. baselineID 0 means all baselines.
+func (s *Service) Alerts(ctx context.Context, baselineID int64) ([]Alert, error) {
+	bs, err := s.Store.ListBaselines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	servers := map[int64]bool{}
+	for _, b := range bs {
+		if baselineID != 0 && b.ID != baselineID {
+			continue
+		}
+		as, err := s.Store.ListAssignments(ctx, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range as {
+			if a.ServerID != nil {
+				servers[*a.ServerID] = true
+			} else if a.GroupID != nil {
+				g, err := s.Servers.GetGroup(ctx, *a.GroupID)
+				if err != nil {
+					continue
+				}
+				for _, id := range g.ServerIDs {
+					servers[id] = true
+				}
+			}
+		}
+	}
+	ids := make([]int64, 0, len(servers))
+	for id := range servers {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	var out []Alert
+	prefix := map[string]int64{}
+	for _, b := range bs {
+		prefix[b.Name] = b.ID
+	}
+	for _, id := range ids {
+		eff, err := s.Effective(ctx, id)
+		if err != nil {
+			continue
+		}
+		for _, d := range eff.Decisions {
+			if !d.Alert && d.Action != ActionBlocked {
+				continue
+			}
+			label := d.Baseline
+			if d.Cause != "" {
+				label = d.Cause
+			}
+			name, _, _ := strings.Cut(label, " rev ")
+			if baselineID != 0 && prefix[name] != baselineID {
+				continue
+			}
+			out = append(out, Alert{ServerID: id, Baseline: label, Decision: d})
+		}
+	}
+	return out, nil
+}
