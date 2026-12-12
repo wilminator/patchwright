@@ -22,6 +22,8 @@ const (
 	// ActionNewer: installed version is newer than the baseline; plans
 	// never downgrade, so it is left alone.
 	ActionNewer Action = "newer"
+	// ActionDenied: a version on a do-not-install list is installed.
+	ActionDenied Action = "denied"
 	// ActionBlocked: the exact version cannot be installed (not offered by
 	// the server's repositories, not installed, or two baselines disagree).
 	// A blocked entry fails the server before anything changes.
@@ -38,6 +40,14 @@ type Decision struct {
 	Baseline  string `json:"baseline"` // "web-prod rev 7"
 	Action    Action `json:"action"`
 	Reason    string `json:"reason,omitempty"`
+	// Notice is something to look at even when the action is fine (a denied
+	// version is installed, a minimum lifted a hold). Alert marks decisions
+	// that belong in an alert list.
+	Notice string `json:"notice,omitempty"`
+	Alert  bool   `json:"alert,omitempty"`
+	// Cause names the baseline revision behind an alert when it is not the
+	// one in Baseline (a deny list or a minimum acting on a standard entry).
+	Cause string `json:"cause,omitempty"`
 }
 
 // Source is one revision of a baseline that applies to a server.
@@ -51,78 +61,202 @@ type Source struct {
 
 func (s Source) label() string { return fmt.Sprintf("%s rev %d", s.Name, s.Rev) }
 
-// Evaluate compares the standard baselines with what a server has and what
-// its repositories offer. It is a pure function of the last scan.
-func Evaluate(sources []Source, installed []model.Package, updates []model.Update, holds []Hold) []Decision {
-	// Two baselines naming different versions of one package cannot both hold.
-	type want struct {
-		version string
-		src     Source
-	}
-	first := map[string]want{}
-	conflicts := map[string]string{}
+type denyRule struct {
+	Entry
+	src Source
+}
+
+func denyRules(sources []Source) []denyRule {
+	var out []denyRule
 	for _, s := range sources {
-		if s.Kind != KindStandard {
+		if s.Kind != KindDeny {
 			continue
 		}
 		for _, e := range s.Entries {
-			k := strings.ToLower(e.Name) + "/" + e.Arch
-			if w, ok := first[k]; ok && w.version != e.Version {
-				conflicts[k] = fmt.Sprintf("%s wants %s but %s wants %s", w.src.label(), w.version, s.label(), e.Version)
-			} else if !ok {
-				first[k] = want{e.Version, s}
+			out = append(out, denyRule{e, s})
+		}
+	}
+	return out
+}
+
+// deniedBy returns the rule that forbids version v of a package, if any.
+func deniedBy(rules []denyRule, name, arch, v string) *denyRule {
+	for i := range rules {
+		r := &rules[i]
+		if nameMatch(r.Name, name, "") && (r.Arch == "" || arch == "" || r.Arch == arch) && MatchVersion(r.Version, v) {
+			return r
+		}
+	}
+	return nil
+}
+
+type target struct {
+	name, arch string
+	exact      string
+	exactSrc   Source
+	floor      string
+	floorSrc   Source
+	conflict   string
+}
+
+// Evaluate compares a server's baselines with what it has and what its
+// repositories offer. Precedence: do-not-install beats minimum, minimum
+// beats a hold, a hold beats a standard baseline. It is a pure function of
+// the last scan.
+func Evaluate(sources []Source, installed []model.Package, updates []model.Update, holds []Hold) []Decision {
+	denies := denyRules(sources)
+	targets := map[string]*target{}
+	var order []string
+	get := func(e Entry) *target {
+		k := strings.ToLower(e.Name) + "/" + e.Arch
+		t, ok := targets[k]
+		if !ok {
+			t = &target{name: e.Name, arch: e.Arch}
+			targets[k] = t
+			order = append(order, k)
+		}
+		return t
+	}
+	for _, s := range sources {
+		for _, e := range s.Entries {
+			switch s.Kind {
+			case KindStandard:
+				t := get(e)
+				if t.exact != "" && t.exact != e.Version {
+					t.conflict = fmt.Sprintf("%s wants %s but %s wants %s", t.exactSrc.label(), t.exact, s.label(), e.Version)
+				} else if t.exact == "" {
+					t.exact, t.exactSrc = e.Version, s
+				}
+			case KindMinimum:
+				t := get(e)
+				// The highest floor wins when several baselines set one.
+				if t.floor == "" || store.CompareVersions(e.Version, t.floor) > 0 {
+					t.floor, t.floorSrc = e.Version, s
+				}
 			}
 		}
 	}
 
 	var out []Decision
-	done := map[string]bool{}
-	for _, s := range sources {
-		if s.Kind != KindStandard {
-			continue
-		}
-		for _, e := range s.Entries {
-			k := strings.ToLower(e.Name) + "/" + e.Arch
-			if done[k] {
+	covered := map[string]bool{}
+	for _, k := range order {
+		t := targets[k]
+		covered[strings.ToLower(t.name)] = true
+		out = append(out, evaluateOne(t, denies, installed, updates, holds))
+	}
+	// Denied versions that no other entry mentions: alert when installed.
+	seen := map[string]bool{}
+	for _, r := range denies {
+		for _, p := range installed {
+			if covered[strings.ToLower(p.Name)] || seen[strings.ToLower(p.Name)+"/"+p.Arch] {
 				continue
 			}
-			done[k] = true
-			d := Decision{Name: e.Name, Arch: e.Arch, Want: e.Version, Baseline: s.label()}
-			if msg, bad := conflicts[k]; bad {
-				d.Action, d.Reason = ActionBlocked, "baselines disagree: "+msg
-				out = append(out, d)
-				continue
+			if hit := deniedBy([]denyRule{r}, p.Name, p.Arch, p.Version); hit != nil {
+				seen[strings.ToLower(p.Name)+"/"+p.Arch] = true
+				out = append(out, Decision{Name: p.Name, Arch: p.Arch, Want: "not " + r.Version, Installed: p.Version,
+					Baseline: r.src.label(), Action: ActionDenied, Alert: true,
+					Reason: "this version is on the do-not-install list"})
 			}
-			inst, haveInst := findInstalled(installed, e)
-			up, haveUp := findUpdate(updates, e)
-			if haveInst {
-				d.Installed = inst.Version
-			}
-			if haveUp {
-				d.Offered = up.NewVersion
-			}
-			switch {
-			case haveInst && inst.Version == e.Version:
-				d.Action = ActionOK
-			case heldBy(holds, e.Name, d.Installed, d.Offered) != nil:
-				h := heldBy(holds, e.Name, d.Installed, d.Offered)
-				d.Action, d.Reason = ActionHeld, "behind the baseline"+holdWhy(h)
-			case haveUp && up.NewVersion == e.Version:
-				d.Action = ActionInstall
-			case haveInst && store.CompareVersions(inst.Version, e.Version) > 0:
-				d.Action, d.Reason = ActionNewer, "installed version is newer; plans do not downgrade"
-			case haveUp:
-				d.Action, d.Reason = ActionBlocked, fmt.Sprintf("the repositories offer %s, not %s", up.NewVersion, e.Version)
-			case haveInst:
-				d.Action, d.Reason = ActionBlocked, fmt.Sprintf("%s is installed and no update to %s is offered", inst.Version, e.Version)
-			default:
-				d.Action, d.Reason = ActionBlocked, "not installed and no update is offered (baselines only update installed packages)"
-			}
-			out = append(out, d)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+func evaluateOne(t *target, denies []denyRule, installed []model.Package, updates []model.Update, holds []Hold) Decision {
+	e := Entry{Name: t.name, Arch: t.arch}
+	d := Decision{Name: t.name, Arch: t.arch}
+	switch {
+	case t.exact != "":
+		d.Want, d.Baseline = t.exact, t.exactSrc.label()
+	default:
+		d.Want, d.Baseline = ">= "+t.floor, t.floorSrc.label()
+	}
+	inst, haveInst := findInstalled(installed, e)
+	up, haveUp := findUpdate(updates, e)
+	if haveInst {
+		d.Installed = inst.Version
+	}
+	if haveUp {
+		d.Offered = up.NewVersion
+	}
+	denied := func(v string) *denyRule { return deniedBy(denies, t.name, t.arch, v) }
+	if t.exact == "" {
+		d.Cause = t.floorSrc.label()
+	}
+	if haveInst {
+		if r := denied(inst.Version); r != nil {
+			d.Notice, d.Alert, d.Cause = "installed version is on the do-not-install list ("+r.src.label()+")", true, r.src.label()
+		}
+	}
+	block := func(reason string, alert bool) Decision {
+		d.Action, d.Reason, d.Alert = ActionBlocked, reason, d.Alert || alert
+		return d
+	}
+	if t.conflict != "" {
+		return block("baselines disagree: "+t.conflict, false)
+	}
+	if t.exact != "" && t.floor != "" && store.CompareVersions(t.exact, t.floor) < 0 {
+		d.Cause = t.floorSrc.label()
+		return block(fmt.Sprintf("%s wants %s, below the minimum %s of %s", t.exactSrc.label(), t.exact, t.floor, t.floorSrc.label()), true)
+	}
+	if t.exact != "" {
+		if r := denied(t.exact); r != nil {
+			d.Cause = r.src.label()
+			return block("the version is on the do-not-install list ("+r.src.label()+")", true)
+		}
+	}
+
+	// What would satisfy the rules, and is the server already there?
+	floorUnmet := t.floor != "" && (!haveInst || store.CompareVersions(inst.Version, t.floor) < 0)
+	want := t.exact
+	switch {
+	case want != "":
+		if haveInst && inst.Version == want {
+			d.Action = ActionOK
+			return d
+		}
+	default:
+		if haveInst && !floorUnmet && denied(inst.Version) == nil {
+			d.Action = ActionOK
+			return d
+		}
+		switch {
+		case haveUp && store.CompareVersions(up.NewVersion, t.floor) >= 0 && denied(up.NewVersion) == nil:
+			want = up.NewVersion
+		case haveUp && denied(up.NewVersion) != nil:
+			return block(fmt.Sprintf("the repositories offer %s, which is on the do-not-install list; the minimum is %s", up.NewVersion, t.floor), true)
+		case haveUp:
+			return block(fmt.Sprintf("the repositories offer %s, below the minimum %s", up.NewVersion, t.floor), true)
+		case haveInst:
+			return block(fmt.Sprintf("%s is installed, below the minimum %s, and no update is offered", inst.Version, t.floor), true)
+		default:
+			return block(fmt.Sprintf("not installed and no update is offered (the minimum is %s)", t.floor), true)
+		}
+	}
+
+	if h := heldBy(holds, t.name, d.Installed, d.Offered); h != nil {
+		if floorUnmet {
+			d.Notice, d.Alert, d.Cause = "the minimum lifted a hold"+holdWhy(h), true, t.floorSrc.label()
+			d.Action = ActionInstall
+			return d
+		}
+		d.Action, d.Reason = ActionHeld, "behind the baseline"+holdWhy(h)
+		return d
+	}
+	switch {
+	case haveUp && up.NewVersion == want:
+		d.Action = ActionInstall
+	case haveInst && store.CompareVersions(inst.Version, want) > 0:
+		d.Action, d.Reason = ActionNewer, "installed version is newer; plans do not downgrade"
+	case haveUp:
+		return block(fmt.Sprintf("the repositories offer %s, not %s", up.NewVersion, want), false)
+	case haveInst:
+		return block(fmt.Sprintf("%s is installed and no update to %s is offered", inst.Version, want), false)
+	default:
+		return block("not installed and no update is offered (baselines only update installed packages)", false)
+	}
+	return d
 }
 
 func holdWhy(h *Hold) string {
@@ -205,25 +339,39 @@ func installNames(ds []Decision, updates []model.Update) []string {
 	return out
 }
 
-// ApplyHolds returns the install parameters with held packages taken out.
-// With no explicit package list, "everything available" becomes the list of
-// available updates minus the held ones. The second result lists what was
-// left out. Parameters are returned unchanged when no hold matters.
-func ApplyHolds(p model.InstallParams, updates []model.Update, holds []Hold) (model.InstallParams, []string) {
-	if len(holds) == 0 {
+// ApplyHolds returns the install parameters with held packages and
+// do-not-install versions taken out. With no explicit package list,
+// "everything available" becomes the list of available updates minus those.
+// The second result lists what was left out. Parameters are returned
+// unchanged when nothing matters.
+func ApplyHolds(p model.InstallParams, updates []model.Update, holds []Hold, denies []denyRule) (model.InstallParams, []string) {
+	if len(holds) == 0 && len(denies) == 0 {
 		return p, nil
+	}
+	skip := func(u model.Update) bool {
+		return heldBy(holds, u.Name, u.CurrentVersion, u.NewVersion) != nil ||
+			(u.KB != "" && heldBy(holds, u.KB) != nil) ||
+			deniedBy(denies, u.Name, u.Arch, u.NewVersion) != nil ||
+			(u.KB != "" && deniedBy(denies, u.KB, u.Arch, u.NewVersion) != nil)
 	}
 	var kept, skipped []string
 	if len(p.Packages) > 0 {
 		for _, n := range p.Packages {
 			base := strings.SplitN(n, ".", 2)[0]
-			var vs []string
+			drop := false
+			matched := false
 			for _, u := range updates {
 				if nameMatch(n, u.Name, u.KB) || nameMatch(base, u.Name, u.KB) {
-					vs = append(vs, u.CurrentVersion, u.NewVersion)
+					matched = true
+					if skip(u) {
+						drop = true
+					}
 				}
 			}
-			if heldBy(holds, n, vs...) != nil || heldBy(holds, base, vs...) != nil {
+			if !matched {
+				drop = heldBy(holds, n) != nil || heldBy(holds, base) != nil
+			}
+			if drop {
 				skipped = append(skipped, n)
 			} else {
 				kept = append(kept, n)
@@ -234,8 +382,7 @@ func ApplyHolds(p model.InstallParams, updates []model.Update, holds []Hold) (mo
 			if p.SecurityOnly && !u.Security {
 				continue
 			}
-			if heldBy(holds, u.Name, u.CurrentVersion, u.NewVersion) != nil ||
-				(u.KB != "" && heldBy(holds, u.KB) != nil) {
+			if skip(u) {
 				skipped = append(skipped, u.Name)
 				continue
 			}

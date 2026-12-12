@@ -6,14 +6,20 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Baseline, BaselineAssignment, BaselineRevision, List } from "../api/types";
-import { useServers, useGroups } from "../api/queries";
+import type { Baseline, BaselineAlert, BaselineAssignment, BaselineRevision, List } from "../api/types";
+import { useServerNames, useServers, useGroups } from "../api/queries";
 import { useAuth } from "../auth";
-import { ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
+import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
 import { entriesText, parseEntries } from "../lib/baselineEntries";
-import { useBaselines } from "../components/BaselineTargetPanel";
+import { ACTION_TONE, useAlerts, useBaselines } from "../components/BaselineTargetPanel";
 
-const ENTRY_HELP = "One entry per line: package (or KB number), exact version, and optionally the architecture.";
+const ENTRY_HELP: Record<string, string> = {
+  standard: "One entry per line: package (or KB number), exact version, and optionally the architecture.",
+  minimum: "One entry per line: package (or KB number), the lowest acceptable version, and optionally the architecture.",
+  deny: "One entry per line: package (or KB number), the versions to keep out (1.24.* or >=1.2,<1.5; * means every version), and optionally the architecture.",
+};
+
+const KIND_LABEL: Record<string, string> = { standard: "Standard", minimum: "Minimum", deny: "Do not install" };
 
 export default function BaselinesPage() {
   const { can } = useAuth();
@@ -21,6 +27,11 @@ export default function BaselinesPage() {
   const list = useBaselines();
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const alerts = useAlerts();
+  const named = new Map((list.data ?? []).map((b) => [b.name, b.id]));
+  const mine = (id: number) => (alerts.data ?? []).filter((a) => named.get(a.baseline.split(" rev ")[0]) === id);
+  const alertCount = (id: number) => mine(id).length;
+  const alertServers = (id: number) => new Set(mine(id).map((a) => a.server_id)).size;
 
   return (
     <>
@@ -32,9 +43,10 @@ export default function BaselinesPage() {
         )}
       </PageHeader>
       <div className="muted intro">
-        A baseline lists the exact versions a set of servers should have. Saving a change adds a numbered revision; earlier
-        revisions never change. Assign a baseline to groups and servers, then turn on <b>Apply version baselines</b> in a
-        deployment plan to install exactly those versions.
+        A <b>standard</b> baseline lists the exact versions a set of servers should have, a <b>minimum</b> baseline the
+        lowest versions they may run, and a <b>do not install</b> baseline the versions to keep out. Saving a change adds a
+        numbered revision; earlier revisions never change. Assign baselines to groups and servers, then turn on{" "}
+        <b>Apply version baselines</b> in a deployment plan.
       </div>
       <QueryState query={list}>
         {(list.data ?? []).length === 0 ? (
@@ -44,9 +56,11 @@ export default function BaselinesPage() {
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Kind</th>
                 <th>OS</th>
                 <th>Newest revision</th>
                 <th>Assigned to</th>
+                <th>Needs attention</th>
                 <th>Changed</th>
               </tr>
             </thead>
@@ -59,9 +73,13 @@ export default function BaselinesPage() {
                     </button>
                     <div className="muted">{b.description}</div>
                   </td>
+                  <td>{KIND_LABEL[b.kind]}</td>
                   <td>{b.os_family || "any"}</td>
                   <td>{b.latest_rev}</td>
                   <td>{b.assigned}</td>
+                  <td>
+                    {alertCount(b.id) > 0 ? <Badge tone="danger">{alertServers(b.id)} server(s), {alertCount(b.id)} finding(s)</Badge> : <span className="muted">none</span>}
+                  </td>
                   <td>{fmtTime(b.updated_at)}</td>
                 </tr>
               ))}
@@ -80,10 +98,11 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [os, setOs] = useState("");
+  const [kind, setKind] = useState("standard");
   const [text, setText] = useState("");
   const create = useMutation({
     mutationFn: () =>
-      api.post<Baseline>("/baselines", { name, description, os_family: os, kind: "standard", entries: parseEntries(text) }),
+      api.post<Baseline>("/baselines", { name, description, os_family: os, kind, entries: parseEntries(text) }),
     onSuccess: (b) => {
       qc.invalidateQueries({ queryKey: ["baselines"] });
       onCreated(b.id);
@@ -101,6 +120,14 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
           <input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <label>
+          Kind
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="standard">Standard: install exactly these versions</option>
+            <option value="minimum">Minimum: never below these versions</option>
+            <option value="deny">Do not install: keep these versions out</option>
+          </select>
+        </label>
+        <label>
           Applies to
           <select value={os} onChange={(e) => setOs(e.target.value)}>
             <option value="">Any OS</option>
@@ -110,8 +137,8 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
         </label>
         <label>
           Versions
-          <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={"curl 8.6.0-1 amd64\nnginx 1.26.0-1"} required />
-          <span className="hint">{ENTRY_HELP}</span>
+          <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "deny" ? "nginx 1.24.*\nopenssl >=3.0.0,<3.0.5" : "curl 8.6.0-1 amd64\nnginx 1.26.0-1"} required />
+          <span className="hint">{ENTRY_HELP[kind]}</span>
         </label>
         <ErrorBox error={create.error} />
         <div className="row-right">
@@ -127,7 +154,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-type DetailTab = "entries" | "revisions" | "assigned";
+type DetailTab = "entries" | "revisions" | "assigned" | "findings";
 
 function BaselineDialog({ id, onClose, admin }: { id: number; onClose: () => void; admin: boolean }) {
   const qc = useQueryClient();
@@ -183,11 +210,13 @@ function DialogBody({
           { id: "entries", label: "Versions" },
           { id: "revisions", label: `Revisions (${revs.length})` },
           { id: "assigned", label: `Assigned to (${baseline.assigned})` },
+          { id: "findings", label: "Needs attention" },
         ]}
       />
       <div className="tab-panel">
-        {tab === "entries" && <EntriesTab id={baseline.id} newest={revs[0]} admin={admin} />}
+        {tab === "entries" && <EntriesTab id={baseline.id} kind={baseline.kind} newest={revs[0]} admin={admin} />}
         {tab === "revisions" && <RevisionsTab revs={revs} />}
+        {tab === "findings" && <FindingsTab id={baseline.id} />}
         {tab === "assigned" && <AssignedTab baseline={baseline} revs={revs} admin={admin} />}
       </div>
       <ErrorBox error={error} />
@@ -207,7 +236,7 @@ function DialogBody({
   );
 }
 
-function EntriesTab({ id, newest, admin }: { id: number; newest: BaselineRevision; admin: boolean }) {
+function EntriesTab({ id, kind, newest, admin }: { id: number; kind: string; newest: BaselineRevision; admin: boolean }) {
   const qc = useQueryClient();
   const [text, setText] = useState(entriesText(newest.entries));
   const [note, setNote] = useState("");
@@ -225,7 +254,7 @@ function EntriesTab({ id, newest, admin }: { id: number; newest: BaselineRevisio
       <label>
         Versions in revision {newest.rev}
         <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} readOnly={!admin} />
-        <span className="hint">{ENTRY_HELP}</span>
+        <span className="hint">{ENTRY_HELP[kind]}</span>
       </label>
       {admin && (
         <>
@@ -242,6 +271,46 @@ function EntriesTab({ id, newest, admin }: { id: number; newest: BaselineRevisio
         </>
       )}
     </div>
+  );
+}
+
+function FindingsTab({ id }: { id: number }) {
+  const names = useServerNames();
+  const q = useQuery({
+    queryKey: ["baseline-alerts", id],
+    queryFn: async () => (await api.get<List<BaselineAlert>>(`/baselines/${id}/alerts`)).items ?? [],
+  });
+  return (
+    <QueryState query={q}>
+      {(q.data ?? []).length === 0 ? (
+        <div className="muted">No server needs attention for this baseline.</div>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Server</th>
+              <th>Package</th>
+              <th>Wants</th>
+              <th>Installed</th>
+              <th>Finding</th>
+            </tr>
+          </thead>
+          <tbody>
+            {q.data!.map((a) => (
+              <tr key={a.server_id + a.decision.name + (a.decision.arch ?? "")}>
+                <td>{names.get(a.server_id) ?? `server ${a.server_id}`}</td>
+                <td>{a.decision.name}</td>
+                <td>{a.decision.want}</td>
+                <td>{a.decision.installed ?? ""}</td>
+                <td>
+                  <Badge tone={ACTION_TONE[a.decision.action]}>{a.decision.action}</Badge> {a.decision.reason} {a.decision.notice}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </QueryState>
   );
 }
 

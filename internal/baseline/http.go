@@ -36,7 +36,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/baselines", view(a.list))
 	mux.Handle("POST "+p+"/baselines", admin(a.create))
 	mux.Handle("POST "+p+"/baselines/from-deployment", admin(a.fromDeployment))
+	mux.Handle("GET "+p+"/baselines/alerts", view(a.alerts))
 	mux.Handle("GET "+p+"/baselines/{id}", view(a.get))
+	mux.Handle("GET "+p+"/baselines/{id}/alerts", view(a.alerts))
 	mux.Handle("PATCH "+p+"/baselines/{id}", admin(a.patch))
 	mux.Handle("DELETE "+p+"/baselines/{id}", admin(a.remove))
 	mux.Handle("GET "+p+"/baselines/{id}/revisions", view(a.revisions))
@@ -67,13 +69,32 @@ func checkMeta(name string, kind Kind, osFamily string) error {
 	if err := validName(name); err != nil {
 		return err
 	}
-	if kind != KindStandard {
-		return errors.New("kind must be standard")
+	if !kind.Valid() {
+		return errors.New("kind must be standard, minimum or deny")
 	}
 	if osFamily != "" && osFamily != "linux" && osFamily != "windows" {
 		return errors.New("os_family must be empty, linux or windows")
 	}
 	return nil
+}
+
+func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
+	var id int64
+	if r.PathValue("id") != "" {
+		var ok bool
+		if id, ok = pathID(w, r); !ok {
+			return
+		}
+	}
+	as, err := a.Svc.Alerts(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	if as == nil {
+		as = []Alert{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": as})
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) {

@@ -797,8 +797,10 @@ export interface BaselineDecision {
   installed?: string;
   offered?: string;
   baseline: string;
-  action: "install" | "ok" | "held" | "newer" | "blocked";
+  action: "install" | "ok" | "held" | "newer" | "blocked" | "denied";
   reason?: string;
+  notice?: string;
+  alert?: boolean;
 }
 
 export interface EffectiveBaselines {
@@ -812,4 +814,10 @@ export interface BaselineRun {
   server_id: number;
   revisions: Record<string, number>;
   decisions: BaselineDecision[];
+}
+
+export interface BaselineAlert {
+  server_id: number;
+  baseline: string;
+  decision: BaselineDecision;
 }

@@ -136,8 +136,9 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/baselines` | | `{"items": [Baseline]}` with `latest_rev` and `assigned` |
-| POST | `/baselines` | `{"name","description","os_family","kind":"standard","entries":[{"name","arch","version"}]}` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
+| POST | `/baselines` | `{"name","description","os_family","kind":"standard"\|"minimum"\|"deny","entries":[{"name","arch","version"}]}`; a `deny` version is a glob or a range such as `>=1.2,<1.5` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
 | POST | `/baselines/from-deployment` | `{"deployment_id","baseline_id"}` for a new revision, or `{"deployment_id","name","os_family"}` for a new baseline; optional `note` | `Baseline` 201; 409 when the deployment installed nothing |
+| GET | `/baselines/alerts`, `/baselines/{id}/alerts` | | `{"items": [{"server_id","baseline","decision"}]}`: decisions that need attention (denied version installed, floor not met, hold lifted, blocked) |
 | GET | `/baselines/{id}` | | `Baseline` |
 | PATCH | `/baselines/{id}` | `{"name","description"}` | `Baseline` |
 | DELETE | `/baselines/{id}` | | 204 |

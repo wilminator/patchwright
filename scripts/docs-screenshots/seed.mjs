@@ -142,6 +142,17 @@ await call("POST", `/baselines/${web.id}/revisions`, {
   ],
 });
 await call("PUT", `/baselines/${web.id}/assignments`, { group_id: gWeb.id });
+// A floor and a deny list for the same group.
+const floor = await call("POST", "/baselines", {
+  name: "min-nginx", description: "Fixes CVE-2024-7347", os_family: "linux", kind: "minimum",
+  entries: [{ name: "nginx", version: "1.24.0-2ubuntu7.1" }],
+});
+await call("PUT", `/baselines/${floor.id}/assignments`, { group_id: gWeb.id });
+const deny = await call("POST", "/baselines", {
+  name: "no-old-curl", description: "curl 8.5.0-2ubuntu10.4 breaks the proxy auth", os_family: "linux", kind: "deny",
+  entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }],
+});
+await call("PUT", `/baselines/${deny.id}/assignments`, { group_id: gWeb.id });
 await call("POST", `/servers/${id["web-01"]}/holds`, { name: "nginx", version_glob: "1.24.*", reason: "Vendor module is built for 1.24.0" });
 
 // A package to deploy.
