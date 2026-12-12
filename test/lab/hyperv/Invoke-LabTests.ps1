@@ -2128,15 +2128,15 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
     $tested = 0
     foreach ($d in $distros) {
         $vm = $d.Vm
-        $ip = "$SubnetPrefix.$($d.Octet)"
+        $addr = "$SubnetPrefix.$($d.Octet)"   # not $ip: that is the same variable as $Ip
         $tc = New-Object System.Net.Sockets.TcpClient
-        try { $up = $tc.BeginConnect($ip, 22, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $up = $false }
+        try { $up = $tc.BeginConnect($addr, 22, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $up = $false }
         $tc.Close()
         if (-not $up) { Add-Result SKIP "$vm" 'not built or not answering on SSH'; continue }
         $tested++
-        $Ip[$vm] = $ip
+        $Ip[$vm] = $addr
         if (-not (Get-PwServer -Name $vm)) {
-            $null = New-PwServer -Name $vm -Address $ip -Transports ssh -CredentialId $script:Cred['lab-ssh-key'].id -Tags lab
+            $null = New-PwServer -Name $vm -Address $addr -Transports ssh -CredentialId $script:Cred['lab-ssh-key'].id -Tags lab
             Update-ServerMap
         }
         Reset-LabVM @($vm)
@@ -2154,14 +2154,14 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
             # Hide the registration instead of unregistering: unregistering
             # deletes it at Red Hat, and the lab-baseline checkpoint holds it.
             $null = Test-Step "$vm`: scan fails with not-registered when the registration is gone" {
-                $hide = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'mkdir -p /root/pw-sub && mv /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo /root/pw-sub/'"
+                $hide = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'mkdir -p /root/pw-sub && mv /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo /root/pw-sub/'"
                 Assert-True ($hide.Code -eq 0) "could not hide the registration: $($hide.Text)"
                 try {
                     $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 -AllowFailure
                     Assert-True ($j.status -eq 'failed' -and $j.error -match 'not-registered') "job $($j.id) $($j.status): $($j.error)"
                     "job $($j.id): $($j.error)"
                 } finally {
-                    $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'rm -rf /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo; mv /root/pw-sub/consumer /root/pw-sub/entitlement /etc/pki/; mv /root/pw-sub/redhat.repo /etc/yum.repos.d/'"
+                    $null = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'rm -rf /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo; mv /root/pw-sub/consumer /root/pw-sub/entitlement /etc/pki/; mv /root/pw-sub/redhat.repo /etc/yum.repos.d/'"
                 }
             }
         }
@@ -2174,9 +2174,9 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
             }
         }
         $null = Test-Step "$vm`: reboot and reconnect" {
-            $b0 = (Invoke-LabSsh $ip 'pwremote' 'grep btime /proc/stat').Text
+            $b0 = (Invoke-LabSsh $addr 'pwremote' 'grep btime /proc/stat').Text
             $j = Restart-PwServer $id | Wait-PwJob -TimeoutSec 1800
-            $b1 = (Invoke-LabSsh $ip 'pwremote' 'grep btime /proc/stat').Text
+            $b1 = (Invoke-LabSsh $addr 'pwremote' 'grep btime /proc/stat').Text
             Assert-True ($b1 -and $b0 -ne $b1) "boot time did not change: '$b0' -> '$b1'"
             "job $($j.id)"
         }
