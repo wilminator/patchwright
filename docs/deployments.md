@@ -112,7 +112,7 @@ per server, capped at 64 KiB):
 | Built-in check | `arg` | Runs |
 |---|---|---|
 | `host_reachable` | | `echo` over the server's transport |
-| `service_running` | service name | `systemctl is-active` / `Get-Service` on the server |
+| `service_running` | service name, the same on every server in the plan (SSH is `ssh` on Ubuntu and `sshd` on Rocky Linux) | `systemctl is-active` / `Get-Service` on the server |
 | `tcp_port` | port | TCP connect *from the Patchwright server* |
 | `http_200` | URL; `{host}` = server address | HTTP GET *from the Patchwright server* |
 
