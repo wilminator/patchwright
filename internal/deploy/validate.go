@@ -152,7 +152,7 @@ func (v *Validator) run(ctx context.Context, serverID int64, timeout time.Durati
 		return "", err
 	}
 	res, err := t.Run(ctx, transport.Command{Shell: shell, Script: script, Timeout: timeout})
-	out := string(res.Stdout) + string(res.Stderr)
+	out := string(res.Stdout) + transport.ErrorText(res.Stderr)
 	if err != nil {
 		return out, err
 	}

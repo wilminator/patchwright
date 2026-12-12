@@ -377,7 +377,7 @@ func bootTime(ctx context.Context, t transport.Transport, family string) (time.T
 			return time.Time{}, err
 		}
 		if res.ExitCode != 0 {
-			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, transport.ErrorText(res.Stderr))
 		}
 		return parseWindowsBoot(string(res.Stdout))
 	}
@@ -386,7 +386,7 @@ func bootTime(ctx context.Context, t transport.Transport, family string) (time.T
 		return time.Time{}, err
 	}
 	if res.ExitCode != 0 {
-		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, transport.ErrorText(res.Stderr))
 	}
 	up, err := parseUptime(string(res.Stdout))
 	if err != nil {

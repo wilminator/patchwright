@@ -55,7 +55,7 @@ func (c *Client) Put(ctx context.Context, dst string, r io.Reader, _ fs.FileMode
 		return fmt.Errorf("winrm: put %s: %w", dst, err)
 	}
 	if code != 0 {
-		return fmt.Errorf("winrm: put %s: exited %d: %s", dst, code, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("winrm: put %s: exited %d: %s", dst, code, transport.ErrorText([]byte(stderr.String())))
 	}
 	return nil
 }
