@@ -76,19 +76,22 @@ func copyFile(src, dst string) error {
 }
 
 // ScheduleOwnDeletion arranges for the running executable to be deleted
-// after this process exits. A running .exe cannot delete itself, so two
-// mechanisms are used:
+// after this process exits.
+func ScheduleOwnDeletion() {
+	if exe, err := os.Executable(); err == nil {
+		deleteLater(exe)
+	}
+}
+
+// deleteLater deletes an executable that is still running, once it has
+// exited. A running .exe cannot be deleted, so two mechanisms are used:
 //
 //  1. a detached `cmd.exe` that waits ~3 seconds (ping is the classic
 //     portable sleep) and then deletes the file: normally done in seconds;
 //  2. MoveFileEx(MOVEFILE_DELAY_UNTIL_REBOOT) as a safety net: Windows
 //     deletes the file at the next boot if step 1 failed (e.g. antivirus
 //     held the file open). It needs admin rights, which we have.
-func ScheduleOwnDeletion() {
-	exe, err := os.Executable()
-	if err != nil {
-		return
-	}
+func deleteLater(exe string) {
 	if p, err := windows.UTF16PtrFromString(exe); err == nil {
 		_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 	}
