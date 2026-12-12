@@ -50,7 +50,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'rocky8', 'centos7', 'stream9', 'fedora44', 'fedora45', 'leap156', 'ol8', 'ol9', 'ol10', 'al2023', 'al2', 'rhel8', 'rhel9', 'rhel10')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -92,6 +92,27 @@ $HostIP = "$SubnetPrefix.1"
 $Defs = [ordered]@{
     ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
     rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
+    # Scale profile (-VM ...): one VM per other Linux distro Patchwright supports.
+    debian11  = @{ Name = 'pw-debian11'; Kind = 'linux'; Distro = 'debian11'; Family = 'deb'; Octet = 41; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 11' }
+    debian12  = @{ Name = 'pw-debian12'; Kind = 'linux'; Distro = 'debian12'; Family = 'deb'; Octet = 42; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 12' }
+    debian13  = @{ Name = 'pw-debian13'; Kind = 'linux'; Distro = 'debian13'; Family = 'deb'; Octet = 43; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 13' }
+    ubuntu2204= @{ Name = 'pw-ubuntu2204'; Kind = 'linux'; Distro = 'ubuntu2204'; Family = 'deb'; Octet = 44; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 22.04 LTS' }
+    alma8     = @{ Name = 'pw-alma8'; Kind = 'linux'; Distro = 'alma8'; Family = 'rhel'; Octet = 45; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 8' }
+    alma9     = @{ Name = 'pw-alma9'; Kind = 'linux'; Distro = 'alma9'; Family = 'rhel'; Octet = 46; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 9' }
+    rocky8    = @{ Name = 'pw-rocky8'; Kind = 'linux'; Distro = 'rocky8'; Family = 'rhel'; Octet = 47; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 8' }
+    centos7   = @{ Name = 'pw-centos7'; Kind = 'linux'; Distro = 'centos7'; Family = 'rhel'; Octet = 48; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'CentOS 7' }
+    stream9   = @{ Name = 'pw-stream9'; Kind = 'linux'; Distro = 'stream9'; Family = 'rhel'; Octet = 49; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'CentOS Stream 9' }
+    fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
+    fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
+    leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
+    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8' }
+    ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
+    ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
+    al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
+    al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true }
+    rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
+    rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
+    rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Opt-in (-VM ...,hv): a nested Hyper-V host, so Patchwright's hyperv
@@ -328,16 +349,31 @@ function New-LinuxVM($d) {
     Resize-VHD -Path $vhd -SizeBytes $d.Disk
 
     $mac = (Format-Mac (Get-LabMac $d.Octet) ':').ToLower()
-    if ($d.Distro -eq 'ubuntu') {
+    $family = if ($d.Family) { $d.Family } elseif ($d.Distro -eq 'ubuntu') { 'deb' } else { 'rhel' }
+    if ($d.Distro -like 'ubuntu*') {
         # linux-cloud-tools = the Hyper-V KVP daemon, which reports the VM's IP
         # and FQDN to the host (Patchwright matches VMs by them).
         $pkgs = '[linux-cloud-tools-virtual, curl]'; $kvp = 'hv-kvp-daemon'
+    } elseif ($family -eq 'deb') {
+        $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hv-kvp-daemon'
+    } elseif ($family -eq 'suse') {
+        $pkgs = '[hyper-v, curl]'; $kvp = 'hv_kvp_daemon'
     } else {
         $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hypervkvpd'
     }
+    # RHEL registers with the activation key in <LabRoot>\rhel-activation.txt
+    # ("org=..." and "key=..."); without it the VM builds but has no repositories.
+    $subscription = ''
+    if ($d.Distro -like 'rhel*') {
+        $keyFile = Join-Path $LabRoot 'rhel-activation.txt'
+        if (Test-Path $keyFile) {
+            $kv = @{}; Get-Content $keyFile | ForEach-Object { $n, $v = $_ -split '=', 2; if ($v) { $kv[$n.Trim()] = $v.Trim() } }
+            $subscription = "rh_subscription:`n  activation-key: `"$($kv['key'])`"`n  org: `"$($kv['org'])`""
+        } else { Write-Warning "$keyFile is missing: $($d.Name) is not registered, so it has no package repositories." }
+    }
     $ipEarly = "$SubnetPrefix.$($d.Octet)"
     $bootcmd = ''
-    if ($d.Distro -ne 'ubuntu') {
+    if ($family -eq 'rhel') {
         # RHEL family: write the NetworkManager connection ourselves, early
         # (bootcmd runs before packages are installed), instead of relying on
         # how this image's cloud-init renders network-config. On Hyper-V the
@@ -357,6 +393,10 @@ bootcmd:
     fi
 "@
     }
+    if ($d.Distro -eq 'centos7') {
+        # CentOS 7 is end of life: its mirrors are gone, use the vault.
+        $bootcmd += "`n  - |`n    sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#\?baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/CentOS-*.repo"
+    }
     # pwremote = the account Patchwright uses (docs/clients/ubuntu.md, rhel.md):
     # key only, usable only from the lab subnet, sudo to sh without a password.
     # labadmin = you, at the Hyper-V console (password) or over SSH (key).
@@ -365,6 +405,7 @@ bootcmd:
 hostname: $($d.Name)
 manage_etc_hosts: true
 ssh_pwauth: false
+$subscription
 $bootcmd
 users:
   - name: labadmin
@@ -426,6 +467,7 @@ ethernets:
     Remove-Item $seedDir -Recurse -Force
 
     New-LabVMShell $d $vhd 'MicrosoftUEFICertificateAuthority' | Out-Null
+    if ($d.NoSecureBoot) { Set-VMFirmware -VMName $d.Name -EnableSecureBoot Off }
     Add-VMDvdDrive -VMName $d.Name -Path $seedIso
     Start-VM -Name $d.Name
 }
