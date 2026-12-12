@@ -477,6 +477,8 @@ export interface DeploymentPlan {
   /** Omitted/null = true: a server that cannot be snapshotted fails instead of being patched unprotected. */
   snapshot_required?: boolean | null;
   install: InstallParams;
+  /** Install exactly the versions each server's baselines name. */
+  apply_baselines?: boolean;
   reboot: RebootMode;
   reboot_window: TimeWindow | null;
   captures?: { script_id: number; version: number }[] | null;
@@ -736,4 +738,78 @@ export interface SnapshotPolicy {
 export interface ServerSnapshotPolicy {
   override: (SnapshotPolicy & { server_id: number }) | null;
   effective: SnapshotPolicy & { source: "server" | "group" | "default"; group_id?: number };
+}
+
+// --- version baselines ---
+
+export interface BaselineEntry {
+  name: string;
+  arch?: string;
+  version: string;
+}
+
+export interface Baseline {
+  id: number;
+  name: string;
+  description: string;
+  kind: "standard" | "minimum" | "deny";
+  os_family: "" | "linux" | "windows";
+  latest_rev: number;
+  assigned: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BaselineRevision {
+  baseline_id: number;
+  rev: number;
+  entries: BaselineEntry[];
+  note: string;
+  created_by: string;
+  source_deployment_id: number | null;
+  created_at: string;
+}
+
+export interface BaselineAssignment {
+  id: number;
+  baseline_id: number;
+  baseline_name?: string;
+  latest_rev?: number;
+  group_id: number | null;
+  server_id: number | null;
+  pinned_rev: number | null;
+}
+
+export interface BaselineHold {
+  id: number;
+  group_id: number | null;
+  server_id: number | null;
+  name: string;
+  version_glob: string;
+  reason: string;
+  created_by: string;
+}
+
+export interface BaselineDecision {
+  name: string;
+  arch?: string;
+  want: string;
+  installed?: string;
+  offered?: string;
+  baseline: string;
+  action: "install" | "ok" | "held" | "newer" | "blocked";
+  reason?: string;
+}
+
+export interface EffectiveBaselines {
+  baselines: { name: string; rev: number; kind: string; via: string; pinned: boolean; not_applicable: boolean }[];
+  holds: BaselineHold[];
+  decisions: BaselineDecision[];
+}
+
+export interface BaselineRun {
+  deployment_id: number;
+  server_id: number;
+  revisions: Record<string, number>;
+  decisions: BaselineDecision[];
 }

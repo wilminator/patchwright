@@ -1,0 +1,586 @@
+package baseline
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/wilminator/patchwright/internal/auth"
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/store"
+)
+
+// DeploymentSource reports what a finished deployment installed.
+type DeploymentSource interface {
+	InstalledByDeployment(ctx context.Context, deploymentID int64) ([]model.Update, error)
+}
+
+// API serves the baseline endpoints under /api/v1.
+type API struct {
+	Svc         *Service
+	Deployments DeploymentSource // nil: "from a deployment" is unavailable
+	Audit       func(ctx context.Context, e model.AuditEntry) error
+}
+
+// Routes registers the endpoints. Session and CSRF middleware wrap the mux.
+func (a *API) Routes(mux *http.ServeMux) {
+	h := func(f http.HandlerFunc) http.Handler { return f }
+	view := func(f http.HandlerFunc) http.Handler { return auth.RequireAny(model.RoleViewer, h(f)) }
+	admin := func(f http.HandlerFunc) http.Handler { return auth.Require(model.RoleAdmin, h(f)) }
+	const p = "/api/v1"
+	mux.Handle("GET "+p+"/baselines", view(a.list))
+	mux.Handle("POST "+p+"/baselines", admin(a.create))
+	mux.Handle("POST "+p+"/baselines/from-deployment", admin(a.fromDeployment))
+	mux.Handle("GET "+p+"/baselines/{id}", view(a.get))
+	mux.Handle("PATCH "+p+"/baselines/{id}", admin(a.patch))
+	mux.Handle("DELETE "+p+"/baselines/{id}", admin(a.remove))
+	mux.Handle("GET "+p+"/baselines/{id}/revisions", view(a.revisions))
+	mux.Handle("POST "+p+"/baselines/{id}/revisions", admin(a.addRevision))
+	mux.Handle("GET "+p+"/baselines/{id}/revisions/{rev}", view(a.revision))
+	mux.Handle("GET "+p+"/baselines/{id}/assignments", view(a.assignments))
+	mux.Handle("PUT "+p+"/baselines/{id}/assignments", admin(a.putAssignment))
+	mux.Handle("DELETE "+p+"/baseline-assignments/{id}", admin(a.deleteAssignment))
+	mux.Handle("GET "+p+"/servers/{id}/baselines", view(a.serverBaselines))
+	mux.Handle("GET "+p+"/groups/{id}/baselines", view(a.groupBaselines))
+	mux.Handle("GET "+p+"/servers/{id}/holds", view(a.serverHolds))
+	mux.Handle("POST "+p+"/servers/{id}/holds", admin(a.addServerHold))
+	mux.Handle("GET "+p+"/groups/{id}/holds", view(a.groupHolds))
+	mux.Handle("POST "+p+"/groups/{id}/holds", admin(a.addGroupHold))
+	mux.Handle("DELETE "+p+"/holds/{id}", admin(a.deleteHold))
+	mux.Handle("GET "+p+"/deployments/{id}/baselines", view(a.deploymentRuns))
+}
+
+type createReq struct {
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Kind        Kind    `json:"kind"`
+	OSFamily    string  `json:"os_family"`
+	Entries     []Entry `json:"entries"`
+}
+
+func checkMeta(name string, kind Kind, osFamily string) error {
+	if err := validName(name); err != nil {
+		return err
+	}
+	if kind != KindStandard {
+		return errors.New("kind must be standard")
+	}
+	if osFamily != "" && osFamily != "linux" && osFamily != "windows" {
+		return errors.New("os_family must be empty, linux or windows")
+	}
+	return nil
+}
+
+func (a *API) list(w http.ResponseWriter, r *http.Request) {
+	bs, err := a.Svc.Store.ListBaselines(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": bs})
+}
+
+func (a *API) create(w http.ResponseWriter, r *http.Request) {
+	in := createReq{Kind: KindStandard}
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := checkMeta(in.Name, in.Kind, in.OSFamily); err != nil {
+		badReq(w, err)
+		return
+	}
+	if err := ValidateEntries(in.Kind, in.Entries); err != nil {
+		badReq(w, err)
+		return
+	}
+	b, err := a.Svc.Store.CreateBaseline(r.Context(), Baseline{Name: strings.TrimSpace(in.Name),
+		Description: in.Description, Kind: in.Kind, OSFamily: in.OSFamily}, in.Entries, actor(r))
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.create", "baseline:"+strconv.FormatInt(b.ID, 10), b)
+	writeJSON(w, http.StatusCreated, b)
+}
+
+type fromDeploymentReq struct {
+	DeploymentID int64  `json:"deployment_id"`
+	BaselineID   int64  `json:"baseline_id"` // 0 = new baseline
+	Name         string `json:"name"`
+	OSFamily     string `json:"os_family"`
+	Note         string `json:"note"`
+}
+
+// fromDeployment saves what a deployment installed as a new baseline, or
+// as the next revision of an existing one.
+func (a *API) fromDeployment(w http.ResponseWriter, r *http.Request) {
+	var in fromDeploymentReq
+	if !decode(w, r, &in) {
+		return
+	}
+	if a.Deployments == nil {
+		auth.WriteError(w, http.StatusNotImplemented, "unavailable", "deployments are not available")
+		return
+	}
+	ups, err := a.Deployments.InstalledByDeployment(r.Context(), in.DeploymentID)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	entries := EntriesFromUpdates(ups)
+	if len(entries) == 0 {
+		auth.WriteError(w, http.StatusConflict, "conflict", "that deployment installed nothing to save")
+		return
+	}
+	dep := in.DeploymentID
+	note := in.Note
+	if note == "" {
+		note = "saved from deployment " + strconv.FormatInt(dep, 10)
+	}
+	ctx := r.Context()
+	var b Baseline
+	if in.BaselineID > 0 {
+		if b, err = a.Svc.Store.GetBaseline(ctx, in.BaselineID); err != nil {
+			storeError(w, err)
+			return
+		}
+		if _, err = a.Svc.Store.AddRevision(ctx, b.ID, entries, note, actor(r), &dep); err != nil {
+			storeError(w, err)
+			return
+		}
+	} else {
+		if err := checkMeta(in.Name, KindStandard, in.OSFamily); err != nil {
+			badReq(w, err)
+			return
+		}
+		if b, err = a.Svc.Store.CreateBaseline(ctx, Baseline{Name: strings.TrimSpace(in.Name), Kind: KindStandard, OSFamily: in.OSFamily}, entries, actor(r)); err != nil {
+			storeError(w, err)
+			return
+		}
+		// Record where revision 1 came from.
+		_, _ = a.Svc.Store.DB.Exec(ctx, `UPDATE baseline_revisions SET source_deployment_id = $2, note = $3 WHERE baseline_id = $1 AND rev = 1`, b.ID, dep, note)
+	}
+	b, _ = a.Svc.Store.GetBaseline(ctx, b.ID)
+	a.audit(r, "baseline.from_deployment", "baseline:"+strconv.FormatInt(b.ID, 10), in)
+	writeJSON(w, http.StatusCreated, b)
+}
+
+// EntriesFromUpdates turns installed updates into standard entries. When
+// the same package was installed at several versions (different servers),
+// the highest wins.
+func EntriesFromUpdates(ups []model.Update) []Entry {
+	best := map[string]Entry{}
+	for _, u := range ups {
+		name := u.Name
+		if u.KB != "" {
+			name = u.KB
+		}
+		if name == "" || u.NewVersion == "" && u.KB == "" {
+			continue
+		}
+		v := u.NewVersion
+		if v == "" {
+			v = u.KB
+		}
+		k := strings.ToLower(name) + "/" + u.Arch
+		if cur, ok := best[k]; !ok || store.CompareVersions(v, cur.Version) > 0 {
+			best[k] = Entry{Name: name, Arch: u.Arch, Version: v}
+		}
+	}
+	out := make([]Entry, 0, len(best))
+	for _, e := range best {
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Name < out[j].Name || out[i].Name == out[j].Name && out[i].Arch < out[j].Arch
+	})
+	return out
+}
+
+func (a *API) load(w http.ResponseWriter, r *http.Request) (Baseline, bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return Baseline{}, false
+	}
+	b, err := a.Svc.Store.GetBaseline(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return Baseline{}, false
+	}
+	return b, true
+}
+
+func (a *API) get(w http.ResponseWriter, r *http.Request) {
+	if b, ok := a.load(w, r); ok {
+		writeJSON(w, http.StatusOK, b)
+	}
+}
+
+type patchReq struct {
+	Name        *string `json:"name"`
+	Description *string `json:"description"`
+}
+
+func (a *API) patch(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	var in patchReq
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Name != nil {
+		b.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Description != nil {
+		b.Description = *in.Description
+	}
+	if err := validName(b.Name); err != nil {
+		badReq(w, err)
+		return
+	}
+	out, err := a.Svc.Store.UpdateBaseline(r.Context(), b.ID, b.Name, b.Description)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.update", "baseline:"+strconv.FormatInt(b.ID, 10), in)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) remove(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Svc.Store.DeleteBaseline(r.Context(), b.ID); err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.delete", "baseline:"+strconv.FormatInt(b.ID, 10), b)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) revisions(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	rs, err := a.Svc.Store.ListRevisions(r.Context(), b.ID)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": rs})
+}
+
+func (a *API) revision(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("rev"))
+	if err != nil || n < 1 {
+		badReq(w, errors.New("invalid revision"))
+		return
+	}
+	rev, err := a.Svc.Store.GetRevision(r.Context(), b.ID, n)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rev)
+}
+
+type revisionReq struct {
+	Entries []Entry `json:"entries"`
+	Note    string  `json:"note"`
+}
+
+func (a *API) addRevision(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	var in revisionReq
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := ValidateEntries(b.Kind, in.Entries); err != nil {
+		badReq(w, err)
+		return
+	}
+	rev, err := a.Svc.Store.AddRevision(r.Context(), b.ID, in.Entries, in.Note, actor(r), nil)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.revision", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"rev": rev.Rev, "entries": len(rev.Entries)})
+	writeJSON(w, http.StatusCreated, rev)
+}
+
+func (a *API) assignments(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	as, err := a.Svc.Store.ListAssignments(r.Context(), b.ID)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": as})
+}
+
+type assignReq struct {
+	GroupID   *int64 `json:"group_id"`
+	ServerID  *int64 `json:"server_id"`
+	PinnedRev *int   `json:"pinned_rev"`
+}
+
+func (a *API) putAssignment(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	var in assignReq
+	if !decode(w, r, &in) {
+		return
+	}
+	if (in.GroupID == nil) == (in.ServerID == nil) {
+		badReq(w, errors.New("give exactly one of group_id and server_id"))
+		return
+	}
+	out, err := a.Svc.Store.PutAssignment(r.Context(), Assignment{BaselineID: b.ID, GroupID: in.GroupID, ServerID: in.ServerID, PinnedRev: in.PinnedRev})
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.assign", "baseline:"+strconv.FormatInt(b.ID, 10), in)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) deleteAssignment(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Svc.Store.DeleteAssignment(r.Context(), id); err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.unassign", "assignment:"+strconv.FormatInt(id, 10), nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// assignmentView adds the baseline's name to an assignment, for the
+// server and group settings pages.
+type assignmentView struct {
+	Assignment
+	BaselineName string `json:"baseline_name"`
+	LatestRev    int    `json:"latest_rev"`
+}
+
+func (a *API) viewAssignments(ctx context.Context, as []Assignment) ([]assignmentView, error) {
+	out := make([]assignmentView, 0, len(as))
+	for _, x := range as {
+		b, err := a.Svc.Store.GetBaseline(ctx, x.BaselineID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, assignmentView{Assignment: x, BaselineName: b.Name, LatestRev: b.LatestRev})
+	}
+	return out, nil
+}
+
+func (a *API) serverBaselines(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	own, err := a.Svc.Store.ListTargetAssignments(ctx, nil, &id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	eff, err := a.Svc.Effective(ctx, id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	v, err := a.viewAssignments(ctx, own)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assignments": v, "effective": eff})
+}
+
+func (a *API) groupBaselines(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	as, err := a.Svc.Store.ListTargetAssignments(r.Context(), &id, nil)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	v, err := a.viewAssignments(r.Context(), as)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assignments": v})
+}
+
+type holdReq struct {
+	Name        string `json:"name"`
+	VersionGlob string `json:"version_glob"`
+	Reason      string `json:"reason"`
+}
+
+func (a *API) listHolds(w http.ResponseWriter, r *http.Request, group bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var hs []Hold
+	var err error
+	if group {
+		hs, err = a.Svc.Store.ListHolds(r.Context(), &id, nil)
+	} else {
+		hs, err = a.Svc.Store.ListHolds(r.Context(), nil, &id)
+	}
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": hs})
+}
+
+func (a *API) serverHolds(w http.ResponseWriter, r *http.Request) { a.listHolds(w, r, false) }
+func (a *API) groupHolds(w http.ResponseWriter, r *http.Request)  { a.listHolds(w, r, true) }
+
+func (a *API) addHold(w http.ResponseWriter, r *http.Request, group bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var in holdReq
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		badReq(w, errors.New("name is required"))
+		return
+	}
+	h := Hold{Name: in.Name, VersionGlob: strings.TrimSpace(in.VersionGlob), Reason: in.Reason, CreatedBy: actor(r)}
+	if group {
+		h.GroupID = &id
+	} else {
+		h.ServerID = &id
+	}
+	out, err := a.Svc.Store.CreateHold(r.Context(), h)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.hold.create", "hold:"+strconv.FormatInt(out.ID, 10), out)
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func (a *API) addServerHold(w http.ResponseWriter, r *http.Request) { a.addHold(w, r, false) }
+func (a *API) addGroupHold(w http.ResponseWriter, r *http.Request)  { a.addHold(w, r, true) }
+
+func (a *API) deleteHold(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Svc.Store.DeleteHold(r.Context(), id); err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.hold.delete", "hold:"+strconv.FormatInt(id, 10), nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) deploymentRuns(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	rs, err := a.Svc.Store.ListRuns(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": rs})
+}
+
+// --- helpers ---
+
+func actor(r *http.Request) string {
+	p, _ := auth.FromContext(r.Context())
+	return p.Username
+}
+
+func (a *API) audit(r *http.Request, action, target string, details any) {
+	if a.Audit == nil {
+		return
+	}
+	b, _ := json.Marshal(details)
+	if err := a.Audit(r.Context(), model.AuditEntry{Actor: actor(r), Action: action, Target: target, Details: b}); err != nil {
+		slog.Error("audit failed", "action", action, "err", err)
+	}
+}
+
+func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return 0, false
+	}
+	return id, true
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON: "+strings.TrimPrefix(err.Error(), "json: "))
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func badReq(w http.ResponseWriter, err error) {
+	auth.WriteError(w, http.StatusBadRequest, "bad_request", err.Error())
+}
+
+func storeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		auth.WriteError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, store.ErrConflict):
+		auth.WriteError(w, http.StatusConflict, "conflict", err.Error())
+	default:
+		slog.Error("baseline api", "err", err)
+		auth.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}

@@ -125,6 +125,28 @@ FROM d, ids i JOIN (VALUES
  ('db-01', 'skipped', 'not started: the plan stops after 1 failed server', interval '3 minutes'),
  ('db-02', 'failed', 'install: dpkg lock held by another process', interval '3 minutes')) AS r(name, stage, error, since) ON r.name = i.name;
 
+-- A finished deployment that applied the web-prod baseline (revision 2).
+WITH w AS (SELECT id FROM servers WHERE name = 'web-02'),
+d AS (
+  INSERT INTO deployments (plan_id, plan, status, started_by, waves, prereqs, error, created_at, started_at, finished_at)
+  SELECT NULL, jsonb_build_object('name', 'Web tier baseline', 'target_group_ids', '[]'::jsonb,
+      'target_server_ids', jsonb_build_array(w.id), 'snapshot', false, 'snapshot_required', false, 'apply_baselines', true,
+      'install', '{}'::jsonb, 'reboot', 'never', 'validations', '[]'::jsonb, 'checks', '[]'::jsonb,
+      'revert_on_failure', false, 'max_parallel', 2, 'max_failures', 0, 'health_check_timeout_sec', 600),
+    'succeeded', 'pat.admin', jsonb_build_array(jsonb_build_array(w.id)), '{}'::jsonb, '',
+    now() - interval '2 days', now() - interval '2 days', now() - interval '2 days' + interval '9 minutes'
+  FROM w RETURNING id),
+r AS (
+  INSERT INTO deployment_servers (deployment_id, server_id, position, wave, stage, error, updated_at)
+  SELECT d.id, w.id, 1, 0, 'done', '', now() - interval '2 days' FROM d, w RETURNING deployment_id, server_id)
+INSERT INTO baseline_runs (deployment_id, server_id, revisions, decisions)
+SELECT deployment_id, server_id, '{"web-prod": 2}'::jsonb, $j$[
+ {"name":"bash","want":"5.2.21-2ubuntu4","installed":"5.2.21-2ubuntu4","baseline":"web-prod rev 2","action":"ok"},
+ {"name":"curl","want":"8.5.0-2ubuntu10.5","installed":"8.5.0-2ubuntu10.4","offered":"8.5.0-2ubuntu10.5","baseline":"web-prod rev 2","action":"install"},
+ {"name":"nginx","want":"1.24.0-2ubuntu7.1","installed":"1.24.0-2ubuntu7","offered":"1.24.0-2ubuntu7.1","baseline":"web-prod rev 2","action":"install"},
+ {"name":"openssl","want":"3.0.13-0ubuntu3.5","installed":"3.0.13-0ubuntu3.4","offered":"3.0.13-0ubuntu3.5","baseline":"web-prod rev 2","action":"install"}
+]$j$::jsonb FROM r;
+
 -- Update history for the reports.
 INSERT INTO package_history (server_id, name, arch, old_version, new_version, change, detected_at)
 SELECT s.id, h.name, 'amd64', h.old, h.new, h.change, now() - h.ago * interval '1 hour'

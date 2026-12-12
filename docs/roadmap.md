@@ -17,6 +17,7 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 | Key storage | GCP KMS and PKCS#11 providers | Vault/OpenBao, AWS KMS and Azure Key Vault exist (decision 32) |
 | OS support | Image-based Linux: SLE Micro, openSUSE MicroOS / Leap Micro, Fedora CoreOS / Silverblue / IoT | Refused with `ErrImageBased` ([supported-platforms.md](supported-platforms.md)) |
 | Snapshots | `zectl` / `bectl` for ZFS boot environments | Plain ZFS commands are used |
+| Baselines | Installing a version older than the repository's candidate (exact-version install per driver); OS-native holds (`apt-mark hold`, `dnf versionlock`, zypper locks, hidden KBs) | Plans install only offered versions and holds are enforced by plans ([baselines.md](baselines.md), decision 72) |
 | Discovery | Scheduled discovery scans; finding libraries bundled inside fat jars; per-user installs on Windows (HKU) | Scans are started by hand ([discovery.md](discovery.md)) |
 
 ## Verified only against fakes

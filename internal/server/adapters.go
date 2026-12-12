@@ -291,3 +291,36 @@ func discoveryScanHandler(sc *discovery.Scanner) jobs.Handler {
 		return sc.Run(ctx, t, srv, job.ID, p, env.Output)
 	}
 }
+
+// deploymentInstalls reports what a deployment installed, for "save as
+// baseline": the installed updates in each finished server's install job.
+type deploymentInstalls struct {
+	repo deploy.Repo
+	st   *store.PG
+}
+
+func (d deploymentInstalls) InstalledByDeployment(ctx context.Context, id int64) ([]model.Update, error) {
+	dep, err := d.repo.GetDeployment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.Update
+	for _, sr := range dep.Servers {
+		if sr.InstallJobID == nil {
+			continue
+		}
+		j, err := d.st.GetJob(ctx, *sr.InstallJobID)
+		if err != nil || j.Status != model.JobSucceeded {
+			continue
+		}
+		var res struct {
+			Install struct {
+				Installed []model.Update `json:"installed"`
+			} `json:"install"`
+		}
+		if json.Unmarshal(j.Result, &res) == nil {
+			out = append(out, res.Install.Installed...)
+		}
+	}
+	return out, nil
+}

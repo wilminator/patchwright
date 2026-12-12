@@ -91,3 +91,15 @@ func rebootGraph(ctx context.Context, inv Inventory) ([]model.RebootDependency, 
 type Auditor interface {
 	Audit(ctx context.Context, e model.AuditEntry) error
 }
+
+// BaselineResolver applies version baselines and holds to install jobs.
+// internal/baseline.Service implements it. A nil resolver leaves plans
+// exactly as written.
+type BaselineResolver interface {
+	// PinRevisions returns, per server, the baseline revisions that reach it now.
+	PinRevisions(ctx context.Context, serverIDs []int64) (map[int64]map[int64]int, error)
+	// Prepare returns the install parameters a server's job runs with. An
+	// error means the server must fail before anything changes; nothing
+	// means there is no install left to run.
+	Prepare(ctx context.Context, deploymentID, serverID int64, p model.InstallParams, apply bool, pins map[int64]int) (out model.InstallParams, note string, nothing bool, err error)
+}
