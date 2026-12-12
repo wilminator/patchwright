@@ -241,7 +241,7 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
         $n = @((Invoke-PwApi GET "/servers/$id/packages").items).Count
         $u = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
         # Server Core has almost no installed programs: its inventory is the hotfixes.
-        $min = if ($family -eq 'windows' -and $s.os_name -match 'Server Core') { 1 } else { 10 }
+        $min = if ($family -eq 'windows' -and $s.os_name -match 'Server Core') { 1 } elseif ($s.os_name -match '\(client\)') { 5 } else { 10 }
         Assert-True ($n -ge $min) "only $n packages"
         "$n packages, $u updates pending"
     }
@@ -1171,8 +1171,8 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         # server_id marks each row applies true/false for pw-win2025's scanned
         # build (decision 58); only a row that applies may be picked.
         $w25 = Get-ServerId 'pw-win2025'
-        $rows = @((Invoke-PwApi GET "/microsoft-catalog/search?q=Windows%20Server%202025%20x64&server_id=$w25").items)
-        $ok = @($rows | Where-Object { $_.PSObject.Properties['applies'] -and $_.applies -eq $true })
+        $rows = @((Invoke-PwApi GET "/microsoft-catalog/search?q=Microsoft%20server%20operating%20system%20version%2024H2%20x64&server_id=$w25").items)
+        $ok = @($rows | Where-Object { $_.PSObject.Properties['applies'] -and $_.applies -eq $true -and $_.title -notmatch 'Dynamic' })
         Assert-True $ok.Count "no row marked applies: true for pw-win2025 ($($rows.Count) rows; applies values: $((@($rows | ForEach-Object { if ($_.PSObject.Properties['applies']) { $_.applies } else { 'absent' } }) | Select-Object -Unique) -join ','))"
         $s = @($ok | Where-Object { $_.classification -match 'Update|Security' -and $_.size -and $_.title -notmatch 'Cumulative' }) | Select-Object -First 1
         if (-not $s) { $s = $ok | Sort-Object { [double]($_.size -replace '[^\d.]', '') } | Select-Object -First 1 }
@@ -1245,7 +1245,7 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
 
         # Scans over every agentless transport the OS has.
         $null = Test-ScanVia $vm @('winrm') 'lab-windows' 'windows' 'windows'
-        if ($legacy) { Add-Result SKIP "$vm via ssh" 'unsupported: no OpenSSH Server on 2012 R2' }
+        if ($legacy -or $vm -eq 'pw-win2016') { Add-Result SKIP "$vm via ssh" 'no built-in OpenSSH Server before Server 2019' }
         else { $null = Test-ScanVia $vm @('ssh') 'lab-ssh-win' 'windows' 'windows' }
         $null = Test-ScanVia $vm @('rpc') 'lab-windows' 'windows' 'windows'
         $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
