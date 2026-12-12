@@ -61,8 +61,8 @@ exit 0
 
 func linuxInstall(p scriptParams) string {
 	pin := ""
-	if p.Pin.SPKISHA256 != "" {
-		pin = "sha256//" + p.Pin.SPKISHA256
+	if p.Pin.SPKI != "" {
+		pin = p.Pin.SPKI
 	}
 	body := strings.NewReplacer("@URL@", shq(p.URL), "@PIN@", shq(pin), "@ID@", p.ID).Replace(linuxBody)
 	return `command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] || { echo "no systemd" >&2; exit 3; }
@@ -116,7 +116,7 @@ function Remove-Me {
 if ($pin) {
     [Net.ServicePointManager]::ServerCertificateValidationCallback = {
         param($s, $cert, $chain, $errs)
-        return ($cert -ne $null -and ((New-Object Security.Cryptography.SHA256Managed).ComputeHash($cert.GetRawCertData()) | ForEach-Object { $_.ToString('X2') }) -join '' -eq $pin)
+        return ($cert -ne $null -and ((New-Object Security.Cryptography.SHA256Managed).ComputeHash($cert.GetRawCertData()) | ForEach-Object { $_.ToString('X2') }) -join '' -ieq $pin)
     }
 }
 $start = Get-Date

@@ -54,15 +54,18 @@ type Config struct {
 	DatabaseURL string   `yaml:"database_url"`
 	Database    Database `yaml:"database"`
 
-	// PATCHWRIGHT_LISTEN, default ":8080". UI + REST API.
+	// PATCHWRIGHT_LISTEN, default ":8444". UI + REST API, HTTPS only.
 	Listen string `yaml:"listen"`
 	// PATCHWRIGHT_PUBLIC_URL, e.g. https://patch.example.com. Used for the
 	// OIDC redirect URL and in agent install commands (download base URL).
 	PublicURL string `yaml:"public_url"`
-	// PATCHWRIGHT_TLS_CERT_FILE / PATCHWRIGHT_TLS_KEY_FILE: serve HTTPS
-	// directly. Usually a reverse proxy terminates TLS instead.
+	// PATCHWRIGHT_TLS_CERT_FILE / PATCHWRIGHT_TLS_KEY_FILE: the certificate
+	// the UI/API serves. Unset: a self-signed one is generated in TLSDir.
 	TLSCertFile string `yaml:"tls_cert_file"`
 	TLSKeyFile  string `yaml:"tls_key_file"`
+	// PATCHWRIGHT_TLS_DIR, default /var/lib/patchwright/tls: where the
+	// generated self-signed certificate (tls.crt, tls.key) is kept.
+	TLSDir string `yaml:"tls_dir"`
 
 	Gateway Gateway `yaml:"gateway"`
 
@@ -233,6 +236,7 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.PublicURL, "PATCHWRIGHT_PUBLIC_URL", "")
 	l.str(&c.TLSCertFile, "PATCHWRIGHT_TLS_CERT_FILE", "")
 	l.str(&c.TLSKeyFile, "PATCHWRIGHT_TLS_KEY_FILE", "")
+	l.str(&c.TLSDir, "PATCHWRIGHT_TLS_DIR", "")
 	l.str(&c.Gateway.Listen, "PATCHWRIGHT_GATEWAY_LISTEN", "")
 	l.str(&c.Gateway.PublicAddr, "PATCHWRIGHT_GATEWAY_PUBLIC_ADDR", "")
 	l.str(&c.Gateway.AgentCertValidityRaw, "PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY", "")
@@ -286,6 +290,9 @@ func LoadFrom(env Env) (*Config, error) {
 		return nil, l.err
 	}
 	if err := c.KMS.Validate(); err != nil {
+		return nil, err
+	}
+	if err := c.validateTLS(); err != nil {
 		return nil, err
 	}
 	var err error
@@ -386,7 +393,8 @@ func (c *Config) applyDefaults() {
 			*p = v
 		}
 	}
-	def(&c.Listen, ":8080")
+	def(&c.Listen, ":8444")
+	def(&c.TLSDir, "/var/lib/patchwright/tls")
 	def(&c.Gateway.Listen, ":8443")
 	def(&c.ArtifactDir, "/var/lib/patchwright/artifacts")
 	def(&c.AgentDownloadDir, "/opt/patchwright/agents")
@@ -439,11 +447,20 @@ func (c *Config) DSN() (string, error) {
 	return u.String(), nil
 }
 
-// CookieSecure reports whether cookies should carry the Secure flag: yes
-// whenever users reach Patchwright over HTTPS.
-func (c *Config) CookieSecure() bool {
-	return strings.HasPrefix(c.PublicURL, "https://") || c.TLSCertFile != ""
+// validateTLS enforces HTTPS only: the public URL must be https://, and a
+// certificate and key are given together or not at all.
+func (c *Config) validateTLS() error {
+	if c.PublicURL != "" && !strings.HasPrefix(strings.ToLower(c.PublicURL), "https://") {
+		return fmt.Errorf("config: PATCHWRIGHT_PUBLIC_URL %q must start with https:// (Patchwright serves HTTPS only)", c.PublicURL)
+	}
+	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
+		return errors.New("config: set both PATCHWRIGHT_TLS_CERT_FILE and PATCHWRIGHT_TLS_KEY_FILE, or neither (a self-signed certificate is then generated)")
+	}
+	return nil
 }
+
+// CookieSecure is always true: the UI is only served over HTTPS.
+func (c *Config) CookieSecure() bool { return true }
 
 // SlogLevel maps LogLevel to a slog.Level (unknown values mean info).
 func (c *Config) SlogLevel() slog.Level {

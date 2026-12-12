@@ -1,14 +1,14 @@
 // Seeds a fresh Patchwright with the demo data used by the documentation
 // screenshots (see README.md in this folder).
 //
-//   PW_URL=http://localhost:8080 PW_ADMIN_PASSWORD=... node seed.mjs
+//   PW_URL=https://localhost:8444 PW_ADMIN_PASSWORD=... node seed.mjs
 //
 // Everything that has a public API goes through it. What a scan would have
 // found (packages, pending updates, job history) cannot be made up through
 // the API, so the seed.sql step writes it directly; run.sh does both.
 import { generateKeyPairSync } from "node:crypto";
 
-const base = (process.env.PW_URL ?? "http://localhost:8080") + "/api/v1";
+const base = (process.env.PW_URL ?? "https://localhost:8444") + "/api/v1";
 const password = process.env.PW_ADMIN_PASSWORD;
 if (!password) throw new Error("set PW_ADMIN_PASSWORD");
 

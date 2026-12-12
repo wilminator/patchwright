@@ -99,12 +99,12 @@ hours.
   record that one report.
 - The endpoint needs no login, because the token is the credential. A wrong,
   used or expired token gets `403`. A boot time later than the server clock is refused.
-- The script checks Patchwright's certificate. When Patchwright serves its own
-  certificate file (`PATCHWRIGHT_TLS_CERT_FILE`), the script accepts only that
-  certificate (Windows) or public key (Linux, `curl --pinnedpubkey`), so a
-  private CA needs no setup on the server. Otherwise it uses the operating
-  system's trust store, which suits a publicly trusted certificate on a reverse
-  proxy.
+- The script checks Patchwright's certificate. With the self-signed
+  certificate Patchwright generates by default, the script accepts only that
+  certificate (Windows) or public key (Linux, `curl --pinnedpubkey`), so no
+  trust setup is needed on the server. With a certificate you supply
+  (`PATCHWRIGHT_TLS_CERT_FILE`) it uses the operating system's trust store, so
+  the server must trust that certificate's issuer.
 - The token is visible to administrators of that server for the few minutes
   the script exists, and is useless afterwards.
 

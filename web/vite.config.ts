@@ -7,8 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": "http://localhost:8080",
-      "/healthz": "http://localhost:8080",
+      "/api": { target: "https://localhost:8444", secure: false }, // self-signed certificate
+      "/healthz": { target: "https://localhost:8444", secure: false },
     },
   },
   build: {

@@ -15,7 +15,7 @@ import (
 )
 
 func params() scriptParams {
-	return scriptParams{URL: "https://pw.example.com/api/v1/callbacks/reboot/TOK", ID: "abc123", Pin: Pin{SPKISHA256: "AAAA=", CertSHA256: "BEEF"}}
+	return scriptParams{URL: "https://pw.example.com/api/v1/callbacks/reboot/TOK", ID: "abc123", Pin: Pin{SPKI: "sha256//AAAA=", CertSHA256: "BEEF"}}
 }
 
 // The Linux scripts must be valid shell, and nothing may be left unfilled.

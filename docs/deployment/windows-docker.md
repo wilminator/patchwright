@@ -77,8 +77,8 @@ Files from `git clone` are not marked as downloaded, so with
 
 ```powershell
 .\scripts\setup.ps1 -WhatIf                         # see what it would do
-.\scripts\setup.ps1                                 # http://localhost:8080
-.\scripts\setup.ps1 -PublicUrl http://patchwright.lab.example:8080   # reachable from the LAN
+.\scripts\setup.ps1                                 # https://localhost:8444
+.\scripts\setup.ps1 -PublicUrl https://patchwright.lab.example:8444   # reachable from the LAN
 ```
 
 It creates exactly what `setup.sh` creates (see the table in the
@@ -131,7 +131,7 @@ Then:
 ```powershell
 docker compose -f deploy/compose.yaml ps       # both services become "healthy"
 docker compose -f deploy/compose.yaml logs -f patchwright
-Invoke-RestMethod http://localhost:8080/healthz
+curl.exe -k https://localhost:8444/healthz
 Get-Content deploy\secrets\patchwright_admin_password   # log in as "admin"
 ```
 
@@ -148,19 +148,19 @@ per-user application: it starts when that user signs in, not at boot.
 ## 5. Firewall and reaching the LAN
 
 Docker Desktop publishes container ports on the Windows host itself, so
-`http://<windows-host>:8080` and `<windows-host>:8443` work from other
+`https://<windows-host>:8444` and `<windows-host>:8443` work from other
 machines once Windows Defender Firewall lets them in. In an administrator
 PowerShell:
 
 ```powershell
-New-NetFirewallRule -DisplayName 'Patchwright web UI (TCP 8080)' `
-  -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Domain,Private
+New-NetFirewallRule -DisplayName 'Patchwright web UI (TCP 8444)' `
+  -Direction Inbound -Protocol TCP -LocalPort 8444 -Action Allow -Profile Domain,Private
 New-NetFirewallRule -DisplayName 'Patchwright agent gateway (TCP 8443)' `
   -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Domain,Private
 ```
 
 Add `-RemoteAddress 10.0.0.0/8` (your management subnet) to narrow them.
-Leave out port 8080 if only people on this machine use the UI. If you
+Leave out port 8444 if only people on this machine use the UI. If you
 changed `PATCHWRIGHT_HTTP_PORT` or `PATCHWRIGHT_GATEWAY_PORT` in
 `deploy\.env`, open those ports instead.
 
@@ -168,7 +168,7 @@ Then make the addresses in `deploy\.env` point at a name or IP the other
 machines can reach (not `localhost`), and recreate the app container:
 
 ```text
-PATCHWRIGHT_PUBLIC_URL=http://patchwright.lab.example:8080
+PATCHWRIGHT_PUBLIC_URL=https://patchwright.lab.example:8444
 PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=patchwright.lab.example:8443
 ```
 
@@ -194,7 +194,7 @@ the Windows host's IP address. Allow that address on the targets.
   ```powershell
   New-NetFirewallHyperVRule -Name PatchwrightPorts -DisplayName 'Patchwright (WSL)' `
     -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' `
-    -Protocol TCP -LocalPorts 8080,8443
+    -Protocol TCP -LocalPorts 8444,8443
   ```
 
   Run `wsl --shutdown` and restart Docker Desktop after editing

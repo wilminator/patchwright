@@ -63,6 +63,9 @@ type Config struct {
 	// DownloadBaseURL is where deploy scripts download the agent binary,
 	// e.g. "https://pw.example.com" (the script appends /agent/v1/download/...).
 	DownloadBaseURL string
+	// DownloadPin, if set, returns the pin of the self-signed certificate
+	// serving DownloadBaseURL; install scripts then trust exactly that.
+	DownloadPin func() deploy.TLSPin
 	// DeployWait bounds how long deploy_agent waits for the new agent to
 	// connect after the install script succeeded. Default 5 minutes.
 	DeployWait time.Duration
@@ -289,7 +292,7 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ an
 	}
 	script := deploy.Script(deploy.Params{
 		OS: osName, BaseURL: baseURL, Servers: gwAddrs, Token: token, CAFingerprint: fp,
-		SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA, Proxy: p.Proxy,
+		Pin: m.downloadPin(), SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA, Proxy: p.Proxy,
 	})
 	// Never log the script: it contains the token. The output is filtered
 	// too, in case anything on the host echoes it back.
@@ -729,4 +732,11 @@ func firstNonEmpty(s ...string) string {
 		}
 	}
 	return ""
+}
+
+func (m *Manager) downloadPin() deploy.TLSPin {
+	if m.cfg.DownloadPin == nil {
+		return deploy.TLSPin{}
+	}
+	return m.cfg.DownloadPin()
 }

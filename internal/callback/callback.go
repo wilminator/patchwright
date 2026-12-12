@@ -12,16 +12,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -50,33 +47,8 @@ type DB interface {
 // Zero means "trust the operating system's store" (a publicly trusted
 // certificate, for example behind a reverse proxy).
 type Pin struct {
-	SPKISHA256 string // base64 of SHA-256 over the public key, for curl --pinnedpubkey
-	CertSHA256 string // upper-case hex SHA-256 of the certificate, for PowerShell
-}
-
-// PinFromFile reads the first certificate of a PEM file.
-func PinFromFile(path string) (Pin, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return Pin{}, err
-	}
-	for {
-		var blk *pem.Block
-		blk, raw = pem.Decode(raw)
-		if blk == nil {
-			return Pin{}, errors.New("no certificate found in " + path)
-		}
-		if blk.Type != "CERTIFICATE" {
-			continue
-		}
-		c, err := x509.ParseCertificate(blk.Bytes)
-		if err != nil {
-			return Pin{}, err
-		}
-		spki := sha256.Sum256(c.RawSubjectPublicKeyInfo)
-		whole := sha256.Sum256(c.Raw)
-		return Pin{SPKISHA256: base64.StdEncoding.EncodeToString(spki[:]), CertSHA256: strings.ToUpper(hex.EncodeToString(whole[:]))}, nil
-	}
+	SPKI       string // curl's "sha256//base64" public-key pin
+	CertSHA256 string // hex SHA-256 of the certificate (either case), for PowerShell
 }
 
 // Report is what the server sent back.
@@ -91,7 +63,9 @@ type Service struct {
 	// PublicURL is the https base URL the server can reach Patchwright on
 	// (PATCHWRIGHT_PUBLIC_URL). Callbacks are unavailable without https.
 	PublicURL string
-	Pin       Pin
+	// Pin returns the self-signed certificate to pin, read when a callback
+	// is prepared; nil or a zero Pin means the system trust store.
+	Pin func() Pin
 	// TTL is how long a token lives. Default 2 hours.
 	TTL time.Duration
 	Now func() time.Time
@@ -199,7 +173,10 @@ func (s *Service) Prepare(ctx context.Context, serverID, jobID int64, family str
 	}
 	// Tidy up old rows now and then.
 	_, _ = s.DB.Exec(ctx, `DELETE FROM reboot_callbacks WHERE expires_at < $1`, s.now().Add(-24*time.Hour))
-	p := scriptParams{URL: strings.TrimRight(s.PublicURL, "/") + ReportPath + tok, ID: hex.EncodeToString(h[:6]), Pin: s.Pin}
+	p := scriptParams{URL: strings.TrimRight(s.PublicURL, "/") + ReportPath + tok, ID: hex.EncodeToString(h[:6])}
+	if s.Pin != nil {
+		p.Pin = s.Pin()
+	}
 	hd := &Handle{hash: h}
 	if family == "windows" {
 		hd.Install, hd.Check, hd.Remove = windowsInstall(p), windowsCheck(p), windowsRemove(p)
