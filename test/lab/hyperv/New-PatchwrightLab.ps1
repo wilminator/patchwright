@@ -100,16 +100,16 @@ $Defs = [ordered]@{
     alma8     = @{ Name = 'pw-alma8'; Kind = 'linux'; Distro = 'alma8'; Family = 'rhel'; Octet = 45; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 8' }
     alma9     = @{ Name = 'pw-alma9'; Kind = 'linux'; Distro = 'alma9'; Family = 'rhel'; Octet = 46; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 9' }
     rocky8    = @{ Name = 'pw-rocky8'; Kind = 'linux'; Distro = 'rocky8'; Family = 'rhel'; Octet = 47; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 8' }
-    centos7   = @{ Name = 'pw-centos7'; Kind = 'linux'; Distro = 'centos7'; Family = 'rhel'; Octet = 48; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS 7' }
+    centos7   = @{ Name = 'pw-centos7'; Kind = 'linux'; Distro = 'centos7'; Family = 'rhel'; Octet = 48; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS 7'; Bios = $true }
     stream9   = @{ Name = 'pw-stream9'; Kind = 'linux'; Distro = 'stream9'; Family = 'rhel'; Octet = 49; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS Stream 9' }
     fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
     fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
     leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
-    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8' }
+    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8'; Bios = $true }
     ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
     ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
     al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
-    al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true }
+    al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true; Bios = $true }
     rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
     rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
     rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
@@ -303,7 +303,10 @@ function Invoke-LinuxHelper([string[]]$helperArgs, [string]$stdin) {
 # ---------------------------------------------------------------------------
 function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
     $vmPath = Join-Path $LabRoot 'vms'
-    $v = New-VM -Name $d.Name -Generation 2 -MemoryStartupBytes $d.Start -VHDPath $vhd -SwitchName $SwitchName -Path $vmPath
+    # CentOS 7 and Amazon Linux 2 cloud images are BIOS only, and Oracle Linux 8's
+    # KVM image has no Hyper-V disk driver in its initramfs: Generation 1 VMs.
+    $generation = if ($d.Bios) { 1 } else { 2 }
+    $v = New-VM -Name $d.Name -Generation $generation -MemoryStartupBytes $d.Start -VHDPath $vhd -SwitchName $SwitchName -Path $vmPath
     # Checkpoints: Production (application-consistent, what Patchwright's
     # Hyper-V provider expects); no automatic checkpoint on every start, which
     # client Hyper-V does by default and which would clutter snapshot tests.
@@ -321,8 +324,13 @@ function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
         Set-VM -VM $v -DynamicMemory -MemoryMinimumBytes $d.Min -MemoryMaximumBytes $d.Max
     }
     Set-VMNetworkAdapter -VMName $d.Name -StaticMacAddress (Get-LabMac $d.Octet)
-    Set-VMFirmware -VMName $d.Name -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate `
-        -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+    if ($generation -eq 2) {
+        Set-VMFirmware -VMName $d.Name -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate `
+            -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+    }
+    # Debian's cloud images panic on the first boot after their disk was grown
+    # unless the VM has a serial port.
+    if ($d.Family -eq 'deb') { Set-VMComPort -VMName $d.Name -Number 1 -Path "\\.\pipe\$($d.Name)-com1" }
     Enable-VMIntegrationService -VMName $d.Name -Name 'Guest Service Interface' -ErrorAction SilentlyContinue
     $v
 }
@@ -470,7 +478,7 @@ ethernets:
     Remove-Item $seedDir -Recurse -Force
 
     New-LabVMShell $d $vhd 'MicrosoftUEFICertificateAuthority' | Out-Null
-    if ($d.NoSecureBoot) { Set-VMFirmware -VMName $d.Name -EnableSecureBoot Off }
+    if ($d.NoSecureBoot -and -not $d.Bios) { Set-VMFirmware -VMName $d.Name -EnableSecureBoot Off }
     Add-VMDvdDrive -VMName $d.Name -Path $seedIso
     Start-VM -Name $d.Name
 }
