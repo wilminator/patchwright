@@ -29,6 +29,11 @@ func (f *faultError) Error() string {
 // profile from the previous session is being unloaded. It passes in seconds.
 const faultProfileUnloading = "2147943418"
 
+// faultClassMissing (0x80040154, "Class not registered") was seen from a
+// host that accepted the same logon seconds before and after, right after
+// another session of the account ended. Treated as the same short state.
+const faultClassMissing = "2147746132"
+
 var profileRetryDelay = 3 * time.Second // a variable so tests need not wait
 
 // retryProfile calls start again, up to five times, while the account's
@@ -38,7 +43,7 @@ func retryProfile(ctx context.Context, start func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := start()
 		var f *faultError
-		if attempt == 5 || !errors.As(err, &f) || f.code != faultProfileUnloading {
+		if attempt == 5 || !errors.As(err, &f) || (f.code != faultProfileUnloading && f.code != faultClassMissing) {
 			return err
 		}
 		select {

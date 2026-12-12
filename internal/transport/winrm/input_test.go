@@ -156,7 +156,7 @@ func TestProfileUnloading(t *testing.T) {
 	t.Cleanup(func() { profileRetryDelay = old })
 	busy := soapFault(faultProfileUnloading, "marked for deletion")
 
-	s := &wsman{cmdFault: []string{busy, busy}, receives: []string{soapDone(0, "")}}
+	s := &wsman{cmdFault: []string{busy, soapFault(faultClassMissing, "Class not registered")}, receives: []string{soapDone(0, "")}}
 	if code, err := s.remote(t).runInput(context.Background(), "x", pieces("ab"), io.Discard, io.Discard); err != nil || code != 0 {
 		t.Fatalf("runInput: code %d, err %v", code, err)
 	}
