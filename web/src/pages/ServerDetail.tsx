@@ -344,8 +344,18 @@ function UpdatesTab({
           >
             Security only
           </button>
+          <button
+            className="btn"
+            disabled={busy || rows.length === 0}
+            onClick={() => {
+              if (window.confirm("Install all updates and reboot this server as often as needed until none are left?"))
+                onInstall({ until_caught_up: true });
+            }}
+          >
+            Install until caught up (reboots)
+          </button>
           <span className="muted small">
-            Installing never reboots; use the Reboot button when ready.
+            The other install buttons never reboot; use the Reboot button when ready.
           </span>
         </div>
       )}

@@ -338,6 +338,9 @@ func (h *Handler) addProgress(ctx context.Context, d *Deployment) {
 			job = s.InstallJobID
 		case StageReboot:
 			job = s.RebootJobID
+			if s.CatchUpJobID != nil {
+				job = s.CatchUpJobID
+			}
 		}
 		if job == nil {
 			continue

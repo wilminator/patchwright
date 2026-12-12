@@ -223,6 +223,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
   const [snapReq, setSnapReq] = useState(plan ? snapshotRequired(plan) : true);
   const [revert, setRevert] = useState(plan?.revert_on_failure ?? false);
   const [securityOnly, setSecurityOnly] = useState(plan?.install?.security_only ?? false);
+  const [untilCaughtUp, setUntilCaughtUp] = useState(plan?.install?.until_caught_up ?? false);
   const [packages, setPackages] = useState((plan?.install?.packages ?? []).join(", "));
   const [reboot, setReboot] = useState<RebootMode>(plan?.reboot ?? "if_required");
   const [rwin, setRwin] = useState<TimeWindow | null>(plan?.reboot_window ?? null);
@@ -260,6 +261,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
         revert_on_failure: snapshot && revert,
         install: {
           security_only: securityOnly,
+          until_caught_up: untilCaughtUp,
           packages: packages
             .split(",")
             .map((x) => x.trim())
@@ -396,6 +398,10 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
           <label className="check">
             <input type="checkbox" checked={securityOnly} onChange={(e) => setSecurityOnly(e.target.checked)} />
             Security updates only
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={untilCaughtUp} onChange={(e) => setUntilCaughtUp(e.target.checked)} />
+            Apply updates until none remain (up to 5 rounds)
           </label>
           <label>
             Only these packages (optional)

@@ -114,6 +114,8 @@ export type JobStatus = "queued" | "running" | "succeeded" | "incomplete" | "fai
 export interface InstallParams {
   packages?: string[];
   security_only?: boolean;
+  /** Repeat install, reboot and scan until nothing is left (reboots as needed). */
+  until_caught_up?: boolean;
 }
 
 /** Live progress of a running job (model.JobProgress). */
@@ -496,6 +498,7 @@ export interface ServerRun {
   wave: number;
   snapshot_id: number | null;
   install_job_id: number | null;
+  catchup_job_id?: number | null;
   scan_job_id: number | null;
   reboot_job_id: number | null;
   rebooted: boolean;

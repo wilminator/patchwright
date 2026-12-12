@@ -241,6 +241,7 @@ type ServerRun struct {
 	InstallJobID  *int64 `json:"install_job_id"`
 	ScanJobID     *int64 `json:"scan_job_id"`
 	RebootJobID   *int64 `json:"reboot_job_id"`
+	CatchUpJobID  *int64 `json:"catchup_job_id"` // install until nothing is left
 	Rebooted      bool   `json:"rebooted"`
 	Reverted      bool   `json:"reverted"`
 	Error         string `json:"error"`          // with stage "done": which updates did not install

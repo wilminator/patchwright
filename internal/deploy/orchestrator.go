@@ -587,8 +587,15 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 			return err
 		}
 	}
-	if err := r.job(ctx, sr, &sr.InstallJobID, model.JobInstall, p.Install); err != nil {
+	first := p.Install
+	first.UntilCaughtUp, first.NoReboot = false, false
+	if err := r.job(ctx, sr, &sr.InstallJobID, model.JobInstall, first); err != nil {
 		return r.fail(ctx, sr, err)
+	}
+	if p.Install.UntilCaughtUp && p.Reboot == RebootNever {
+		if err := r.catchUp(ctx, sr, true); err != nil {
+			return r.fail(ctx, sr, err)
+		}
 	}
 	// A fresh scan after installing tells us whether this server needs a
 	// reboot (only relevant for if_required).
@@ -675,6 +682,13 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 		if err != nil {
 			return r.fail(ctx, sr, err)
 		}
+		// Updates left over after the first install are applied after a
+		// reboot, inside the window and with the cluster drained.
+		if !need && p.Install.UntilCaughtUp && p.Reboot != RebootNever {
+			if need, err = r.hasPending(ctx, sr.ServerID); err != nil {
+				return r.fail(ctx, sr, err)
+			}
+		}
 		next := StageValidate
 		if need {
 			if err := r.waitWindow(ctx, sr.ServerID); err != nil {
@@ -726,6 +740,11 @@ func (r *run) rebootServer(ctx context.Context, sr *ServerRun) error {
 		r.mu.Lock()
 		sr.Rebooted = true
 		r.mu.Unlock()
+		if p.Install.UntilCaughtUp {
+			if err := r.catchUp(ctx, sr, false); err != nil {
+				return r.validationFailed(ctx, sr, "", err)
+			}
+		}
 		if err := r.o.Validator.HealthCheck(ctx, sr.ServerID, p.HealthCheckTimeout()); err != nil {
 			return r.validationFailed(ctx, sr, "", err)
 		}
@@ -824,6 +843,33 @@ func (r *run) needsReboot(ctx context.Context, id int64) (bool, error) {
 		return s.RebootRequired, nil
 	}
 	return false, nil
+}
+
+// hasPending reports whether the server's last scan still lists updates the
+// plan installs.
+func (r *run) hasPending(ctx context.Context, id int64) (bool, error) {
+	s, err := r.o.Inventory.GetServer(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("read pending updates: %w", err)
+	}
+	if r.d.Plan.Install.SecurityOnly {
+		return s.SecurityUpdates > 0, nil
+	}
+	return s.PendingUpdates > 0, nil
+}
+
+// catchUp runs one install job that repeats install, reboot and scan until
+// nothing is left. It does nothing when nothing is pending.
+func (r *run) catchUp(ctx context.Context, sr *ServerRun, noReboot bool) error {
+	if sr.CatchUpJobID == nil {
+		more, err := r.hasPending(ctx, sr.ServerID)
+		if err != nil || !more {
+			return err
+		}
+	}
+	params := r.d.Plan.Install
+	params.NoReboot = noReboot
+	return r.job(ctx, sr, &sr.CatchUpJobID, model.JobInstall, params)
 }
 
 var errCancelled = errors.New("cancelled")

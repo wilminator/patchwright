@@ -174,7 +174,16 @@ func (s JobStatus) Finished() bool {
 type InstallParams struct {
 	Packages     []string `json:"packages,omitempty"`
 	SecurityOnly bool     `json:"security_only,omitempty"`
+	// UntilCaughtUp repeats install, reboot and scan until nothing is left
+	// to install, so updates that only appear after another one are applied
+	// too. It stops when a round installs nothing or after MaxCatchUpRounds.
+	// The job reboots the server as needed, unless NoReboot.
+	UntilCaughtUp bool `json:"until_caught_up,omitempty"`
+	NoReboot      bool `json:"no_reboot,omitempty"`
 }
+
+// MaxCatchUpRounds bounds InstallParams.UntilCaughtUp.
+const MaxCatchUpRounds = 5
 
 // Job phases reported in JobProgress.Phase.
 const (
