@@ -6,9 +6,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useServerNames } from "../api/queries";
-import type { Deployment, ServerRun } from "../api/types";
+import type { BaselineRun, Deployment, List, ServerRun } from "../api/types";
+import { DecisionTable, useBaselines } from "../components/BaselineTargetPanel";
 import { useAuth } from "../auth";
-import { Badge, ConfirmButton, ErrorBox, JobStatusBadge, PageHeader, QueryState, fmtTime } from "../components/ui";
+import { Badge, ConfirmButton, ErrorBox, JobStatusBadge, Modal, PageHeader, QueryState, fmtTime } from "../components/ui";
 import { ProgressSummary, fmtDuration, secondsSince, useNow } from "../components/JobProgress";
 import { snapshotRequired } from "./Deployments";
 
@@ -25,6 +26,12 @@ export default function DeploymentDetailPage() {
     queryFn: () => api.get<Deployment>(`/deployments/${id}`),
     refetchInterval: (q) => (ACTIVE.has(String(q.state.data?.status)) ? 2000 : false),
   });
+  const runs = useQuery({
+    queryKey: ["deployment-baselines", id],
+    queryFn: async () => (await api.get<List<BaselineRun>>(`/deployments/${id}/baselines`)).items ?? [],
+    enabled: !!dep.data?.plan.apply_baselines,
+  });
+  const [saving, setSaving] = useState(false);
   const cancel = useMutation({
     mutationFn: () => api.post(`/deployments/${id}/cancel`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["deployments"] }),
@@ -169,8 +176,85 @@ export default function DeploymentDetailPage() {
               ))}
             </tbody>
           </table>
+          {plan.apply_baselines && (runs.data ?? []).length > 0 && (
+            <>
+              <h2>Baselines applied</h2>
+              {runs.data!.map((r) => (
+                <div key={r.server_id}>
+                  <h3>
+                    {names.get(r.server_id) ?? `server ${r.server_id}`}{" "}
+                    <span className="muted small">
+                      {Object.entries(r.revisions)
+                        .map(([n, v]) => `${n} rev ${v}`)
+                        .join(", ")}
+                    </span>
+                  </h3>
+                  <DecisionTable decisions={r.decisions} />
+                </div>
+              ))}
+            </>
+          )}
+          {can("admin") && d.status === "succeeded" && (
+            <div className="row">
+              <button className="btn" onClick={() => setSaving(true)}>
+                Save as baseline
+              </button>
+            </div>
+          )}
+          {saving && <SaveAsBaseline deploymentId={d.id} onClose={() => setSaving(false)} />}
         </>
       )}
     </QueryState>
+  );
+}
+
+function SaveAsBaseline({ deploymentId, onClose }: { deploymentId: number; onClose: () => void }) {
+  const qc = useQueryClient();
+  const all = useBaselines();
+  const [target, setTarget] = useState("");
+  const [name, setName] = useState("");
+  const save = useMutation({
+    mutationFn: () =>
+      api.post("/baselines/from-deployment", {
+        deployment_id: deploymentId,
+        ...(target ? { baseline_id: Number(target) } : { name }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["baselines"] });
+      onClose();
+    },
+  });
+  return (
+    <Modal title="Save as baseline" onClose={onClose}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <div className="muted">Saves the package versions this deployment installed.</div>
+        <label>
+          Save into
+          <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">A new baseline</option>
+            {(all.data ?? []).map((b) => (
+              <option key={b.id} value={b.id}>
+                New revision of {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!target && (
+          <label>
+            Name of the new baseline
+            <input value={name} onChange={(e) => setName(e.target.value)} required />
+          </label>
+        )}
+        <ErrorBox error={save.error} />
+        <div className="row-right">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={save.isPending}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

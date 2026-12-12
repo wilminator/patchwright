@@ -27,6 +27,7 @@ import (
 	"github.com/wilminator/patchwright/internal/api"
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/auth"
+	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/deploy"
@@ -371,7 +372,9 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// KVM/libvirt providers run virsh on the KVM host the same way.
 	kvm.SetConnector(kvmConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
 	repo := deploy.NewPG(pool) // also the advisory Locker
+	bl := &baseline.Service{Store: baseline.NewStore(pool), Servers: st}
 	a.orch = &deploy.Orchestrator{
+		Baselines: bl,
 		Repo:      repo,
 		Locker:    repo,
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
@@ -423,6 +426,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
+	(&baseline.API{Svc: bl, Deployments: deploymentInstalls{repo: repo, st: st}, Audit: st.Audit}).Routes(mux)
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)

@@ -1,0 +1,148 @@
+# Baselines and holds: operator guide
+
+A **baseline** is a named list of exact package versions ("web-prod: openssl
+3.0.13-0ubuntu3.5, curl 8.5.0-2ubuntu10.5, ..."). You assign it to groups and
+servers. A deployment plan that applies baselines installs exactly those
+versions and nothing else, so the version you tested in the lab is the version
+that reaches production. A **hold** keeps one package where it is.
+
+Only global admins create and change baselines and holds. Everyone with access
+to a server can see which baselines and holds apply to it.
+
+## Concepts
+
+- **Revisions.** Saving a change to a baseline adds the next numbered
+  revision. A revision never changes afterwards, so "web-prod rev 7" always
+  means the same list.
+- **Follow or pin.** An assignment either *follows the newest revision* or is
+  *pinned* to one. A new revision therefore reaches every follower the next
+  time a plan runs, while a pinned server stays on the revision you chose.
+- **Names.** An entry is a package name (Linux), or a KB number such as
+  `KB5034441` (Windows), with an exact version and optionally an
+  architecture. Baselines can be limited to Linux or Windows servers; a
+  baseline for the other OS is shown as not applied.
+- **Several baselines on one server** are combined. Two baselines that name
+  different versions of one package conflict, and the server is not patched
+  until you resolve it.
+- **Server settings beat group settings.** A pin on the server overrides what
+  its group says.
+
+## Create a baseline
+
+1. **Baselines → New baseline**.
+2. Name it, say which OS it applies to, and list the versions: one entry per
+   line, `package version [architecture]`, for example `curl 8.6.0-1 amd64`.
+3. **Create**.
+
+![The Baselines page](images/baselines.png)
+
+![The New baseline dialog](images/baseline-new.png)
+
+You can also create a baseline from what a deployment installed: see
+[Save a deployment as a baseline](#save-a-deployment-as-a-baseline).
+
+## Change a baseline
+
+Open a baseline from the list. **Versions** shows the newest revision as
+text. Change it, add a note about what changed, and **Save as revision N**.
+
+![A baseline's versions](images/baseline-versions.png)
+
+**Revisions** lists every revision with who saved it, when, the note, and the
+deployment it came from (if any). Select the entry count to see that
+revision's list.
+
+![The revisions of a baseline](images/baseline-revisions.png)
+
+## Assign a baseline
+
+Assignments can be made from either side, and both show the same list.
+
+- **From the baseline:** open it, **Assigned to**, choose a group or server,
+  choose *Follow newest* or *Pinned to revision N*, **Assign**. Change the
+  revision of an existing assignment in its row; **Remove** ends it.
+- **From a group:** open the group (**Groups → Edit**) and use *Baselines and
+  holds*.
+- **From a server:** the server's **Baselines and holds** tab.
+
+![A baseline's assignments](images/baseline-assigned.png)
+
+The server's tab also shows **what applies to this server**: every
+baseline's revision, and for each package what the baseline wants, what is
+installed, what the repositories offer, and the result.
+
+![A server's baselines and holds](images/server-baselines.png)
+
+| Result | Meaning |
+|---|---|
+| install | The version the baseline names is the one on offer; a plan will install it. |
+| ok | The server already has that version. |
+| held | A hold keeps the package where it is. The server is behind its baseline, and the reason says why. |
+| newer | The server has a newer version. Plans never downgrade, so it is left alone. |
+| blocked | The exact version cannot be installed: the repositories offer a different version, the package is not installed, or two baselines disagree. A plan fails the server before changing anything. |
+
+The table is computed from the server's last scan. Scan the server after the
+repositories change.
+
+## Apply baselines in a plan
+
+In a deployment plan, tick **Apply version baselines** (under *Install*).
+
+![The plan dialog with Apply version baselines](images/deployment-plan-new.png)
+
+When the deployment starts it records the revision each server will use, so a
+revision saved while the run is in progress does not change that run. For each
+server, the install step then:
+
+1. Compares the server's baselines with its last scan.
+2. Fails the server, before anything is installed, if any entry is *blocked*;
+   the error lists each entry and why.
+3. Installs exactly the packages marked *install*. The plan's *Only these
+   packages* and *Security updates only* options do not apply, because the
+   baseline decides.
+4. Skips the install and goes on with the reboot step when the server is
+   already at the baseline.
+
+The deployment page lists, per server, the revisions used and the table above
+as it was decided.
+
+![A deployment that applied a baseline](images/deployment-baselines.png)
+
+## Save a deployment as a baseline
+
+On a finished deployment, **Save as baseline** stores the package versions
+that deployment installed, either as a new baseline or as the next revision of
+an existing one. Run a plan against a test group first, then save the result
+and assign it to production.
+
+![Saving a deployment as a baseline](images/deployment-save-baseline.png)
+
+If servers installed different versions of one package, the highest is saved.
+
+## Holds
+
+A hold keeps a package out of every plan for a server or a group's servers,
+whether or not the plan applies baselines.
+
+1. Open the server's **Baselines and holds** tab, or the group's dialog.
+2. Under *Holds*, enter the package (or KB), optionally a version pattern such
+   as `1.24.*`, and a reason. **Hold package**.
+3. **Release** removes it.
+
+With a version pattern the hold applies while the installed or offered version
+matches it. A plan that would install everything available installs the list
+of available updates minus the held ones. A hold overrides a baseline: the
+package is reported as *held*, behind its baseline, and skipped.
+
+Holds are enforced by Patchwright's plans. They do not set the operating
+system's own lock (`apt-mark hold`, `dnf versionlock`), so a person running the
+package manager by hand can still change a held package.
+
+## Remove a baseline
+
+Open it and **Delete baseline**. Its revisions and assignments go with it.
+Servers and groups simply stop following it.
+
+## API
+
+See [api.md](api.md#baselines-and-holds).

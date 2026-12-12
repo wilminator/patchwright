@@ -21,6 +21,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
       { to: "/dependencies", label: "Dependencies" },
       { to: "/jobs", label: "Jobs" },
       { to: "/deployments", label: "Deployments" },
+      { to: "/baselines", label: "Baselines" },
       { to: "/schedules", label: "Schedules" },
     ],
   },

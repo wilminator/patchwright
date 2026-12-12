@@ -129,6 +129,30 @@ arrival and never returned.
 Only global admins change groups: a group admin who could edit membership
 could pull any server into their own scope.
 
+## Baselines and holds
+
+See [baselines.md](baselines.md). Reads need viewer; changes need admin.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/baselines` | | `{"items": [Baseline]}` with `latest_rev` and `assigned` |
+| POST | `/baselines` | `{"name","description","os_family","kind":"standard","entries":[{"name","arch","version"}]}` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
+| POST | `/baselines/from-deployment` | `{"deployment_id","baseline_id"}` for a new revision, or `{"deployment_id","name","os_family"}` for a new baseline; optional `note` | `Baseline` 201; 409 when the deployment installed nothing |
+| GET | `/baselines/{id}` | | `Baseline` |
+| PATCH | `/baselines/{id}` | `{"name","description"}` | `Baseline` |
+| DELETE | `/baselines/{id}` | | 204 |
+| GET | `/baselines/{id}/revisions` | | `{"items": [Revision]}`, newest first |
+| POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number) |
+| GET | `/baselines/{id}/revisions/{rev}` | | `Revision` |
+| GET | `/baselines/{id}/assignments` | | `{"items": [Assignment]}` |
+| PUT | `/baselines/{id}/assignments` | `{"group_id"` or `"server_id","pinned_rev"}`; `pinned_rev` null follows the newest | `Assignment`; 404 for a revision that does not exist |
+| DELETE | `/baseline-assignments/{id}` | | 204 |
+| GET | `/servers/{id}/baselines` | | `{"assignments": [...], "effective": {"baselines","holds","decisions"}}` |
+| GET | `/groups/{id}/baselines` | | `{"assignments": [...]}` |
+| GET, POST | `/servers/{id}/holds`, `/groups/{id}/holds` | `{"name","version_glob","reason"}` | hold list / `Hold` 201 |
+| DELETE | `/holds/{id}` | | 204 |
+| GET | `/deployments/{id}/baselines` | | `{"items": [{"server_id","revisions","decisions"}]}` |
+
 ## Windows update source and Microsoft Update Catalog
 
 See [windows-update-source.md](windows-update-source.md). `UpdateSource` is

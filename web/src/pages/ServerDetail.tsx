@@ -1,6 +1,7 @@
 // One server: summary, actions, and tabs for updates, packages, apps,
 // jobs and reboot dependencies.
 
+import BaselineTargetPanel from "../components/BaselineTargetPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -46,6 +47,7 @@ type Tab =
   | "jobs"
   | "reboot"
   | "snapshots"
+  | "baselines"
   | "winrm";
 
 export default function ServerDetailPage() {
@@ -259,6 +261,7 @@ export default function ServerDetailPage() {
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
+              { id: "baselines", label: "Baselines and holds" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
                 ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
@@ -290,6 +293,7 @@ export default function ServerDetailPage() {
               <RebootDepsTab server={s} canEdit={can("admin")} />
             )}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
+            {tab === "baselines" && <BaselineTargetPanel serverId={id} canEdit={canOn("admin", s.group_ids)} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
         </>

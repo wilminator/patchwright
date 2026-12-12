@@ -33,6 +33,7 @@ type Orchestrator struct {
 	Jobs      JobRunner
 	Snapshots Snapshotter // may be nil if no plan uses snapshots
 	Validator ValidationRunner
+	Baselines BaselineResolver // optional: version baselines and holds
 	Inventory Inventory
 	Locker    Locker
 	Log       *slog.Logger
@@ -162,6 +163,14 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 			pinned[i].Version = s.Version
 		}
 		*refs = pinned
+	}
+
+	if plan.ApplyBaselines && o.Baselines != nil {
+		pins, err := o.Baselines.PinRevisions(ctx, targets)
+		if err != nil {
+			return Deployment{}, fmt.Errorf("resolve baselines: %w", err)
+		}
+		plan.BaselinePins = pins
 	}
 
 	d := Deployment{
@@ -567,9 +576,31 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 			return err
 		}
 	}
-	if err := r.job(ctx, sr, &sr.InstallJobID, model.JobInstall, p.Install); err != nil {
+	install := p.Install
+	if sr.InstallJobID == nil && r.o.Baselines != nil {
+		// Holds, and baselines when the plan applies them, decide the
+		// package list from the last scan. A blocked baseline entry fails
+		// the server here, before anything is installed.
+		var nothing bool
+		var err error
+		install, _, nothing, err = r.o.Baselines.Prepare(ctx, r.d.ID, sr.ServerID, p.Install, p.ApplyBaselines, p.BaselinePins[sr.ServerID])
+		if err != nil {
+			return r.fail(ctx, sr, err)
+		}
+		if nothing {
+			return r.afterInstall(ctx, sr)
+		}
+	}
+	if err := r.job(ctx, sr, &sr.InstallJobID, model.JobInstall, install); err != nil {
 		return r.fail(ctx, sr, err)
 	}
+	return r.afterInstall(ctx, sr)
+}
+
+// afterInstall re-scans when the plan reboots only if required, then waits
+// for the reboot window.
+func (r *run) afterInstall(ctx context.Context, sr *ServerRun) error {
+	p := r.d.Plan
 	// A fresh scan after installing tells us whether this server needs a
 	// reboot (only relevant for if_required).
 	if p.Reboot == RebootIfRequired {
