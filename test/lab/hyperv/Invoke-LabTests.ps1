@@ -1122,12 +1122,20 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     }
 
     # ---- 3. WSUS policy to a dead server, then "no internet locations"
+    # The service can refuse to stop for a while after a scan.
+    $restartWU = {
+        for ($i = 1; $i -le 12; $i++) {
+            try { Restart-Service wuauserv -Force -ErrorAction Stop; return } catch { $err = $_; Start-Sleep -Seconds 10 }
+        }
+        throw $err
+    }
     $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
         Invoke-Direct 'pw-win2025' {
             $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; New-Item -Path "$k\AU" -Force | Out-Null
             Set-ItemProperty $k WUServer 'http://192.0.2.1:8530'; Set-ItemProperty $k WUStatusServer 'http://192.0.2.1:8530'
-            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord; Restart-Service wuauserv -Force
+            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord
         }
+        Invoke-Direct 'pw-win2025' $restartWU
         & $setServer $id 'device'
         $d = & $scanLog $id
         Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
@@ -1139,7 +1147,8 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
     }
     $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
-        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord; Restart-Service wuauserv -Force }
+        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord }
+        Invoke-Direct 'pw-win2025' $restartWU
         & $setServer $id 'device'; $null = & $scanLog $id   # inventory picks up the policy
         & $setServer $id 'windows_update'
         $v = Invoke-PwApi GET "/servers/$id/windows-update"
