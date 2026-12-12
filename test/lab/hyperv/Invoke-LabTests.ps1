@@ -1739,7 +1739,7 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
 
     # ---- Linux ------------------------------------------------------------
     foreach ($vm in @('pw-ubuntu', 'pw-rocky')) {
-        $ip = $Ip[$vm]
+        $addr = $Ip[$vm]   # not $ip: that is the same variable as $Ip
         if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP "$vm host checks" "$vm is not in the lab"; continue }
         Reset-LabVM @($vm)
         $cron = if ($vm -eq 'pw-rocky') { 'crond' } else { 'cron' }
@@ -1758,29 +1758,29 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
             @{ Name = 'lab expect'; Set = 'lab'; Text = $mExpect })
 
         $null = Test-Step "$vm`: capture with both sets, clean reboot, all four validators pass" {
-            $c1 = Invoke-LinuxScript $ip $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code): $($c1.Text)"
-            $c2 = Invoke-LinuxScript $ip (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code): $($c2.Text)"
-            Restart-LinuxAndWait $ip
-            Test-Validators $ip $validators $true
+            $c1 = Invoke-LinuxScript $addr $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code): $($c1.Text)"
+            $c2 = Invoke-LinuxScript $addr (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code): $($c2.Text)"
+            Restart-LinuxAndWait $addr
+            Test-Validators $addr $validators $true
         }
         $null = Test-Step "$vm`: $cron running at capture but disabled, reboot: all four validators fail and name it" {
-            $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'systemctl disable $cron'"
+            $null = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'systemctl disable $cron'"
             try {
-                $c1 = Invoke-LinuxScript $ip $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
-                $c2 = Invoke-LinuxScript $ip (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
-                Restart-LinuxAndWait $ip
+                $c1 = Invoke-LinuxScript $addr $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
+                $c2 = Invoke-LinuxScript $addr (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
+                Restart-LinuxAndWait $addr
                 # Short waits: the failure is certain, no need to wait 5 minutes each.
                 $short = @($validators | ForEach-Object {
                     $t = $_.Text -replace '(?m)^WAIT=\d+', 'WAIT=30' -replace '(?m)^WAIT_SECONDS=\d+', 'WAIT_SECONDS=30'
                     @{ Name = $_.Name; Set = $_.Set; Text = $t } })
-                $r = Test-Validators $ip $short $false
+                $r = Test-Validators $addr $short $false
                 foreach ($v in $short) {
-                    $o = Invoke-LinuxScript $ip $v.Text
+                    $o = Invoke-LinuxScript $addr $v.Text
                     Assert-True ($o.Text -match [regex]::Escape($cron)) "$($v.Name) ($($v.Set)) failed without naming $cron`: $($o.Text)"
                 }
                 $r
             } finally {
-                $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'systemctl enable --now $cron'"
+                $null = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'systemctl enable --now $cron'"
             }
         }
     }
