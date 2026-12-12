@@ -729,7 +729,7 @@ function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
     # own ~/.ssh/config (elevated, ssh.exe refuses one it thinks is unsafe).
     # Continue: in 5.1 anything on stderr would otherwise stop the script.
     $ErrorActionPreference = 'Continue'
-    $out = & ssh.exe -F NUL -i $script:KeyPath -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no `
+    $out = & ssh.exe -n -F NUL -i $script:KeyPath -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no `
         -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$user@$ip" $command 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     ($out | Out-String).Trim()

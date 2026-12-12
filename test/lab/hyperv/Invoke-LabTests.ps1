@@ -206,7 +206,7 @@ function Wait-LabDomain {
 
 function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
     $ErrorActionPreference = 'Continue'
-    $out = & ssh.exe -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no `
+    $out = & ssh.exe -n -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no `
         -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$user@$ip" $command 2>&1
     [pscustomobject]@{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { [string]$_ }) -join "`n").Trim() }
 }
