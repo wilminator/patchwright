@@ -808,7 +808,7 @@ function Initialize-LabDomain($dc, $members) {
     }
 
     # Objects Patchwright needs. Idempotent, so a re-run is harmless.
-    Invoke-InVM $dc.Name $domainAdmin {
+    $ldaps = Invoke-InVM $dc.Name $domainAdmin {
         param($domain, $pw, $fqdn)
         Import-Module ActiveDirectory
         # AD Web Services (what the AD cmdlets talk to) start a little after boot.
@@ -846,19 +846,32 @@ function Initialize-LabDomain($dc, $members) {
         # LDAPS for the AD import: AD DS uses any certificate in the machine
         # store that names the DC and allows server authentication. A
         # self-signed one is fine for a lab (the import source sets insecure).
-        if (-not (Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" })) {
-            New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
+        $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" } | Select-Object -First 1
+        if (-not $cert) {
+            $cert = New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
                 -KeyUsage DigitalSignature, KeyEncipherment -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.1') `
-                -NotAfter (Get-Date).AddYears(5) | Out-Null
-            # Ask AD DS to load the new certificate for LDAPS. Restarting NTDS instead
-            # also stops DNS, which then fails to start while AD is still coming up.
+                -NotAfter (Get-Date).AddYears(5)
         }
-        # Bind with explicit credentials: a PowerShell Direct session has no delegated
-        # logon, so a plain [ADSI] bind fails with 'Inappropriate authentication'.
-        # Done outside the if so a re-run also loads an existing certificate.
-        $rootDse = New-Object System.DirectoryServices.DirectoryEntry('LDAP://localhost/rootDSE', "labadmin@$domain", $pw)
-        $rootDse.Put('renewServerCertificate', 1); $rootDse.SetInfo()
+        # The DC must trust its own certificate, or AD DS drops LDAPS connections.
+        $root = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+        $root.Open('ReadWrite'); $root.Add($cert); $root.Close()
+        # Tell the host whether LDAPS already answers.
+        $ok = $false
+        try {
+            $c = New-Object Net.Sockets.TcpClient('localhost', 636)
+            $ssl = New-Object Net.Security.SslStream($c.GetStream())
+            $ssl.AuthenticateAsClient($fqdn); $ok = $true; $ssl.Dispose(); $c.Close()
+        } catch { }
+        "ldaps=$ok"
     } @($DomainName, $script:LabPassword, "$($dc.Name).$DomainName")
+    # AD DS loads the certificate at boot: restart the DC if LDAPS does not answer yet.
+    # (Asking it to reload through rootDSE fails in a PowerShell Direct session.)
+    if ($ldaps -contains 'ldaps=False') {
+        Write-Note 'Restarting the domain controller so LDAPS uses its certificate...'
+        Stop-VM -Name $dc.Name -Force
+        Start-VM -Name $dc.Name
+        Wait-InVM $dc.Name $domainAdmin { (Test-NetConnection localhost -Port 636 -InformationLevel Quiet -WarningAction SilentlyContinue) -and (Get-Service ADWS).Status -eq 'Running' } 20 'LDAPS after the restart'
+    }
     Write-Note "Accounts: svc-patchwright@$DomainName (Kerberos WinRM), svc-ldap-read (AD import), $DomainNetbios\labadmin (you)."
 
     # gMSA prerequisites (docs/gmsa.md): a KDS root key, two OUs, and the AD
