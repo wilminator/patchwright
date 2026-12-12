@@ -1902,6 +1902,7 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
             snapshot = $true; snapshot_required = $true; install = @{ packages = @($pkg) }; reboot = 'never'
             checks = @(); validations = @(@{ script_id = $script:bad.id; version = 0 })
             revert_on_failure = $true; max_parallel = 1; max_failures = 0; health_check_timeout_sec = 900 }
+        $script:revertPlan = $p.id
         $d = Invoke-PwApi POST /deployments @{ plan_id = $p.id }
         $d = Wait-PwDeployment $d.id
         Save-Shots @(@{ Name = '30-deployment-failed-reverted'; Path = "/deployments/$($d.id)"; Wait = 4 })
@@ -1914,6 +1915,26 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         $after = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
         Assert-True ($after -eq $before) "$pkg is '$after' after the revert, was '$before'"
         "reverted to $($after -replace '\s+', ' '); validation output captured"
+    }
+    $null = Test-Step 'updates that cannot be undone need the second step before anything is installed' {
+        # Ask for all updates, then use one that Ubuntu's archive no longer
+        # has the old version of.
+        $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @(); security_only = $false }; validations = @(@{ script_id = $script:ok.id; version = 0 }) }
+        $c = Invoke-PwApi POST "/deployment-plans/$($script:revertPlan)/undo-check" @{}
+        Assert-True (@($c.problems).Count -eq 1 -and @($c.problems[0].packages).Count -ge 1) "undo-check: $($c | ConvertTo-Json -Depth 5 -Compress)"
+        Save-Shots @(@{ Name = '31-deployment-undo-step'; Path = '/deployments'; Wait = 4
+            Js = "(async () => { [...document.querySelectorAll('tr')].find(r => r.textContent.includes('lab-plan-revert')).querySelector('.btn-primary').click(); await new Promise(r => setTimeout(r, 500)); document.querySelector('.modal .btn-primary').click(); for (let i = 0; i < 120 && !document.querySelector('.modal input[type=checkbox]'); i++) await new Promise(r => setTimeout(r, 1000)) })()" })
+        $pkg = @($c.problems[0].packages)[0]
+        $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @($pkg) } }
+        $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
+        $d = Wait-PwDeployment (Invoke-PwApi POST /deployments @{ plan_id = $script:revertPlan }).id
+        $sv = @($d.servers)[0]
+        Assert-True ($d.status -eq 'failed' -and -not $sv.install_job_id -and $sv.error -match 'cannot be undone') "without acceptance: $($d.status), install job '$($sv.install_job_id)', $($sv.error)"
+        Assert-True ((Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text -eq $before) "$pkg changed although the deployment was refused"
+        $d = Wait-PwDeployment (Invoke-PwApi POST /deployments @{ plan_id = $script:revertPlan; accept_no_snapshot = @($ubuntu) }).id
+        $sv = @($d.servers)[0]
+        Assert-True ($d.status -eq 'succeeded' -and -not $sv.snapshot_id -and $sv.snapshot_note -match 'accepted by') "accepted: $($d.status) $($d.error) $($sv.error), note '$($sv.snapshot_note)'"
+        "$($pkg): refused, then installed once accepted"
     }
     $null = Test-Step 'deployments report counts the reverted server' {
         $r = @((Invoke-PwApi GET '/reports/deployments?limit=10').items)

@@ -43,6 +43,12 @@ foreach ($v in $vms) {
     if (-not $cp) { Write-Warning "$($v.Name) has no lab-baseline checkpoint; skipped. Re-run New-PatchwrightLab.ps1 to take one."; continue }
     if (-not $PSCmdlet.ShouldProcess($v.Name, 'Restore lab-baseline')) { continue }
     Restore-VMSnapshot -VMSnapshot $cp -Confirm:$false
+    # A Linux VM with 1 GB can run out of memory while a kernel update builds
+    # its initramfs; the update is then killed and the VM no longer boots.
+    if ($v.Notes -notlike '*Windows*' -and (Get-VM -Name $v.Name).State -eq 'Off' -and (Get-VMMemory -VMName $v.Name).Startup -lt 2GB) {
+        try { Set-VMMemory -VMName $v.Name -StartupBytes 2GB -MinimumBytes 1GB -MaximumBytes 2GB }
+        catch { Write-Warning "$($v.Name): memory not raised to 2 GB: $($_.Exception.Message)" }
+    }
     # A checkpoint taken while running restores as running already.
     if ((Get-VM -Name $v.Name).State -ne 'Running') { Start-VM -VM $v }
     $restored += $v

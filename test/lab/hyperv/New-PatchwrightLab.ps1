@@ -89,8 +89,8 @@ $LabSubnet = "$SubnetPrefix.0/24"
 $HostIP = "$SubnetPrefix.1"
 
 $Defs = [ordered]@{
-    ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
-    rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
+    ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
+    rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Opt-in (-VM ...,hv): a nested Hyper-V host, so Patchwright's hyperv
