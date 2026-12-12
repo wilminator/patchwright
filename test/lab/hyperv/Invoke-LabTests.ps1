@@ -2130,5 +2130,6 @@ $file = $script:RunFile
 Write-Host "  Results: $file"
 $failed = @($Results | Where-Object Status -eq 'FAIL').Count
 if ($failed) { Write-Host "  $failed check(s) FAILED" -ForegroundColor Red; exit 1 }
+if ($script:Paused) { Write-Host '  Not finished: the run was paused before its last stage.' -ForegroundColor Yellow; exit 2 }
 Write-Host '  No failures.' -ForegroundColor Green
 exit 0   # else the caller sees the exit code of whatever program ran last

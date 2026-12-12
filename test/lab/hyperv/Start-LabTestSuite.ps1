@@ -11,7 +11,7 @@
    3. builds Patchwright from this checkout and starts it (Start-LabStack.ps1),
    4. runs Invoke-LabTests.ps1, which asks nothing,
    5. ends with exit code 0 when no check failed, 1 when one did, and 2 when
-      the suite could not run.
+      the suite could not run to its end.
 
   Every check compares what Patchwright did with a fixed expected result.
   The suite uses no AI and no CI service, only this computer and its VMs.
@@ -162,7 +162,7 @@ try {
     if ($IncludeWindowsUpdates) { $prm.IncludeWindowsUpdates = $true }
     if ($NoScreenshots) { $prm.NoScreenshots = $true }
     & (Join-Path $PSScriptRoot 'Invoke-LabTests.ps1') @prm
-    $code = if ($LASTEXITCODE) { 1 } else { 0 }
+    $code = if ($LASTEXITCODE -eq 2) { 2 } elseif ($LASTEXITCODE) { 1 } else { 0 }
 } catch {
     $code = 2
     Write-Host "The suite could not run: $($_.Exception.Message)" -ForegroundColor Red
