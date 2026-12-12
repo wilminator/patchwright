@@ -286,6 +286,7 @@ func TestReboot(t *testing.T) {
 func TestRebootTimeout(t *testing.T) {
 	h := newHarness(t, nil)
 	h.r.cfg.RebootTimeout = 20 * time.Millisecond
+	h.r.cfg.RebootTimeoutWindows = 20 * time.Millisecond
 	h.r.cfg.RebootInitialWait = time.Millisecond
 	h.r.cfg.RebootPollMin = time.Millisecond
 	h.fakeT.On("/proc/uptime", fake.Response{Stdout: "1000 1\n"}).On("shutdown", fake.Response{})

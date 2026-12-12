@@ -331,7 +331,11 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 	}
 	env.SetPhase(model.PhaseWaitingBoot)
 
-	deadline := time.Now().Add(cfg.RebootTimeout)
+	limit := cfg.RebootTimeout
+	if info.Family == "windows" {
+		limit = cfg.RebootTimeoutWindows
+	}
+	deadline := time.Now().Add(limit)
 	wait := cfg.RebootInitialWait
 	backoff := cfg.RebootPollMin
 	for attempt := 1; ; attempt++ {
@@ -360,7 +364,7 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 			return res, nil
 		}
 		if !time.Now().Before(deadline) {
-			return nil, fmt.Errorf("server did not come back (with a new boot time) within %s", cfg.RebootTimeout)
+			return nil, fmt.Errorf("server did not come back (with a new boot time) within %s", limit)
 		}
 		wait = backoff
 		backoff = min(backoff*2, cfg.RebootPollMax)

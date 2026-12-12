@@ -87,6 +87,10 @@ type Config struct {
 	// RebootTimeout bounds how long a reboot job waits for the server to
 	// come back. Default 15 minutes.
 	RebootTimeout time.Duration
+	// RebootTimeoutWindows is the same for Windows servers, which can spend
+	// 45 minutes applying updates during a restart. Default 60 minutes, or
+	// RebootTimeout when only that one is set.
+	RebootTimeoutWindows time.Duration
 	// RebootInitialWait is how long to wait after issuing the reboot before
 	// the first reconnect attempt. Default 20 seconds.
 	RebootInitialWait time.Duration
@@ -123,6 +127,12 @@ type WindowsUpdatePolicy interface {
 }
 
 func (c *Config) defaults() {
+	if c.RebootTimeoutWindows == 0 {
+		c.RebootTimeoutWindows = c.RebootTimeout
+	}
+	if c.RebootTimeoutWindows == 0 {
+		c.RebootTimeoutWindows = 60 * time.Minute
+	}
 	if c.RebootTimeout == 0 {
 		c.RebootTimeout = 15 * time.Minute
 	}
