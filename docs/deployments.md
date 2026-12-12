@@ -36,6 +36,8 @@ second step names those servers and the reason. Nothing starts until you tick
 **Proceed without a snapshot on these servers**. The step does not appear when
 every server is protected.
 
+![The second step, naming a server whose updates cannot be undone](images/deployment-undo-step.png)
+
 ## How a deployment runs
 
 1. **Start.** Groups are resolved to servers, the reboot dependency graph is
