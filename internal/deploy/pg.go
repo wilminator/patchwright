@@ -384,7 +384,7 @@ func (g *PG) SetDeploymentStatus(ctx context.Context, id int64, status Deploymen
 	}
 	tag, err := g.Pool.Exec(ctx, `UPDATE deployments SET status=$2, error=$3,
 		started_at  = CASE WHEN $2 = 'running' THEN coalesce(started_at, now()) ELSE started_at END,
-		finished_at = CASE WHEN $2 IN ('succeeded','failed','cancelled') THEN now() ELSE finished_at END
+		finished_at = CASE WHEN $2 IN ('succeeded','incomplete','failed','cancelled') THEN now() ELSE finished_at END
 		WHERE id=$1 AND (cardinality($4::text[]) = 0 OR status = ANY($4))`, id, string(status), errMsg, fromStr)
 	if err != nil {
 		return err

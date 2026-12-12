@@ -87,7 +87,7 @@ wait_job() {
     status="$(jq -r .status <<<"$job")"
     case "$status" in
       succeeded) return 0 ;;
-      failed | cancelled)
+      incomplete | failed | cancelled)
         echo "$job" | jq . >&2
         fail "job $id $status" ;;
     esac

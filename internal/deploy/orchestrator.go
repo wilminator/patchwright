@@ -422,6 +422,15 @@ func (r *run) job(ctx context.Context, sr *ServerRun, slot **int64, kind model.J
 	if err != nil {
 		return fmt.Errorf("wait for %s job %d: %w", kind, **slot, err)
 	}
+	if j.Status == model.JobIncomplete && !installerBroke(j) {
+		// Go on: the updates that went in may need the reboot, and the
+		// validation decides whether the server is healthy. The note makes
+		// the deployment end as incomplete.
+		r.mu.Lock()
+		sr.Error = fmt.Sprintf("%s job %d incomplete: %s", kind, j.ID, j.Error)
+		r.mu.Unlock()
+		return nil
+	}
 	if j.Status != model.JobSucceeded {
 		msg := j.Error
 		if msg == "" {
@@ -430,6 +439,16 @@ func (r *run) job(ctx context.Context, sr *ServerRun, slot **int64, kind model.J
 		return fmt.Errorf("%s job %d %s: %s", kind, j.ID, j.Status, msg)
 	}
 	return nil
+}
+
+// installerBroke reports whether an incomplete install ended because the
+// package manager itself broke off (jobs.InstallJobResult.Error). Its state is
+// unknown then, so the server must not be rebooted.
+func installerBroke(j model.Job) bool {
+	var res struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(j.Result, &res) != nil || res.Error != ""
 }
 
 // --- phase 1: snapshot + install for every server ---
@@ -841,7 +860,7 @@ func (r *run) waitWindow(ctx context.Context, serverID int64) error {
 // finish computes the overall result once every server is final.
 func (r *run) finish(ctx context.Context) error {
 	cancelled := r.cancelled(ctx)
-	var failed, skipped int
+	var failed, skipped, incomplete int
 	for _, s := range r.d.Servers {
 		sr := r.servers[s.ServerID]
 		if !sr.Stage.Final() {
@@ -858,6 +877,10 @@ func (r *run) finish(ctx context.Context) error {
 			failed++
 		case StageSkipped:
 			skipped++
+		case StageDone:
+			if sr.Error != "" {
+				incomplete++
+			}
 		}
 	}
 	status, msg := DeploySucceeded, ""
@@ -870,6 +893,9 @@ func (r *run) finish(ctx context.Context) error {
 		if r.halted() {
 			msg += "; rollout halted at max_failures"
 		}
+	case incomplete > 0:
+		status = DeployIncomplete
+		msg = fmt.Sprintf("on %d of %d servers some updates did not install", incomplete, len(r.d.Servers))
 	}
 	return r.o.Repo.SetDeploymentStatus(ctx, r.d.ID, status, msg)
 }

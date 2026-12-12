@@ -61,7 +61,7 @@ Deleting old jobs entirely:
 ```sql
 DELETE FROM jobs
 WHERE finished_at < now() - interval '365 days'
-  AND status IN ('succeeded', 'failed', 'cancelled');
+  AND status IN ('succeeded', 'incomplete', 'failed', 'cancelled');
 ```
 
 Never delete `queued` or `running` jobs. `package_history.job_id` is set to
