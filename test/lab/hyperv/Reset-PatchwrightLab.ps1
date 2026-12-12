@@ -84,6 +84,21 @@ while ($pending.Count -and (Get-Date) -lt $deadline) {
     $pending = $still
     if ($pending.Count) { Start-Sleep -Seconds 5 }
 }
+# Ubuntu installs updates by itself some time after a boot and then holds the
+# package lock, and the tests need to be the only ones patching.
+$key = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
+$noAuto = "sudo -n sh -c 'command -v apt-get >/dev/null || exit 0; systemctl disable --now apt-daily.timer apt-daily-upgrade.timer; systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service'"
+foreach ($v in @($restored | Where-Object { $_.Notes -notlike '*Windows*' -and $pending -notcontains $_ })) {
+    for ($i = 1; $i -le 12; $i++) {
+        # cmd: PowerShell 5.1 turns a native command's stderr into errors.
+        $out = cmd.exe /c "ssh.exe -F NUL -i `"$key`" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR pwremote@$(Get-LabIP $v) `"$noAuto`" 2>&1"
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Seconds 5
+    }
+    if ($LASTEXITCODE) { Write-Warning "$($v.Name): automatic updates not turned off: $out" }
+    else { Write-Host "$($v.Name): no automatic updates" }
+    $global:LASTEXITCODE = 0
+}
 # A lab-baseline taken before New-PatchwrightLab.ps1 made pw-dc trust its own
 # LDAPS certificate lacks that trust, and LDAPS then drops every connection.
 # Adding it is harmless when it is there already.
