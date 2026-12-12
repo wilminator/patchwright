@@ -55,14 +55,15 @@ const CHANGE_TONE: Record<string, string> = { installed: "info", upgraded: "ok",
 const SEVERITY_TONE: Record<string, string> = { critical: "danger", important: "danger", high: "danger", moderate: "warn", medium: "warn", low: "neutral" };
 
 const JOB_KINDS = ["scan", "install", "reboot", "deploy_agent", "app_check", "deploy_artifact", "discovery_scan"];
-const JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"];
+const JOB_STATUSES = ["queued", "running", "succeeded", "incomplete", "failed", "cancelled"];
 
 // Status colors reuse the theme's status variables (separate light/dark
 // values in styles.css) and always come with a text legend.
 const JOB_SEGMENTS: Segment[] = [
   { key: "succeeded", label: "Succeeded", color: "var(--ok)" },
+  { key: "incomplete", label: "Incomplete", color: "var(--warn)" },
   { key: "failed", label: "Failed", color: "var(--danger)" },
-  { key: "cancelled", label: "Cancelled", color: "var(--warn)" },
+  { key: "cancelled", label: "Cancelled", color: "var(--border-strong)" },
   { key: "running", label: "Running", color: "var(--info)" },
   { key: "queued", label: "Queued", color: "var(--muted)" },
 ];
@@ -304,12 +305,13 @@ export const REPORTS: ReportDef[] = [
       render: (rows) => <JobsSummary rows={rows} />,
     },
     tiles: (rows) => {
-      const done = count(rows, (r) => r.status === "succeeded" || r.status === "failed");
+      const done = count(rows, (r) => r.status === "succeeded" || r.status === "incomplete" || r.status === "failed");
       const ok = count(rows, (r) => r.status === "succeeded");
       const durations = rows.filter((r) => r.duration_seconds != null).map((r) => num(r.duration_seconds));
       return [
         { label: "Jobs", value: rows.length },
         { label: "Succeeded", value: ok, tone: "ok" },
+        { label: "Incomplete", value: count(rows, (r) => r.status === "incomplete"), tone: count(rows, (r) => r.status === "incomplete") ? "warn" : undefined },
         { label: "Failed", value: count(rows, (r) => r.status === "failed"), tone: count(rows, (r) => r.status === "failed") ? "danger" : undefined },
         { label: "Success rate", value: pct(ok, done) },
         { label: "Median duration", value: fmtDuration(median(durations)) },

@@ -89,7 +89,7 @@ export default function JobDetailPage() {
               </>
             )}
           </dl>
-          {j.error && <div className="alert alert-error">{j.error}</div>}
+          {j.error && <div className={j.status === "incomplete" ? "alert alert-warn" : "alert alert-error"}>{j.error}</div>}
           <h2>Output {ACTIVE.has(j.status) && <span className="muted small">(live)</span>}</h2>
           <pre
             className="output"

@@ -62,9 +62,9 @@ device update configuration: wsus:http://wsus01.corp.example:8530
 
 ## On the machine
 
-WUA's searcher and downloader each have a `ServerSelection` property.
-Patchwright sets it on the searcher (scan, and the install worker's search)
-and on the downloader (install):
+WUA's searcher has a `ServerSelection` property. Patchwright sets it for the
+scan and for the install worker's own search; the updates found are then
+downloaded from that same source:
 
 | Source | `ServerSelection` | `ServiceID` |
 |---|---|---|
@@ -149,8 +149,8 @@ succeeds. Reboot separately (Patchwright never reboots as part of an
 install).
 
 **Network.** The Patchwright server (the container running the `server`
-role) needs outbound HTTPS to `www.catalog.update.microsoft.com` and
-`catalog.s.download.windowsupdate.com` / `*.download.windowsupdate.com`.
+role) needs outbound HTTPS to `www.catalog.update.microsoft.com`,
+`*.download.windowsupdate.com` and `*.dl.delivery.mp.microsoft.com`.
 Go honors `HTTPS_PROXY` / `NO_PROXY`. Downloads are only accepted from
 Microsoft's download hosts, whatever the catalog page says. If you run an
 internal mirror of the catalog, point `PATCHWRIGHT_MICROSOFT_CATALOG_URL`

@@ -14,7 +14,8 @@
       one of these, and nothing else is ever run:
 
         build [vm,vm,...]      New-PatchwrightLab.ps1 -VM ...
-        test [stage,stage,...] Invoke-LabTests.ps1 -Stage ...
+        test [stage,stage,...] Invoke-LabTests.ps1 -Stage ...; the word
+                               windows-updates adds -IncludeWindowsUpdates
         reset [vm,vm,...]      Reset-PatchwrightLab.ps1 -Name ...
         inspect [vm,vm,...]    Get-LabVMConsole.ps1 -Name ... (read-only: state, console PNG)
         remove vm,vm,...       Remove-PatchwrightLab.ps1 -Name ... (VMs only)
@@ -73,7 +74,11 @@ function Invoke-LabAction([string]$action, [string]$list) {
             $prm.VM = if ($items) { $items } else { $VM }
             if ($WslDistro) { $prm.WslDistro = $WslDistro }
         }
-        'test' { $script = Join-Path $here 'Invoke-LabTests.ps1'; if ($items) { $prm.Stage = $items } }
+        'test' {
+            $script = Join-Path $here 'Invoke-LabTests.ps1'
+            if ($items -contains 'windows-updates') { $prm.IncludeWindowsUpdates = $true; $items = @($items | Where-Object { $_ -ne 'windows-updates' }) }
+            if ($items) { $prm.Stage = $items }
+        }
         'reset' { $script = Join-Path $here 'Reset-PatchwrightLab.ps1'; if ($items) { $prm.Name = $items } }
         'inspect' { $script = Join-Path $here 'Get-LabVMConsole.ps1'; if ($items) { $prm.Name = $items } }
         'remove' {

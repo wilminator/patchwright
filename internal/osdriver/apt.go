@@ -42,9 +42,10 @@ const aptEnv = "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a\n"
 // aptOpts are passed to every apt-get that changes the system.
 //   - force-confdef/force-confold: when a package ships a new version of a
 //     config file the admin edited, keep the admin's file instead of asking.
-//   - Lock::Timeout: wait up to 5 minutes for unattended-upgrades or another
-//     apt run to release the dpkg lock instead of failing at once.
-const aptOpts = "-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+//   - Lock::Timeout: wait up to 30 minutes for unattended-upgrades or another
+//     apt run to release the dpkg lock instead of failing at once. A large
+//     unattended upgrade on a small server takes well over 5 minutes.
+const aptOpts = "-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=1800 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 
 func (aptDriver) Inventory(ctx context.Context, t transport.Transport) ([]model.Package, error) {
 	res, err := linuxRun(ctx, t, aptInventoryScript, false, 0)
@@ -75,7 +76,7 @@ func aptParseInventory(out string) []model.Package {
 // We use dist-upgrade rather than upgrade because only dist-upgrade will
 // pull in new packages, which is how Ubuntu delivers new kernels.
 func (aptDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
-	if _, err := linuxRun(ctx, t, aptEnv+"apt-get -q update -o DPkg::Lock::Timeout=300", true, 0); err != nil {
+	if _, err := linuxRun(ctx, t, aptEnv+"apt-get -q update -o DPkg::Lock::Timeout=1800", true, 0); err != nil {
 		return nil, fmt.Errorf("apt-get update: %w", err)
 	}
 	res, err := linuxRun(ctx, t, "apt-get -s -o Debug::NoLocking=1 dist-upgrade", false, 0)

@@ -3,7 +3,9 @@
 # After a reboot: every service that was active in the baseline is active
 # again, every port that was listening is listening again, and no unit
 # failed that was not already failed. Services and ports get WAIT seconds
-# to come back. Without a baseline (nothing captured) it only checks that
+# to come back. A task that runs only when needed (a one-shot unit whose
+# start condition is not met this time, such as a check only a first boot
+# needs) is not missing. Without a baseline (nothing captured) it only checks that
 # systemd finished booting and lists the failed units.
 #
 # Settings: copy this script (Validation scripts > Copy) to change them.
@@ -26,6 +28,22 @@ listening() {
   else
     netstat -tuln 2>/dev/null | awk '$1 ~ /^(tcp|udp)/ {n=split($4,a,":"); p=$1; sub(/6$/,"",p); print p, a[n]}'
   fi | sort -u
+}
+
+# Reads units; drops one-shot units systemd looked at in this boot and
+# skipped because their start condition was not met. A disabled unit was
+# never looked at (timestamp 0), so it stays.
+drop_skipped() {
+  while read -r u; do
+    [ -n "$u" ] || continue
+    p=$(systemctl show -p Type -p ConditionResult -p ConditionTimestampMonotonic "$u" 2>/dev/null)
+    case "$p" in *Type=oneshot*)
+      case "$p" in *ConditionResult=no*)
+        case "$p" in *ConditionTimestampMonotonic=[1-9]*) continue;; esac;;
+      esac;;
+    esac
+    echo "$u"
+  done
 }
 
 keep_ports() {
@@ -57,7 +75,7 @@ while :; do
   listening | keep_ports | sort -u > /tmp/.pw-now-ports.$$
   grep -Ev "$IGNORE_UNITS" "$BASE/services" | sort -u > /tmp/.pw-base-svc.$$
   keep_ports < "$BASE/ports" | sort -u > /tmp/.pw-base-ports.$$
-  MISSING_SVC=$(comm -23 /tmp/.pw-base-svc.$$ /tmp/.pw-now-svc.$$)
+  MISSING_SVC=$(comm -23 /tmp/.pw-base-svc.$$ /tmp/.pw-now-svc.$$ | drop_skipped)
   MISSING_PORTS=$(comm -23 /tmp/.pw-base-ports.$$ /tmp/.pw-now-ports.$$)
   if [ -z "$MISSING_SVC$MISSING_PORTS" ] && [ "$(systemctl is-system-running 2>/dev/null)" != starting ]; then break; fi
   [ "$i" -ge "$WAIT" ] && break

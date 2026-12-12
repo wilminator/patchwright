@@ -34,8 +34,9 @@ $ErrorActionPreference = 'Stop'
 $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 # ($PSScriptRoot is empty in parameter defaults under Windows PowerShell -File.)
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
-# No -Force: a reload would drop the caller's signed-in session (Invoke-LabTests).
-if (-not (Get-Module PatchwrightLab)) { Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') }
+# No -Force: reloading the module would drop the caller's Patchwright session
+# (Invoke-LabTests.ps1 takes screenshots in the middle of a stage).
+if (-not (Get-Command Connect-Patchwright -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') }
 
 if (-not $Shots) {
     $Shots = @(

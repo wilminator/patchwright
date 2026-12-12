@@ -100,8 +100,9 @@ function Invoke-PwApi {
         throw "$Method $Path -> HTTP $status $msg"
     }
     if ($Raw -or -not $text) { return $text }
-    # Parse first, emit after: a return inside try would run the downstream pipeline
-    # (e.g. Wait-PwJob) inside this try, and its errors would come back as the raw text.
+    # Parse first, return after the try: "return" inside it runs the rest of
+    # the caller's pipeline there, so this catch would swallow an error from
+    # e.g. "Start-PwScan 1 | Wait-PwJob" and send the raw text down instead.
     try { $parsed = $text | ConvertFrom-Json } catch { return $text }
     return $parsed
 }
@@ -239,7 +240,7 @@ function Wait-PwJob {
         while ($true) {
             $j = Invoke-PwApi GET "/jobs/$Id" -Session $Session
             if ($j.status -eq 'succeeded') { return $j }
-            if ($j.status -eq 'failed' -or $j.status -eq 'cancelled') {
+            if (@('incomplete', 'failed', 'cancelled') -contains $j.status) {
                 if ($AllowFailure) { return $j }
                 $tail = if ($j.PSObject.Properties['output'] -and $j.output) { ($j.output -split "`n" | Select-Object -Last 15) -join "`n" } else { '' }
                 $err = if ($j.PSObject.Properties['error']) { $j.error } else { '' }

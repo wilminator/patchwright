@@ -30,6 +30,14 @@ or *Skip snapshots*.
 
 ![The New deployment plan dialog](images/deployment-plan-new.png)
 
+**Start** asks for confirmation, then checks every server. If the plan
+requires a snapshot and the updates could not be undone on some server, a
+second step names those servers and the reason. Nothing starts until you tick
+**Proceed without a snapshot on these servers**. The step does not appear when
+every server is protected.
+
+![The second step, naming a server whose updates cannot be undone](images/deployment-undo-step.png)
+
 ## How a deployment runs
 
 1. **Start.** Groups are resolved to servers, the reboot dependency graph is
@@ -53,8 +61,13 @@ or *Skip snapshots*.
    `revert_on_failure` is set, the snapshot is reverted, then the server is
    marked `failed`. Once `max_failures` servers failed (0 = no limit), no
    new server starts; the rest are `skipped`.
-5. **Finish.** `succeeded` if nothing failed, `failed` otherwise, or
-   `cancelled`.
+   An install that ends `incomplete` (some updates went in, some did not)
+   does not fail the server: it is rebooted and validated like any other, and
+   its Error column names the updates that did not install. If the package
+   manager itself broke off, the server is marked `failed` and not rebooted.
+5. **Finish.** `succeeded` if every update went in everywhere, `incomplete`
+   if no server failed but some updates did not install, `failed` if a
+   server failed, or `cancelled`.
 
 ### Reboot waves
 
@@ -101,7 +114,7 @@ per server, capped at 64 KiB):
 | Built-in check | `arg` | Runs |
 |---|---|---|
 | `host_reachable` | | `echo` over the server's transport |
-| `service_running` | service name | `systemctl is-active` / `Get-Service` on the server |
+| `service_running` | service name, the same on every server in the plan (SSH is `ssh` on Ubuntu and `sshd` on Rocky Linux) | `systemctl is-active` / `Get-Service` on the server |
 | `tcp_port` | port | TCP connect *from the Patchwright server* |
 | `http_200` | URL; `{host}` = server address | HTTP GET *from the Patchwright server* |
 
@@ -158,8 +171,9 @@ Base `/api/v1`; minimum role in brackets. Errors follow
 | GET | `/deployment-plans/{id}` [viewer] | | `DeploymentPlan` |
 | PATCH | `/deployment-plans/{id}` [admin] | any plan fields | `DeploymentPlan` |
 | DELETE | `/deployment-plans/{id}` [admin] | | 204 (schedules deleted, past runs kept) |
+| POST | `/deployment-plans/{id}/undo-check` [operator] | | `{"problems": [{"server_id","reason","packages"}], "unchecked": [server id]}`: servers the plan would refuse because the updates cannot be undone there (empty if the plan does not require a snapshot). Asks every server; can take a minute |
 | GET | `/deployments` [viewer] | `?limit=100` | `{"items": [Deployment]}` (no `servers`) |
-| POST | `/deployments` [operator] | `{"plan_id"}` | `Deployment` 202 |
+| POST | `/deployments` [operator] | `{"plan_id","accept_no_snapshot"}`; `accept_no_snapshot` lists server ids to patch even if the updates cannot be undone there | `Deployment` 202 |
 | GET | `/deployments/{id}` [viewer] | | `Deployment` with `servers` stages; a server in `install` or `reboot` also has `progress` (the job's `JobProgress`) |
 | POST | `/deployments/{id}/cancel` [operator] | | `Deployment`; 409 if finished |
 | GET | `/schedules` [viewer] | | `{"items": [Schedule]}` |
@@ -184,7 +198,7 @@ target server is in one of their groups.
 | `target_group_ids`, `target_server_ids` | union of both |
 | `snapshot_mode` | `default` (each server's or group's [snapshot policy](snapshots.md#snapshot-policy) applies), `all` (snapshot every server, also those whose policy is `none`) or `skip`. `snapshot` follows it: `true` unless `skip` |
 | `snapshot` | take a snapshot before installing, as each server's [snapshot policy](snapshots.md#snapshot-policy) says (servers whose policy is `none` are not snapshotted) |
-| `snapshot_required` | default `true`: a server with no snapshot source (no hypervisor/cloud target and no usable [OS-level method](snapshots.md#os-level-snapshots)) fails before installing. `false`: install anyway and record why in the server's `snapshot_note`. Servers whose policy is `none` are never failed by this option |
+| `snapshot_required` | default `true`: a server with no snapshot source (no hypervisor/cloud target and no usable [OS-level method](snapshots.md#os-level-snapshots)) fails before installing. So does one whose only method reinstalls old package versions, if the repositories no longer offer the installed version of an update ([details](snapshots.md#can-the-updates-be-undone)), unless that was accepted at the start. `false`: install anyway and record why in the server's `snapshot_note`. Servers whose policy is `none` are never failed by this option |
 | `install` | `InstallParams`: `packages`, `security_only` |
 | `reboot` | `never` \| `if_required` (default) \| `always` |
 | `reboot_window` | `TimeWindow`; reboots wait for it, installs don't |

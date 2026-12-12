@@ -18,6 +18,7 @@ page is the quick reference.
 | `New-PatchwrightLab.ps1` | builds the network, keys and VMs (elevated) |
 | `Reset-PatchwrightLab.ps1` | puts VMs back to their `lab-baseline` checkpoint in seconds |
 | `Remove-PatchwrightLab.ps1` | deletes VMs (`-All`: also the network) |
+| `Start-LabTestSuite.ps1` | the whole suite unattended from one command; asks for UAC if needed |
 | `Start-LabStack.ps1` | runs Patchwright in Docker Desktop, wired to the lab |
 | `Invoke-LabTests.ps1` | the end-to-end suite |
 | `PatchwrightLab.psm1` | PowerShell commands for Patchwright's API (used by the suite, handy by hand) |
@@ -29,8 +30,8 @@ page is the quick reference.
 
 | VM | OS | IP | RAM | Reach it with |
 |---|---|---|---|---|
-| pw-ubuntu | Ubuntu 24.04 LTS | 192.168.250.11 | 1-2 GB | SSH |
-| pw-rocky | Rocky Linux 9 | 192.168.250.12 | 1-2 GB | SSH |
+| pw-ubuntu | Ubuntu 24.04 LTS | 192.168.250.11 | 2 GB | SSH |
+| pw-rocky | Rocky Linux 9 | 192.168.250.12 | 2 GB | SSH |
 | pw-dc | Windows Server 2025 Core, domain controller of `pwlab.test` | 192.168.250.20 | 2-3 GB | WinRM (Kerberos) |
 | pw-win2025 | Windows Server 2025 Core, member of `pwlab.test` | 192.168.250.21 | 2-4 GB | WinRM (NTLM or Kerberos), SSH |
 | pw-win11 (`-VM ...,win11`) | Windows 11 Enterprise | 192.168.250.22 | 4 GB | WinRM, SSH |

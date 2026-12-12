@@ -780,7 +780,9 @@ SSH/WinRM. A connected agent is never stale. Try it with
 sudo patchwright-agent uninstall [--purge] [--keep-account]
 ```
 
-(from an elevated prompt on Windows). This follows `install.json`. If
+(from an elevated prompt on Windows). Windows cannot delete a running exe, so
+there the binary first moves itself to `%SystemRoot%\Temp` and is deleted a few
+seconds after it exits. This follows `install.json`. If
 that file is missing or unreadable, it still removes the service, sudo
 rules, shims and binary, but **keeps** the account (it cannot tell whether
 the account was created by install) and tells you to run:

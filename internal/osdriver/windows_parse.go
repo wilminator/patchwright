@@ -566,10 +566,15 @@ type winInstallResultJSON struct {
 	Error          string                 `json:"error"`
 }
 
+// NotOffered is the Title of a failed entry for a requested update that
+// Windows Update did not offer, for example because it is already installed.
+const NotOffered = "not available on this server"
+
 // ParseWindowsInstallResult parses the worker's result.json. Requested
 // packages that matched no available update are reported as failed entries
 // whose Title explains that, so a typo in a KB number is visible in the job
-// result. A non-empty worker error is returned alongside the partial result.
+// result. A non-empty worker error is returned alongside the partial result,
+// and so is an error when updates failed and none was installed.
 func ParseWindowsInstallResult(b []byte) (InstallResult, error) {
 	b = bytes.TrimPrefix(bytes.TrimSpace(b), []byte("\ufeff"))
 	var v winInstallResultJSON
@@ -584,10 +589,14 @@ func ParseWindowsInstallResult(b []byte) (InstallResult, error) {
 		res.Failed = append(res.Failed, u.toModel())
 	}
 	for _, name := range v.NotFound {
-		res.Failed = append(res.Failed, model.Update{Name: name, Title: "not available on this server"})
+		res.Failed = append(res.Failed, model.Update{Name: name, Title: NotOffered})
 	}
 	if v.Error != "" {
 		return res, fmt.Errorf("windows install: %s", v.Error)
+	}
+	if len(v.Failed) > 0 && len(v.Installed) == 0 {
+		return res, fmt.Errorf("windows install: no update was installed, %d failed; first: %s: %s",
+			len(v.Failed), v.Failed[0].Title, v.Failed[0].Error)
 	}
 	return res, nil
 }

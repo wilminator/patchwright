@@ -109,7 +109,7 @@ export type JobKind =
   | "discovery_scan"
   | (string & {}); // allow future kinds without breaking the build
 
-export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type JobStatus = "queued" | "running" | "succeeded" | "incomplete" | "failed" | "cancelled";
 
 export interface InstallParams {
   packages?: string[];
@@ -513,11 +513,19 @@ export interface ServerRun {
   progress?: JobProgress;
 }
 
+/** Answer of POST /deployment-plans/{id}/undo-check. */
+export interface UndoCheck {
+  /** Servers that need a snapshot but whose updates could not be undone. */
+  problems: { server_id: number; reason: string; packages?: string[] }[];
+  /** Servers that could not be asked. */
+  unchecked: number[];
+}
+
 export interface Deployment {
   id: number;
   plan_id: number | null;
   plan: DeploymentPlan;
-  status: "pending" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
+  status: "pending" | "running" | "cancelling" | "succeeded" | "incomplete" | "failed" | "cancelled";
   started_by: string;
   schedule_id: number | null;
   waves: number[][] | null;

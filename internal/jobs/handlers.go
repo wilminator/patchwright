@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -30,6 +31,53 @@ type ScanSummary struct {
 type InstallJobResult struct {
 	Install osdriver.InstallResult `json:"install"`
 	After   *ScanSummary           `json:"after,omitempty"`
+	// Error is set when the installer itself broke off, as opposed to
+	// running to its end with some updates failing. A deployment stops for
+	// that server then, even if some updates went in.
+	Error string `json:"error,omitempty"`
+}
+
+// incompleteError makes the runner record the job as "incomplete".
+type incompleteError struct{ msg string }
+
+func (e *incompleteError) Error() string { return e.msg }
+
+// installOutcome turns an install result into the job's error: nil when
+// everything went in, incompleteError when only a part did. err is the
+// installer's own error, if it broke off.
+func installOutcome(r osdriver.InstallResult, err error) error {
+	var failed []string
+	for _, u := range r.Failed {
+		// A requested update this server does not need is not a failure.
+		if u.Title == osdriver.NotOffered {
+			continue
+		}
+		name := u.Title
+		if name == "" {
+			name = u.Name
+		}
+		failed = append(failed, name)
+	}
+	if err == nil && len(failed) == 0 {
+		return nil
+	}
+	if err != nil && len(r.Installed) == 0 {
+		return fmt.Errorf("install: %w", err)
+	}
+	msg := fmt.Sprintf("%d updates installed, %d did not install", len(r.Installed), len(failed))
+	if len(failed) > 0 {
+		msg += ": " + strings.Join(failed[:min(3, len(failed))], "; ")
+		if len(failed) > 3 {
+			msg += "; ..."
+		}
+	}
+	if err != nil {
+		msg += "; the installer stopped: " + err.Error()
+	}
+	if len(r.Installed) == 0 {
+		return errors.New(msg)
+	}
+	return &incompleteError{msg}
 }
 
 // RebootJobResult is the result stored on a reboot job.
@@ -197,7 +245,8 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 		return nil, err
 	}
 	if info.Family == "windows" {
-		ctx = windowsUpdateContext(ctx, env, srv.ID)
+		// The worker's log lines (what is downloading, what failed and why).
+		ctx = osdriver.WithWindowsProgress(windowsUpdateContext(ctx, env, srv.ID), env.Output)
 	}
 	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 	res := InstallJobResult{}
@@ -212,7 +261,10 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	after, serr := fullScan(ctx, env, srv.ID, raw)
 	res.After = after
 	if installErr != nil {
-		return res, fmt.Errorf("install: %w", installErr)
+		res.Error = installErr.Error()
+	}
+	if err := installOutcome(res.Install, installErr); err != nil {
+		return res, err
 	}
 	if serr != nil {
 		return res, fmt.Errorf("re-scan after install: %w", serr)
@@ -325,7 +377,7 @@ func bootTime(ctx context.Context, t transport.Transport, family string) (time.T
 			return time.Time{}, err
 		}
 		if res.ExitCode != 0 {
-			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, transport.ErrorText(res.Stderr))
 		}
 		return parseWindowsBoot(string(res.Stdout))
 	}
@@ -334,7 +386,7 @@ func bootTime(ctx context.Context, t transport.Transport, family string) (time.T
 		return time.Time{}, err
 	}
 	if res.ExitCode != 0 {
-		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, transport.ErrorText(res.Stderr))
 	}
 	up, err := parseUptime(string(res.Stdout))
 	if err != nil {

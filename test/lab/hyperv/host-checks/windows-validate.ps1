@@ -5,8 +5,9 @@
 #   - every Automatic service runs, except ones that stopped cleanly on
 #     purpose (exit code 0, e.g. trigger-started services) and ones that
 #     already failed before the reboot;
-#   - every service that was running when windows-drain.ps1 ran and is set
-#     to Automatic runs again;
+#   - every Automatic service that was running when windows-drain.ps1 ran
+#     runs again, except ones Windows starts on demand (they have start
+#     triggers) that ended without an error;
 #   - every TCP port that was listening then listens again.
 # Without a recording from windows-drain.ps1 only the first check runs.
 # Delayed-start services get time to start: the checks repeat every 10 s.
@@ -31,9 +32,11 @@ function Get-Problems {
     $problems = @()
     $svc = @(Get-WmiObject Win32_Service)
     foreach ($s in $svc) {
-        if ($s.StartMode -ne 'Auto' -or $s.State -eq 'Running') { continue }
+        if ($s.State -eq 'Running') { continue }
         if ($IgnoreServices -contains $s.Name -or $wasFailed -contains $s.Name) { continue }
         $expected = $wasRunning -and ($wasRunning -contains $s.Name)
+        if ($s.StartMode -ne 'Auto' -and -not $expected) { continue }
+        if ($s.State -eq 'Stopped' -and $s.ExitCode -eq 0 -and (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Name)\TriggerInfo")) { continue }
         if ($expected -or $s.ExitCode -ne 0 -or $s.State -match 'Pending') {
             $problems += "service not running: $($s.Name) ($($s.DisplayName)), state $($s.State), exit code $($s.ExitCode)"
         }

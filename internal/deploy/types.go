@@ -135,7 +135,11 @@ type DeploymentPlan struct {
 	// Any other snapshot error (a provider outage, a broken target) always
 	// fails the server. A pointer so that plans saved before this option
 	// existed keep the safe behavior.
-	SnapshotRequired *bool               `json:"snapshot_required,omitempty"`
+	SnapshotRequired *bool `json:"snapshot_required,omitempty"`
+	// AcceptNoSnapshot lists servers that may be patched although
+	// SnapshotRequired is set and nothing could undo the updates. It is set
+	// only on a deployment's own copy of the plan, by whoever started it.
+	AcceptNoSnapshot []int64             `json:"accept_no_snapshot,omitempty"`
 	Install          model.InstallParams `json:"install"`
 	Reboot           RebootMode          `json:"reboot"`
 	// RebootWindow, when set, holds reboots until the window is open.
@@ -194,13 +198,16 @@ const (
 	// jobs finish, starts nothing new, then moves to cancelled.
 	DeployCancelling DeploymentStatus = "cancelling"
 	DeploySucceeded  DeploymentStatus = "succeeded"
+	// DeployIncomplete: no server failed, but on some of them not every
+	// update went in.
+	DeployIncomplete DeploymentStatus = "incomplete"
 	DeployFailed     DeploymentStatus = "failed"
 	DeployCancelled  DeploymentStatus = "cancelled"
 )
 
 // Terminal reports whether the run has finished.
 func (s DeploymentStatus) Terminal() bool {
-	return s == DeploySucceeded || s == DeployFailed || s == DeployCancelled
+	return s == DeploySucceeded || s == DeployIncomplete || s == DeployFailed || s == DeployCancelled
 }
 
 // Stage is where one server is in its run.
@@ -236,7 +243,7 @@ type ServerRun struct {
 	RebootJobID   *int64 `json:"reboot_job_id"`
 	Rebooted      bool   `json:"rebooted"`
 	Reverted      bool   `json:"reverted"`
-	Error         string `json:"error"`
+	Error         string `json:"error"`          // with stage "done": which updates did not install
 	Output        string `json:"output"`         // validation output, truncated
 	Captured      bool   `json:"captured"`       // the plan's capture scripts ran
 	CaptureOutput string `json:"capture_output"` // their output, truncated

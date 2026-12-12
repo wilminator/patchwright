@@ -40,8 +40,9 @@ function ConvertTo-PWUpdate {
 # This GUID is fixed and documented by Microsoft.
 $PWMicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
 
-# Set-PWServerSelection points an IUpdateSearcher or IUpdateDownloader at
-# the requested source. Both interfaces have the same two properties.
+# Set-PWServerSelection points an IUpdateSearcher at the requested source.
+# Only the searcher has these properties; the updates it returns download
+# from the service they were found on.
 #   ServerSelection 0 (ssDefault)       - whatever the device is configured
 #                                         for: WSUS when its policy is set
 #   ServerSelection 2 (ssWindowsUpdate) - Windows Update, bypassing WSUS

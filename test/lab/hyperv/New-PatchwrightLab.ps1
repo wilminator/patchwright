@@ -90,8 +90,8 @@ $LabSubnet = "$SubnetPrefix.0/24"
 $HostIP = "$SubnetPrefix.1"
 
 $Defs = [ordered]@{
-    ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
-    rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
+    ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
+    rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
     # Scale profile (-VM ...): one VM per other Linux distro Patchwright supports.
     debian11  = @{ Name = 'pw-debian11'; Kind = 'linux'; Distro = 'debian11'; Family = 'deb'; Octet = 41; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 11' }
     debian12  = @{ Name = 'pw-debian12'; Kind = 'linux'; Distro = 'debian12'; Family = 'deb'; Octet = 42; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 12' }
@@ -809,7 +809,7 @@ function Initialize-LabDomain($dc, $members) {
     }
 
     # Objects Patchwright needs. Idempotent, so a re-run is harmless.
-    $ldaps = Invoke-InVM $dc.Name $domainAdmin {
+    Invoke-InVM $dc.Name $domainAdmin {
         param($domain, $pw, $fqdn)
         Import-Module ActiveDirectory
         # AD Web Services (what the AD cmdlets talk to) start a little after boot.
@@ -851,28 +851,27 @@ function Initialize-LabDomain($dc, $members) {
         if (-not $cert) {
             $cert = New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
                 -KeyUsage DigitalSignature, KeyEncipherment -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.1') `
-                -NotAfter (Get-Date).AddYears(5)
+                -NotAfter (Get-Date).AddYears(5) | Out-Null
         }
-        # The DC must trust its own certificate, or AD DS drops LDAPS connections.
-        $root = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
-        $root.Open('ReadWrite'); $root.Add($cert); $root.Close()
-        # Tell the host whether LDAPS already answers.
-        $ok = $false
-        try {
-            $c = New-Object Net.Sockets.TcpClient('localhost', 636)
-            $ssl = New-Object Net.Security.SslStream($c.GetStream())
-            $ssl.AuthenticateAsClient($fqdn); $ok = $true; $ssl.Dispose(); $c.Close()
-        } catch { }
-        "ldaps=$ok"
+        # AD DS only uses a certificate the DC itself trusts. Without this,
+        # port 636 listens but drops every TLS connection (Schannel event
+        # 36886, "No suitable default server credential"). AD DS finds the
+        # certificate on the next connection: no restart needed.
+        $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" } | Select-Object -First 1
+        $public = New-Object Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (, $cert.RawData)
+        $root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+        $root.Open('ReadWrite'); $root.Add($public); $root.Close()
+        $ldaps = $false
+        for ($i = 0; $i -lt 12 -and -not $ldaps; $i++) {
+            $tcp = $null
+            try {
+                $tcp = New-Object Net.Sockets.TcpClient('localhost', 636)
+                $tls = New-Object Net.Security.SslStream($tcp.GetStream(), $false, { $true })
+                $tls.AuthenticateAsClient($fqdn); $ldaps = $true
+            } catch { Start-Sleep -Seconds 5 } finally { if ($tcp) { $tcp.Close() } }
+        }
+        if (-not $ldaps) { throw "LDAPS on $fqdn does not answer with its certificate" }
     } @($DomainName, $script:LabPassword, "$($dc.Name).$DomainName")
-    # AD DS loads the certificate at boot: restart the DC if LDAPS does not answer yet.
-    # (Asking it to reload through rootDSE fails in a PowerShell Direct session.)
-    if ($ldaps -contains 'ldaps=False') {
-        Write-Note 'Restarting the domain controller so LDAPS uses its certificate...'
-        Stop-VM -Name $dc.Name -Force
-        Start-VM -Name $dc.Name
-        Wait-InVM $dc.Name $domainAdmin { (Test-NetConnection localhost -Port 636 -InformationLevel Quiet -WarningAction SilentlyContinue) -and (Get-Service ADWS).Status -eq 'Running' } 20 'LDAPS after the restart'
-    }
     Write-Note "Accounts: svc-patchwright@$DomainName (Kerberos WinRM), svc-ldap-read (AD import), $DomainNetbios\labadmin (you)."
 
     # gMSA prerequisites (docs/gmsa.md): a KDS root key, two OUs, and the AD
@@ -899,7 +898,7 @@ function Initialize-LabDomain($dc, $members) {
         }
         $file = Join-Path $env:TEMP 'Set-PatchwrightGmsaDelegation.ps1'
         [IO.File]::WriteAllText($file, $scriptText)
-        & $file -Account svc-pw-gmsa -GmsaOU "OU=Patchwright gMSA,$base" -GroupOU "OU=Patchwright Hosts,$base" -KdsRead | Out-Null
+        & $file -Account svc-pw-gmsa -GmsaOU "OU=Patchwright gMSA,$base" -GroupOU "OU=Patchwright Hosts,$base" | Out-Null
         Remove-Item $file -Force
     } @($script:LabPassword, $delegation)
     Write-Note "gMSA: KDS root key, OUs 'Patchwright gMSA' and 'Patchwright Hosts', $DomainNetbios\svc-pw-gmsa delegated by scripts\gmsa."
@@ -955,9 +954,9 @@ function Initialize-NestedHost($d) {
         Start-Sleep -Seconds 30
         Wait-InVM $d.Name $cred { (Get-Service vmms).Status -eq 'Running' } 15 'the restart with Hyper-V'
     }
-    # pw-nested has no OS: snapshots don't care what is inside. Its Notes
-    # field is part of every checkpoint, which the tests use to prove that a
-    # revert really happened. 256 MB, 1 GB disk, no network.
+    # pw-nested has no OS: snapshots don't care what is inside. The tests
+    # change a file on its disk to prove that a revert really happened.
+    # 256 MB, 1 GB disk, no network.
     Invoke-InVM $d.Name $cred {
         if (-not (Get-VM -Name pw-nested -ErrorAction SilentlyContinue)) {
             New-Item -ItemType Directory -Force C:\VMs | Out-Null

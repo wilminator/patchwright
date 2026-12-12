@@ -194,9 +194,7 @@ func (p *PG) GetJobProgress(ctx context.Context, id int64) (*model.JobProgress, 
 // user cancelled the job cannot overwrite "cancelled". In that case it
 // returns ErrConflict.
 func (p *PG) FinishJob(ctx context.Context, id int64, status model.JobStatus, result []byte, errMsg string) error {
-	switch status {
-	case model.JobSucceeded, model.JobFailed, model.JobCancelled:
-	default:
+	if !status.Finished() {
 		return fmt.Errorf("store: FinishJob: %q is not a terminal status", status)
 	}
 	tag, err := p.pool.Exec(ctx, `

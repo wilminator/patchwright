@@ -22,21 +22,45 @@ function Find-PWWanted {
     return ,$hits
 }
 
-# Start-PWAsync starts BeginDownload/BeginInstall so the percent can be
-# polled. Some Windows Update Agent builds reject the null callbacks through
-# PowerShell's COM adapter (type mismatch), so a second try goes through
-# late-bound InvokeMember. Returns $null, after logging why, when both fail;
+# Start-PWAsync starts BeginDownload/BeginInstall, so the job's percent can
+# be read while it runs. Windows insists on callback objects of its own
+# interface types, which PowerShell cannot make, so a small C# class provides
+# callbacks that do nothing. Returns $null, after logging why, when it fails;
 # the caller then uses the synchronous call and the job shows no percent.
 function Start-PWAsync {
     param($Com, [string]$Method, [string]$Label)
-    $first = ''
     try {
-        return $Com.$Method($null, $null, $null)
-    } catch { $first = $_.Exception.Message }
-    try {
-        return [System.__ComObject].InvokeMember($Method, [Reflection.BindingFlags]::InvokeMethod, $null, $Com, @($null, $null, $null))
+        if (-not ('Patchwright.UpdateCallbacks' -as [type])) {
+            # The ids are those of IDownloadProgressChangedCallback and its
+            # siblings in wuapi.dll's type library.
+            Add-Type -TypeDefinition (@(
+                'using System;',
+                'using System.Reflection;',
+                'using System.Runtime.InteropServices;',
+                'namespace Patchwright {',
+                '  [ComImport, Guid("8C3F1CDD-6173-4591-AEBD-A56A53CA77C1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+                '  public interface IDownloadProgress { void Invoke(IntPtr job, IntPtr args); }',
+                '  [ComImport, Guid("77254866-9F5B-4C8E-B9E2-C77A8530D64B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+                '  public interface IDownloadCompleted { void Invoke(IntPtr job, IntPtr args); }',
+                '  [ComImport, Guid("E01402D5-F8DA-43BA-A012-38894BD048F1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+                '  public interface IInstallProgress { void Invoke(IntPtr job, IntPtr args); }',
+                '  [ComImport, Guid("45F4F6F3-D602-4F98-9A8A-3EFA152AD2D3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+                '  public interface IInstallCompleted { void Invoke(IntPtr job, IntPtr args); }',
+                '  [ComVisible(true), ClassInterface(ClassInterfaceType.None)]',
+                '  public class UpdateCallbacks : IDownloadProgress, IDownloadCompleted, IInstallProgress, IInstallCompleted {',
+                '    public void Invoke(IntPtr job, IntPtr args) { }',
+                '    public static object Begin(object target, string method) {',
+                '      UpdateCallbacks cb = new UpdateCallbacks();',
+                '      object[] a = new object[] { new UnknownWrapper(cb), new UnknownWrapper(cb), null };',
+                '      return target.GetType().InvokeMember(method, BindingFlags.InvokeMethod, null, target, a);',
+                '    }',
+                '  }',
+                '}'
+            ) -join [string][char]10)
+        }
+        return [Patchwright.UpdateCallbacks]::Begin($Com, $Method)
     } catch {
-        Write-PWLog ($Label + ': progress: sync fallback, ' + $Method + ' failed (' + $first + '; late-bound: ' + $_.Exception.Message + ')')
+        Write-PWLog ($Label + ': progress: sync fallback, ' + $Method + ' failed (' + $_.Exception.Message + ')')
     }
     return $null
 }
@@ -108,7 +132,8 @@ try {
             if (-not $u.IsDownloaded) {
                 Write-PWLog ($label + ': downloading')
                 $downloader = $session.CreateUpdateDownloader()
-                Set-PWServerSelection $downloader $source
+                # An update remembers the service the searcher found it on; the
+                # downloader itself has no ServerSelection property.
                 $downloader.Updates = $coll
                 Write-PWProgress 'downloading' $i $selected.Count $info.title 0
                 # Asynchronous, so the job's percent can be read while it runs.

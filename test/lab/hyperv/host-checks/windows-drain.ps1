@@ -1,7 +1,7 @@
 # Patchwright host check: DRAIN (Windows, PowerShell 4.0 or later). Use as a
 # group's drain script, or as a validation script that runs before the reboot.
 #
-# Records what this host runs right now (running services and listening TCP
+# Records what this host runs right now (Automatic services and listening TCP
 # ports) so windows-validate.ps1 can check that all of it came back after the
 # reboot. Then, if $DrainCommand is set, runs it to take the host out of
 # service (cluster node, load balancer, ...). Exit 0 = drained.
@@ -13,7 +13,9 @@ $StateDir = Join-Path $env:ProgramData 'Patchwright\host-checks'
 $ErrorActionPreference = 'Stop'
 try {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
-    $running = @(Get-WmiObject Win32_Service -Filter "State='Running'" | ForEach-Object { $_.Name } | Sort-Object -Unique)
+    # Set-Content writes nothing for an empty list and would leave an old file.
+    Get-ChildItem -Path $StateDir -File | Remove-Item -Force
+    $running = @(Get-WmiObject Win32_Service -Filter "StartMode='Auto' AND State='Running'" | ForEach-Object { $_.Name } | Sort-Object -Unique)
     $running | Set-Content -Path (Join-Path $StateDir 'services.running') -Encoding ascii
     # Automatic services already stopped with an error before the reboot are
     # not held against the host afterwards.
@@ -24,7 +26,7 @@ try {
     $ports = @(Get-NetTCPConnection -State Listen | ForEach-Object { $_.LocalPort } | Where-Object { $_ -lt 49152 } | Sort-Object -Unique)
     $ports | Set-Content -Path (Join-Path $StateDir 'ports.tcp') -Encoding ascii
     (Get-Date).ToString('o') | Set-Content -Path (Join-Path $StateDir 'recorded.at') -Encoding ascii
-    Write-Output "recorded $($running.Count) running services and $($ports.Count) listening TCP ports in $StateDir"
+    Write-Output "recorded $($running.Count) running Automatic services and $($ports.Count) listening TCP ports in $StateDir"
     if ($broken) { Write-Output "already stopped with an error before the reboot (not held against the host): $($broken -join ', ')" }
 
     if ($DrainCommand) {

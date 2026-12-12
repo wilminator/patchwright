@@ -252,7 +252,7 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
     $deadline = (Get-Date).AddSeconds($timeoutSec)
     while ($true) {
         $d = Invoke-PwApi GET "/deployments/$id"
-        if (@('succeeded', 'failed', 'cancelled') -contains $d.status) { return $d }
+        if (@('succeeded', 'incomplete', 'failed', 'cancelled') -contains $d.status) { return $d }
         if ((Get-Date) -gt $deadline) { throw "deployment $id still $($d.status) after ${timeoutSec}s" }
         Start-Sleep -Seconds 10
     }
@@ -416,6 +416,11 @@ Invoke-Stage 'setup' 'clean up an earlier run, create the lab credentials' {
     foreach ($g in (Get-PwItems /groups) | Where-Object { $_.name -like 'lab-*' -or $_.name -eq 'hyperv-lab' }) { $null = Invoke-PwApi DELETE "/groups/$($g.id)" }
     foreach ($u in (Get-PwItems /users) | Where-Object { $_.username -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/users/$($u.id)" }
     foreach ($a in (Get-PwItems /artifacts) | Where-Object { $_.name -like 'lab-*' }) { foreach ($v in @($a.versions)) { try { $null = Invoke-PwApi DELETE "/artifacts/$($v.id)" } catch { } } }
+    # A run that stopped in the gmsa stage leaves a profile that uses lab-gmsa-ad.
+    foreach ($g in @((Invoke-PwApi GET /gmsa).items) | Where-Object { $_.name -eq 'pwlabagent' }) {
+        if ($g.state -eq 'provisioned') { try { $null = Invoke-PwApi POST "/gmsa/$($g.id)/teardown" @{ force = $true } } catch { Write-Warning "gMSA teardown: $($_.Exception.Message)" } }
+        try { $null = Invoke-PwApi DELETE "/gmsa/$($g.id)" } catch { Write-Warning "gMSA profile $($g.name): $($_.Exception.Message)" }
+    }
     foreach ($c in (Get-PwItems /credentials) | Where-Object { $_.name -like 'lab-*' }) { try { $null = Invoke-PwApi DELETE "/credentials/$($c.id)" } catch { Write-Warning "credential $($c.name): $($_.Exception.Message)" } }
     Add-Result PASS 'leftovers of earlier runs removed'
 
@@ -961,6 +966,9 @@ Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent
     $gid = $script:gprof.id
     $null = Test-Step 'check: preflight passes (domain, DC level, schema, KDS key, delegation)' {
         $r = Invoke-PwApi POST "/gmsa/$gid/check"
+        # The answer is the profile; the report is its last_check.
+        $r = $r.last_check
+        Assert-True ($r -and @($r.checks).Count -gt 0) 'the report has no checks'
         $bad = @($r.checks | Where-Object { $_.status -eq 'fail' })
         Assert-True ($bad.Count -eq 0) (($bad | ForEach-Object { "$($_.name): $($_.detail)" }) -join '; ')
         ($r.checks | ForEach-Object { "$($_.name)=$($_.status)" }) -join ' '
@@ -1116,12 +1124,20 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     }
 
     # ---- 3. WSUS policy to a dead server, then "no internet locations"
+    # The service can refuse to stop for a while after a scan.
+    $restartWU = {
+        for ($i = 1; $i -le 12; $i++) {
+            try { Restart-Service wuauserv -Force -ErrorAction Stop; return } catch { $err = $_; Start-Sleep -Seconds 10 }
+        }
+        throw $err
+    }
     $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
         Invoke-Direct 'pw-win2025' {
             $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; New-Item -Path "$k\AU" -Force | Out-Null
             Set-ItemProperty $k WUServer 'http://192.0.2.1:8530'; Set-ItemProperty $k WUStatusServer 'http://192.0.2.1:8530'
-            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord; Restart-Service wuauserv -Force
+            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord
         }
+        Invoke-Direct 'pw-win2025' $restartWU
         & $setServer $id 'device'
         $d = & $scanLog $id
         Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
@@ -1133,7 +1149,8 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
     }
     $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
-        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord; Restart-Service wuauserv -Force }
+        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord }
+        Invoke-Direct 'pw-win2025' $restartWU
         & $setServer $id 'device'; $null = & $scanLog $id   # inventory picks up the policy
         & $setServer $id 'windows_update'
         $v = Invoke-PwApi GET "/servers/$id/windows-update"
@@ -1158,16 +1175,26 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
 
     # ---- 5. Microsoft Update Catalog import + deploy
     $script:imports = @()
+    # Starts an import. An earlier run may have imported the same file already
+    # (409): delete that artifact first, or there would be nothing to check.
+    $import = { param($updateId, $url)
+        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $updateId; file_url = $url } -ExpectStatus 202, 409
+        if (-not ($imp.PSObject.Properties['id'] -and $imp.id)) {
+            foreach ($o in @(Get-PwItems /microsoft-catalog/imports | Where-Object { $_.update_id -eq $updateId -and $_.artifact_id })) { try { $null = Invoke-PwApi DELETE "/artifacts/$($o.artifact_id)" } catch { } }
+            $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $updateId; file_url = $url }
+        }
+        $imp
+    }
     $null = Test-Step 'catalog: search KB890830 and import the MSRT .exe' {
         $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=KB890830').items | Where-Object { $_.title -match 'x64' }) | Select-Object -First 1
         Assert-True $s 'no x64 MSRT row'
         $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
         $file = @($f.files | Where-Object { $_.file_name -like '*.exe' })[0]
-        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
-        $script:imports += $imp
+        $script:imports += & $import $s.id $file.url
         "$($s.title) -> $($file.file_name)"
     }
     $null = Test-Step 'catalog: import a current .msu for Server 2025' {
+        # The catalog lists Server 2025 as "Microsoft server operating system version 24H2".
         # server_id marks each row applies true/false for pw-win2025's scanned
         # build (decision 58); only a row that applies may be picked.
         $w25 = Get-ServerId 'pw-win2025'
@@ -1180,8 +1207,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         Assert-True ($s.applies -eq $true) "picked a row that does not apply: $($s.title)"
         $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
         $file = @($f.files | Where-Object { $_.file_name -match '\.(msu|cab)$' })[0]
-        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
-        $script:imports += $imp
+        $script:imports += & $import $s.id $file.url
         "$($s.title) -> $($file.file_name) ($($s.size))"
     }
     $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id }
@@ -1332,10 +1358,11 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
     }
 
     # ---- HA cluster: N+1 over two nodes = one node down at a time.
+    # Patchwright runs these as the login user, so they use sudo where needed.
     $mk = { param($n, $body) Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = 'linux'; shell = 'posix'; timeout_sec = 120; script = $body } }
-    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" >> $log`n"
-    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" >> $log`n"
-    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" >> $log`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
+    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" | sudo -n sh -c 'cat >> $log'`n"
+    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" | sudo -n sh -c 'cat >> $log'`n"
+    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" | sudo -n sh -c 'cat >> $log'`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
     $ha = $null
     if (-not (Test-Step 'HA cluster group lab-ha (N+1, settle 60 s, drain/validate/resume scripts)' {
         $script:ha = Invoke-PwApi POST /groups @{ name = 'lab-ha'; description = 'lab: two-node cluster'; server_ids = @($ubuntu, $rocky)
@@ -1361,7 +1388,7 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
         # Per node: boot time (btime) and the script lines.
         $n = @{}
         foreach ($vm in 'pw-ubuntu', 'pw-rocky') {
-            $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "awk '/^btime/{print `"boot`", `$2}' /proc/stat; sudo -n sh -c 'cat $log'"
+            $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sed -n 's/^btime/boot/p' /proc/stat; sudo -n sh -c 'cat $log'"
             $x = @{}
             foreach ($l in ($r.Text -split "`n")) { $p = $l.Trim() -split '\s+'; if ($p.Count -ge 2) { $x[$p[0]] = [long]$p[-1] } }
             Assert-True ($x['drain'] -and $x['boot'] -and $x['resume']) "$vm log incomplete: $($r.Text -replace '\s+', ' ')"
@@ -1404,7 +1431,7 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
     $combos = @(
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'ssh'; C = 'lab-ssh-win' },
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'winrm'; C = 'lab-windows' },
-        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025-kerberos'; T = 'winrm'; C = 'lab-kerberos' },
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025-kerberos'; T = 'winrm'; C = 'lab-kerberos'; Src = 'microsoft_update' },
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'rpc'; C = 'lab-windows' },
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'agent'; C = 'lab-windows' },
         @{ Vm = 'pw-win11'; Srv = 'pw-win11'; T = 'winrm'; C = 'lab-windows' },
@@ -1418,7 +1445,9 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
         Reset-LabVM @($c.Vm)
         $id = Get-ServerId $c.Srv
         $agent = $null
-        $null = Test-Step "$label`: install job reports sane per-device progress" {
+        $src = if ($c.Src) { $c.Src } else { 'device' }
+        $null = Test-Step "$label`: install job (update source $src) reports sane per-device progress" {
+            $null = Invoke-PwApi PUT "/servers/$id/windows-update" @{ source = $src }
             if ($c.T -eq 'agent') {
                 $script:pAgent = Install-LabAgent $c.Srv @('winrm') $c.C
                 $null = Set-PwServer $id @{ transports = @('agent') }
@@ -1451,10 +1480,13 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             Assert-True ($samples.Count -gt 0) "job $($x.id): no progress was ever reported"
             # Monotonic: within one (phase, current) the percent never drops;
             # current never goes down; total never changes; current <= total.
-            $bad = @(); $prev = $null; $sawMid = $false; $phases = @()
+            # Scanning and verifying count no updates, so they have no total.
+            $bad = @(); $prev = $null; $sawMid = $false; $phases = @(); $total = 0
             foreach ($s in $samples) {
                 if ($phases[-1] -ne $s.phase) { $phases += $s.phase }
-                if ($s.total -and $s.current -gt $s.total) { $bad += "current $($s.current) > total $($s.total)" }
+                if (-not $s.total) { continue }
+                $total = $s.total
+                if ($s.current -gt $s.total) { $bad += "current $($s.current) > total $($s.total)" }
                 if ($s.PSObject.Properties['percent'] -and $null -ne $s.percent -and $s.percent -gt 0 -and $s.percent -lt 100) { $sawMid = $true }
                 if ($prev) {
                     if ($s.total -ne $prev.total) { $bad += "total changed $($prev.total) -> $($s.total)" }
@@ -1463,17 +1495,19 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
                 }
                 $prev = $s
             }
-            $last = $samples[$samples.Count - 1]
             $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
             Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
-            Assert-True ($last.total -ge 1) "job $($x.id): total $($last.total) for one selected update"
-            # The worker logs which path ran (PR 21): "progress: async download",
+            Assert-True ($total -ge 1) "job $($x.id): no sample counted any update"   # one KB can match several updates
+            # The worker logs which path ran: "progress: async download",
             # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
             $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
             $ran = @([regex]::Matches($out, 'progress: (async (download|install)|sync fallback, \w+ failed \([^)]*\))') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
             $how = if ($ran) { $ran -join '; ' } else { 'path not logged' }
             $path = if ($sawMid) { "intermediate percent seen; $how" } else { "no intermediate percent; $how" }
-            if (-not $sawMid) { Add-Result FAIL "$label`: async WUA progress" "job $($x.id): $how; $($samples.Count) samples, phases $($phases -join '>'), percents $((($samples | ForEach-Object { $_.percent }) | Select-Object -Unique) -join ',')" }            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($last.current) of $($last.total); $path; job $([int]$dur) s"
+            # A small update can go from 0 to 100 between two polls, so only the
+            # path is checked, not that a percent in between was seen.
+            Assert-True ($ran -match '^async' -and -not ($ran -match '^sync fallback')) "job $($x.id): no live percent: $how"
+            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($prev.current) of $($prev.total); $path; job $([int]$dur) s"
         }
     }
     if ($IncludeWindowsUpdates -and (Get-PwServer -Name 'pw-win2025')) {
@@ -1615,22 +1649,38 @@ Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
         $ref = Invoke-PwApi POST "/servers/$nid/snapshot-target/locate"
         "vm $($ref.name) $($ref.id)"
     }
-    # The VM's Notes are part of a checkpoint: change them after the
-    # snapshot and the revert must bring the old text back. PowerShell
-    # Direct into pw-hv, then Hyper-V cmdlets there.
+    # A file on the VM's disk is changed after the snapshot, and the revert
+    # must bring the old text back. The VM has no OS, so it is turned off and
+    # its disk mounted on pw-hv to reach the file. PowerShell Direct into
+    # pw-hv, then Hyper-V cmdlets there. (Hyper-V keeps a VM's Notes out of a
+    # revert, so they prove nothing.)
     $hvCred = New-Object System.Management.Automation.PSCredential('pw-hv\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
-    $setNotes = { param($t) Invoke-Command -VMName pw-hv -Credential $hvCred -ScriptBlock { param($x) Set-VM -Name pw-nested -Notes $x } -ArgumentList $t }
-    $getNotes = { Invoke-Command -VMName pw-hv -Credential $hvCred -ScriptBlock { (Get-VM -Name pw-nested).Notes } }
+    # Writes $text to the disk if given; returns what the file says.
+    $mark = { param([string]$text) Invoke-Command -VMName pw-hv -Credential $hvCred -ArgumentList $text -ScriptBlock {
+        param([string]$text)
+        $ErrorActionPreference = 'Stop'
+        if ((Get-VM -Name pw-nested).State -ne 'Off') { Stop-VM -Name pw-nested -TurnOff -Force }
+        $vhd = (Get-VMHardDiskDrive -VMName pw-nested)[0].Path
+        $disk = Mount-VHD -Path $vhd -Passthru | Get-Disk
+        try {
+            if ($disk.PartitionStyle -eq 'RAW') { $null = $disk | Initialize-Disk -PartitionStyle MBR -PassThru | New-Partition -UseMaximumSize | Format-Volume -FileSystem NTFS -Confirm:$false }
+            $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1
+            if (-not ([string]$part.DriveLetter).Trim([char]0, ' ')) { $part | Add-PartitionAccessPath -AssignDriveLetter; $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1 }
+            $file = "$($part.DriveLetter):\mark.txt"
+            if ($text) { [IO.File]::WriteAllText($file, $text) }
+            [IO.File]::ReadAllText($file)
+        } finally { Dismount-VHD -Path $vhd; Start-VM -Name pw-nested }
+    } }
     $canDirect = $true
-    try { & $setNotes 'lab: before snapshot' } catch { $canDirect = $false }
+    try { $null = & $mark 'before snapshot' } catch { $canDirect = $false; $noDirect = $_.Exception.Message }
     $snap = $null
     if (Test-Step 'pw-nested: Hyper-V checkpoint taken' { $script:snap = New-PwSnapshot $nid -Label 'lab hyperv'; "checkpoint $($script:snap.ref.name)" }) {
-        if ($canDirect) { & $setNotes 'lab: after snapshot' }
+        if ($canDirect) { $null = & $mark 'after snapshot' }
         $null = Test-Step 'pw-nested: revert restores the VM as it was at the snapshot' {
             $null = Restore-PwSnapshot $script:snap.id
-            if (-not $canDirect) { return 'reverted (VM contents not checked: no PowerShell Direct access to pw-hv)' }
-            $n = & $getNotes
-            Assert-True ($n -eq 'lab: before snapshot') "Notes are '$n'"; "Notes back to '$n'"
+            if (-not $canDirect) { return "reverted (VM contents not checked: $noDirect)" }
+            $n = & $mark
+            Assert-True ($n -eq 'before snapshot') "the file on its disk says '$n'"; "file on its disk back to '$n'"
         }
         $null = Test-Step 'pw-nested: checkpoint deleted' { $null = Remove-PwSnapshot $script:snap.id; $true }
     }
@@ -1708,14 +1758,14 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
 
     # ---- Linux ------------------------------------------------------------
     foreach ($vm in @('pw-ubuntu', 'pw-rocky')) {
-        $ip = $Ip[$vm]
-        if ((Invoke-LabSsh $ip 'pwremote' 'echo ok').Text -ne 'ok') { Add-Result SKIP "$vm host checks" "$vm does not answer over SSH"; continue }
+        $addr = $Ip[$vm]   # not $ip: that is the same variable as $Ip
+        if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP "$vm host checks" "$vm is not in the lab"; continue }
         Reset-LabVM @($vm)
         $cron = if ($vm -eq 'pw-rocky') { 'crond' } else { 'cron' }
         $ssh = if ($vm -eq 'pw-rocky') { 'sshd' } else { 'ssh' }
-        $bCapture = Get-Builtin 'Linux - capture state before reboot'
-        $bCaptured = Get-Builtin 'Linux - validate against captured state'
-        $bExpected = Get-Builtin 'Linux - validate expected services and ports'
+        $bCapture = Get-Builtin 'Built-in: Linux - capture state before reboot'
+        $bCaptured = Get-Builtin 'Built-in: Linux - validate against captured state'
+        $bExpected = Get-Builtin 'Built-in: Linux - validate expected services and ports'
         $bExpected = Set-Line $bExpected 'SERVICES=' "SERVICES=`"$ssh $cron`""
         $bExpected = Set-Line $bExpected 'TCP_PORTS=' 'TCP_PORTS="22"'
         $mExpect = Set-Line (Get-Mine 'linux-expect.sh') 'REQUIRED_SERVICES=' "REQUIRED_SERVICES=`"$ssh $cron`""
@@ -1727,29 +1777,29 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
             @{ Name = 'lab expect'; Set = 'lab'; Text = $mExpect })
 
         $null = Test-Step "$vm`: capture with both sets, clean reboot, all four validators pass" {
-            $c1 = Invoke-LinuxScript $ip $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code): $($c1.Text)"
-            $c2 = Invoke-LinuxScript $ip (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code): $($c2.Text)"
-            Restart-LinuxAndWait $ip
-            Test-Validators $ip $validators $true
+            $c1 = Invoke-LinuxScript $addr $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code): $($c1.Text)"
+            $c2 = Invoke-LinuxScript $addr (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code): $($c2.Text)"
+            Restart-LinuxAndWait $addr
+            Test-Validators $addr $validators $true
         }
         $null = Test-Step "$vm`: $cron running at capture but disabled, reboot: all four validators fail and name it" {
-            $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'systemctl disable $cron'"
+            $null = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'systemctl disable $cron'"
             try {
-                $c1 = Invoke-LinuxScript $ip $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
-                $c2 = Invoke-LinuxScript $ip (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
-                Restart-LinuxAndWait $ip
+                $c1 = Invoke-LinuxScript $addr $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
+                $c2 = Invoke-LinuxScript $addr (Get-Mine 'linux-drain.sh'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
+                Restart-LinuxAndWait $addr
                 # Short waits: the failure is certain, no need to wait 5 minutes each.
                 $short = @($validators | ForEach-Object {
                     $t = $_.Text -replace '(?m)^WAIT=\d+', 'WAIT=30' -replace '(?m)^WAIT_SECONDS=\d+', 'WAIT_SECONDS=30'
                     @{ Name = $_.Name; Set = $_.Set; Text = $t } })
-                $r = Test-Validators $ip $short $false
+                $r = Test-Validators $addr $short $false
                 foreach ($v in $short) {
-                    $o = Invoke-LinuxScript $ip $v.Text
+                    $o = Invoke-LinuxScript $addr $v.Text
                     Assert-True ($o.Text -match [regex]::Escape($cron)) "$($v.Name) ($($v.Set)) failed without naming $cron`: $($o.Text)"
                 }
                 $r
             } finally {
-                $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'systemctl enable --now $cron'"
+                $null = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'systemctl enable --now $cron'"
             }
         }
     }
@@ -1758,11 +1808,13 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
     foreach ($vm in @('pw-win11', 'pw-win2025')) {
         try { $null = Invoke-Direct $vm { 1 } } catch { Add-Result SKIP "$vm host checks" "$vm does not answer: $($_.Exception.Message)"; continue }
         Reset-LabVM @($vm)
-        $bCapture = Get-Builtin 'Windows - capture state before reboot'
-        $bAfter = Get-Builtin 'Windows - validate after reboot'
-        $bExpected = Set-Line (Get-Builtin 'Windows - validate expected services and ports') '\$Services\s*=' '$Services = @(''Spooler'', ''WinRM'')'
+        # Server Core has no print spooler.
+        $svc = if ($vm -eq 'pw-win2025') { 'MSDTC' } else { 'Spooler' }
+        $bCapture = Get-Builtin 'Built-in: Windows - capture state before reboot'
+        $bAfter = Get-Builtin 'Built-in: Windows - validate after reboot'
+        $bExpected = Set-Line (Get-Builtin 'Built-in: Windows - validate expected services and ports') '\$Services\s*=' "`$Services = @('$svc', 'WinRM')"
         $bExpected = Set-Line $bExpected '\$TcpPorts\s*=' '$TcpPorts = @(5986)'
-        $mExpect = Set-Line (Get-Mine 'windows-expect.ps1') '\$RequiredServices\s*=' '$RequiredServices = @(''Spooler'', ''WinRM'')'
+        $mExpect = Set-Line (Get-Mine 'windows-expect.ps1') '\$RequiredServices\s*=' "`$RequiredServices = @('$svc', 'WinRM')"
         $mExpect = Set-Line $mExpect '\$RequiredPorts\s*=' '$RequiredPorts = @(5986)'
         $validators = @(
             @{ Name = 'built-in after-reboot'; Set = 'built-in'; Text = $bAfter },
@@ -1776,22 +1828,22 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
             Restart-WindowsAndWait $vm
             Test-Validators $vm $validators $true
         }
-        $null = Test-Step "$vm`: Spooler running at capture but set to Manual, reboot: all four validators fail and name it" {
-            $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Manual }
+        $null = Test-Step "$vm`: $svc running at capture and then set to Manual, reboot: all four validators fail and name it" {
             try {
                 $c1 = Invoke-WindowsScript $vm $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
                 $c2 = Invoke-WindowsScript $vm (Get-Mine 'windows-drain.ps1'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
+                $null = Invoke-Direct $vm { param($s) Set-Service $s -StartupType Manual } @($svc)
                 Restart-WindowsAndWait $vm
                 $short = @($validators | ForEach-Object {
                     @{ Name = $_.Name; Set = $_.Set; Text = ($_.Text -replace '(?m)^\$WaitSeconds\s*=\s*\d+', '$WaitSeconds = 45') } })
                 $r = Test-Validators $vm $short $false
                 foreach ($v in $short) {
                     $o = Invoke-WindowsScript $vm $v.Text
-                    Assert-True ($o.Text -match 'Spooler') "$($v.Name) ($($v.Set)) failed without naming Spooler: $($o.Text)"
+                    Assert-True ($o.Text -match $svc) "$($v.Name) ($($v.Set)) failed without naming ${svc}: $($o.Text)"
                 }
                 $r
             } finally {
-                $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Automatic; Start-Service Spooler }
+                $null = Invoke-Direct $vm { param($s) Set-Service $s -StartupType Automatic; Start-Service $s } @($svc)
             }
         }
     }
@@ -1840,7 +1892,8 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
             name = 'lab-plan-ok'; description = 'lab: security updates, snapshot, reboot in order, validate'
             target_server_ids = @($ubuntu, $rocky); target_group_ids = @()
             snapshot = $true; snapshot_required = $false; install = @{ security_only = $true }; reboot = 'always'
-            checks = @(@{ kind = 'host_reachable' }, @{ kind = 'tcp_port'; arg = '22' }, @{ kind = 'service_running'; arg = 'sshd' })
+            # A service both have: SSH is ssh on Ubuntu and sshd on Rocky.
+            checks = @(@{ kind = 'host_reachable' }, @{ kind = 'tcp_port'; arg = '22' }, @{ kind = 'service_running'; arg = 'systemd-logind' })
             validations = @(@{ script_id = $script:ok.id; version = 0 })
             revert_on_failure = $true; max_parallel = 2; max_failures = 0; health_check_timeout_sec = 900 }
         $true
@@ -1874,11 +1927,20 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     }
     Reset-LabVM @('pw-ubuntu')
     $null = Test-Step 'deployment with a failing validation reverts the snapshot and fails' {
+        # pw-ubuntu has no disk-level snapshot method, so a revert reinstalls
+        # the old package versions. Ubuntu drops superseded security updates
+        # from its archive, so only an update from a version that is still
+        # there can be undone: patch is at the version Ubuntu released with.
+        $pkg = 'patch'
+        $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
+        $null = Start-PwScan $ubuntu | Wait-PwJob -TimeoutSec 1200
+        Assert-True (@((Invoke-PwApi GET "/servers/$ubuntu/updates").items | Where-Object { $_.name -eq $pkg }).Count) "no update offered for $pkg ($before)"
         $p = Invoke-PwApi POST /deployment-plans @{
             name = 'lab-plan-revert'; target_server_ids = @($ubuntu); target_group_ids = @()
-            snapshot = $true; snapshot_required = $true; install = @{ security_only = $true }; reboot = 'never'
+            snapshot = $true; snapshot_required = $true; install = @{ packages = @($pkg) }; reboot = 'never'
             checks = @(); validations = @(@{ script_id = $script:bad.id; version = 0 })
             revert_on_failure = $true; max_parallel = 1; max_failures = 0; health_check_timeout_sec = 900 }
+        $script:revertPlan = $p.id
         $d = Invoke-PwApi POST /deployments @{ plan_id = $p.id }
         $d = Wait-PwDeployment $d.id
         Save-Shots @(@{ Name = '30-deployment-failed-reverted'; Path = "/deployments/$($d.id)"; Wait = 4 })
@@ -1886,7 +1948,31 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         Assert-True ($d.status -eq 'failed') "deployment $($d.status)"
         Assert-True ($sv.stage -eq 'failed' -and $sv.reverted) "stage $($sv.stage), reverted $($sv.reverted), error $($sv.error)"
         Assert-True ($sv.output -match 'deliberate failure') 'validation output not captured'
-        "server stage failed, reverted; validation output captured"
+        $job = Invoke-PwApi GET "/jobs/$($sv.install_job_id)"
+        Assert-True (@($job.result.install.installed | Where-Object { $_.name -eq $pkg }).Count) "$pkg was not updated, so there was nothing to revert"
+        $after = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
+        Assert-True ($after -eq $before) "$pkg is '$after' after the revert, was '$before'"
+        "reverted to $($after -replace '\s+', ' '); validation output captured"
+    }
+    $null = Test-Step 'updates that cannot be undone need the second step before anything is installed' {
+        # Ask for all updates, then use one that Ubuntu's archive no longer
+        # has the old version of.
+        $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @(); security_only = $false }; validations = @(@{ script_id = $script:ok.id; version = 0 }) }
+        $c = Invoke-PwApi POST "/deployment-plans/$($script:revertPlan)/undo-check" @{}
+        Assert-True (@($c.problems).Count -eq 1 -and @($c.problems[0].packages).Count -ge 1) "undo-check: $($c | ConvertTo-Json -Depth 5 -Compress)"
+        Save-Shots @(@{ Name = '31-deployment-undo-step'; Path = '/deployments'; Wait = 4
+            Js = "(async () => { [...document.querySelectorAll('tr')].find(r => r.textContent.includes('lab-plan-revert')).querySelector('.btn-primary').click(); await new Promise(r => setTimeout(r, 500)); document.querySelector('.modal .btn-primary').click(); for (let i = 0; i < 120 && !document.querySelector('.modal input[type=checkbox]'); i++) await new Promise(r => setTimeout(r, 1000)) })()" })
+        $pkg = @($c.problems[0].packages)[0]
+        $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @($pkg) } }
+        $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
+        $d = Wait-PwDeployment (Invoke-PwApi POST /deployments @{ plan_id = $script:revertPlan }).id
+        $sv = @($d.servers)[0]
+        Assert-True ($d.status -eq 'failed' -and -not $sv.install_job_id -and $sv.error -match 'cannot be undone') "without acceptance: $($d.status), install job '$($sv.install_job_id)', $($sv.error)"
+        Assert-True ((Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text -eq $before) "$pkg changed although the deployment was refused"
+        $d = Wait-PwDeployment (Invoke-PwApi POST /deployments @{ plan_id = $script:revertPlan; accept_no_snapshot = @($ubuntu) }).id
+        $sv = @($d.servers)[0]
+        Assert-True ($d.status -eq 'succeeded' -and -not $sv.snapshot_id -and $sv.snapshot_note -match 'accepted by') "accepted: $($d.status) $($d.error) $($sv.error), note '$($sv.snapshot_note)'"
+        "$($pkg): refused, then installed once accepted"
     }
     $null = Test-Step 'deployments report counts the reverted server' {
         $r = @((Invoke-PwApi GET '/reports/deployments?limit=10').items)
@@ -2063,4 +2149,6 @@ $file = $script:RunFile
 Write-Host "  Results: $file"
 $failed = @($Results | Where-Object Status -eq 'FAIL').Count
 if ($failed) { Write-Host "  $failed check(s) FAILED" -ForegroundColor Red; exit 1 }
+if ($script:Paused) { Write-Host '  Not finished: the run was paused before its last stage.' -ForegroundColor Yellow; exit 2 }
 Write-Host '  No failures.' -ForegroundColor Green
+exit 0   # else the caller sees the exit code of whatever program ran last

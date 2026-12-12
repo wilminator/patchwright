@@ -65,6 +65,39 @@ administrator. Anyone who can edit them or write
 without a prompt. Use it on a personal lab machine only. Skip it with
 `-NoElevatedRunner`, or remove it with `.\Register-LabRunner.ps1 -Unregister`.
 
+## Run everything with one command
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Start-LabTestSuite.ps1
+```
+
+This builds Patchwright from this checkout, starts it and runs the whole suite
+without asking anything else. It uses no AI and no CI service: every check
+compares what Patchwright did with a fixed expected result.
+
+If the window does not run as administrator, Windows shows one UAC prompt.
+Confirm it; the suite continues in a new window. Docker Desktop is started if it
+is not running, and the computer stays awake until the suite ends. Keep a laptop
+plugged in with its lid open.
+
+| Option | Effect |
+|---|---|
+| `-Stage health,setup,import,rpc` | runs only these stages |
+| `-Build` | first builds the lab VMs that are missing |
+| `-SkipStack` | tests the lab Patchwright that is already running |
+| `-IncludeWindowsUpdates` | also installs Windows updates (30 to 90 minutes per VM) |
+| `-NoScreenshots` | skips the web UI screenshots |
+| `-CheckOnly` | only says whether the suite could run |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | no check failed |
+| 1 | at least one check failed |
+| 2 | the suite could not run, for example because the UAC prompt was declined or another lab run is in progress |
+
+The log is `C:\PatchwrightLab\unattended\<time>-test.log`. The sections below
+describe each step on its own.
+
 ## Start Patchwright for the lab
 
 ```powershell
@@ -105,7 +138,8 @@ Run selected stages:
 
 The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `winrm-ntlm`, `winrm-kerberos`, `winrm-https`, `rpc`, `agent`, `agent-removal`,
-`gmsa`, `windows-update-source`, `older-windows`, `patching`, `os-snapshots`,
+`gmsa`, `windows-update-source`, `older-windows`, `ha-groups`,
+`win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.

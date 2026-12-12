@@ -111,6 +111,12 @@ func (o *Orchestrator) openNow(ctx context.Context, ids []int64, w TimeWindow) (
 // versions), resolves groups to servers, and computes reboot waves now, so
 // a cycle is reported to the caller immediately rather than mid-run.
 func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string, scheduleID *int64) (Deployment, error) {
+	return o.StartAccepting(ctx, planID, startedBy, scheduleID, nil)
+}
+
+// StartAccepting is Start for a user who accepted that the servers in
+// noSnapshot are patched even if the updates cannot be undone there.
+func (o *Orchestrator) StartAccepting(ctx context.Context, planID int64, startedBy string, scheduleID *int64, noSnapshot []int64) (Deployment, error) {
 	o.init()
 	plan, err := o.Repo.GetPlan(ctx, planID)
 	if err != nil {
@@ -123,6 +129,7 @@ func (o *Orchestrator) Start(ctx context.Context, planID int64, startedBy string
 			plan.TargetGroupIDs, plan.TargetServerIDs = sc.TargetGroupIDs, sc.TargetServerIDs
 		}
 	}
+	plan.AcceptNoSnapshot = noSnapshot
 	targets, err := o.ResolveTargets(ctx, plan)
 	if err != nil {
 		return Deployment{}, err
@@ -422,6 +429,15 @@ func (r *run) job(ctx context.Context, sr *ServerRun, slot **int64, kind model.J
 	if err != nil {
 		return fmt.Errorf("wait for %s job %d: %w", kind, **slot, err)
 	}
+	if j.Status == model.JobIncomplete && !installerBroke(j) {
+		// Go on: the updates that went in may need the reboot, and the
+		// validation decides whether the server is healthy. The note makes
+		// the deployment end as incomplete.
+		r.mu.Lock()
+		sr.Error = fmt.Sprintf("%s job %d incomplete: %s", kind, j.ID, j.Error)
+		r.mu.Unlock()
+		return nil
+	}
 	if j.Status != model.JobSucceeded {
 		msg := j.Error
 		if msg == "" {
@@ -430,6 +446,16 @@ func (r *run) job(ctx context.Context, sr *ServerRun, slot **int64, kind model.J
 		return fmt.Errorf("%s job %d %s: %s", kind, j.ID, j.Status, msg)
 	}
 	return nil
+}
+
+// installerBroke reports whether an incomplete install ended because the
+// package manager itself broke off (jobs.InstallJobResult.Error). Its state is
+// unknown then, so the server must not be rebooted.
+func installerBroke(j model.Job) bool {
+	var res struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(j.Result, &res) != nil || res.Error != ""
 }
 
 // --- phase 1: snapshot + install for every server ---
@@ -511,30 +537,24 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 	}
 	if sr.Stage == StageSnapshot {
 		if sr.SnapshotID == nil && sr.SnapshotNote == "" {
-			var err error
-			if r.o.Snapshots == nil {
-				err = fmt.Errorf("%w: no snapshot provider is configured", ErrSnapshotUnavailable)
-			} else {
-				var sid int64
-				if sid, err = r.o.Snapshots.Take(r.snapCtx(ctx), sr.ServerID, fmt.Sprintf("patchwright-deploy-%d", r.d.ID)); err == nil {
-					r.mu.Lock()
-					sr.SnapshotID = &sid
-					r.mu.Unlock()
-				}
-			}
+			sid, err := r.takeSnapshot(ctx, sr.ServerID)
+			unprotected, by := p.mayGoUnprotected(sr.ServerID, r.d.StartedBy)
 			switch {
 			case err == nil:
+				r.mu.Lock()
+				sr.SnapshotID = &sid
+				r.mu.Unlock()
 			case errors.Is(err, ErrSnapshotDisabled):
 				// The server's policy is "none": an explicit opt-out, so
 				// snapshot_required does not apply. Say so on its row.
 				r.mu.Lock()
 				sr.SnapshotNote = "installed without a snapshot: its snapshot policy is none"
 				r.mu.Unlock()
-			case errors.Is(err, ErrSnapshotUnavailable) && !p.RequiresSnapshot():
-				// snapshot_required=false: install unprotected, and say so
+			case errors.Is(err, ErrSnapshotUnavailable) && unprotected:
+				// snapshot_required=false, or accepted at the start: install unprotected, and say so
 				// on the server's row so nobody assumes a rollback exists.
 				r.mu.Lock()
-				sr.SnapshotNote = "installed without a snapshot: " + err.Error()
+				sr.SnapshotNote = "installed without a snapshot" + by + ": " + err.Error()
 				r.mu.Unlock()
 			case errors.Is(err, ErrSnapshotUnavailable):
 				return r.fail(ctx, sr, fmt.Errorf("snapshot required: %w", err))
@@ -841,7 +861,7 @@ func (r *run) waitWindow(ctx context.Context, serverID int64) error {
 // finish computes the overall result once every server is final.
 func (r *run) finish(ctx context.Context) error {
 	cancelled := r.cancelled(ctx)
-	var failed, skipped int
+	var failed, skipped, incomplete int
 	for _, s := range r.d.Servers {
 		sr := r.servers[s.ServerID]
 		if !sr.Stage.Final() {
@@ -858,6 +878,10 @@ func (r *run) finish(ctx context.Context) error {
 			failed++
 		case StageSkipped:
 			skipped++
+		case StageDone:
+			if sr.Error != "" {
+				incomplete++
+			}
 		}
 	}
 	status, msg := DeploySucceeded, ""
@@ -870,6 +894,9 @@ func (r *run) finish(ctx context.Context) error {
 		if r.halted() {
 			msg += "; rollout halted at max_failures"
 		}
+	case incomplete > 0:
+		status = DeployIncomplete
+		msg = fmt.Sprintf("on %d of %d servers some updates did not install", incomplete, len(r.d.Servers))
 	}
 	return r.o.Repo.SetDeploymentStatus(ctx, r.d.ID, status, msg)
 }

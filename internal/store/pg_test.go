@@ -101,7 +101,11 @@ func TestServers(t *testing.T) {
 	db := mustServer(t, p, "db1")
 
 	// Credential in use cannot be deleted.
-	wantErr(t, p.DeleteCredential(ctx, cred.ID), ErrConflict)
+	err = p.DeleteCredential(ctx, cred.ID)
+	wantErr(t, err, ErrConflict)
+	if err.Error() != "conflict: a server still uses this credential" {
+		t.Errorf("message %q", err)
+	}
 
 	s.Address = "10.0.0.2"
 	s.Tags = nil
@@ -306,6 +310,9 @@ func TestJobs(t *testing.T) {
 	wantErr(t, p.FinishJob(ctx, 999, model.JobFailed, nil, ""), ErrNotFound)
 	if err := p.FinishJob(ctx, scan.ID, model.JobRunning, nil, ""); err == nil {
 		t.Fatal("non-terminal status should fail")
+	}
+	if err := p.FinishJob(ctx, scan.ID, model.JobIncomplete, nil, "1 did not install"); err != nil {
+		t.Fatal(err)
 	}
 
 	j, err := p.GetJob(ctx, inst.ID)

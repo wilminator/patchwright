@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/wilminator/patchwright/internal/model"
 )
 
@@ -77,8 +80,21 @@ func (p *PG) UpdateCredentialSecret(ctx context.Context, id int64, ciphertext, w
 		WHERE id = $1`, id, ciphertext, wrappedKey))
 }
 
-// DeleteCredential removes a credential. If any server still references
-// it, the ON DELETE RESTRICT foreign key fires and we return ErrConflict.
+// DeleteCredential removes a credential. If a server or a gMSA profile
+// still references it, the ON DELETE RESTRICT foreign key fires and we
+// return an ErrConflict that names the kind of user.
 func (p *PG) DeleteCredential(ctx context.Context, id int64) error {
-	return expectOne(p.pool.Exec(ctx, `DELETE FROM credentials WHERE id = $1`, id))
+	err := expectOne(p.pool.Exec(ctx, `DELETE FROM credentials WHERE id = $1`, id))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation {
+		user := pgErr.TableName
+		switch user {
+		case "servers":
+			user = "a server"
+		case "gmsa_accounts":
+			user = "a gMSA profile"
+		}
+		return fmt.Errorf("%w: %s still uses this credential", ErrConflict, user)
+	}
+	return err
 }

@@ -15,32 +15,23 @@ import (
 	"github.com/wilminator/patchwright/internal/transport"
 )
 
-// chunkBytes is how many raw bytes one upload command carries. It must be
-// a multiple of 3 so each chunk base64-encodes without "=" padding; the
-// chunks then concatenate into one valid base64 document. 5700 bytes
-// become 7600 base64 characters, which with the redirect prefix stays
-// safely under cmd.exe's 8191-character limit (checked in tests).
-const chunkBytes = 5700
+// inputBytes is how many raw bytes one request of an upload carries. They
+// are base64-encoded twice, once by us and once by WinRM's SOAP message, so
+// 180,000 become 320,000 characters. Windows refuses messages over 500 KB
+// (MaxEnvelopeSizekb).
+const inputBytes = 180_000
 
 // Put uploads r to dst on the server.
 //
-// WinRM can only run commands, so the file travels as text:
+// WinRM has no file transfer, but a command can have standard input. Put
+// starts one PowerShell that reads the file from there, one line of base64
+// per request, and writes it next to dst. The last line is "." and the
+// SHA-256 of everything sent. The script compares it with the hash of the
+// file it wrote and only then replaces dst, so a truncated or corrupted
+// transfer can never be mistaken for success and never damages dst.
 //
-//  1. Each chunk is appended to a staging file in %TEMP% with cmd.exe's
-//     built-in echo. Base64 uses only [A-Za-z0-9+/=], none of which cmd.exe
-//     treats specially, so no quoting is needed. We use echo rather than a
-//     PowerShell command per chunk because starting powershell.exe costs
-//     up to a second, and a large file has thousands of chunks. The
-//     redirect is written first (">>file echo DATA") because "echo DATA1>>file"
-//     would make cmd.exe read the trailing digit as a stream number.
-//  2. One PowerShell command decodes the staging file into dst, deletes
-//     the staging file, and compares the SHA-256 of dst with the hash we
-//     computed while sending. A mismatch fails the upload, so a truncated
-//     or corrupted transfer can never be mistaken for success.
-//
-// All chunks run in one WinRM shell to avoid creating a shell per chunk.
-// The whole file is decoded in memory on the server, which is fine for
-// scripts and installers up to some hundreds of MB.
+// It is one command on purpose. Windows limits the operations of one user
+// (1,500 by default), which an upload made of many commands runs into.
 //
 // mode is ignored: Windows has no POSIX permission bits. A relative dst
 // is relative to the user's profile directory.
@@ -48,92 +39,84 @@ func (c *Client) Put(ctx context.Context, dst string, r io.Reader, _ fs.FileMode
 	if dst == "" {
 		return errors.New("winrm: empty destination path")
 	}
-	staging := tempName(".b64")
-	sess, err := c.r.session()
+	part := dst + "." + tempName(".part")
+	line := transport.PowerShellCommandLine(receiveScript(dst, part))
+	if !transport.FitsCommandLine(line) {
+		return fmt.Errorf("winrm: put %s: path too long", dst)
+	}
+	var stderr strings.Builder
+	code, err := c.r.runInput(ctx, line, uploadLines(r), io.Discard, &stderr)
 	if err != nil {
-		return fmt.Errorf("winrm: open shell: %w", err)
-	}
-	defer func() { _ = sess.close() }()
-
-	runOK := func(line, what string) error {
-		var stderr strings.Builder
-		code, err := sess.run(ctx, line, io.Discard, &stderr)
+		// The script was stopped, so it could not clean up after itself.
+		c.removeQuietly(part)
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("winrm: put %s: %w", dst, ctxErr)
+			err = ctxErr
 		}
-		if err != nil {
-			return fmt.Errorf("winrm: put %s: %s: %w", dst, what, err)
-		}
-		if code != 0 {
-			return fmt.Errorf("winrm: put %s: %s exited %d: %s", dst, what, code, strings.TrimSpace(stderr.String()))
-		}
-		return nil
+		return fmt.Errorf("winrm: put %s: %w", dst, err)
 	}
-
-	// Create (or truncate) the staging file, so an empty upload works.
-	if err := runOK(createStagingCommand(staging), "create staging file"); err != nil {
-		return err
+	if code != 0 {
+		return fmt.Errorf("winrm: put %s: exited %d: %s", dst, code, transport.ErrorText([]byte(stderr.String())))
 	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_, _ = sess.run(context.Background(), `del /f /q "%TEMP%\`+staging+`"`, io.Discard, io.Discard)
-		}
-	}()
+	return nil
+}
 
+// uploadLines returns a function that yields the lines receiveScript reads:
+// the base64 of r, then the end line, then io.EOF.
+func uploadLines(r io.Reader) func() ([]byte, error) {
 	h := sha256.New()
-	buf := make([]byte, chunkBytes)
-	for {
-		n, rerr := io.ReadFull(r, buf)
-		if n > 0 {
-			h.Write(buf[:n])
-			if err := runOK(appendChunkCommand(staging, buf[:n]), "append chunk"); err != nil {
-				return err
+	buf := make([]byte, inputBytes)
+	ended, done := false, false
+	return func() ([]byte, error) {
+		if done {
+			return nil, io.EOF
+		}
+		if !ended {
+			n, err := io.ReadFull(r, buf)
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				ended = true
+			} else if err != nil {
+				return nil, fmt.Errorf("read source: %w", err)
+			}
+			if n > 0 {
+				h.Write(buf[:n])
+				line := base64.StdEncoding.AppendEncode(nil, buf[:n])
+				return append(line, '\r', '\n'), nil
 			}
 		}
-		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
-			break
-		}
-		if rerr != nil {
-			return fmt.Errorf("winrm: put %s: read source: %w", dst, rerr)
-		}
+		done = true
+		return []byte("." + hex.EncodeToString(h.Sum(nil)) + "\r\n"), nil
 	}
-
-	// The finalize script deletes the staging file itself.
-	cleanup = false
-	sum := hex.EncodeToString(h.Sum(nil))
-	return runOK(transport.PowerShellCommandLine(finalizeScript(staging, dst, sum)), "decode and verify")
 }
 
-func createStagingCommand(staging string) string {
-	return `type nul >"%TEMP%\` + staging + `"`
-}
-
-// appendChunkCommand returns a cmd.exe line appending the base64 of chunk
-// (plus CRLF, which the decoder ignores) to the staging file.
-func appendChunkCommand(staging string, chunk []byte) string {
-	return `>>"%TEMP%\` + staging + `" echo ` + base64.StdEncoding.EncodeToString(chunk)
-}
-
-// finalizeScript is the PowerShell that turns the staging file into dst.
-// It uses only .NET calls available in PowerShell 4.0 (Windows Server
-// 2012 R2): Get-FileHash would need 4.0 too, but the .NET form makes the
-// requirement obvious. Convert.FromBase64String skips whitespace, so the
-// CRLFs echo added between chunks are harmless.
-func finalizeScript(staging, dst, sha256Hex string) string {
+// receiveScript is the PowerShell that writes standard input to part,
+// verifies it and renames it to dst. It uses only .NET calls that exist in
+// PowerShell 4.0 (Windows Server 2012 R2). Without the end line the upload
+// was cut off, and the script fails.
+func receiveScript(dst, part string) string {
 	return `$ErrorActionPreference = 'Stop'
-$src = Join-Path $env:TEMP ` + psQuote(staging) + `
+$ProgressPreference = 'SilentlyContinue' # else stderr gets progress records
 $dst = ` + psQuote(dst) + `
+$part = ` + psQuote(part) + `
 try {
-    $bytes = [Convert]::FromBase64String([IO.File]::ReadAllText($src))
-    [IO.File]::WriteAllBytes($dst, $bytes)
-} finally {
-    Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
-}
-$sha = [Security.Cryptography.SHA256]::Create()
-$got = ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($dst))) -replace '-', '').ToLowerInvariant()
-if ($got -ne ` + psQuote(sha256Hex) + `) {
-    [Console]::Error.WriteLine("SHA-256 mismatch after upload: got $got")
+    $in = New-Object IO.StreamReader([Console]::OpenStandardInput())
+    $want = $null
+    $out = [IO.File]::Create($part)
+    try {
+        while ($null -ne ($line = $in.ReadLine())) {
+            if ($line.StartsWith('.')) { $want = $line.Substring(1); break }
+            $b = [Convert]::FromBase64String($line)
+            $out.Write($b, 0, $b.Length)
+        }
+    } finally { $out.Close() }
+    if (-not $want) { throw 'upload was cut off' }
+    $f = [IO.File]::OpenRead($part)
+    try { $got = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($f)) -replace '-', '').ToLowerInvariant() } finally { $f.Close() }
+    if ($got -ne $want) { throw "SHA-256 mismatch after upload: got $got" }
+    [IO.File]::Delete($dst)
+    [IO.File]::Move($part, $dst)
+} catch {
+    [Console]::Error.WriteLine($_.Exception.GetBaseException().Message)
+    try { [IO.File]::Delete($part) } catch { }
     exit 1
 }
 exit 0

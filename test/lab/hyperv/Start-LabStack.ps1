@@ -61,5 +61,9 @@ if ($Pull) {
     $null = Invoke-PwComposeChange @('up', '-d', '--build')
 }
 Wait-PwHealthy $HealthTimeout
+# Docker's Linux VM keeps the files of a build cached, several GB that the
+# lab's VMs then lack. Harmless where Docker does not run on WSL.
+cmd.exe /c 'wsl.exe -d docker-desktop sh -c "sync; echo 3 > /proc/sys/vm/drop_caches" >nul 2>&1'
+$global:LASTEXITCODE = 0
 Write-PwInfo 'Patchwright is up: http://localhost:18080 (user admin, password in deploy\secrets\patchwright_admin_password)'
 Write-PwInfo 'Lab VMs reach it at http://192.168.250.1:18080 and 192.168.250.1:18443 (agents).'

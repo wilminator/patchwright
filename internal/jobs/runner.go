@@ -390,6 +390,8 @@ func (r *Runner) execute(ctx context.Context, id int64) (retErr error) {
 	switch {
 	case ctx.Err() != nil:
 		return st.FinishJob(bg, id, model.JobCancelled, resJSON, "cancelled")
+	case errors.As(herr, new(*incompleteError)):
+		return st.FinishJob(bg, id, model.JobIncomplete, resJSON, herr.Error())
 	case herr != nil:
 		return st.FinishJob(bg, id, model.JobFailed, resJSON, herr.Error())
 	default:
