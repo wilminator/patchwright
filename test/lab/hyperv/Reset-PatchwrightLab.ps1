@@ -45,9 +45,16 @@ foreach ($v in $vms) {
     Restore-VMSnapshot -VMSnapshot $cp -Confirm:$false
     # A Linux VM with 1 GB can run out of memory while a kernel update builds
     # its initramfs; the update is then killed and the VM no longer boots.
-    if ($v.Notes -notlike '*Windows*' -and (Get-VM -Name $v.Name).State -eq 'Off' -and (Get-VMMemory -VMName $v.Name).Startup -lt 2GB) {
-        try { Set-VMMemory -VMName $v.Name -StartupBytes 2GB -MinimumBytes 1GB -MaximumBytes 2GB }
-        catch { Write-Warning "$($v.Name): memory not raised to 2 GB: $($_.Exception.Message)" }
+    # A checkpoint taken while running restores as Saved, and only a VM that
+    # is off can get more memory: drop the saved state, the VM boots instead.
+    if ($v.Notes -notlike '*Windows*' -and (Get-VMMemory -VMName $v.Name).Startup -lt 2GB) {
+        try {
+            # Hyper-V can still show the state from before the restore.
+            for ($i = 0; $i -lt 30 -and @('Saved', 'Off') -notcontains [string](Get-VM -Name $v.Name).State; $i++) { Start-Sleep -Seconds 1 }
+            if ((Get-VM -Name $v.Name).State -eq 'Saved') { Remove-VMSavedState -VMName $v.Name }
+            Set-VMMemory -VMName $v.Name -StartupBytes 2GB -MinimumBytes 1GB -MaximumBytes 2GB -ErrorAction Stop
+            Write-Host "$($v.Name): memory raised to 2 GB"
+        } catch { Write-Warning "$($v.Name): memory not raised to 2 GB: $($_.Exception.Message)" }
     }
     # A checkpoint taken while running restores as running already.
     if ((Get-VM -Name $v.Name).State -ne 'Running') { Start-VM -VM $v }
