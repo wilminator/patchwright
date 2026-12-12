@@ -1807,11 +1807,11 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
             Restart-WindowsAndWait $vm
             Test-Validators $vm $validators $true
         }
-        $null = Test-Step "$vm`: Spooler running at capture but set to Manual, reboot: all four validators fail and name it" {
-            $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Manual }
+        $null = Test-Step "$vm`: Spooler running at capture and then set to Manual, reboot: all four validators fail and name it" {
             try {
                 $c1 = Invoke-WindowsScript $vm $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
                 $c2 = Invoke-WindowsScript $vm (Get-Mine 'windows-drain.ps1'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
+                $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Manual }
                 Restart-WindowsAndWait $vm
                 $short = @($validators | ForEach-Object {
                     @{ Name = $_.Name; Set = $_.Set; Text = ($_.Text -replace '(?m)^\$WaitSeconds\s*=\s*\d+', '$WaitSeconds = 45') } })
