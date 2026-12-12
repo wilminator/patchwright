@@ -107,6 +107,11 @@ type Config struct {
 	// PATCHWRIGHT_COOKIE_KEY(_FILE), default file
 	// /run/secrets/patchwright_cookie_key: 32 bytes, base64.
 	CookieKey []byte `yaml:"-"`
+	// CertDeployToken (PATCHWRIGHT_CERT_DEPLOY_TOKEN / Docker secret
+	// patchwright_cert_deploy_token) lets a CA's own deployment tool install
+	// the web certificate through POST /api/v1/tls/certificate. Empty
+	// disables that endpoint.
+	CertDeployToken string `yaml:"-"`
 	// PATCHWRIGHT_ADMIN_PASSWORD(_FILE), default file
 	// /run/secrets/patchwright_admin_password. Only used to create the
 	// first admin when the database has no users.
@@ -276,6 +281,7 @@ func LoadFrom(env Env) (*Config, error) {
 	l.raw(&mk, "PATCHWRIGHT_MASTER_KEY", "patchwright_master_key")
 	l.raw(&prev, "PATCHWRIGHT_MASTER_KEY_PREVIOUS", "patchwright_master_key_previous")
 	l.raw(&ck, "PATCHWRIGHT_COOKIE_KEY", "patchwright_cookie_key")
+	l.raw(&c.CertDeployToken, "PATCHWRIGHT_CERT_DEPLOY_TOKEN", "patchwright_cert_deploy_token")
 	if l.err != nil {
 		return nil, l.err
 	}
@@ -284,6 +290,9 @@ func LoadFrom(env Env) (*Config, error) {
 	}
 	if err := c.validateTLS(); err != nil {
 		return nil, err
+	}
+	if c.CertDeployToken = strings.TrimSpace(c.CertDeployToken); c.CertDeployToken != "" && len(c.CertDeployToken) < 32 {
+		return nil, errors.New("config: the certificate deploy token must be at least 32 characters (generate one with `patchwright gen-key`)")
 	}
 	var err error
 	if strings.TrimSpace(mk) != "" {

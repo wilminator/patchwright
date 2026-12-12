@@ -406,6 +406,13 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		fmt.Fprintf(w, `{"status":"ok","version":%q}`, version.Version)
 	})
 	a.Auth.Routes(mux)
+	if a.webCert != nil {
+		(&certDeploy{cfg: cfg, cert: a.webCert, audit: func(r *http.Request, action string, d any) {
+			if err := st.Audit(r.Context(), auditEntry(r, action, d)); err != nil {
+				a.log.Error("audit failed", "action", action, "err", err)
+			}
+		}}).routes(mux)
+	}
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
 	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	(&discovery.API{Store: disc, CVE: &discovery.CVEService{Store: disc,

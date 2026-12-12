@@ -1,23 +1,112 @@
-# Automatic certificate renewal (ACME)
+# Automatic certificate renewal (ACME and CA tools)
 
-Patchwright's web UI serves HTTPS with the certificate in
-`PATCHWRIGHT_TLS_CERT_FILE` / `PATCHWRIGHT_TLS_KEY_FILE`. It checks those
-files on every new connection and switches to the new pair as soon as they
-change, with **no restart**. If the new pair cannot be read or does not match
-(for example, renewal replaced the certificate a moment before the key),
-Patchwright keeps serving the previous one and tries again on the next
-connection.
+Many CAs now require their own tool to fetch and deploy certificates
+(certbot, win-acme, a vendor agent, a pipeline job). Patchwright does not
+need to know about any of them: the tool, running **outside** the Docker
+stack, hands the new certificate to Patchwright, which starts serving it on
+the next connection. **No container restart, no downtime.**
 
-That makes any ACME client work: let it write the files, and Patchwright
-picks them up. Certificates from a public or internal ACME CA count as
-"your own certificate": machines are expected to trust the CA, and the
-agent install scripts do not pin them.
+There are two ways to hand it over. Use whichever fits the tool:
 
-Mount the **directory** that holds the files, not the individual files. A
-client usually replaces a file by renaming a new one over it, and a
-single-file bind mount keeps pointing at the old file.
+| | How | Use it when |
+|---|---|---|
+| **Deploy endpoint** (recommended) | the tool runs `scripts/deploy-cert.sh` or `.ps1`, which calls `POST /api/v1/tls/certificate` over HTTPS with a deploy token | the tool can run a command after it gets a certificate; works from any machine that can reach Patchwright |
+| **Files** | the tool writes a PEM pair into a folder that is mounted into the container; Patchwright reloads when the files change | the tool can only write files on the Docker host |
 
-## certbot (Linux)
+Either way a certificate from your CA counts as "your own certificate":
+machines are expected to trust the CA, and the agent install scripts do not
+pin it. The agent gateway (port 8443) has its own private CA and is **not**
+part of this: agent certificates renew by themselves (see
+[Keys and rotation](../maintenance/keys-and-rotation.md#gateway-ca-and-agent-certificates)).
+
+## Deploy endpoint
+
+### One-time setup
+
+1. Create the deploy token (32 or more random characters) as a Docker
+   secret, and add the override file to the stack:
+
+   ```sh
+   docker run --rm ghcr.io/wilminator/patchwright:latest gen-key > deploy/secrets/patchwright_cert_deploy_token
+   chmod 644 deploy/secrets/patchwright_cert_deploy_token
+   docker compose -f deploy/compose.yaml -f deploy/compose.certdeploy.yaml up -d
+   ```
+
+   Without that secret the endpoint is off (it answers 404).
+2. Copy the token to the machine that runs the CA tool and keep it as
+   private as a password (`chmod 600`).
+
+### Installing a certificate
+
+```sh
+scripts/deploy-cert.sh --url https://patchwright.example.com:8444 \
+  --cert fullchain.pem --key privkey.pem --token-file /etc/patchwright/deploy-token
+```
+
+```powershell
+.\scripts\deploy-cert.ps1 -Url https://patchwright.example.com:8444 `
+  -CertFile C:\certs\fullchain.pem -KeyFile C:\certs\key.pem -TokenFile C:\certs\deploy-token.txt
+```
+
+Add `--cacert ca.pem` (or `-k`/`--insecure`, `-Insecure` in PowerShell) for
+the very first installation, while Patchwright still serves its generated
+self-signed certificate. The scripts need `curl` and `jq` on Linux and
+nothing extra on Windows.
+
+Patchwright checks that the certificate and key belong together, that the
+certificate is valid now, and that it covers the host in
+`PATCHWRIGHT_PUBLIC_URL` before it switches; otherwise the call fails with
+`422` and the old certificate keeps serving. The installed pair is stored on
+the data volume, so it survives restarts, and takes precedence over the
+generated one. Each install is recorded in the audit log.
+
+`GET /api/v1/tls/certificate` with the same token shows what is being
+served (subject, names, expiry, and whether it is `installed`, from `files`
+or `self-signed`).
+
+If you set `PATCHWRIGHT_TLS_CERT_FILE`, the certificate comes from those
+files and the endpoint answers `409`.
+
+### certbot (Linux)
+
+Run it as a deploy hook, `/etc/letsencrypt/renewal-hooks/deploy/patchwright.sh`
+(mode 0755); certbot sets `RENEWED_LINEAGE`, which the script uses by default:
+
+```sh
+#!/bin/sh
+exec /opt/patchwright/scripts/deploy-cert.sh --url https://patchwright.example.com:8444 \
+  --token-file /etc/patchwright/deploy-token
+```
+
+### win-acme (Windows)
+
+Use the script installation step; win-acme can pass the certificate files:
+
+```powershell
+wacs.exe --target manual --host patchwright.example.com --store pemfiles --pemfilespath C:\certs `
+  --installation script --script "C:\patchwright\scripts\deploy-cert.ps1" `
+  --scriptparameters "-Url https://patchwright.example.com:8444 -CertFile C:\certs\patchwright.example.com-chain.pem -KeyFile C:\certs\patchwright.example.com-key.pem -TokenFile C:\certs\deploy-token.txt"
+```
+
+### Any other tool
+
+Call the endpoint yourself: `POST /api/v1/tls/certificate` with
+`Authorization: Bearer <token>` and the JSON body
+`{"certificate_pem": "...", "private_key_pem": "..."}` (certificate first,
+then intermediates).
+
+## Files
+
+Patchwright checks the files named by `PATCHWRIGHT_TLS_CERT_FILE` and
+`PATCHWRIGHT_TLS_KEY_FILE` on every new connection and switches as soon as
+they change. If the new pair cannot be read or does not match (renewal
+replaced the certificate a moment before the key), it keeps serving the
+previous one and tries again on the next connection. Mount the **folder**
+that holds the files, not the individual files: tools replace a file by
+renaming a new one over it, and a single-file bind mount keeps pointing at
+the old file.
+
+### certbot with files
 
 certbot's private keys are readable by root only, and the container runs
 as uid 65532, so copy the pair on every renewal with a deploy hook.
@@ -52,7 +141,7 @@ add the volume and the two variables to the `patchwright` service):
 certbot's timer renews the certificate and runs the hook; Patchwright
 follows without a restart.
 
-## win-acme (Windows, Docker Desktop)
+### win-acme with files
 
 1. Request the certificate with the **PEM encoded files** store option and
    a folder inside the repository, for example
@@ -75,7 +164,7 @@ follows without a restart.
 
 win-acme's scheduled task renews it and Patchwright follows.
 
-## Other ACME clients (Caddy, acme.sh, lego, Traefik, your PKI)
+### Other clients with files
 
 Anything that leaves a PEM certificate chain and key in a folder works the
 same way. Internal CAs that speak ACME (step-ca, Smallstep, Vault PKI,
