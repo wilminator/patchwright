@@ -161,6 +161,7 @@ type Runner struct {
 
 	mu       sync.RWMutex
 	handlers map[model.JobKind]Handler
+	cache    PatchCache
 }
 
 // New builds a Runner with the built-in scan, install and reboot handlers
@@ -204,6 +205,7 @@ func newRunner(cfg Config) *Runner {
 	r.Register(model.JobScan, scanHandler)
 	r.Register(model.JobInstall, installHandler)
 	r.Register(model.JobReboot, r.rebootHandler)
+	r.Register(model.JobStage, stageHandler(r))
 	return r
 }
 

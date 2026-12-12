@@ -23,6 +23,7 @@ type DeploymentSource interface {
 // API serves the baseline endpoints under /api/v1.
 type API struct {
 	Svc         *Service
+	Cache       *Cache           // nil: no patch cache
 	Deployments DeploymentSource // nil: "from a deployment" is unavailable
 	Audit       func(ctx context.Context, e model.AuditEntry) error
 }
@@ -55,6 +56,10 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("POST "+p+"/groups/{id}/holds", admin(a.addGroupHold))
 	mux.Handle("DELETE "+p+"/holds/{id}", admin(a.deleteHold))
 	mux.Handle("GET "+p+"/deployments/{id}/baselines", view(a.deploymentRuns))
+	mux.Handle("POST "+p+"/baselines/{id}/stage", admin(a.stage))
+	mux.Handle("GET "+p+"/baselines/{id}/staging", view(a.staging))
+	mux.Handle("GET "+p+"/patch-cache", view(a.cacheStats))
+	mux.Handle("POST "+p+"/patch-cache/gc", admin(a.cacheGC))
 }
 
 type createReq struct {
@@ -62,6 +67,7 @@ type createReq struct {
 	Description string  `json:"description"`
 	Kind        Kind    `json:"kind"`
 	OSFamily    string  `json:"os_family"`
+	CacheMode   string  `json:"cache_mode"`
 	Entries     []Entry `json:"entries"`
 }
 
@@ -115,12 +121,16 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		badReq(w, err)
 		return
 	}
+	if in.CacheMode != "" && in.CacheMode != "repo_first" && in.CacheMode != "cache_only" {
+		badReq(w, errors.New("cache_mode must be repo_first or cache_only"))
+		return
+	}
 	if err := ValidateEntries(in.Kind, in.Entries); err != nil {
 		badReq(w, err)
 		return
 	}
 	b, err := a.Svc.Store.CreateBaseline(r.Context(), Baseline{Name: strings.TrimSpace(in.Name),
-		Description: in.Description, Kind: in.Kind, OSFamily: in.OSFamily}, in.Entries, actor(r))
+		Description: in.Description, Kind: in.Kind, OSFamily: in.OSFamily, CacheMode: in.CacheMode}, in.Entries, actor(r))
 	if err != nil {
 		storeError(w, err)
 		return
@@ -188,6 +198,7 @@ func (a *API) fromDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ = a.Svc.Store.GetBaseline(ctx, b.ID)
 	a.audit(r, "baseline.from_deployment", "baseline:"+strconv.FormatInt(b.ID, 10), in)
+	a.autoStage(r, b.ID)
 	writeJSON(w, http.StatusCreated, b)
 }
 
@@ -245,6 +256,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) {
 type patchReq struct {
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
+	CacheMode   *string `json:"cache_mode"`
 }
 
 func (a *API) patch(w http.ResponseWriter, r *http.Request) {
@@ -262,11 +274,18 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) {
 	if in.Description != nil {
 		b.Description = *in.Description
 	}
+	if in.CacheMode != nil {
+		b.CacheMode = *in.CacheMode
+	}
+	if b.CacheMode != "repo_first" && b.CacheMode != "cache_only" {
+		badReq(w, errors.New("cache_mode must be repo_first or cache_only"))
+		return
+	}
 	if err := validName(b.Name); err != nil {
 		badReq(w, err)
 		return
 	}
-	out, err := a.Svc.Store.UpdateBaseline(r.Context(), b.ID, b.Name, b.Description)
+	out, err := a.Svc.Store.UpdateBaseline(r.Context(), b.ID, b.Name, b.Description, b.CacheMode)
 	if err != nil {
 		storeError(w, err)
 		return
@@ -285,6 +304,11 @@ func (a *API) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, "baseline.delete", "baseline:"+strconv.FormatInt(b.ID, 10), b)
+	if a.Cache != nil {
+		if _, _, err := a.Cache.GC(r.Context()); err != nil {
+			slog.Warn("patch cache cleanup", "err", err)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -343,6 +367,7 @@ func (a *API) addRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, "baseline.revision", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"rev": rev.Rev, "entries": len(rev.Entries)})
+	a.autoStage(r, b.ID)
 	writeJSON(w, http.StatusCreated, rev)
 }
 
@@ -604,4 +629,81 @@ func storeError(w http.ResponseWriter, err error) {
 		slog.Error("baseline api", "err", err)
 		auth.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
 	}
+}
+
+// autoStage pre-stages a newly published revision on its followers. A
+// failure is logged only: publishing must not fail because a server is down.
+func (a *API) autoStage(r *http.Request, baselineID int64) {
+	if a.Svc.Enqueue == nil {
+		return
+	}
+	if _, err := a.Svc.Stage(context.WithoutCancel(r.Context()), baselineID, nil, "baseline:"+actor(r)); err != nil {
+		slog.Warn("baseline auto-stage", "baseline", baselineID, "err", err)
+	}
+}
+
+func (a *API) stage(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		ServerIDs []int64 `json:"server_ids"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &in) {
+		return
+	}
+	res, err := a.Svc.Stage(r.Context(), b.ID, in.ServerIDs, "baseline:"+actor(r))
+	if err != nil {
+		auth.WriteError(w, http.StatusConflict, "conflict", err.Error())
+		return
+	}
+	if res.Queued == nil {
+		res.Queued = []int64{}
+	}
+	if res.Skipped == nil {
+		res.Skipped = []string{}
+	}
+	a.audit(r, "baseline.stage", "baseline:"+strconv.FormatInt(b.ID, 10), res)
+	writeJSON(w, http.StatusAccepted, res)
+}
+
+func (a *API) staging(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	items, err := a.Svc.Store.ListStaging(r.Context(), b.ID)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "latest_rev": b.LatestRev})
+}
+
+func (a *API) cacheStats(w http.ResponseWriter, r *http.Request) {
+	if a.Cache == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
+		return
+	}
+	st, err := a.Cache.Stats(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "files": st.Files, "bytes": st.Bytes, "max_bytes": st.MaxBytes, "keep_revisions": a.Cache.KeepRevisions})
+}
+
+func (a *API) cacheGC(w http.ResponseWriter, r *http.Request) {
+	if a.Cache == nil {
+		auth.WriteError(w, http.StatusConflict, "conflict", "the patch cache is not configured")
+		return
+	}
+	files, bytes, err := a.Cache.GC(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "patchcache.gc", "patchcache", map[string]any{"files": files, "bytes": bytes})
+	writeJSON(w, http.StatusOK, map[string]any{"files": files, "bytes": bytes})
 }

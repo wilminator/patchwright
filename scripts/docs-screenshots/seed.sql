@@ -147,6 +147,18 @@ SELECT deployment_id, server_id, '{"web-prod": 2}'::jsonb, $j$[
  {"name":"openssl","want":"3.0.13-0ubuntu3.5","installed":"3.0.13-0ubuntu3.4","offered":"3.0.13-0ubuntu3.5","baseline":"web-prod rev 2","action":"install"}
 ]$j$::jsonb FROM r;
 
+-- Staging and the patch cache for web-prod revision 2.
+INSERT INTO baseline_cache_files (sha256, name, package, version, arch, size_bytes) VALUES
+ (repeat('a', 64), 'openssl_3.0.13-0ubuntu3.5_amd64.deb', 'openssl', '3.0.13-0ubuntu3.5', 'amd64', 1181696),
+ (repeat('b', 64), 'curl_8.5.0-2ubuntu10.5_amd64.deb', 'curl', '8.5.0-2ubuntu10.5', 'amd64', 226304),
+ (repeat('c', 64), 'nginx_1.24.0-2ubuntu7.1_amd64.deb', 'nginx', '1.24.0-2ubuntu7.1', 'amd64', 564224);
+INSERT INTO baseline_cache_refs (baseline_id, rev, sha256)
+SELECT b.id, 2, f.sha256 FROM baselines b, baseline_cache_files f WHERE b.name = 'web-prod';
+INSERT INTO baseline_staging (server_id, baseline_id, rev, total, done, failures)
+SELECT s.id, b.id, 2, 3, v.done, v.failures::jsonb
+FROM baselines b, servers s JOIN (VALUES ('web-01', 3, '[]'), ('web-02', 2, '["nginx 1.24.0-2ubuntu7.1: E: Version not found"]')) AS v(name, done, failures) ON s.name = v.name
+WHERE b.name = 'web-prod';
+
 -- Update history for the reports.
 INSERT INTO package_history (server_id, name, arch, old_version, new_version, change, detected_at)
 SELECT s.id, h.name, 'amd64', h.old, h.new, h.change, now() - h.ago * interval '1 hour'

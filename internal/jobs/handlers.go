@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -222,8 +223,19 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	}
 	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 	res := InstallJobResult{}
-	res.Install, err = d.Install(env.WithProgress(ctx), t, p)
-	installErr := err
+	var installErr error
+	if len(p.Files) > 0 {
+		res.Install, installErr = installFromCache(env.WithProgress(ctx), env, raw, d, p.Files)
+	}
+	if len(p.Files) == 0 || len(p.Packages) > 0 {
+		var r osdriver.InstallResult
+		r, err = d.Install(env.WithProgress(ctx), t, p)
+		res.Install.Installed = append(res.Install.Installed, r.Installed...)
+		res.Install.Failed = append(res.Install.Failed, r.Failed...)
+		res.Install.RebootRequired = res.Install.RebootRequired || r.RebootRequired
+		res.Install.Duration += r.Duration
+		installErr = errors.Join(installErr, err)
+	}
 	if ctx.Err() != nil {
 		return res, ctx.Err()
 	}

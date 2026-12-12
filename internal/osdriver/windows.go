@@ -254,6 +254,8 @@ type winInstallParams struct {
 	Packages     []string `json:"packages"`
 	SecurityOnly bool     `json:"securityOnly"`
 	Source       string   `json:"source"`
+	// DownloadOnly stops after the download: staging, not installing.
+	DownloadOnly bool `json:"downloadOnly"`
 }
 
 // Install installs updates through a one-shot scheduled task.
