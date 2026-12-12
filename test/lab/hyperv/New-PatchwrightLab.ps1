@@ -93,26 +93,26 @@ $Defs = [ordered]@{
     ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
     rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
     # Scale profile (-VM ...): one VM per other Linux distro Patchwright supports.
-    debian11  = @{ Name = 'pw-debian11'; Kind = 'linux'; Distro = 'debian11'; Family = 'deb'; Octet = 41; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 11' }
-    debian12  = @{ Name = 'pw-debian12'; Kind = 'linux'; Distro = 'debian12'; Family = 'deb'; Octet = 42; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 12' }
-    debian13  = @{ Name = 'pw-debian13'; Kind = 'linux'; Distro = 'debian13'; Family = 'deb'; Octet = 43; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Debian 13' }
-    ubuntu2204= @{ Name = 'pw-ubuntu2204'; Kind = 'linux'; Distro = 'ubuntu2204'; Family = 'deb'; Octet = 44; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 22.04 LTS' }
-    alma8     = @{ Name = 'pw-alma8'; Kind = 'linux'; Distro = 'alma8'; Family = 'rhel'; Octet = 45; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 8' }
-    alma9     = @{ Name = 'pw-alma9'; Kind = 'linux'; Distro = 'alma9'; Family = 'rhel'; Octet = 46; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 9' }
-    rocky8    = @{ Name = 'pw-rocky8'; Kind = 'linux'; Distro = 'rocky8'; Family = 'rhel'; Octet = 47; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 8' }
-    centos7   = @{ Name = 'pw-centos7'; Kind = 'linux'; Distro = 'centos7'; Family = 'rhel'; Octet = 48; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'CentOS 7' }
-    stream9   = @{ Name = 'pw-stream9'; Kind = 'linux'; Distro = 'stream9'; Family = 'rhel'; Octet = 49; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'CentOS Stream 9' }
-    fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
-    fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
-    leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
-    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8' }
-    ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
-    ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
-    al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
-    al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true }
-    rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
-    rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
-    rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 1GB; Min = 512MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
+    debian11  = @{ Name = 'pw-debian11'; Kind = 'linux'; Distro = 'debian11'; Family = 'deb'; Octet = 41; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Debian 11' }
+    debian12  = @{ Name = 'pw-debian12'; Kind = 'linux'; Distro = 'debian12'; Family = 'deb'; Octet = 42; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Debian 12' }
+    debian13  = @{ Name = 'pw-debian13'; Kind = 'linux'; Distro = 'debian13'; Family = 'deb'; Octet = 43; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Debian 13' }
+    ubuntu2204= @{ Name = 'pw-ubuntu2204'; Kind = 'linux'; Distro = 'ubuntu2204'; Family = 'deb'; Octet = 44; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 22.04 LTS' }
+    alma8     = @{ Name = 'pw-alma8'; Kind = 'linux'; Distro = 'alma8'; Family = 'rhel'; Octet = 45; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 8' }
+    alma9     = @{ Name = 'pw-alma9'; Kind = 'linux'; Distro = 'alma9'; Family = 'rhel'; Octet = 46; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 9' }
+    rocky8    = @{ Name = 'pw-rocky8'; Kind = 'linux'; Distro = 'rocky8'; Family = 'rhel'; Octet = 47; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 8' }
+    centos7   = @{ Name = 'pw-centos7'; Kind = 'linux'; Distro = 'centos7'; Family = 'rhel'; Octet = 48; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS 7' }
+    stream9   = @{ Name = 'pw-stream9'; Kind = 'linux'; Distro = 'stream9'; Family = 'rhel'; Octet = 49; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS Stream 9' }
+    fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
+    fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
+    leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
+    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8' }
+    ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
+    ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
+    al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
+    al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true }
+    rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
+    rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
+    rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Opt-in (-VM ...,hv): a nested Hyper-V host, so Patchwright's hyperv
@@ -362,6 +362,8 @@ function New-LinuxVM($d) {
     } else {
         $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hypervkvpd'
     }
+    # Amazon Linux 2023 has no Hyper-V daemons and ships curl-minimal.
+    if ($d.Distro -eq 'al2023') { $pkgs = '[]' }
     # RHEL registers with the activation key in <LabRoot>\rhel-activation.txt
     # ("org=..." and "key=..."); without it the VM builds but has no repositories.
     $subscription = ''
@@ -768,7 +770,8 @@ function Test-LabReady($d) {
         if (-not (Test-Port $ip 22)) { return $false }
         # cloud-init writes "status: done" once every module has run
         # (users, packages, runcmd); "running" means it is still busy.
-        $s = Invoke-LabSsh $ip 'labadmin' 'cloud-init status'
+        # "; true": a degraded-but-done boot makes cloud-init status exit 2.
+        $s = Invoke-LabSsh $ip 'labadmin' 'cloud-init status; true'
         return ($s -match 'status: done')
     }
     if (-not (Test-Port $ip 5986)) { return $false }
