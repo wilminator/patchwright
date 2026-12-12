@@ -20,7 +20,8 @@ if (Get-Command New-LocalUser -ErrorAction SilentlyContinue) {
     Add-LocalGroupMember -SID S-1-5-32-544 -Member pwremote -ErrorAction SilentlyContinue   # Administrators
 } else {
     # Windows PowerShell 4.0 (Server 2012 R2) has no LocalAccounts module.
-    & net.exe user pwremote $cfg.Password /add /expires:never /comment:"Patchwright remote management" | Out-Null
+    # /y: without it, net.exe waits for an answer about passwords over 14 characters.
+    & net.exe user pwremote $cfg.Password /add /expires:never /comment:"Patchwright remote management" /y | Out-Null
     & wmic.exe useraccount where "name='pwremote'" set PasswordExpires=FALSE | Out-Null
     $admins = (New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
     & net.exe localgroup $admins pwremote /add | Out-Null
