@@ -30,6 +30,13 @@ type fakeRemote struct {
 	corrupt  bool // flip a byte during decode to test verification
 	runFn    func(line string, stdout, stderr io.Writer) (int, error)
 	sessions int
+
+	// appendFault, when set, is asked about every append command. It
+	// returns an error to report, and whether the command ran anyway
+	// (only its answer was lost).
+	appendFault func(n int) (err error, ran bool)
+	appends     int
+	sizeFault   error // returned by every size query
 }
 
 func newFake() *fakeRemote {
@@ -39,6 +46,7 @@ func newFake() *fakeRemote {
 var (
 	reCreate   = regexp.MustCompile(`^type nul >"%TEMP%\\([^"]+)"$`)
 	reAppend   = regexp.MustCompile(`^>>"%TEMP%\\([^"]+)" echo ([A-Za-z0-9+/=]+)$`)
+	reSize     = regexp.MustCompile(`^for %I in \("%TEMP%\\([^"]+)"\) do @echo %~zI$`)
 	reDelete   = regexp.MustCompile(`^del /f /q "(.+)"$`)
 	reEncoded  = regexp.MustCompile(`-EncodedCommand ([A-Za-z0-9+/=]+)$`)
 	reSrc      = regexp.MustCompile(`Join-Path \$env:TEMP '([^']+)'`)
@@ -77,7 +85,23 @@ func (f *fakeRemote) exec(line string, stdout, stderr io.Writer) (int, error) {
 		if !ok {
 			return 1, nil
 		}
+		f.appends++
+		if f.appendFault != nil {
+			if err, ran := f.appendFault(f.appends); err != nil {
+				if ran {
+					b.WriteString(m[2] + "\r\n")
+				}
+				return -1, err
+			}
+		}
 		b.WriteString(m[2] + "\r\n")
+		return 0, nil
+	}
+	if m := reSize.FindStringSubmatch(line); m != nil {
+		if f.sizeFault != nil {
+			return -1, f.sizeFault
+		}
+		fmt.Fprintf(stdout, "%d\r\n", f.files[m[1]].Len())
 		return 0, nil
 	}
 	if m := reDelete.FindStringSubmatch(line); m != nil {
