@@ -1341,9 +1341,9 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
     # ---- HA cluster: N+1 over two nodes = one node down at a time.
     # Patchwright runs these as the login user, so they use sudo where needed.
     $mk = { param($n, $body) Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = 'linux'; shell = 'posix'; timeout_sec = 120; script = $body } }
-    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" | sudo -n tee -a $log`n"
-    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" | sudo -n tee -a $log`n"
-    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" | sudo -n tee -a $log`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
+    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" | sudo -n sh -c 'cat >> $log'`n"
+    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" | sudo -n sh -c 'cat >> $log'`n"
+    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" | sudo -n sh -c 'cat >> $log'`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
     $ha = $null
     if (-not (Test-Step 'HA cluster group lab-ha (N+1, settle 60 s, drain/validate/resume scripts)' {
         $script:ha = Invoke-PwApi POST /groups @{ name = 'lab-ha'; description = 'lab: two-node cluster'; server_ids = @($ubuntu, $rocky)
