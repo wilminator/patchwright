@@ -563,6 +563,26 @@ function New-Unattend($d) {
 "@
 }
 
+# Secure Boot blocks the boot manager on the Server 2012 R2 ISO (its hash is
+# revoked, "denied (DBX)"). The one of Server 2019 is allowed and still starts
+# 2012 R2; Windows 11's is too new for that (status 0xc0000059). Copies it out
+# of the lab's Server 2019 base disk and returns the copy's path.
+function Get-NewerBootManager([string]$images) {
+    $vhd = Get-ChildItem (Join-Path $images 'server2019-*.vhdx') -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.building.vhdx' } | Select-Object -First 1
+    if (-not $vhd) { throw 'Windows Server 2012 R2 needs the boot manager of Server 2019: build win2019 first (-VM win2019).' }
+    $copy = Join-Path $env:TEMP 'pw-lab-bootmgfw.efi'
+    $disk = Mount-VHD -Path $vhd.FullName -ReadOnly -Passthru | Get-Disk
+    try {
+        $os = Get-Partition -DiskNumber $disk.Number | Where-Object { $_.Type -eq 'Basic' } | Sort-Object Size -Descending | Select-Object -First 1
+        if (-not $os.DriveLetter) {
+            Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $os.PartitionNumber -AssignDriveLetter
+            $os = Get-Partition -DiskNumber $disk.Number -PartitionNumber $os.PartitionNumber
+        }
+        Copy-Item "$($os.DriveLetter):\Windows\Boot\EFI\bootmgfw.efi" $copy -Force
+    } finally { Dismount-VHD -Path $vhd.FullName }
+    $copy
+}
+
 # The applied image is the same for every VM of one edition, and applying it
 # takes 5-15 minutes, so it happens once into images\<edition>.vhdx. Each VM
 # gets a copy, and only its own answer file and settings are written into
@@ -576,6 +596,7 @@ function Get-WindowsBaseDisk($d) {
     $base = Join-Path $images "$edition.vhdx"
     if (Test-Path $base) { return $base }
 
+    $bootMgr = if ($d.Legacy) { Get-NewerBootManager $images }
     $isoPath = Get-WindowsIso $d
     # New-VHD insists on a .vhdx extension, also for the temporary file.
     $tmp = Join-Path $images "$edition.building-$PID.vhdx"   # per run: a hung earlier run may still hold its own
@@ -637,6 +658,12 @@ function Get-WindowsBaseDisk($d) {
             $bcdOut += & "${osL}:\Windows\System32\bcdboot.exe" "${osL}:\Windows" /s "${espL}:" /f UEFI 2>&1 | Out-String
         }
         if ($LASTEXITCODE -ne 0) { throw "bcdboot failed (Windows on ${osL}:, EFI partition on '${espL}:'): $($bcdOut.Trim() -replace '\s+', ' ')" }
+        if ($d.Legacy) {
+            foreach ($f in 'EFI\Microsoft\Boot\bootmgfw.efi', 'EFI\Boot\bootx64.efi') {
+                Copy-Item $bootMgr "${espL}:\$f" -Force
+            }
+            Remove-Item $bootMgr -Force
+        }
         Remove-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -AccessPath "${espL}:\"
         $dp = Join-Path $env:TEMP 'pw-lab-diskpart.txt'
         Set-Content -Path $dp -Encoding ascii -Value @(

@@ -1591,6 +1591,8 @@ Invoke-Stage 'os-snapshots' 'os provider: snapshots taken by the OS itself' {
         $id = Get-ServerId $n
         if ($n -like 'pw-win*') { $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id } }
         else { $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $script:Cred['lab-ssh-key'].id } }
+        # Patchwright learns the OS from a scan; run on its own, this stage is the first to scan.
+        if (-not (Invoke-PwApi GET "/servers/$id").os_family) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 }
         $null = Test-Step "$n`: capabilities name a best method" {
             $c = Invoke-PwApi GET "/servers/$id/os-snapshot/capabilities"
             Assert-True ($c.best) ("no method: " + ($c.notes -join '; '))
