@@ -22,6 +22,7 @@ import HostKeyPanel from "../components/HostKeyPanel";
 import JobsTable from "../components/JobsTable";
 import { ActiveJobBanner } from "../components/JobProgress";
 import { DeployAgentDialog } from "./Agents";
+import ServerCallbackTab from "./ServerCallback";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
@@ -46,6 +47,7 @@ type Tab =
   | "jobs"
   | "reboot"
   | "snapshots"
+  | "callback"
   | "winrm";
 
 export default function ServerDetailPage() {
@@ -259,6 +261,7 @@ export default function ServerDetailPage() {
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
+              { id: "callback", label: "Reboot callback" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
                 ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
@@ -290,6 +293,7 @@ export default function ServerDetailPage() {
               <RebootDepsTab server={s} canEdit={can("admin")} />
             )}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
+            {tab === "callback" && <ServerCallbackTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
         </>

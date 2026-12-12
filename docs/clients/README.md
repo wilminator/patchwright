@@ -98,6 +98,10 @@ make your browser send the cookie, but cannot add that header.
 | Reboot | Server > Reboot | `POST /servers/{id}/reboot` |
 | Patch many servers on a schedule, with reboot ordering and validation | Deployments | [deployments.md](../deployments.md) |
 
+A reboot job normally polls until the server answers. For agentless servers
+that restart slowly, an opt-in [reboot callback](../reboot-callback.md)
+lets the server report back itself; it is off by default.
+
 Install and reboot are deliberately separate jobs: install during the
 day, reboot in the maintenance window. "Security only" relies on the
 vendor's security metadata; see each OS guide.

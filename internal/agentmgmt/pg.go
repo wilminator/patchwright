@@ -157,23 +157,29 @@ func (p *PG) SaveAgent(ctx context.Context, a gateway.AgentRecord) error {
 	if !a.LastSeenAt.IsZero() {
 		seen = &a.LastSeenAt
 	}
+	var bootPtr *time.Time
+	if !a.BootTime.IsZero() {
+		bootPtr = &a.BootTime
+	}
 	enrolled := a.EnrolledAt
 	if enrolled.IsZero() {
 		enrolled = time.Now()
 	}
 	_, err := p.DB.Exec(ctx, `INSERT INTO agents (id, server_id, hostname, os, arch, version, cert_serial,
-			cert_not_after, enrolled_at, last_seen_at, revoked_at, status)
+			cert_not_after, enrolled_at, last_seen_at, revoked_at, status, boot_time, reboot_needed)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $11 THEN now() END,
-			CASE WHEN $11 THEN 'revoked' ELSE 'active' END)
+			CASE WHEN $11 THEN 'revoked' ELSE 'active' END, $12, $13)
 		ON CONFLICT (id) DO UPDATE SET
 			server_id = COALESCE(EXCLUDED.server_id, agents.server_id),
 			hostname = EXCLUDED.hostname, os = EXCLUDED.os, arch = EXCLUDED.arch,
 			version = EXCLUDED.version, cert_serial = EXCLUDED.cert_serial,
 			cert_not_after = EXCLUDED.cert_not_after,
+			boot_time = COALESCE(EXCLUDED.boot_time, agents.boot_time),
+			reboot_needed = CASE WHEN EXCLUDED.boot_time IS NULL THEN agents.reboot_needed ELSE EXCLUDED.reboot_needed END,
 			last_seen_at = GREATEST(agents.last_seen_at, EXCLUDED.last_seen_at),
 			revoked_at = CASE WHEN $11 THEN COALESCE(agents.revoked_at, now()) ELSE agents.revoked_at END,
 			status = CASE WHEN $11 AND agents.status = 'active' THEN 'revoked' ELSE agents.status END`,
-		a.ID, a.ServerID, a.Hostname, a.OS, a.Arch, a.Version, a.CertSerial, notAfter, enrolled, seen, a.Revoked)
+		a.ID, a.ServerID, a.Hostname, a.OS, a.Arch, a.Version, a.CertSerial, notAfter, enrolled, seen, a.Revoked, bootPtr, a.RebootNeeded)
 	return mapErr(err)
 }
 
@@ -255,6 +261,18 @@ func (p *PG) List(ctx context.Context, f Filter) ([]Agent, error) {
 	return p.queryAgents(ctx, `SELECT `+agentCols+` FROM agents
 		WHERE ($1::bigint IS NULL OR server_id = $1) AND ($2 OR status <> 'removed')
 		ORDER BY enrolled_at DESC, id`, f.ServerID, f.IncludeRemoved)
+}
+
+// BootReport returns what the newest active agent of serverID reported
+// about its boot in its latest Hello.
+func (p *PG) BootReport(ctx context.Context, serverID int64) (boot time.Time, needed *bool, ok bool) {
+	var b *time.Time
+	err := p.DB.QueryRow(ctx, `SELECT boot_time, reboot_needed FROM agents
+		WHERE server_id = $1 AND status = 'active' ORDER BY enrolled_at DESC LIMIT 1`, serverID).Scan(&b, &needed)
+	if err != nil || b == nil {
+		return time.Time{}, nil, false
+	}
+	return *b, needed, true
 }
 
 // ActiveForServer returns the newest active agent linked to serverID.

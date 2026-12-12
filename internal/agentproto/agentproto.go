@@ -45,6 +45,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ALPNTunnel is the TLS ALPN protocol name the agent asks for when it opens
@@ -93,6 +94,11 @@ type Hello struct {
 	// agent that was offline during a central address change catches up.
 	// nil from agents that predate the field (and cannot apply the change).
 	Servers []string `json:"servers,omitempty"`
+	// BootTime is when the host last booted and RebootNeeded whether it
+	// still has a pending reboot (nil when the agent cannot tell). They let
+	// a reboot job see the host come back the moment the agent reconnects.
+	BootTime     time.Time `json:"boot_time,omitempty"`
+	RebootNeeded *bool     `json:"reboot_needed,omitempty"`
 }
 
 // Header opens every stream.

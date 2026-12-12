@@ -503,3 +503,33 @@ func TestInstallCommand(t *testing.T) {
 		t.Errorf("windows command: %s", win)
 	}
 }
+
+// The boot time and reboot-needed flag from an agent's Hello are stored, and
+// an older agent that sends none does not erase them.
+func TestBootReport(t *testing.T) {
+	pg, core := setup(t)
+	ctx := context.Background()
+	srv := mkServer(t, core, "web1", "ssh")
+	tok, _ := gateway.IssueEnrollmentToken(ctx, pg, time.Hour, &srv.ID, "")
+	rec := enroll(t, pg, tok, time.Now())
+	if _, _, ok := pg.BootReport(ctx, srv.ID); ok {
+		t.Fatal("nothing reported yet")
+	}
+	yes := true
+	boot := time.Now().Add(-time.Minute).Truncate(time.Second)
+	rec.BootTime, rec.RebootNeeded = boot, &yes
+	if err := pg.SaveAgent(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	got, needed, ok := pg.BootReport(ctx, srv.ID)
+	if !ok || !got.Equal(boot) || needed == nil || !*needed {
+		t.Fatalf("got %v %v %v", got, needed, ok)
+	}
+	rec.BootTime, rec.RebootNeeded = time.Time{}, nil
+	if err := pg.SaveAgent(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, ok := pg.BootReport(ctx, srv.ID); !ok || !got.Equal(boot) {
+		t.Fatal("heartbeat without boot data erased it")
+	}
+}

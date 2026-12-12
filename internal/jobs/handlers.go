@@ -89,6 +89,11 @@ type RebootJobResult struct {
 	BootAfter  time.Time    `json:"boot_after"`
 	Downtime   string       `json:"downtime"`
 	After      *ScanSummary `json:"after,omitempty"`
+	// Signal says what told the job the server was back first: "callback"
+	// (the opt-in run-once script), "agent" (its tunnel reconnected) or
+	// empty for plain polling. RebootNeeded is what that signal reported.
+	Signal       string `json:"signal,omitempty"`
+	RebootNeeded *bool  `json:"reboot_needed,omitempty"`
 }
 
 // pickDriver detects the OS and returns its package-manager driver. We
@@ -399,6 +404,8 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 		t.Close()
 		return res, nil, fmt.Errorf("read boot time: %w", err)
 	}
+	cb := env.prepareCallback(ctx, srv, info.Family, t)
+	defer cb.forget(ctx) // the token is useless once this reboot is over
 	env.Logf("last boot %s; rebooting", before.Format(time.RFC3339))
 	env.SetPhase(model.PhaseRebooting)
 	issued := time.Now()
@@ -418,8 +425,13 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 	backoff := cfg.RebootPollMin
 	scans, scanErr := 0, error(nil)
 	for attempt := 1; ; attempt++ {
-		if !sleepCtx(ctx, min(wait, time.Until(deadline))) {
+		sig, ok := env.waitForBack(ctx, min(wait, time.Until(deadline)), srv, before, cb)
+		if !ok {
 			return res, nil, ctx.Err()
+		}
+		if sig.source != "" && res.Signal == "" {
+			res.Signal, res.RebootNeeded = sig.source, sig.needed
+			env.Logf("%s reports the server is back (booted %s)", sig.source, sig.boot.Format(time.RFC3339))
 		}
 		after, t2, err := tryBootTime(ctx, env, srv, info.Family)
 		switch {
@@ -445,6 +457,7 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 			scans++
 			res.After, scanErr = fullScan(ctx, env, srv.ID, t2)
 			if scanErr == nil {
+				cb.finish(ctx, env, t2, info.Family)
 				return res, t2, nil
 			}
 			t2.Close()

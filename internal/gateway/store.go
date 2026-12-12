@@ -49,6 +49,9 @@ type AgentRecord struct {
 	// list for this one agent (Config.DefaultServers). The gateway never
 	// writes it; SaveAgent implementations must keep the stored value.
 	Servers []string
+	// BootTime and RebootNeeded are from the agent's latest Hello.
+	BootTime     time.Time
+	RebootNeeded *bool
 }
 
 // EnrollmentStore is the persistence the gateway needs. The production
