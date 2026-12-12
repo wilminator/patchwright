@@ -1936,6 +1936,10 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         # from its archive, so only an update from a version that is still
         # there can be undone: patch is at the version Ubuntu released with.
         $pkg = 'patch'
+        # A newer cloud image already has the security update: go back to the
+        # release version so that there is an update to install.
+        $down = Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' ('sudo -n sh -c ''apt-get -q update >/dev/null; v=$(apt-cache madison patch | grep noble/main | head -n1 | cut -d\| -f2 | tr -d [:blank:]); DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades patch=$v''')
+        Assert-True ($down.Code -eq 0) "could not put patch back to its release version: $($down.Text)"
         $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
         $null = Start-PwScan $ubuntu | Wait-PwJob -TimeoutSec 1200
         Assert-True (@((Invoke-PwApi GET "/servers/$ubuntu/updates").items | Where-Object { $_.name -eq $pkg }).Count) "no update offered for $pkg ($before)"
