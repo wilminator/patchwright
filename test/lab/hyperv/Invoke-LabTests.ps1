@@ -1889,9 +1889,17 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     }
     Reset-LabVM @('pw-ubuntu')
     $null = Test-Step 'deployment with a failing validation reverts the snapshot and fails' {
+        # pw-ubuntu has no disk-level snapshot method, so a revert reinstalls
+        # the old package versions. Ubuntu drops superseded security updates
+        # from its archive, so only an update from a version that is still
+        # there can be undone: patch is at the version Ubuntu released with.
+        $pkg = 'patch'
+        $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
+        $null = Start-PwScan $ubuntu | Wait-PwJob -TimeoutSec 1200
+        Assert-True (@((Invoke-PwApi GET "/servers/$ubuntu/updates").items | Where-Object { $_.name -eq $pkg }).Count) "no update offered for $pkg ($before)"
         $p = Invoke-PwApi POST /deployment-plans @{
             name = 'lab-plan-revert'; target_server_ids = @($ubuntu); target_group_ids = @()
-            snapshot = $true; snapshot_required = $true; install = @{ security_only = $true }; reboot = 'never'
+            snapshot = $true; snapshot_required = $true; install = @{ packages = @($pkg) }; reboot = 'never'
             checks = @(); validations = @(@{ script_id = $script:bad.id; version = 0 })
             revert_on_failure = $true; max_parallel = 1; max_failures = 0; health_check_timeout_sec = 900 }
         $d = Invoke-PwApi POST /deployments @{ plan_id = $p.id }
@@ -1901,7 +1909,11 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         Assert-True ($d.status -eq 'failed') "deployment $($d.status)"
         Assert-True ($sv.stage -eq 'failed' -and $sv.reverted) "stage $($sv.stage), reverted $($sv.reverted), error $($sv.error)"
         Assert-True ($sv.output -match 'deliberate failure') 'validation output not captured'
-        "server stage failed, reverted; validation output captured"
+        $job = Invoke-PwApi GET "/jobs/$($sv.install_job_id)"
+        Assert-True (@($job.result.install.installed | Where-Object { $_.name -eq $pkg }).Count) "$pkg was not updated, so there was nothing to revert"
+        $after = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
+        Assert-True ($after -eq $before) "$pkg is '$after' after the revert, was '$before'"
+        "reverted to $($after -replace '\s+', ' '); validation output captured"
     }
     $null = Test-Step 'deployments report counts the reverted server' {
         $r = @((Invoke-PwApi GET '/reports/deployments?limit=10').items)
