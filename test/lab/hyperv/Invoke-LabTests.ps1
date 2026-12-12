@@ -90,6 +90,9 @@ $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
+# The scheduled task runs at below-normal priority, which the headless browser
+# used for screenshots inherits.
+try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
