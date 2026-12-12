@@ -100,7 +100,10 @@ function Invoke-PwApi {
         throw "$Method $Path -> HTTP $status $msg"
     }
     if ($Raw -or -not $text) { return $text }
-    try { return ($text | ConvertFrom-Json) } catch { return $text }
+    # Parse first, emit after: a return inside try would run the downstream pipeline
+    # (e.g. Wait-PwJob) inside this try, and its errors would come back as the raw text.
+    try { $parsed = $text | ConvertFrom-Json } catch { return $text }
+    return $parsed
 }
 
 # Lists come back as {"items": [...]}. This unwraps them (and follows
