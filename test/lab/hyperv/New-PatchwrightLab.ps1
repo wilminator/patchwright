@@ -891,9 +891,9 @@ function Initialize-NestedHost($d) {
         Start-Sleep -Seconds 30
         Wait-InVM $d.Name $cred { (Get-Service vmms).Status -eq 'Running' } 15 'the restart with Hyper-V'
     }
-    # pw-nested has no OS: snapshots don't care what is inside. Its Notes
-    # field is part of every checkpoint, which the tests use to prove that a
-    # revert really happened. 256 MB, 1 GB disk, no network.
+    # pw-nested has no OS: snapshots don't care what is inside. The tests
+    # change a file on its disk to prove that a revert really happened.
+    # 256 MB, 1 GB disk, no network.
     Invoke-InVM $d.Name $cred {
         if (-not (Get-VM -Name pw-nested -ErrorAction SilentlyContinue)) {
             New-Item -ItemType Directory -Force C:\VMs | Out-Null

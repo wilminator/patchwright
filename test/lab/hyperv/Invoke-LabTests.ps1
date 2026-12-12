@@ -1630,22 +1630,38 @@ Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
         $ref = Invoke-PwApi POST "/servers/$nid/snapshot-target/locate"
         "vm $($ref.name) $($ref.id)"
     }
-    # The VM's Notes are part of a checkpoint: change them after the
-    # snapshot and the revert must bring the old text back. PowerShell
-    # Direct into pw-hv, then Hyper-V cmdlets there.
+    # A file on the VM's disk is changed after the snapshot, and the revert
+    # must bring the old text back. The VM has no OS, so it is turned off and
+    # its disk mounted on pw-hv to reach the file. PowerShell Direct into
+    # pw-hv, then Hyper-V cmdlets there. (Hyper-V keeps a VM's Notes out of a
+    # revert, so they prove nothing.)
     $hvCred = New-Object System.Management.Automation.PSCredential('pw-hv\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
-    $setNotes = { param($t) Invoke-Command -VMName pw-hv -Credential $hvCred -ScriptBlock { param($x) Set-VM -Name pw-nested -Notes $x } -ArgumentList $t }
-    $getNotes = { Invoke-Command -VMName pw-hv -Credential $hvCred -ScriptBlock { (Get-VM -Name pw-nested).Notes } }
+    # Writes $text to the disk if given; returns what the file says.
+    $mark = { param([string]$text) Invoke-Command -VMName pw-hv -Credential $hvCred -ArgumentList $text -ScriptBlock {
+        param([string]$text)
+        $ErrorActionPreference = 'Stop'
+        if ((Get-VM -Name pw-nested).State -ne 'Off') { Stop-VM -Name pw-nested -TurnOff -Force }
+        $vhd = (Get-VMHardDiskDrive -VMName pw-nested)[0].Path
+        $disk = Mount-VHD -Path $vhd -Passthru | Get-Disk
+        try {
+            if ($disk.PartitionStyle -eq 'RAW') { $null = $disk | Initialize-Disk -PartitionStyle MBR -PassThru | New-Partition -UseMaximumSize | Format-Volume -FileSystem NTFS -Confirm:$false }
+            $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1
+            if (-not ([string]$part.DriveLetter).Trim([char]0, ' ')) { $part | Add-PartitionAccessPath -AssignDriveLetter; $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1 }
+            $file = "$($part.DriveLetter):\mark.txt"
+            if ($text) { [IO.File]::WriteAllText($file, $text) }
+            [IO.File]::ReadAllText($file)
+        } finally { Dismount-VHD -Path $vhd; Start-VM -Name pw-nested }
+    } }
     $canDirect = $true
-    try { & $setNotes 'lab: before snapshot' } catch { $canDirect = $false }
+    try { $null = & $mark 'before snapshot' } catch { $canDirect = $false; $noDirect = $_.Exception.Message }
     $snap = $null
     if (Test-Step 'pw-nested: Hyper-V checkpoint taken' { $script:snap = New-PwSnapshot $nid -Label 'lab hyperv'; "checkpoint $($script:snap.ref.name)" }) {
-        if ($canDirect) { & $setNotes 'lab: after snapshot' }
+        if ($canDirect) { $null = & $mark 'after snapshot' }
         $null = Test-Step 'pw-nested: revert restores the VM as it was at the snapshot' {
             $null = Restore-PwSnapshot $script:snap.id
-            if (-not $canDirect) { return 'reverted (VM contents not checked: no PowerShell Direct access to pw-hv)' }
-            $n = & $getNotes
-            Assert-True ($n -eq 'lab: before snapshot') "Notes are '$n'"; "Notes back to '$n'"
+            if (-not $canDirect) { return "reverted (VM contents not checked: $noDirect)" }
+            $n = & $mark
+            Assert-True ($n -eq 'before snapshot') "the file on its disk says '$n'"; "file on its disk back to '$n'"
         }
         $null = Test-Step 'pw-nested: checkpoint deleted' { $null = Remove-PwSnapshot $script:snap.id; $true }
     }
