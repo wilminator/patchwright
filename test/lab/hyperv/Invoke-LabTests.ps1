@@ -1164,13 +1164,22 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
 
     # ---- 5. Microsoft Update Catalog import + deploy
     $script:imports = @()
+    # Starts an import. An earlier run may have imported the same file already
+    # (409): delete that artifact first, or there would be nothing to check.
+    $import = { param($updateId, $url)
+        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $updateId; file_url = $url } -ExpectStatus 202, 409
+        if (-not ($imp.PSObject.Properties['id'] -and $imp.id)) {
+            foreach ($o in @(Get-PwItems /microsoft-catalog/imports | Where-Object { $_.update_id -eq $updateId -and $_.artifact_id })) { try { $null = Invoke-PwApi DELETE "/artifacts/$($o.artifact_id)" } catch { } }
+            $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $updateId; file_url = $url }
+        }
+        $imp
+    }
     $null = Test-Step 'catalog: search KB890830 and import the MSRT .exe' {
         $s = @((Invoke-PwApi GET '/microsoft-catalog/search?q=KB890830').items | Where-Object { $_.title -match 'x64' }) | Select-Object -First 1
         Assert-True $s 'no x64 MSRT row'
         $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
         $file = @($f.files | Where-Object { $_.file_name -like '*.exe' })[0]
-        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
-        $script:imports += $imp
+        $script:imports += & $import $s.id $file.url
         "$($s.title) -> $($file.file_name)"
     }
     $null = Test-Step 'catalog: import a current .msu for Server 2025' {
@@ -1187,8 +1196,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         Assert-True ($s.applies -eq $true) "picked a row that does not apply: $($s.title)"
         $f = Invoke-PwApi GET "/microsoft-catalog/updates/$($s.id)"
         $file = @($f.files | Where-Object { $_.file_name -match '\.(msu|cab)$' })[0]
-        $imp = Invoke-PwApi POST /microsoft-catalog/imports @{ update_id = $s.id; file_url = $file.url } -ExpectStatus 202, 409
-        $script:imports += $imp
+        $script:imports += & $import $s.id $file.url
         "$($s.title) -> $($file.file_name) ($($s.size))"
     }
     $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id }
