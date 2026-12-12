@@ -8,8 +8,8 @@
 // the payload; HTTPS (the default) adds server authentication through the
 // certificate.
 //
-// WinRM has no file transfer, so Put streams the file as base64 text
-// through ordinary commands (see put.go).
+// WinRM has no file transfer, so Put sends the file as base64 text to the
+// standard input of a command (see put.go).
 package winrm
 
 import (
@@ -86,14 +86,9 @@ type Config struct {
 type remote interface {
 	// run executes one cmd.exe command line in a fresh WinRM shell.
 	run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error)
-	// session opens a shell that can run several commands. Put uses it to
-	// avoid creating a shell per chunk.
-	session() (session, error)
-}
-
-type session interface {
-	run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error)
-	close() error
+	// runInput does the same and feeds the command standard input: what
+	// next returns, call by call, until io.EOF (see input.go).
+	runInput(ctx context.Context, line string, next func() ([]byte, error), stdout, stderr io.Writer) (int, error)
 }
 
 // Client is a WinRM connection to one server. WinRM is HTTP based, so
@@ -132,12 +127,16 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	params.TransportDecorator = decorator
+	var tr winrm.Transporter
+	params.TransportDecorator = func() winrm.Transporter {
+		tr = decorator()
+		return tr
+	}
 	wc, err := winrm.NewClientWithParameters(endpoint, cfg.Username, cfg.Password, params)
 	if err != nil {
 		return nil, fmt.Errorf("winrm: %w", err)
 	}
-	c := &Client{cfg: cfg, r: libRemote{c: wc}}
+	c := &Client{cfg: cfg, r: libRemote{c: wc, tr: tr, ep: endpoint}}
 	if err := c.probe(ctx); err != nil {
 		if cfg.Auth == AuthKerberos {
 			err = kerberosHint(err)
@@ -328,39 +327,16 @@ func (c *Client) removeQuietly(path string) {
 }
 
 // libRemote adapts *winrm.Client to the remote interface.
-type libRemote struct{ c *winrm.Client }
+type libRemote struct {
+	c  *winrm.Client
+	tr winrm.Transporter // the one c uses; the library does not expose it
+	ep *winrm.Endpoint
+}
 
 func (l libRemote) run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error) {
 	code, err := l.c.RunWithContext(ctx, line, stdout, stderr)
 	return code, withFault(err)
 }
-
-func (l libRemote) session() (session, error) {
-	sh, err := l.c.CreateShell()
-	if err != nil {
-		return nil, withFault(err)
-	}
-	return libSession{sh: sh}, nil
-}
-
-type libSession struct{ sh *winrm.Shell }
-
-func (s libSession) run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error) {
-	cmd, err := s.sh.ExecuteWithContext(ctx, line)
-	if err != nil {
-		return -1, withFault(err)
-	}
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() { defer wg.Done(); _, _ = io.Copy(stdout, cmd.Stdout) }()
-	go func() { defer wg.Done(); _, _ = io.Copy(stderr, cmd.Stderr) }()
-	cmd.Wait()
-	wg.Wait()
-	_ = cmd.Close()
-	return cmd.ExitCode(), cmd.Error()
-}
-
-func (s libSession) close() error { return s.sh.Close() }
 
 // teeWriter captures output and also streams it to an optional writer,
 // ignoring the stream's errors so a broken job log cannot abort a command.
