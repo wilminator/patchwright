@@ -316,7 +316,7 @@ func (a *API) startImport(w http.ResponseWriter, r *http.Request) {
 func catalogError(w http.ResponseWriter, err error) {
 	slog.Warn("microsoft catalog", "err", err)
 	auth.WriteError(w, http.StatusBadGateway, "upstream",
-		"Microsoft Update Catalog: "+err.Error()+" (the server needs outbound HTTPS to www.catalog.update.microsoft.com and *.download.windowsupdate.com)")
+		"Microsoft Update Catalog: "+err.Error()+" (the server needs outbound HTTPS to www.catalog.update.microsoft.com and *.download.windowsupdate.com or *.dl.delivery.mp.microsoft.com)")
 }
 
 // --- helpers ---
