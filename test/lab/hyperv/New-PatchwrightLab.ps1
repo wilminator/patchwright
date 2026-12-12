@@ -789,10 +789,25 @@ function Initialize-LabDomain($dc, $members) {
             New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
                 -KeyUsage DigitalSignature, KeyEncipherment -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.1') `
                 -NotAfter (Get-Date).AddYears(5) | Out-Null
-            # Ask AD DS to load the new certificate for LDAPS. Restarting NTDS instead
-            # also stops DNS, which then fails to start while AD is still coming up.
-            $rootDse = [ADSI]'LDAP://rootDSE'; $rootDse.Put('renewServerCertificate', 1); $rootDse.SetInfo()
         }
+        # AD DS only uses a certificate the DC itself trusts. Without this,
+        # port 636 listens but drops every TLS connection (Schannel event
+        # 36886, "No suitable default server credential"). AD DS finds the
+        # certificate on the next connection: no restart needed.
+        $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" } | Select-Object -First 1
+        $public = New-Object Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (, $cert.RawData)
+        $root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+        $root.Open('ReadWrite'); $root.Add($public); $root.Close()
+        $ldaps = $false
+        for ($i = 0; $i -lt 12 -and -not $ldaps; $i++) {
+            $tcp = $null
+            try {
+                $tcp = New-Object Net.Sockets.TcpClient('localhost', 636)
+                $tls = New-Object Net.Security.SslStream($tcp.GetStream(), $false, { $true })
+                $tls.AuthenticateAsClient($fqdn); $ldaps = $true
+            } catch { Start-Sleep -Seconds 5 } finally { if ($tcp) { $tcp.Close() } }
+        }
+        if (-not $ldaps) { throw "LDAPS on $fqdn does not answer with its certificate" }
     } @($DomainName, $script:LabPassword, "$($dc.Name).$DomainName")
     Write-Note "Accounts: svc-patchwright@$DomainName (Kerberos WinRM), svc-ldap-read (AD import), $DomainNetbios\labadmin (you)."
 

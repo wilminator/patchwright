@@ -27,7 +27,8 @@
 param(
     [string[]]$Name,
     [string]$SubnetPrefix = '192.168.250',
-    [int]$WaitMinutes = 10
+    [int]$WaitMinutes = 10,
+    [string]$LabRoot = 'C:\PatchwrightLab'
 )
 $ErrorActionPreference = 'Stop'
 $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
@@ -71,6 +72,29 @@ while ($pending.Count -and (Get-Date) -lt $deadline) {
     }
     $pending = $still
     if ($pending.Count) { Start-Sleep -Seconds 5 }
+}
+# A lab-baseline taken before New-PatchwrightLab.ps1 made pw-dc trust its own
+# LDAPS certificate lacks that trust, and LDAPS then drops every connection.
+# Adding it is harmless when it is there already.
+if ($restored | Where-Object { $_.Name -eq 'pw-dc' }) {
+    $pwFile = Join-Path $LabRoot 'keys\lab-password.txt'
+    try {
+        $cred = New-Object Management.Automation.PSCredential('PWLAB\Administrator', (ConvertTo-SecureString ([IO.File]::ReadAllText($pwFile).Trim()) -AsPlainText -Force))
+        $trust = {
+            $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -like 'CN=pw-dc.*' } | Select-Object -First 1
+            if (-not $cert) { throw 'no LDAPS certificate on pw-dc' }
+            $public = New-Object Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (, $cert.RawData)
+            $root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+            $root.Open('ReadWrite'); $root.Add($public); $root.Close()
+        }
+        $opt = New-PSSessionOption -SkipCACheck -SkipCNCheck -SkipRevocationCheck
+        # Domain logons are refused for about a minute after a restore.
+        for ($i = 1; ; $i++) {
+            try { Invoke-Command -ComputerName "$SubnetPrefix.20" -UseSSL -SessionOption $opt -Credential $cred -ScriptBlock $trust -ErrorAction Stop; break }
+            catch { if ($i -ge 20) { throw }; Start-Sleep -Seconds 10 }
+        }
+        Write-Host 'pw-dc: trusts its LDAPS certificate'
+    } catch { Write-Warning "pw-dc: LDAPS not repaired: $($_.Exception.Message)" }
 }
 foreach ($v in $pending) { Write-Warning "$($v.Name) did not answer within $WaitMinutes minutes." }
 if ($pending.Count) { exit 1 }
