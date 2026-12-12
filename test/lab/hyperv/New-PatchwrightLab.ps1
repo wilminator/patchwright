@@ -346,7 +346,8 @@ function New-LinuxVM($d) {
     Copy-Item $base $vhd -Force
     # The cloud image is ~3.5 GB; grow the virtual disk. cloud-init's growpart
     # extends the root partition to fill it on first boot.
-    Resize-VHD -Path $vhd -SizeBytes $d.Disk
+    # Some cloud images (Oracle Linux) are already bigger than this: only grow.
+    if ((Get-VHD -Path $vhd).Size -lt $d.Disk) { Resize-VHD -Path $vhd -SizeBytes $d.Disk }
 
     $mac = (Format-Mac (Get-LabMac $d.Octet) ':').ToLower()
     $family = if ($d.Family) { $d.Family } elseif ($d.Distro -eq 'ubuntu') { 'deb' } else { 'rhel' }
