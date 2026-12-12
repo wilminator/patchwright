@@ -536,7 +536,7 @@ function Get-WindowsBaseDisk($d) {
     $isoPath = Get-WindowsIso $d
     # New-VHD insists on a .vhdx extension, also for the temporary file.
     $tmp = Join-Path $images "$edition.building.vhdx"
-    if (Test-Path $tmp) { Remove-Item $tmp -Force }   # leftover from a failed run
+    if (Test-Path $tmp) { try { Dismount-VHD -Path $tmp -ErrorAction SilentlyContinue } catch { }; Remove-Item $tmp -Force }   # leftover from a failed run
     Write-Note "Mounting $isoPath"
     $isoImg = Mount-DiskImage -ImagePath $isoPath -PassThru
     # Stop Explorer from popping up "format this disk?" for each new partition.
