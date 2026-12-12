@@ -13,6 +13,8 @@ $StateDir = Join-Path $env:ProgramData 'Patchwright\host-checks'
 $ErrorActionPreference = 'Stop'
 try {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+    # Set-Content writes nothing for an empty list and would leave an old file.
+    Get-ChildItem -Path $StateDir -File | Remove-Item -Force
     $running = @(Get-WmiObject Win32_Service -Filter "StartMode='Auto' AND State='Running'" | ForEach-Object { $_.Name } | Sort-Object -Unique)
     $running | Set-Content -Path (Join-Path $StateDir 'services.running') -Encoding ascii
     # Automatic services already stopped with an error before the reboot are
