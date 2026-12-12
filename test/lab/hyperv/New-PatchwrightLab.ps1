@@ -1014,7 +1014,11 @@ foreach ($d in $want) {
     Write-Step "$($d.Name): $($d.Os)"
     $have = Get-VM -Name $d.Name -ErrorAction SilentlyContinue
     if ($have -and $have.Notes -notlike 'patchwright-lab:*') { throw "A VM named $($d.Name) exists that is not a lab VM; rename or remove it yourself." }
-    if ($have) { Write-Note 'Exists already; skipped.'; continue }
+    if ($have) {
+        # Off after a host reboot (the lab VMs never auto-start): start it, so this run can finish its setup.
+        if ($have.State -ne 'Running') { Start-VM -Name $d.Name; Write-Note 'Exists already; started.' } else { Write-Note 'Exists already; skipped.' }
+        continue
+    }
     if ($d.Kind -eq 'linux') { New-LinuxVM $d } else { New-WindowsVM $d }
     $created += $d
     Write-Note 'Created and started.'
