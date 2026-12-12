@@ -1,7 +1,11 @@
 package osdriver
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"github.com/wilminator/patchwright/internal/transport"
+	"github.com/wilminator/patchwright/internal/transport/fake"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -258,5 +262,27 @@ func TestParseWindowsUpdatesNeedsMicrosoftUpdate(t *testing.T) {
 	_, err := ParseWindowsUpdates([]byte("===PW-BEGIN===\n{\"needsMicrosoftUpdate\":true}\n===PW-END===\n"))
 	if !errors.Is(err, ErrMicrosoftUpdateNotRegistered) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A dead Windows Update service and a search that could not reach its source
+// are different problems, and the error says which one it is.
+func TestWindowsUpdateFailureCause(t *testing.T) {
+	for _, c := range []struct {
+		name, hr, mode, cause string
+	}{
+		{"disabled service", "0x80070422", "Disabled", WUServiceUnavailable},
+		{"would not start", "0x80080005", "Manual", WUServiceUnavailable},
+		{"source timed out", "0x80072EE2", "Manual", WUSearchFailed},
+		{"name not resolved", "0x8024402C", "Manual", WUSearchFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ft := fake.New(transport.WinRM).On("Get-Service wuauserv", fake.Response{Stdout: c.mode})
+			err := winSearchError(context.Background(), ft, fmt.Errorf("windows updates: exit code 1, no result: Exception from HRESULT: %s", c.hr))
+			var we *WindowsUpdateError
+			if !errors.As(err, &we) || we.Cause != c.cause || we.HResult != c.hr {
+				t.Fatalf("got %v, want cause %s", err, c.cause)
+			}
+		})
 	}
 }
