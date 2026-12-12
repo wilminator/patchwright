@@ -147,3 +147,22 @@ func (f *FileCertificate) Leaf() (*x509.Certificate, error) {
 	}
 	return x509.ParseCertificate(c.Certificate[0])
 }
+
+// SetFiles switches to another PEM pair. The pair is loaded first, so a bad
+// pair leaves the current certificate in place.
+func (f *FileCertificate) SetFiles(certFile, keyFile string) error {
+	c, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return fmt.Errorf("load TLS certificate: %w", err)
+	}
+	cs, err1 := os.Stat(certFile)
+	ks, err2 := os.Stat(keyFile)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.certFile, f.keyFile = certFile, keyFile
+	f.cert = &c
+	if err1 == nil && err2 == nil {
+		f.modCert, f.modKey = cs.ModTime(), ks.ModTime()
+	}
+	return nil
+}

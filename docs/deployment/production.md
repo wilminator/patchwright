@@ -87,7 +87,9 @@ PATCHWRIGHT_PUBLIC_URL=https://patchwright.example.com:8444
 
 Patchwright reloads the files when they change, so a renewed certificate
 needs no restart. Machines that receive the agent must trust the issuing
-CA.
+CA. To renew automatically with certbot, win-acme, a vendor CA tool or any
+other client without restarting, see
+[Automatic certificate renewal](certificates.md).
 
 **B. The built-in self-signed certificate (labs).** With no certificate
 configured, Patchwright creates one on first start in
