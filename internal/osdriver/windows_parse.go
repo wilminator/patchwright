@@ -501,6 +501,14 @@ type WindowsUpdateError struct {
 	Cause   string // one of the WU* constants
 	HResult string // e.g. "0x80072EE2", when Windows gave one
 	Detail  string
+	// Disabled: the service's start type is Disabled.
+	Disabled bool
+}
+
+// NotReady reports whether waiting can help: the service is not working, and
+// it has not been disabled, which only an admin can undo.
+func (e *WindowsUpdateError) NotReady() bool {
+	return e.Cause == WUServiceUnavailable && !e.Disabled
 }
 
 func (e *WindowsUpdateError) Error() string {
@@ -529,6 +537,7 @@ func winUpdateFailure(hresult, startMode, msg string) *WindowsUpdateError {
 	if winServiceHResults[strings.ToUpper(hresult)] || strings.EqualFold(startMode, "Disabled") {
 		e.Cause = WUServiceUnavailable
 	}
+	e.Disabled = strings.EqualFold(startMode, "Disabled") || strings.EqualFold(hresult, "0x80070422")
 	if startMode != "" {
 		e.Detail += fmt.Sprintf(" [wuauserv start type: %s]", startMode)
 	}

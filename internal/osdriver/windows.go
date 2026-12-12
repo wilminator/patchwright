@@ -136,7 +136,32 @@ func (d *windowsDriver) Inventory(ctx context.Context, t transport.Transport) ([
 	return inv.Packages, nil
 }
 
+// How often, and how far apart, a search is retried while the Windows Update
+// service is not ready.
+const winServiceTries = 4
+
+var winServiceRetryWait = 30 * time.Second
+
+// AvailableUpdates lists the updates. A service that is not ready yet (it
+// often is not just after a boot) is tried again a few times; a search that
+// could not get updates is an error at once.
 func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
+	for try := 1; ; try++ {
+		ups, err := d.searchUpdates(ctx, t)
+		var we *WindowsUpdateError
+		if try >= winServiceTries || !errors.As(err, &we) || !we.NotReady() {
+			return ups, err
+		}
+		fmt.Fprintf(winProgress(ctx), "%v; trying again in %s (%d of %d)\n", err, winServiceRetryWait, try, winServiceTries-1)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(winServiceRetryWait):
+		}
+	}
+}
+
+func (d *windowsDriver) searchUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
 	params := map[string]string{"source": winSourceParam(WindowsUpdateSourceFrom(ctx))}
 	out, err := winRun(ctx, t, "updates", params)
 	if err != nil {

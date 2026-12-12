@@ -437,7 +437,9 @@ func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdrive
 			}
 			t2.Close()
 			var sub *osdriver.SubscriptionError
-			if errors.As(scanErr, &sub) || ctx.Err() != nil {
+			var wu *osdriver.WindowsUpdateError
+			// Waiting does not fix a search that could not get updates.
+			if errors.As(scanErr, &sub) || (errors.As(scanErr, &wu) && !wu.NotReady()) || ctx.Err() != nil {
 				return res, nil, fmt.Errorf("re-scan after reboot: %w", scanErr)
 			}
 			// Windows can accept a login while it is still finishing its

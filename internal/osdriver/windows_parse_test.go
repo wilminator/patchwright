@@ -280,7 +280,9 @@ func TestWindowsUpdateFailureCause(t *testing.T) {
 			ft := fake.New(transport.WinRM).On("Get-Service wuauserv", fake.Response{Stdout: c.mode})
 			err := winSearchError(context.Background(), ft, fmt.Errorf("windows updates: exit code 1, no result: Exception from HRESULT: %s", c.hr))
 			var we *WindowsUpdateError
-			if !errors.As(err, &we) || we.Cause != c.cause || we.HResult != c.hr {
+			// Only a service that may still come up is worth another try.
+			retry := c.cause == WUServiceUnavailable && c.mode != "Disabled"
+			if !errors.As(err, &we) || we.Cause != c.cause || we.HResult != c.hr || we.NotReady() != retry {
 				t.Fatalf("got %v, want cause %s", err, c.cause)
 			}
 		})
