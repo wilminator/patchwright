@@ -149,8 +149,8 @@ succeeds. Reboot separately (Patchwright never reboots as part of an
 install).
 
 **Network.** The Patchwright server (the container running the `server`
-role) needs outbound HTTPS to `www.catalog.update.microsoft.com` and
-`catalog.s.download.windowsupdate.com` / `*.download.windowsupdate.com`.
+role) needs outbound HTTPS to `www.catalog.update.microsoft.com`,
+`*.download.windowsupdate.com` and `*.dl.delivery.mp.microsoft.com`.
 Go honors `HTTPS_PROXY` / `NO_PROXY`. Downloads are only accepted from
 Microsoft's download hosts, whatever the catalog page says. If you run an
 internal mirror of the catalog, point `PATCHWRIGHT_MICROSOFT_CATALOG_URL`
