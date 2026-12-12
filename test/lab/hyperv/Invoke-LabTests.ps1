@@ -94,7 +94,7 @@ $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
 $LabPassword = [IO.File]::ReadAllText((Join-Path $LabRoot 'keys\lab-password.txt')).Trim()
 $Gateway = "$SubnetPrefix.1:18443"
 $Download = "http://$SubnetPrefix.1:18080"
-$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25" }
+$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25"; 'pw-win2016' = "$SubnetPrefix.26"; 'pw-win10' = "$SubnetPrefix.27" }
 
 # ---------------------------------------------------------------------------
 # Tiny test harness: every check is one result row; a failed check does not
@@ -1225,7 +1225,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
 Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, install, reboot, agent, removal, RPC' {
     # Opt-in VMs (New-PatchwrightLab.ps1 -VM win2022,win2019,win2012r2). Each is
     # a workgroup machine reached with its local .\pwremote account.
-    $olds = @('pw-win2022', 'pw-win2019', 'pw-win2012r2') | Where-Object {
+    $olds = @('pw-win2022', 'pw-win2019', 'pw-win2016', 'pw-win10', 'pw-win2012r2') | Where-Object {
         $tc = New-Object System.Net.Sockets.TcpClient
         try { $ok = $tc.BeginConnect($Ip[$_], 5986, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
         $tc.Close(); $ok

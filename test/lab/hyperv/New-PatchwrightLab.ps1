@@ -51,7 +51,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2012r2')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -110,6 +110,12 @@ $Defs = [ordered]@{
                    IsoPattern = 'WindowsServer2022-Eval.iso'; IsoFile = 'WindowsServer2022-Eval.iso'; IsoUrl = $WindowsServer2022IsoUrl; Tpm = $false; Workgroup = $true }
     win2019   = @{ Name = 'pw-win2019'; Kind = 'windows'; Octet = 24; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2019'; Ver = '2019'
                    IsoPattern = 'WindowsServer2019-Eval.iso'; IsoFile = 'WindowsServer2019-Eval.iso'; IsoUrl = $WindowsServer2019IsoUrl; Tpm = $false; Workgroup = $true }
+    # Server 2016 and Windows 10 Enterprise: put the evaluation ISOs in the ISO folder as
+    # WindowsServer2016-Eval.iso and Windows10-Enterprise-Eval.iso (no download link is built in).
+    win2016   = @{ Name = 'pw-win2016'; Kind = 'windows'; Octet = 26; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2016'; Ver = '2016'
+                   IsoPattern = 'WindowsServer2016-Eval.iso'; IsoFile = 'WindowsServer2016-Eval.iso'; IsoUrl = ''; Tpm = $false; Workgroup = $true }
+    win10     = @{ Name = 'pw-win10';   Kind = 'windows'; Octet = 27; Cpu = 2; Start = 3GB; Min = 2GB; Max = 4GB; Disk = 64GB; Os = 'Windows 10 Enterprise'; Ver = '10'
+                   IsoPattern = 'Windows10-Enterprise-Eval.iso'; IsoFile = 'Windows10-Enterprise-Eval.iso'; IsoUrl = ''; Tpm = $false; Client = $true; Workgroup = $true }
     win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'
                    IsoPattern = 'WindowsServer2012R2-Eval.iso'; IsoFile = 'WindowsServer2012R2-Eval.iso'; IsoUrl = $WindowsServer2012R2IsoUrl; Tpm = $false; Workgroup = $true; Legacy = $true }
 }
@@ -515,7 +521,7 @@ function New-Unattend($d) {
 # copies are fine: each one gets its own machine SID during first boot.
 function Get-WindowsBaseDisk($d) {
     $ver = if ($d.Ver) { $d.Ver } else { '2025' }
-    $edition = if ($d.Tpm) { 'win11-enterprise' } elseif ($ServerDesktop) { "server$ver-desktop" } else { "server$ver-core" }
+    $edition = if ($d.Tpm) { 'win11-enterprise' } elseif ($d.Client) { "win$ver-enterprise" } elseif ($ServerDesktop) { "server$ver-desktop" } else { "server$ver-core" }
     $images = Join-Path $LabRoot 'images'
     New-Item -ItemType Directory -Force -Path $images | Out-Null
     $base = Join-Path $images "$edition.vhdx"
@@ -536,7 +542,7 @@ function Get-WindowsBaseDisk($d) {
         $wim = "${isoLetter}:\sources\install.wim"
         if (-not (Test-Path $wim)) { $wim = "${isoLetter}:\sources\install.esd" }
         $all = Get-WindowsImage -ImagePath $wim
-        if ($d.Tpm) {
+        if ($d.Tpm -or $d.Client) {
             $img = $all | Where-Object { $_.ImageName -like '*Enterprise*' } | Select-Object -First 1
         } elseif ($ServerDesktop) {
             $img = $all | Where-Object { $_.ImageName -like '*Standard*Desktop*' } | Select-Object -First 1
