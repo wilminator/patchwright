@@ -62,9 +62,9 @@ device update configuration: wsus:http://wsus01.corp.example:8530
 
 ## On the machine
 
-WUA's searcher and downloader each have a `ServerSelection` property.
-Patchwright sets it on the searcher (scan, and the install worker's search)
-and on the downloader (install):
+WUA's searcher has a `ServerSelection` property. Patchwright sets it for the
+scan and for the install worker's own search; the updates found are then
+downloaded from that same source:
 
 | Source | `ServerSelection` | `ServiceID` |
 |---|---|---|
