@@ -3,12 +3,14 @@ package deploy
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/wilminator/patchwright/internal/model"
 )
 
 type fakeBaselines struct {
+	mu      sync.Mutex
 	pins    map[int64]map[int64]int
 	err     map[int64]error
 	nothing map[int64]bool
@@ -21,6 +23,8 @@ func (f *fakeBaselines) PinRevisions(context.Context, []int64) (map[int64]map[in
 }
 
 func (f *fakeBaselines) Prepare(_ context.Context, _, id int64, p model.InstallParams, apply bool, pins map[int64]int) (model.InstallParams, string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.calls == nil {
 		f.calls, f.applied = map[int64]model.InstallParams{}, map[int64]bool{}
 	}
