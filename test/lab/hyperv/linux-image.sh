@@ -42,11 +42,11 @@ convert_image() {
   # Convert on the Linux file system (fast), then copy densely to Windows.
   local tmp
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' RETURN
   echo "Converting to VHDX (qcow2 -> vhdx, dynamic) ..."
   qemu-img convert -p -f qcow2 -O vhdx -o subformat=dynamic "$src" "$tmp/disk.vhdx"
   mkdir -p "$(dirname "$out")"
   copy_dense "$tmp/disk.vhdx" "$out"
+  rm -rf "$tmp"
   echo "  wrote $out"
 }
 
