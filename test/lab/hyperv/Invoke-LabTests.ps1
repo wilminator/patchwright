@@ -250,7 +250,7 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
     $deadline = (Get-Date).AddSeconds($timeoutSec)
     while ($true) {
         $d = Invoke-PwApi GET "/deployments/$id"
-        if (@('succeeded', 'failed', 'cancelled') -contains $d.status) { return $d }
+        if (@('succeeded', 'incomplete', 'failed', 'cancelled') -contains $d.status) { return $d }
         if ((Get-Date) -gt $deadline) { throw "deployment $id still $($d.status) after ${timeoutSec}s" }
         Start-Sleep -Seconds 10
     }

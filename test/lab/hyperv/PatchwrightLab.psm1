@@ -240,7 +240,7 @@ function Wait-PwJob {
         while ($true) {
             $j = Invoke-PwApi GET "/jobs/$Id" -Session $Session
             if ($j.status -eq 'succeeded') { return $j }
-            if ($j.status -eq 'failed' -or $j.status -eq 'cancelled') {
+            if (@('incomplete', 'failed', 'cancelled') -contains $j.status) {
                 if ($AllowFailure) { return $j }
                 $tail = if ($j.PSObject.Properties['output'] -and $j.output) { ($j.output -split "`n" | Select-Object -Last 15) -join "`n" } else { '' }
                 $err = if ($j.PSObject.Properties['error']) { $j.error } else { '' }
