@@ -51,6 +51,9 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_KMS_PREVIOUS` | | all | A second provider used only to unwrap, while moving between KMSs or back to a key file. |
 | `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |
 | `PATCHWRIGHT_MICROSOFT_CATALOG_URL` | `https://www.catalog.update.microsoft.com` | server | Microsoft Update Catalog used to search for and import Windows updates as artifacts. Downloads also need outbound HTTPS to `*.download.windowsupdate.com`. See [Windows update source](../windows-update-source.md). |
+| `PATCHWRIGHT_NVD_API_KEY` | | server | Optional NVD API key (also as `_FILE`) for the [CVE feed](../discovery.md#cve-feed); raises NVD's limit from 5 to 50 requests per 30 seconds. |
+| `PATCHWRIGHT_NVD_URL` | `https://services.nvd.nist.gov/rest/json/cves/2.0` | server | NVD API 2.0 endpoint; point it at an internal mirror. |
+| `PATCHWRIGHT_KEV_URL` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | server | CISA Known Exploited Vulnerabilities catalog. |
 | `GITHUB_TOKEN` | | worker | Optional GitHub token (no scopes needed) for app version checks; raises the GitHub API limit from 60 to 5,000 requests per hour. |
 
 Agent-side: `PATCHWRIGHT_ENROLL_TOKEN` is read by `patchwright-agent

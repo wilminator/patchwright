@@ -17,6 +17,7 @@ import GroupsPage from "./pages/Groups";
 import RoleMappingsPage from "./pages/RoleMappings";
 import AuditPage from "./pages/Audit";
 import AppsPage from "./pages/Apps";
+import DiscoveryPage from "./pages/Discovery";
 import ArtifactsPage from "./pages/Artifacts";
 import DeploymentsPage from "./pages/Deployments";
 import DeploymentDetailPage from "./pages/DeploymentDetail";
@@ -63,6 +64,7 @@ export default function App() {
         <Route path="role-mappings" element={<RoleMappingsPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="apps" element={<AppsPage />} />
+        <Route path="discovery" element={<DiscoveryPage />} />
         <Route path="artifacts" element={<ArtifactsPage />} />
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage />} />
