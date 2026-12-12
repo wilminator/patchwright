@@ -42,6 +42,7 @@ type Tab =
   | "updates"
   | "packages"
   | "apps"
+  | "discovered"
   | "jobs"
   | "reboot"
   | "snapshots"
@@ -254,6 +255,7 @@ export default function ServerDetailPage() {
               { id: "updates", label: `Updates (${s.pending_updates})` },
               { id: "packages", label: "Packages" },
               { id: "apps", label: "Third-party apps" },
+              { id: "discovered", label: "Discovered apps" },
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
@@ -282,6 +284,7 @@ export default function ServerDetailPage() {
                 onJob={(path, body) => startJob.mutate({ path, body })}
               />
             )}
+            {tab === "discovered" && <DiscoveredTab server={s} />}
             {tab === "jobs" && <JobsTable serverId={id} />}
             {tab === "reboot" && (
               <RebootDepsTab server={s} canEdit={can("admin")} />
@@ -569,6 +572,89 @@ function AppsTab({
                 </td>
                 <td>
                   <Ago iso={a.checked_at} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </QueryState>
+    </>
+  );
+}
+
+interface DiscoveredFinding {
+  definition_id: number;
+  definition_name: string;
+  path: string;
+  version: string;
+  sha256: string;
+  managed_by: string;
+  managed_name: string;
+  last_seen: string;
+}
+
+function DiscoveredTab({ server }: { server: Server }) {
+  const q = useQuery({
+    queryKey: ["servers", server.id, "discovery"],
+    queryFn: () =>
+      api.get<{
+        items: DiscoveredFinding[];
+        last_scan: { finished_at: string; complete: boolean; note: string } | null;
+      }>(`/servers/${server.id}/discovery`),
+  });
+  const last = q.data?.last_scan;
+  return (
+    <>
+      <p className="muted">
+        Programs found by walking this server's file systems, including ones no package manager or installer put there. Start a scan from{" "}
+        <Link to="/discovery">Discover apps</Link>.
+        {last && (
+          <>
+            {" "}
+            Last scan <Ago iso={last.finished_at} />
+            {!last.complete && <Badge tone="warn">incomplete: {last.note}</Badge>}
+          </>
+        )}
+      </p>
+      <QueryState query={q}>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Found</th>
+              <th>Path</th>
+              <th>Version</th>
+              <th>Managed by</th>
+              <th>SHA-256</th>
+              <th>Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(q.data?.items ?? []).length === 0 && (
+              <tr>
+                <td colSpan={6} className="empty">
+                  Nothing found yet.
+                </td>
+              </tr>
+            )}
+            {(q.data?.items ?? []).map((f) => (
+              <tr key={`${f.definition_id}:${f.path}`}>
+                <td>{f.definition_name}</td>
+                <td className="mono small">{f.path}</td>
+                <td className="mono small">{f.version || "—"}</td>
+                <td>
+                  {f.managed_by === "none" ? (
+                    <Badge tone="warn">nothing</Badge>
+                  ) : (
+                    <span>
+                      {f.managed_by} <span className="muted">{f.managed_name}</span>
+                    </span>
+                  )}
+                </td>
+                <td className="mono small" title={f.sha256}>
+                  {f.sha256.slice(0, 12)}
+                </td>
+                <td>
+                  <Ago iso={f.last_seen} />
                 </td>
               </tr>
             ))}

@@ -86,6 +86,8 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 
 	mux.Handle(p+"/software", viewer(h.software))
 	mux.Handle(p+"/software/summary", viewer(h.softwareSummary))
+	mux.Handle(p+"/discovery", viewer(h.discovery))
+	mux.Handle(p+"/discovery/summary", viewer(h.discoverySummary))
 	mux.Handle(p+"/update-history", viewer(h.updateHistory))
 	mux.Handle(p+"/available-updates", viewer(h.availableUpdates))
 	mux.Handle(p+"/jobs", viewer(h.jobs))
