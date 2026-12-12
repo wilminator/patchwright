@@ -275,6 +275,9 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 // rebootHandler reboots, waits for the server to come back, proves it
 // really rebooted (boot time moved forward), then re-scans: Windows often
 // surfaces new updates and clears its reboot flags only after a restart.
+// A failed re-scan is retried on a new connection: a server that finishes
+// installing updates can drop connections, or restart again, shortly after
+// it first answers.
 //
 // Driver.Reboot is expected to return once the reboot is scheduled (e.g.
 // "shutdown -r +0" in the background), so an error from it is a real
@@ -313,6 +316,8 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 	deadline := time.Now().Add(cfg.RebootTimeout)
 	wait := cfg.RebootInitialWait
 	backoff := cfg.RebootPollMin
+	res := RebootJobResult{BootBefore: before}
+	scans, scanErr := 0, error(nil)
 	for attempt := 1; ; attempt++ {
 		if !sleepCtx(ctx, min(wait, time.Until(deadline))) {
 			return nil, ctx.Err()
@@ -327,24 +332,48 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 			env.Logf("attempt %d: still up from previous boot; waiting", attempt)
 			t2.Close()
 		default:
-			defer t2.Close()
 			env.Logf("back up; booted %s", after.Format(time.RFC3339))
 			env.SetPhase(model.PhaseVerifying)
-			res := RebootJobResult{BootBefore: before, BootAfter: after, Downtime: time.Since(issued).Round(time.Second).String()}
-			sum, serr := fullScan(ctx, env, srv.ID, t2)
-			res.After = sum
-			if serr != nil {
-				return res, fmt.Errorf("re-scan after reboot: %w", serr)
+			res.BootAfter = after
+			if scans == 0 {
+				res.Downtime = time.Since(issued).Round(time.Second).String()
+				// A slow boot must not use up the time for the re-scan.
+				if d := time.Now().Add(rebootScanGrace); cfg.RebootTimeout > rebootScanGrace && d.After(deadline) {
+					deadline = d
+				}
+				backoff = cfg.RebootPollMin
 			}
-			return res, nil
+			scans++
+			res.After, scanErr = fullScan(ctx, env, srv.ID, t2)
+			t2.Close()
+			if scanErr == nil {
+				return res, nil
+			}
+			if ctx.Err() != nil {
+				return res, ctx.Err()
+			}
+			if scans >= rebootScanTries {
+				return res, fmt.Errorf("re-scan after reboot: %w", scanErr)
+			}
+			env.Logf("re-scan %d of %d failed, trying again: %v", scans, rebootScanTries, scanErr)
 		}
 		if !time.Now().Before(deadline) {
+			if scanErr != nil {
+				return res, fmt.Errorf("re-scan after reboot: %w", scanErr)
+			}
 			return nil, fmt.Errorf("server did not come back (with a new boot time) within %s", cfg.RebootTimeout)
 		}
 		wait = backoff
 		backoff = min(backoff*2, cfg.RebootPollMax)
 	}
 }
+
+// After a reboot, the re-scan gets up to rebootScanTries tries, and at least
+// rebootScanGrace from the moment the server is back.
+const (
+	rebootScanTries = 5
+	rebootScanGrace = 5 * time.Minute
+)
 
 func tryBootTime(ctx context.Context, env *Env, srv model.Server, family string) (time.Time, transport.Transport, error) {
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
