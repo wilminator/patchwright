@@ -58,7 +58,11 @@ func linuxRunTo(ctx context.Context, t transport.Transport, script string, sudo 
 		return res, err
 	}
 	if !slices.Contains(okCodes, res.ExitCode) {
-		return res, fmt.Errorf("%q exited %d: %s", linuxFirstLine(script), res.ExitCode, linuxTail(res))
+		killed := ""
+		if res.ExitCode == 137 { // 128 + SIGKILL
+			killed = " (killed, usually because the server ran out of memory)"
+		}
+		return res, fmt.Errorf("%q exited %d%s: %s", linuxFirstLine(script), res.ExitCode, killed, linuxTail(res))
 	}
 	return res, nil
 }
@@ -136,6 +140,12 @@ func linuxSelect(updates []model.Update, p model.InstallParams) []model.Update {
 		out = append(out, u)
 	}
 	return out
+}
+
+// Select returns the updates an install with params p would apply on a
+// Linux server.
+func Select(updates []model.Update, p model.InstallParams) []model.Update {
+	return linuxSelect(updates, p)
 }
 
 // linuxSettle compares what we meant to install with a fresh update scan
