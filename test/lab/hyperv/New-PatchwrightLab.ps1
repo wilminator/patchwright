@@ -797,8 +797,12 @@ function Initialize-LabDomain($dc, $members) {
                 -NotAfter (Get-Date).AddYears(5) | Out-Null
             # Ask AD DS to load the new certificate for LDAPS. Restarting NTDS instead
             # also stops DNS, which then fails to start while AD is still coming up.
-            $rootDse = [ADSI]'LDAP://rootDSE'; $rootDse.Put('renewServerCertificate', 1); $rootDse.SetInfo()
         }
+        # Bind with explicit credentials: a PowerShell Direct session has no delegated
+        # logon, so a plain [ADSI] bind fails with 'Inappropriate authentication'.
+        # Done outside the if so a re-run also loads an existing certificate.
+        $rootDse = New-Object System.DirectoryServices.DirectoryEntry('LDAP://localhost/rootDSE', "labadmin@$domain", $pw)
+        $rootDse.Put('renewServerCertificate', 1); $rootDse.SetInfo()
     } @($DomainName, $script:LabPassword, "$($dc.Name).$DomainName")
     Write-Note "Accounts: svc-patchwright@$DomainName (Kerberos WinRM), svc-ldap-read (AD import), $DomainNetbios\labadmin (you)."
 
