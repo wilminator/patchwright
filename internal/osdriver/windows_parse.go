@@ -569,7 +569,8 @@ type winInstallResultJSON struct {
 // ParseWindowsInstallResult parses the worker's result.json. Requested
 // packages that matched no available update are reported as failed entries
 // whose Title explains that, so a typo in a KB number is visible in the job
-// result. A non-empty worker error is returned alongside the partial result.
+// result. A non-empty worker error is returned alongside the partial result,
+// and so is an error when updates failed and none was installed.
 func ParseWindowsInstallResult(b []byte) (InstallResult, error) {
 	b = bytes.TrimPrefix(bytes.TrimSpace(b), []byte("\ufeff"))
 	var v winInstallResultJSON
@@ -588,6 +589,10 @@ func ParseWindowsInstallResult(b []byte) (InstallResult, error) {
 	}
 	if v.Error != "" {
 		return res, fmt.Errorf("windows install: %s", v.Error)
+	}
+	if len(v.Failed) > 0 && len(v.Installed) == 0 {
+		return res, fmt.Errorf("windows install: no update was installed, %d failed; first: %s: %s",
+			len(v.Failed), v.Failed[0].Title, v.Failed[0].Error)
 	}
 	return res, nil
 }

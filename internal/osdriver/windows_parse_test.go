@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/wilminator/patchwright/internal/model"
@@ -240,6 +241,16 @@ func TestParseWindowsInstallResult(t *testing.T) {
 	res, err = ParseWindowsInstallResult([]byte(`{"installed":[],"failed":[],"notFound":[],"rebootRequired":false,"error":"Exception from HRESULT: 0x8024402C"}`))
 	if err == nil {
 		t.Errorf("worker error must surface: %+v", res)
+	}
+
+	// Every update failed: the job must not look like a success.
+	res, err = ParseWindowsInstallResult([]byte(`{"installed":[],"failed":[{"title":"Update A","kbs":["1"],"error":"download failed"}],"notFound":[],"rebootRequired":false,"error":""}`))
+	if err == nil || !strings.Contains(err.Error(), "Update A: download failed") || len(res.Failed) != 1 {
+		t.Errorf("all failed: err %v, %+v", err, res)
+	}
+	// Nothing to do on this server is not a failure.
+	if _, err = ParseWindowsInstallResult([]byte(`{"installed":[],"failed":[],"notFound":["KB1"],"rebootRequired":false,"error":""}`)); err != nil {
+		t.Errorf("not found only: %v", err)
 	}
 }
 

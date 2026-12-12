@@ -167,7 +167,7 @@ func TestProfileUnloading(t *testing.T) {
 	if code, err := s.remote(t).run(context.Background(), "x", io.Discard, io.Discard); err != nil || code != 0 {
 		t.Fatalf("run: code %d, err %v", code, err)
 	}
-	s = &wsman{cmdFault: []string{busy, busy, busy, busy}}
+	s = &wsman{cmdFault: []string{busy, busy, busy, busy, busy, busy}}
 	if _, err := s.remote(t).run(context.Background(), "x", io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "marked for deletion") {
 		t.Fatalf("err = %v", err)
 	}

@@ -31,14 +31,14 @@ const faultProfileUnloading = "2147943418"
 
 var profileRetryDelay = 3 * time.Second // a variable so tests need not wait
 
-// retryProfile calls start again, up to three times, while the account's
+// retryProfile calls start again, up to five times, while the account's
 // profile is being unloaded. start must not have run any command when it
 // returns that fault.
 func retryProfile(ctx context.Context, start func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := start()
 		var f *faultError
-		if attempt == 3 || !errors.As(err, &f) || f.code != faultProfileUnloading {
+		if attempt == 5 || !errors.As(err, &f) || f.code != faultProfileUnloading {
 			return err
 		}
 		select {

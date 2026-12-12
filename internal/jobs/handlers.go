@@ -197,7 +197,8 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 		return nil, err
 	}
 	if info.Family == "windows" {
-		ctx = windowsUpdateContext(ctx, env, srv.ID)
+		// The worker's log lines (what is downloading, what failed and why).
+		ctx = osdriver.WithWindowsProgress(windowsUpdateContext(ctx, env, srv.ID), env.Output)
 	}
 	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 	res := InstallJobResult{}
