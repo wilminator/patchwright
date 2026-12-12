@@ -29,7 +29,8 @@ Full details, including security metadata per release: [supported-platforms.md](
 - RHEL: the machine is **registered** (`sudo subscription-manager status`
   says *Current* or *Disabled* for SCA accounts) to Red Hat or a Satellite,
   and the BaseOS/AppStream repos are enabled. An unregistered RHEL box has
-  no repositories and finds no updates.
+  no repositories and would find no updates, so Patchwright checks this
+  (see [Subscription check](#subscription-check-rhel-only)).
 - `needs-restarting`: `dnf-plugins-core` (8+) or `yum-utils` (7). Without
   it Patchwright only compares kernel versions to decide whether to reboot.
 
@@ -283,6 +284,32 @@ install all updates there.
 - RHEL: Red Hat CDN through `subscription-manager`, or Satellite /
   a content view. With Satellite, Patchwright installs what the content
   view exposes; publish and promote it first.
+
+### Subscription check (RHEL only)
+
+Before every scan and every install on a host whose `os-release` says
+`ID=rhel`, Patchwright confirms the Red Hat subscription is working
+normally. If it is not, the scan or install job **fails** and the job
+log and the server's *last scan failed* message give the cause. Rocky,
+Alma, Oracle Linux, CentOS and Fedora are never checked. Patchwright only
+checks; registering and attaching subscriptions stays with you.
+
+| Cause shown | Meaning | Fix |
+|---|---|---|
+| `not-registered` | `subscription-manager identity` says the system is not registered and no other repository is enabled | `subscription-manager register` (or `rhc connect`) |
+| `subscription-invalid` | `subscription-manager status` reports *Invalid* (expired or no valid subscription); the status details are included | Renew or attach a subscription |
+| `status-unknown` | Registered, but status is *Unknown* | Run `subscription-manager refresh` |
+| `repositories-unreachable` | `dnf repolist --enabled` failed: Red Hat CDN or Satellite unreachable, proxy or certificate problem; the last lines of dnf's error are included | Fix network, proxy (`/etc/rhsm/rhsm.conf`) or CA trust |
+| `no-repositories` | Registered but no repository is enabled | Enable BaseOS/AppStream or attach a subscription |
+
+What passes: status *Current*, *Disabled* (Simple Content Access), and
+*Insufficient* (still delivers content; noted in the job log). A host
+registered to a Satellite is checked the same way, and the log names the
+Satellite. To avoid false failures, a host **without** `subscription-manager`
+(Satellite-less custom repositories) and a host that is **not registered
+but has enabled custom repositories** both pass, as long as `dnf repolist`
+works and lists at least one repository.
+
 - Oracle Linux: `yum.oracle.com` (free) or ULN. Ksplice, if used, patches
   the running kernel; reboots may still be reported by `needs-restarting`.
 - Rocky / Alma: their public mirrors or your local mirror.
