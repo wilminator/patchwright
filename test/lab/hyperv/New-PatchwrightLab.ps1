@@ -835,7 +835,7 @@ function Initialize-LabDomain($dc, $members) {
         }
         $file = Join-Path $env:TEMP 'Set-PatchwrightGmsaDelegation.ps1'
         [IO.File]::WriteAllText($file, $scriptText)
-        & $file -Account svc-pw-gmsa -GmsaOU "OU=Patchwright gMSA,$base" -GroupOU "OU=Patchwright Hosts,$base" -KdsRead | Out-Null
+        & $file -Account svc-pw-gmsa -GmsaOU "OU=Patchwright gMSA,$base" -GroupOU "OU=Patchwright Hosts,$base" | Out-Null
         Remove-Item $file -Force
     } @($script:LabPassword, $delegation)
     Write-Note "gMSA: KDS root key, OUs 'Patchwright gMSA' and 'Patchwright Hosts', $DomainNetbios\svc-pw-gmsa delegated by scripts\gmsa."
