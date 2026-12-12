@@ -864,7 +864,13 @@ Invoke-Stage 'agent' 'agent deployed centrally with local accounts only, used, t
             Assert-AgentRemovedInApi $p.Name $agent
         }
         $null = Test-Step "$label`: connecting directly, nothing of the agent is left" {
-            $f = Get-AgentFootprint $p.Name $sid
+            # The agent uninstalls itself a few seconds after the API drops it.
+            $deadline = (Get-Date).AddMinutes(2)
+            do {
+                $f = Get-AgentFootprint $p.Name $sid
+                $left = $f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection
+                if ($left) { Start-Sleep -Seconds 10 }
+            } while ($left -and (Get-Date) -lt $deadline)
             Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection)) "left: $($f.Raw)"
             'service, binary, rights, account, config, process, connection: all gone'
         }
