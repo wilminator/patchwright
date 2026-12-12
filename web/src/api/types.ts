@@ -513,6 +513,14 @@ export interface ServerRun {
   progress?: JobProgress;
 }
 
+/** Answer of POST /deployment-plans/{id}/undo-check. */
+export interface UndoCheck {
+  /** Servers that need a snapshot but whose updates could not be undone. */
+  problems: { server_id: number; reason: string; packages?: string[] }[];
+  /** Servers that could not be asked. */
+  unchecked: number[];
+}
+
 export interface Deployment {
   id: number;
   plan_id: number | null;

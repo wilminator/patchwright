@@ -2,7 +2,8 @@
 // snapshot -> install -> reboot (in dependency waves) -> validate ->
 // (revert on failure). Matches internal/deploy/http.go:
 //   /deployment-plans        GET viewer, POST/PATCH/DELETE admin
-//   POST /deployments {plan_id}   operator on every target server
+//   POST /deployments {plan_id}   operator on every target server (see
+//   components/StartPlanButton.tsx)
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +13,7 @@ import { useGroups, useServers } from "../api/queries";
 import type { BuiltinCheck, Deployment, DeploymentPlan, List, Loose, RebootMode, PlanSnapshotMode, TimeWindow } from "../api/types";
 import { useAuth } from "../auth";
 import { MultiSelect } from "../components/MultiSelect";
+import StartPlanButton from "../components/StartPlanButton";
 import { WindowEditor, newWindow } from "../components/WindowEditor";
 import { expandTargets, windowsFor } from "../lib/maintenance";
 import { SNAPSHOT_MODES, useSettings } from "./Settings";
@@ -40,13 +42,11 @@ export default function DeploymentsPage() {
     queryFn: async () => (await api.get<List<Deployment>>("/deployments")).items ?? [],
     refetchInterval: 5000,
   });
-  const start = useMutation({
-    mutationFn: (planId: number) => api.post<Deployment>("/deployments", { plan_id: planId }),
-    onSuccess: (d) => {
-      qc.invalidateQueries({ queryKey: ["deployments"] });
-      navigate(`/deployments/${d.id}`);
-    },
-  });
+  const servers = useServers();
+  const started = (d: Deployment) => {
+    qc.invalidateQueries({ queryKey: ["deployments"] });
+    navigate(`/deployments/${d.id}`);
+  };
   const del = useMutation({
     mutationFn: (id: number) => api.del(`/deployment-plans/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["deployment-plans"] }),
@@ -70,7 +70,6 @@ export default function DeploymentsPage() {
         )}
       </PageHeader>
       <h2>Plans</h2>
-      <ErrorBox error={start.error} />
       <ErrorBox error={del.error} />
       <QueryState query={plans}>
         <table className="table">
@@ -119,13 +118,11 @@ export default function DeploymentsPage() {
                 </td>
                 <td className="row-actions">
                   {can("operator") && (
-                    <ConfirmButton
-                      className="btn btn-small btn-primary"
-                      label="Start"
-                      title={`Start "${p.name}"?`}
+                    <StartPlanButton
+                      plan={p}
                       message={`Patches ${targets(p) || "the plan's targets"} now${p.reboot !== "never" ? " and reboots them as configured" : ""}.`}
-                      confirmLabel="Start deployment"
-                      onConfirm={() => start.mutateAsync(p.id)}
+                      serverName={(id) => servers.data?.find((s) => s.id === id)?.name ?? `server ${id}`}
+                      onStarted={started}
                     />
                   )}
                   {can("admin") && (

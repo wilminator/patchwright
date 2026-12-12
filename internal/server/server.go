@@ -366,7 +366,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Repo:      repo,
 		Locker:    repo,
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
-		Snapshots: snapshotter{a.snapshots},
+		Snapshots: snapshotter{svc: a.snapshots, conn: conn},
 		Inventory: st,
 		Validator: &deploy.Validator{Connector: conn, Scripts: repo},
 		Log:       a.log.With("component", "deploy"),

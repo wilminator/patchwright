@@ -135,7 +135,11 @@ type DeploymentPlan struct {
 	// Any other snapshot error (a provider outage, a broken target) always
 	// fails the server. A pointer so that plans saved before this option
 	// existed keep the safe behavior.
-	SnapshotRequired *bool               `json:"snapshot_required,omitempty"`
+	SnapshotRequired *bool `json:"snapshot_required,omitempty"`
+	// AcceptNoSnapshot lists servers that may be patched although
+	// SnapshotRequired is set and nothing could undo the updates. It is set
+	// only on a deployment's own copy of the plan, by whoever started it.
+	AcceptNoSnapshot []int64             `json:"accept_no_snapshot,omitempty"`
 	Install          model.InstallParams `json:"install"`
 	Reboot           RebootMode          `json:"reboot"`
 	// RebootWindow, when set, holds reboots until the window is open.
