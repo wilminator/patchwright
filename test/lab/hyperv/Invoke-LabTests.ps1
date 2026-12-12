@@ -46,6 +46,8 @@
     apps              third-party app check
     rbac              group-scoped viewer and operator: 404 / 403 where expected
     ad-import         Active Directory import over LDAPS from pw-dc
+    linux-distros     the scale profile's other Linux distros, if built: scan, patch,
+                      reboot; RHEL subscription check
     reports           every report, JSON and CSV
     audit             audit log and user-activity report
 
@@ -71,7 +73,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -89,7 +91,7 @@ if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
@@ -2094,6 +2096,97 @@ Invoke-Stage 'ad-import' 'Active Directory import (LDAPS) from pw-dc' {
     }
 }
 
+# ===========================================================================
+Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale profile): scan, patch, reboot, RHEL subscription check' {
+    # Built with: New-PatchwrightLab.ps1 -VM debian11,...,rhel10. Only the VMs
+    # that exist and answer on SSH are tested.
+    $distros = @(
+        @{ Vm = 'pw-debian11'; Octet = 41; Id = 'debian'; Driver = 'apt' }
+        @{ Vm = 'pw-debian12'; Octet = 42; Id = 'debian'; Driver = 'apt' }
+        @{ Vm = 'pw-debian13'; Octet = 43; Id = 'debian'; Driver = 'apt' }
+        @{ Vm = 'pw-ubuntu2204'; Octet = 44; Id = 'ubuntu'; Driver = 'apt' }
+        @{ Vm = 'pw-alma8'; Octet = 45; Id = 'almalinux'; Driver = 'dnf' }
+        @{ Vm = 'pw-alma9'; Octet = 46; Id = 'almalinux'; Driver = 'dnf' }
+        @{ Vm = 'pw-rocky8'; Octet = 47; Id = 'rocky'; Driver = 'dnf' }
+        @{ Vm = 'pw-centos7'; Octet = 48; Id = 'centos'; Driver = 'yum' }
+        @{ Vm = 'pw-stream9'; Octet = 49; Id = 'centos'; Driver = 'dnf' }
+        @{ Vm = 'pw-fedora44'; Octet = 50; Id = 'fedora'; Driver = 'dnf' }
+        @{ Vm = 'pw-fedora45'; Octet = 51; Id = 'fedora'; Driver = 'dnf' }
+        @{ Vm = 'pw-leap156'; Octet = 52; Id = 'opensuse-leap'; Driver = 'zypper' }
+        @{ Vm = 'pw-ol8'; Octet = 53; Id = 'ol'; Driver = 'dnf' }
+        @{ Vm = 'pw-ol9'; Octet = 54; Id = 'ol'; Driver = 'dnf' }
+        @{ Vm = 'pw-ol10'; Octet = 55; Id = 'ol'; Driver = 'dnf' }
+        @{ Vm = 'pw-al2023'; Octet = 56; Id = 'amzn'; Driver = 'dnf' }
+        @{ Vm = 'pw-al2'; Octet = 57; Id = 'amzn'; Driver = 'yum' }
+        @{ Vm = 'pw-rhel8'; Octet = 58; Id = 'rhel'; Driver = 'dnf' }
+        @{ Vm = 'pw-rhel9'; Octet = 59; Id = 'rhel'; Driver = 'dnf' }
+        @{ Vm = 'pw-rhel10'; Octet = 60; Id = 'rhel'; Driver = 'dnf' }
+    )
+    if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
+    $tested = 0
+    foreach ($d in $distros) {
+        $vm = $d.Vm
+        $ip = "$SubnetPrefix.$($d.Octet)"
+        $tc = New-Object System.Net.Sockets.TcpClient
+        try { $up = $tc.BeginConnect($ip, 22, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $up = $false }
+        $tc.Close()
+        if (-not $up) { Add-Result SKIP "$vm" 'not built or not answering on SSH'; continue }
+        $tested++
+        $Ip[$vm] = $ip
+        if (-not (Get-PwServer -Name $vm)) {
+            $null = New-PwServer -Name $vm -Address $ip -Transports ssh -CredentialId $script:Cred['lab-ssh-key'].id -Tags lab
+            Update-ServerMap
+        }
+        Reset-LabVM @($vm)
+        if (-not (Test-ScanVia $vm @('ssh') 'lab-ssh-key' 'linux' $d.Driver $d.Id)) { continue }
+        $id = Get-ServerId $vm
+        $before = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
+
+        if ($d.Id -eq 'rhel') {
+            $null = Test-Step "$vm`: scan logs RHEL subscription OK" {
+                $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+                $log = (Invoke-PwApi GET "/jobs/$($j.id)").output
+                Assert-True ($log -match 'RHEL subscription OK') 'no "RHEL subscription OK" line in the scan log'
+                [regex]::Match($log, 'RHEL subscription OK[^\r\n]*').Value
+            }
+            # Hide the registration instead of unregistering: unregistering
+            # deletes it at Red Hat, and the lab-baseline checkpoint holds it.
+            $null = Test-Step "$vm`: scan fails with not-registered when the registration is gone" {
+                $hide = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'mkdir -p /root/pw-sub && mv /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo /root/pw-sub/'"
+                Assert-True ($hide.Code -eq 0) "could not hide the registration: $($hide.Text)"
+                try {
+                    $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 -AllowFailure
+                    Assert-True ($j.status -eq 'failed' -and $j.error -match 'not-registered') "job $($j.id) $($j.status): $($j.error)"
+                    "job $($j.id): $($j.error)"
+                } finally {
+                    $null = Invoke-LabSsh $ip 'pwremote' "sudo -n sh -c 'rm -rf /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo; mv /root/pw-sub/consumer /root/pw-sub/entitlement /etc/pki/; mv /root/pw-sub/redhat.repo /etc/yum.repos.d/'"
+                }
+            }
+        }
+
+        if (-not $before) { Add-Result SKIP "$vm`: install updates" 'nothing pending' }
+        else {
+            $null = Test-Step "$vm`: install updates" {
+                $j = Install-PwUpdates $id | Wait-PwJob -TimeoutSec 3600
+                "job $($j.id), $before were pending"
+            }
+        }
+        $null = Test-Step "$vm`: reboot and reconnect" {
+            $b0 = (Invoke-LabSsh $ip 'pwremote' 'grep btime /proc/stat').Text
+            $j = Restart-PwServer $id | Wait-PwJob -TimeoutSec 1800
+            $b1 = (Invoke-LabSsh $ip 'pwremote' 'grep btime /proc/stat').Text
+            Assert-True ($b1 -and $b0 -ne $b1) "boot time did not change: '$b0' -> '$b1'"
+            "job $($j.id)"
+        }
+        $null = Test-Step "$vm`: fewer updates pending after the reboot" {
+            $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+            $after = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
+            Assert-True ($after -eq 0 -or $after -lt $before) "$before pending before, $after after"
+            "$before before, $after after"
+        }
+    }
+    if (-not $tested) { Add-Result SKIP 'other Linux distros' 'no scale-profile VM is built' }
+}
 # ===========================================================================
 Invoke-Stage 'reports' 'every report in JSON and CSV' {
     $reports = @('software', 'software/summary', 'update-history', 'available-updates', 'jobs', 'jobs/summary', 'deployments',

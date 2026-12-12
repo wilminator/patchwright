@@ -72,6 +72,24 @@ foreach ($v in $vms) {
     $why = Test-LabPath $dir
     if ($why -and (Test-Path -LiteralPath $dir)) { Write-Warning "REFUSED delete of VM $($v.Name): $why"; continue }
     Write-Host "DELETE VM $($v.Name) (Id $($v.Id), Notes '$($v.Notes)'), its checkpoints and $dir"
+    # Give a RHEL VM's subscription back before it is deleted (best effort).
+    if ($v.Name -like 'pw-rhel*') {
+        try {
+            if ($v.State -ne 'Running') { Start-VM -VM $v }
+            $mac = (Get-VMNetworkAdapter -VM $v | Select-Object -First 1).MacAddress
+            $ip = "192.168.250.$([Convert]::ToInt32($mac.Substring(10, 2), 16))"
+            $key = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
+            for ($i = 1; $i -le 18; $i++) {
+                # cmd: PowerShell 5.1 turns a native command's stderr into errors.
+                $null = cmd.exe /c "ssh.exe -F NUL -i `"$key`" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR pwremote@$ip `"sudo -n sh -c 'subscription-manager unregister'`" 2>&1"
+                if ($LASTEXITCODE -ne 255) { break }
+                Start-Sleep -Seconds 10
+            }
+            if ($LASTEXITCODE) { Write-Warning "$($v.Name): not unregistered; remove it at console.redhat.com" }
+            else { Write-Host "$($v.Name): subscription unregistered" }
+        } catch { Write-Warning "$($v.Name): not unregistered: $($_.Exception.Message)" }
+        $global:LASTEXITCODE = 0
+    }
     if ($v.State -ne 'Off') { Stop-VM -VM $v -TurnOff -Force }
     foreach ($s in @(Get-VMSnapshot -VM $v)) { Write-Host "DELETE checkpoint $($v.Name)/$($s.Name)"; $s | Remove-VMSnapshot -Confirm:$false }
     # Checkpoint merges run in the background; wait so the disk files are free.
