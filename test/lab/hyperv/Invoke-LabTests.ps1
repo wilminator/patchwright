@@ -959,6 +959,9 @@ Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent
     $gid = $script:gprof.id
     $null = Test-Step 'check: preflight passes (domain, DC level, schema, KDS key, delegation)' {
         $r = Invoke-PwApi POST "/gmsa/$gid/check"
+        # The answer is the profile; the report is its last_check.
+        $r = $r.last_check
+        Assert-True ($r -and @($r.checks).Count -gt 0) 'the report has no checks'
         $bad = @($r.checks | Where-Object { $_.status -eq 'fail' })
         Assert-True ($bad.Count -eq 0) (($bad | ForEach-Object { "$($_.name): $($_.detail)" }) -join '; ')
         ($r.checks | ForEach-Object { "$($_.name)=$($_.status)" }) -join ' '
