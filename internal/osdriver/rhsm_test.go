@@ -27,6 +27,7 @@ func TestCheckRHELSubscription(t *testing.T) {
 	cases := []rhsmCase{
 		{name: "current", status: "current", repolist: "dnf-repolist", wantNote: "subscription current"},
 		{name: "simple content access", status: "sca", repolist: "dnf-repolist", wantNote: "simple content access"},
+		{name: "simple content access, newer wording", status: "registered", repolist: "dnf-repolist", wantNote: "simple content access"},
 		{name: "insufficient still passes", status: "insufficient", repolist: "dnf-repolist", wantNote: "Insufficient"},
 		{name: "satellite", status: "current", repolist: "dnf-repolist", hostname: "hostname = satellite.example.com\n", wantNote: "satellite.example.com"},
 		{name: "red hat cdn is not noted", status: "current", repolist: "dnf-repolist", hostname: "hostname = subscription.rhsm.redhat.com\n", wantNote: "subscription current"},
@@ -54,7 +55,7 @@ func TestCheckRHELSubscription(t *testing.T) {
 				ft.On("subscription-manager identity", fake.Response{Stdout: linuxFixture(t, "rhel-9.4.rhsm-identity")})
 				if c.status != "" {
 					code := 1
-					if c.status == "current" || c.status == "sca" {
+					if c.status == "current" || c.status == "sca" || c.status == "registered" {
 						code = 0
 					}
 					ft.On("subscription-manager status", fake.Response{ExitCode: code, Stdout: linuxFixture(t, "rhel-9.4.rhsm-status-"+c.status)})
