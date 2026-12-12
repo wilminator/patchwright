@@ -38,6 +38,8 @@ export interface Server {
   last_scan_status: string;
   last_scan_error: string;
   reboot_required: boolean;
+  release_notice?: string;
+  release_target?: string;
   reboot_reasons: string[] | null;
   pending_updates: number;
   security_updates: number;
@@ -116,6 +118,7 @@ export interface InstallParams {
   security_only?: boolean;
   /** Repeat install, reboot and scan until nothing is left (reboots as needed). */
   until_caught_up?: boolean;
+  new_release?: boolean;
 }
 
 /** Live progress of a running job (model.JobProgress). */

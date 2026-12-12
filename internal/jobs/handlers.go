@@ -190,7 +190,12 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 	if err != nil {
 		return nil, fmt.Errorf("reboot check: %w", err)
 	}
+	rel := osdriver.CheckRelease(ctx, t, info)
+	if rel.Notice != "" {
+		env.Logf("release: %s", rel.Notice)
+	}
 	r := store.ScanResult{
+		ReleaseNotice: rel.Notice, ReleaseTarget: rel.Target,
 		OSFamily: info.Family, OSID: info.ID, OSVersion: info.Version, OSName: info.Name,
 		Timezone: osdriver.DetectTimezone(ctx, t, info.Family),
 		Driver:   d.Name(), Packages: pkgs, Updates: ups,
@@ -277,12 +282,22 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	if err := checkSubscription(ctx, env, info, raw); err != nil {
 		return nil, err
 	}
+	release := ""
+	if p.NewRelease {
+		release = osdriver.CheckRelease(ctx, raw, info).Target
+		if release == "" {
+			env.Logf("no newer release to move to; installing the current one's updates")
+		} else {
+			env.Logf("moving to release %s and installing all of its updates", release)
+			p.Packages, p.SecurityOnly = nil, false
+		}
+	}
 	res := InstallJobResult{}
 	var installErr, serr error
 	for round := 1; ; round++ {
 		env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 		env.SetPhase(model.PhaseInstalling)
-		got, err := d.Install(env.WithProgress(ctx), t, p)
+		got, err := d.Install(env.WithProgress(osdriver.WithReleasever(ctx, release)), t, p)
 		installErr = err
 		res.Install.Installed = append(res.Install.Installed, got.Installed...)
 		res.Install.Failed = got.Failed

@@ -321,6 +321,25 @@ function UpdatesTab({
 
   return (
     <QueryState query={updates}>
+      {server.release_notice && (
+        <div className="toolbar">
+          <span>
+            <Badge tone="warn">release</Badge> {server.release_notice}
+          </span>
+          {canInstall && server.release_target && (
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Move this server to ${server.release_target} and install all of that release's updates?`))
+                  onInstall({ new_release: true });
+              }}
+            >
+              Move to {server.release_target}
+            </button>
+          )}
+        </div>
+      )}
       {canInstall && (
         <div className="toolbar">
           <button

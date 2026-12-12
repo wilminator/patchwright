@@ -31,6 +31,7 @@ type ScanResult struct {
 	Updates                                             []model.Update
 	RebootRequired                                      bool
 	RebootReasons                                       []string
+	ReleaseNotice, ReleaseTarget                        string
 }
 
 // JobFilter narrows ListJobs. Cursor is an opaque string from a previous page.

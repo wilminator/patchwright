@@ -68,9 +68,13 @@ type Server struct {
 	RebootRequired     bool       `json:"reboot_required"`
 	RebootReasons      []string   `json:"reboot_reasons"`
 	PendingUpdates     int        `json:"pending_updates"`
-	SecurityUpdates    int        `json:"security_updates"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	// ReleaseNotice says what holds the server on an older release (see
+	// osdriver.CheckRelease); ReleaseTarget is the release it can move to.
+	ReleaseNotice   string    `json:"release_notice"`
+	ReleaseTarget   string    `json:"release_target"`
+	SecurityUpdates int       `json:"security_updates"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // ConnCredentialID is the credential to connect with: the server's own, or
@@ -180,6 +184,11 @@ type InstallParams struct {
 	// The job reboots the server as needed, unless NoReboot.
 	UntilCaughtUp bool `json:"until_caught_up,omitempty"`
 	NoReboot      bool `json:"no_reboot,omitempty"`
+	// NewRelease moves the server to the newest release of its operating
+	// system first, where updates are gated by release (Amazon Linux 2023).
+	// It installs everything that release offers, so Packages and
+	// SecurityOnly are ignored.
+	NewRelease bool `json:"new_release,omitempty"`
 }
 
 // MaxCatchUpRounds bounds InstallParams.UntilCaughtUp.
