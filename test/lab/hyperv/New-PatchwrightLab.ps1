@@ -535,8 +535,8 @@ function Get-WindowsBaseDisk($d) {
 
     $isoPath = Get-WindowsIso $d
     # New-VHD insists on a .vhdx extension, also for the temporary file.
-    $tmp = Join-Path $images "$edition.building.vhdx"
-    if (Test-Path $tmp) { try { Dismount-VHD -Path $tmp -ErrorAction SilentlyContinue } catch { }; Remove-Item $tmp -Force }   # leftover from a failed run
+    $tmp = Join-Path $images "$edition.building-$PID.vhdx"   # per run: a hung earlier run may still hold its own
+    foreach ($old in Get-ChildItem $images -Filter "$edition.building*.vhdx" -ErrorAction SilentlyContinue) { try { Dismount-VHD -Path $old.FullName -ErrorAction SilentlyContinue } catch { }; Remove-Item $old.FullName -Force -ErrorAction SilentlyContinue }   # leftover from a failed run
     Write-Note "Mounting $isoPath"
     $isoImg = Mount-DiskImage -ImagePath $isoPath -PassThru
     # Stop Explorer from popping up "format this disk?" for each new partition.
@@ -573,7 +573,14 @@ function Get-WindowsBaseDisk($d) {
         $osL = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $osPart.PartitionNumber).DriveLetter
 
         Write-Note "Applying the image to the base disk (5-15 minutes, once per edition)..."
-        Expand-WindowsImage -ImagePath $wim -Index $img.ImageIndex -ApplyPath "${osL}:\" | Out-Null
+        # dism.exe rather than Expand-WindowsImage: it reports progress to a log and
+        # can be stopped, where the cmdlet has been seen to hang for over an hour.
+        $dismLog = Join-Path $images "$edition.apply.log"
+        $p = Start-Process dism.exe -NoNewWindow -PassThru -RedirectStandardOutput $dismLog -ArgumentList @(
+            '/Apply-Image', "/ImageFile:$wim", "/Index:$($img.ImageIndex)", "/ApplyDir:${osL}:\")
+        $null = $p.Handle   # without this, ExitCode can come back empty
+        if (-not $p.WaitForExit(30 * 60 * 1000)) { $p.Kill(); throw "dism did not finish applying the image within 30 minutes (progress in $dismLog)" }
+        if ($p.ExitCode -ne 0) { throw "dism failed to apply the image, exit $($p.ExitCode) (see $dismLog)" }
 
         # Boot files onto the EFI partition, then give it its real type.
         if (-not $espL) {
