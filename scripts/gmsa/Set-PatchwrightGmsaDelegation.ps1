@@ -14,17 +14,17 @@
         Create / delete child objects of class group
       On group objects below -GroupOU:
         Read / write member
-      With -KdsRead, on the forest's KDS root key container (optional):
-        List contents and read the container; read msKds-UseStartTime on
-        the root keys. NOTHING else: full read of a root key would let the
-        account compute every gMSA password in the forest.
 
-    Run it as a Domain Admin (an Enterprise Admin for -KdsRead, which writes
-    to the configuration partition) on a machine with the ActiveDirectory
+    It grants nothing on the forest's KDS root keys: Patchwright only needs
+    to see that one exists, which every domain account can. Full read of a
+    root key would let the account compute every gMSA password in the forest.
+    -KdsRead grants nothing; -KdsRead -Revoke removes the two entries it
+    once added to the root key container (run that as an Enterprise Admin).
+
+    Run it as a Domain Admin on a machine with the ActiveDirectory
     PowerShell module (RSAT). Supports -WhatIf.
 
-    Not tested against a real domain (none was available while writing it);
-    verify with `dsacls <OU>` and Patchwright's POST /api/v1/gmsa/{id}/check,
+    Verify with `dsacls <OU>` and Patchwright's POST /api/v1/gmsa/{id}/check,
     which reads allowedChildClassesEffective to prove the rights work.
 
 .EXAMPLE
@@ -82,7 +82,8 @@ $plan = @(
     @{ DN = $GroupOU; What = 'read/write member on groups'
        Rule = New-Rule ($R::ReadProperty -bor $R::WriteProperty) $guid.member $Desc $guid.group }
 )
-if ($KdsRead) {
+if ($KdsRead -and -not $Revoke) { Write-Warning '-KdsRead is not needed and grants nothing.' }
+if ($KdsRead -and $Revoke) {
     $kds = "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,$($root.configurationNamingContext)"
     $plan += @(
         @{ DN = $kds; What = 'list the KDS root key container'
