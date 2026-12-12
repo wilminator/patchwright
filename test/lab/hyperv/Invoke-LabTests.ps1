@@ -1740,7 +1740,7 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
     # ---- Linux ------------------------------------------------------------
     foreach ($vm in @('pw-ubuntu', 'pw-rocky')) {
         $ip = $Ip[$vm]
-        if ((Invoke-LabSsh $ip 'pwremote' 'echo ok').Text -ne 'ok') { Add-Result SKIP "$vm host checks" "$vm does not answer over SSH"; continue }
+        if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP "$vm host checks" "$vm is not in the lab"; continue }
         Reset-LabVM @($vm)
         $cron = if ($vm -eq 'pw-rocky') { 'crond' } else { 'cron' }
         $ssh = if ($vm -eq 'pw-rocky') { 'sshd' } else { 'ssh' }
