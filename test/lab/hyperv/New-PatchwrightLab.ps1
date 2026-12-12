@@ -1,4 +1,3 @@
-#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
   Builds a small Hyper-V lab on this laptop for testing Patchwright.
@@ -81,6 +80,8 @@ param(
     [switch]$NoElevatedRunner
 )
 
+# Self-elevate: one UAC prompt when started from a normal window.
+. (Join-Path $PSScriptRoot 'Invoke-SelfElevate.ps1'); Invoke-SelfElevate $PSCommandPath $PSBoundParameters
 $ErrorActionPreference = 'Stop'
 $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 $SwitchName = 'PatchwrightLab'
