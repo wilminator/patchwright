@@ -414,6 +414,11 @@ Invoke-Stage 'setup' 'clean up an earlier run, create the lab credentials' {
     foreach ($g in (Get-PwItems /groups) | Where-Object { $_.name -like 'lab-*' -or $_.name -eq 'hyperv-lab' }) { $null = Invoke-PwApi DELETE "/groups/$($g.id)" }
     foreach ($u in (Get-PwItems /users) | Where-Object { $_.username -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/users/$($u.id)" }
     foreach ($a in (Get-PwItems /artifacts) | Where-Object { $_.name -like 'lab-*' }) { foreach ($v in @($a.versions)) { try { $null = Invoke-PwApi DELETE "/artifacts/$($v.id)" } catch { } } }
+    # A run that stopped in the gmsa stage leaves a profile that uses lab-gmsa-ad.
+    foreach ($g in @((Invoke-PwApi GET /gmsa).items) | Where-Object { $_.name -eq 'pwlabagent' }) {
+        if ($g.state -eq 'provisioned') { try { $null = Invoke-PwApi POST "/gmsa/$($g.id)/teardown" @{ force = $true } } catch { Write-Warning "gMSA teardown: $($_.Exception.Message)" } }
+        try { $null = Invoke-PwApi DELETE "/gmsa/$($g.id)" } catch { Write-Warning "gMSA profile $($g.name): $($_.Exception.Message)" }
+    }
     foreach ($c in (Get-PwItems /credentials) | Where-Object { $_.name -like 'lab-*' }) { try { $null = Invoke-PwApi DELETE "/credentials/$($c.id)" } catch { Write-Warning "credential $($c.name): $($_.Exception.Message)" } }
     Add-Result PASS 'leftovers of earlier runs removed'
 
@@ -1169,10 +1174,11 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "$($s.title) -> $($file.file_name)"
     }
     $null = Test-Step 'catalog: import a current .msu for Server 2025' {
+        # The catalog lists Server 2025 as "Microsoft server operating system version 24H2".
         # server_id marks each row applies true/false for pw-win2025's scanned
         # build (decision 58); only a row that applies may be picked.
         $w25 = Get-ServerId 'pw-win2025'
-        $rows = @((Invoke-PwApi GET "/microsoft-catalog/search?q=Windows%20Server%202025%20x64&server_id=$w25").items)
+        $rows = @((Invoke-PwApi GET "/microsoft-catalog/search?q=Microsoft%20server%20operating%20system%20version%2024H2%20x64&server_id=$w25").items)
         $ok = @($rows | Where-Object { $_.PSObject.Properties['applies'] -and $_.applies -eq $true })
         Assert-True $ok.Count "no row marked applies: true for pw-win2025 ($($rows.Count) rows; applies values: $((@($rows | ForEach-Object { if ($_.PSObject.Properties['applies']) { $_.applies } else { 'absent' } }) | Select-Object -Unique) -join ','))"
         $s = @($ok | Where-Object { $_.classification -match 'Update|Security' -and $_.size -and $_.title -notmatch 'Cumulative' }) | Select-Object -First 1
@@ -1333,10 +1339,11 @@ Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/re
     }
 
     # ---- HA cluster: N+1 over two nodes = one node down at a time.
+    # Patchwright runs these as the login user, so they use sudo where needed.
     $mk = { param($n, $body) Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = 'linux'; shell = 'posix'; timeout_sec = 120; script = $body } }
-    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" >> $log`n"
-    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" >> $log`n"
-    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" >> $log`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
+    $drain = & $mk 'lab-ha-drain' "echo `"drain `$(hostname) `$(date +%s)`" | sudo -n tee -a $log`n"
+    $resume = & $mk 'lab-ha-resume' "echo `"resume `$(hostname) `$(date +%s)`" | sudo -n tee -a $log`n"
+    $cval = & $mk 'lab-ha-validate' "echo `"validate `$(hostname) `$(date +%s)`" | sudo -n tee -a $log`nsystemctl is-system-running --wait >/dev/null 2>&1 || true`n"
     $ha = $null
     if (-not (Test-Step 'HA cluster group lab-ha (N+1, settle 60 s, drain/validate/resume scripts)' {
         $script:ha = Invoke-PwApi POST /groups @{ name = 'lab-ha'; description = 'lab: two-node cluster'; server_ids = @($ubuntu, $rocky)
@@ -1405,7 +1412,7 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
     $combos = @(
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'ssh'; C = 'lab-ssh-win' },
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'winrm'; C = 'lab-windows' },
-        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025-kerberos'; T = 'winrm'; C = 'lab-kerberos' },
+        @{ Vm = 'pw-win2025'; Srv = 'pw-win2025-kerberos'; T = 'winrm'; C = 'lab-kerberos'; Src = 'microsoft_update' },
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'rpc'; C = 'lab-windows' },
         @{ Vm = 'pw-win2025'; Srv = 'pw-win2025'; T = 'agent'; C = 'lab-windows' },
         @{ Vm = 'pw-win11'; Srv = 'pw-win11'; T = 'winrm'; C = 'lab-windows' },
@@ -1419,7 +1426,9 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
         Reset-LabVM @($c.Vm)
         $id = Get-ServerId $c.Srv
         $agent = $null
-        $null = Test-Step "$label`: install job reports sane per-device progress" {
+        $src = if ($c.Src) { $c.Src } else { 'device' }
+        $null = Test-Step "$label`: install job (update source $src) reports sane per-device progress" {
+            $null = Invoke-PwApi PUT "/servers/$id/windows-update" @{ source = $src }
             if ($c.T -eq 'agent') {
                 $script:pAgent = Install-LabAgent $c.Srv @('winrm') $c.C
                 $null = Set-PwServer $id @{ transports = @('agent') }
@@ -1452,10 +1461,13 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             Assert-True ($samples.Count -gt 0) "job $($x.id): no progress was ever reported"
             # Monotonic: within one (phase, current) the percent never drops;
             # current never goes down; total never changes; current <= total.
-            $bad = @(); $prev = $null; $sawMid = $false; $phases = @()
+            # Scanning and verifying count no updates, so they have no total.
+            $bad = @(); $prev = $null; $sawMid = $false; $phases = @(); $total = 0
             foreach ($s in $samples) {
                 if ($phases[-1] -ne $s.phase) { $phases += $s.phase }
-                if ($s.total -and $s.current -gt $s.total) { $bad += "current $($s.current) > total $($s.total)" }
+                if (-not $s.total) { continue }
+                $total = $s.total
+                if ($s.current -gt $s.total) { $bad += "current $($s.current) > total $($s.total)" }
                 if ($s.PSObject.Properties['percent'] -and $null -ne $s.percent -and $s.percent -gt 0 -and $s.percent -lt 100) { $sawMid = $true }
                 if ($prev) {
                     if ($s.total -ne $prev.total) { $bad += "total changed $($prev.total) -> $($s.total)" }
@@ -1464,17 +1476,19 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
                 }
                 $prev = $s
             }
-            $last = $samples[$samples.Count - 1]
             $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
             Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
-            Assert-True ($last.total -ge 1) "job $($x.id): total $($last.total) for one selected update"
-            # The worker logs which path ran (PR 21): "progress: async download",
+            Assert-True ($total -ge 1) "job $($x.id): no sample counted any update"   # one KB can match several updates
+            # The worker logs which path ran: "progress: async download",
             # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
             $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
             $ran = @([regex]::Matches($out, 'progress: (async (download|install)|sync fallback, \w+ failed \([^)]*\))') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
             $how = if ($ran) { $ran -join '; ' } else { 'path not logged' }
             $path = if ($sawMid) { "intermediate percent seen; $how" } else { "no intermediate percent; $how" }
-            if (-not $sawMid) { Add-Result FAIL "$label`: async WUA progress" "job $($x.id): $how; $($samples.Count) samples, phases $($phases -join '>'), percents $((($samples | ForEach-Object { $_.percent }) | Select-Object -Unique) -join ',')" }            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($last.current) of $($last.total); $path; job $([int]$dur) s"
+            # A small update can go from 0 to 100 between two polls, so only the
+            # path is checked, not that a percent in between was seen.
+            Assert-True ($ran -match '^async' -and -not ($ran -match '^sync fallback')) "job $($x.id): no live percent: $how"
+            "$pkg; $($samples.Count) samples; phases $($phases -join '>'); $($prev.current) of $($prev.total); $path; job $([int]$dur) s"
         }
     }
     if ($IncludeWindowsUpdates -and (Get-PwServer -Name 'pw-win2025')) {
@@ -1714,9 +1728,9 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
         Reset-LabVM @($vm)
         $cron = if ($vm -eq 'pw-rocky') { 'crond' } else { 'cron' }
         $ssh = if ($vm -eq 'pw-rocky') { 'sshd' } else { 'ssh' }
-        $bCapture = Get-Builtin 'Linux - capture state before reboot'
-        $bCaptured = Get-Builtin 'Linux - validate against captured state'
-        $bExpected = Get-Builtin 'Linux - validate expected services and ports'
+        $bCapture = Get-Builtin 'Built-in: Linux - capture state before reboot'
+        $bCaptured = Get-Builtin 'Built-in: Linux - validate against captured state'
+        $bExpected = Get-Builtin 'Built-in: Linux - validate expected services and ports'
         $bExpected = Set-Line $bExpected 'SERVICES=' "SERVICES=`"$ssh $cron`""
         $bExpected = Set-Line $bExpected 'TCP_PORTS=' 'TCP_PORTS="22"'
         $mExpect = Set-Line (Get-Mine 'linux-expect.sh') 'REQUIRED_SERVICES=' "REQUIRED_SERVICES=`"$ssh $cron`""
@@ -1759,9 +1773,9 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
     foreach ($vm in @('pw-win11', 'pw-win2025')) {
         try { $null = Invoke-Direct $vm { 1 } } catch { Add-Result SKIP "$vm host checks" "$vm does not answer: $($_.Exception.Message)"; continue }
         Reset-LabVM @($vm)
-        $bCapture = Get-Builtin 'Windows - capture state before reboot'
-        $bAfter = Get-Builtin 'Windows - validate after reboot'
-        $bExpected = Set-Line (Get-Builtin 'Windows - validate expected services and ports') '\$Services\s*=' '$Services = @(''Spooler'', ''WinRM'')'
+        $bCapture = Get-Builtin 'Built-in: Windows - capture state before reboot'
+        $bAfter = Get-Builtin 'Built-in: Windows - validate after reboot'
+        $bExpected = Set-Line (Get-Builtin 'Built-in: Windows - validate expected services and ports') '\$Services\s*=' '$Services = @(''Spooler'', ''WinRM'')'
         $bExpected = Set-Line $bExpected '\$TcpPorts\s*=' '$TcpPorts = @(5986)'
         $mExpect = Set-Line (Get-Mine 'windows-expect.ps1') '\$RequiredServices\s*=' '$RequiredServices = @(''Spooler'', ''WinRM'')'
         $mExpect = Set-Line $mExpect '\$RequiredPorts\s*=' '$RequiredPorts = @(5986)'
