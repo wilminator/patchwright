@@ -18,6 +18,7 @@ page is the quick reference.
 | `New-PatchwrightLab.ps1` | builds the network, keys and VMs (elevated) |
 | `Reset-PatchwrightLab.ps1` | puts VMs back to their `lab-baseline` checkpoint in seconds |
 | `Remove-PatchwrightLab.ps1` | deletes VMs (`-All`: also the network) |
+| `Start-LabTestSuite.ps1` | the whole suite unattended from one command; asks for UAC if needed |
 | `Start-LabStack.ps1` | runs Patchwright in Docker Desktop, wired to the lab |
 | `Invoke-LabTests.ps1` | the end-to-end suite |
 | `PatchwrightLab.psm1` | PowerShell commands for Patchwright's API (used by the suite, handy by hand) |
