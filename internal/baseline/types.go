@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/wilminator/patchwright/internal/store"
 )
 
 // Kind says how a baseline's entries are used.
@@ -101,8 +103,70 @@ func validName(s string) error {
 	return nil
 }
 
-// ValidateEntries checks the entries of a standard revision: each needs a
-// name and an exact version, and no (name, arch) may repeat.
+// MatchVersion reports whether version v satisfies a do-not-install
+// specification: a glob ("1.24.*", "*"), or a range of comparisons joined
+// by commas (">=1.2,<1.5"). "=" and no operator mean an exact match.
+func MatchVersion(spec, v string) bool {
+	spec = strings.TrimSpace(spec)
+	if isRange(spec) {
+		terms, err := parseRange(spec)
+		if err != nil {
+			return false
+		}
+		for _, t := range terms {
+			c := store.CompareVersions(v, t.v)
+			ok := false
+			switch t.op {
+			case ">=":
+				ok = c >= 0
+			case ">":
+				ok = c > 0
+			case "<=":
+				ok = c <= 0
+			case "<":
+				ok = c < 0
+			case "=":
+				ok = c == 0
+			}
+			if !ok {
+				return false
+			}
+		}
+		return true
+	}
+	ok, err := path.Match(spec, v)
+	return err == nil && (ok || spec == v)
+}
+
+func isRange(spec string) bool {
+	return strings.HasPrefix(spec, ">") || strings.HasPrefix(spec, "<") || strings.HasPrefix(spec, "=")
+}
+
+type rangeTerm struct{ op, v string }
+
+func parseRange(spec string) ([]rangeTerm, error) {
+	var out []rangeTerm
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		op := ""
+		for _, o := range []string{">=", "<=", ">", "<", "="} {
+			if strings.HasPrefix(part, o) {
+				op = o
+				break
+			}
+		}
+		v := strings.TrimSpace(strings.TrimPrefix(part, op))
+		if op == "" || v == "" {
+			return nil, fmt.Errorf("bad range term %q", part)
+		}
+		out = append(out, rangeTerm{op, v})
+	}
+	return out, nil
+}
+
+// ValidateEntries checks the entries of a revision. Standard and minimum
+// entries need an exact version; do-not-install entries take a glob or a
+// range. No (name, arch) may repeat within a revision.
 func ValidateEntries(kind Kind, es []Entry) error {
 	if len(es) == 0 {
 		return errors.New("a revision needs at least one entry")
@@ -117,11 +181,22 @@ func ValidateEntries(kind Kind, es []Entry) error {
 		if e.Version == "" {
 			return fmt.Errorf("entry %d (%s): version is required", i+1, e.Name)
 		}
-		if kind == KindStandard && strings.ContainsAny(e.Version, "*?[") {
-			return fmt.Errorf("entry %d (%s): a standard baseline needs an exact version, not a pattern", i+1, e.Name)
+		switch kind {
+		case KindDeny:
+			if isRange(e.Version) {
+				if _, err := parseRange(e.Version); err != nil {
+					return fmt.Errorf("entry %d (%s): %v", i+1, e.Name, err)
+				}
+			} else if _, err := path.Match(e.Version, ""); err != nil {
+				return fmt.Errorf("entry %d (%s): bad version pattern: %v", i+1, e.Name, err)
+			}
+		default:
+			if strings.ContainsAny(e.Version, "*?[<>=,") {
+				return fmt.Errorf("entry %d (%s): a %s baseline needs an exact version, not a pattern", i+1, e.Name, kind)
+			}
 		}
 		k := strings.ToLower(e.Name) + "/" + e.Arch
-		if seen[k] {
+		if seen[k] && kind != KindDeny {
 			return fmt.Errorf("entry %d: %s appears twice", i+1, e.Name)
 		}
 		seen[k] = true

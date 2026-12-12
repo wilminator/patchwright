@@ -1,10 +1,23 @@
 # Baselines and holds: operator guide
 
-A **baseline** is a named list of exact package versions ("web-prod: openssl
+A **baseline** is a named list of package versions ("web-prod: openssl
 3.0.13-0ubuntu3.5, curl 8.5.0-2ubuntu10.5, ..."). You assign it to groups and
 servers. A deployment plan that applies baselines installs exactly those
 versions and nothing else, so the version you tested in the lab is the version
 that reaches production. A **hold** keeps one package where it is.
+
+There are three kinds of baseline:
+
+| Kind | Entries | Meaning |
+|---|---|---|
+| **Standard** | exact versions | install exactly these |
+| **Minimum** | the lowest acceptable version | never below this; a plan installs the version the repositories offer when it meets the floor |
+| **Do not install** | version patterns or ranges | never let these in, and alert when one is installed |
+
+When several rules reach one package, the order is **do not install, then
+minimum, then hold, then standard**: a denied version is never installed (even
+if a standard baseline names it), a minimum overrides a hold when the server is
+below the floor, and a hold keeps the package behind a standard baseline.
 
 Only global admins create and change baselines and holds. Everyone with access
 to a server can see which baselines and holds apply to it.
@@ -30,13 +43,21 @@ to a server can see which baselines and holds apply to it.
 ## Create a baseline
 
 1. **Baselines → New baseline**.
-2. Name it, say which OS it applies to, and list the versions: one entry per
-   line, `package version [architecture]`, for example `curl 8.6.0-1 amd64`.
+2. Name it, choose its kind, say which OS it applies to, and list the
+   versions: one entry per line, `package version [architecture]`, for example
+   `curl 8.6.0-1 amd64`.
 3. **Create**.
+
+Standard and minimum entries take an exact version. A do-not-install entry
+takes a pattern (`1.24.*`, `*` for every version) or a range of comparisons
+joined by commas (`>=3.0.0,<3.0.5`), and a package may appear on the list
+more than once.
 
 ![The Baselines page](images/baselines.png)
 
 ![The New baseline dialog](images/baseline-new.png)
+
+![A do-not-install baseline](images/baseline-new-deny.png)
 
 You can also create a baseline from what a deployment installed: see
 [Save a deployment as a baseline](#save-a-deployment-as-a-baseline).
@@ -78,11 +99,29 @@ installed, what the repositories offer, and the result.
 | install | The version the baseline names is the one on offer; a plan will install it. |
 | ok | The server already has that version. |
 | held | A hold keeps the package where it is. The server is behind its baseline, and the reason says why. |
+| denied | A version on a do-not-install list is installed. Patchwright cannot remove a package for you; the finding stays until the version changes. |
 | newer | The server has a newer version. Plans never downgrade, so it is left alone. |
-| blocked | The exact version cannot be installed: the repositories offer a different version, the package is not installed, or two baselines disagree. A plan fails the server before changing anything. |
+| blocked | The version cannot be installed: the repositories offer a different version, one below the minimum or on a do-not-install list, the package is not installed, or two baselines disagree. A plan fails the server before changing anything. |
+
+A *notice* under a result calls out something to look at even when the result
+is fine: a denied version is installed, or a minimum lifted a hold (the
+package is installed although a hold exists, because the server was below the
+floor).
 
 The table is computed from the server's last scan. Scan the server after the
 repositories change.
+
+## Findings that need attention
+
+The Baselines page shows, per baseline, how many servers need attention. A
+finding is any of: a denied version installed, a floor that cannot be met (the
+repositories offer nothing at or above it, or only a denied version), a hold
+that a minimum lifted, or an entry that blocks a plan. Open the baseline's
+**Needs attention** tab for the list.
+
+![The findings of a do-not-install baseline](images/baseline-findings.png)
+
+Findings are computed from each server's last scan whenever the page is opened.
 
 ## Apply baselines in a plan
 
@@ -97,7 +136,8 @@ server, the install step then:
 1. Compares the server's baselines with its last scan.
 2. Fails the server, before anything is installed, if any entry is *blocked*;
    the error lists each entry and why.
-3. Installs exactly the packages marked *install*. The plan's *Only these
+3. Installs exactly the packages marked *install* (versions on a
+   do-not-install list are never among them). The plan's *Only these
    packages* and *Security updates only* options do not apply, because the
    baseline decides.
 4. Skips the install and goes on with the reboot step when the server is
@@ -122,7 +162,9 @@ If servers installed different versions of one package, the highest is saved.
 ## Holds
 
 A hold keeps a package out of every plan for a server or a group's servers,
-whether or not the plan applies baselines.
+whether or not the plan applies baselines. Do-not-install baselines work the
+same way for plans that do not apply baselines: a version on the list is left
+out of "install everything" plans.
 
 1. Open the server's **Baselines and holds** tab, or the group's dialog.
 2. Under *Holds*, enter the package (or KB), optionally a version pattern such

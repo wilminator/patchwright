@@ -27,6 +27,9 @@ func (f fakeServers) GetServer(_ context.Context, id int64) (model.Server, error
 	}
 	return s, nil
 }
+func (f fakeServers) GetGroup(_ context.Context, id int64) (model.Group, error) {
+	return model.Group{ID: id, ServerIDs: []int64{1}}, nil
+}
 func (f fakeServers) ListUpdates(_ context.Context, id int64) ([]model.Update, error) {
 	return f.ups[id], nil
 }
@@ -160,10 +163,44 @@ func TestPGService(t *testing.T) {
 		t.Fatalf("holds: %v", hs)
 	}
 
+	// A minimum above the installed version, and a deny rule for it.
+	mn, err := st.CreateBaseline(ctx, Baseline{Name: "floor", Kind: KindMinimum}, []Entry{{Name: "curl", Version: "9.5"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dn, err := st.CreateBaseline(ctx, Baseline{Name: "no-curl-8.5", Kind: KindDeny}, []Entry{{Name: "curl", Version: "8.5*"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{mn.ID, dn.ID} {
+		if _, err := st.PutAssignment(ctx, Assignment{BaselineID: id, GroupID: &gid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	al, err := svc.Alerts(ctx, 0)
+	if err != nil || len(al) == 0 {
+		t.Fatalf("alerts: %v %v", al, err)
+	}
+	only, _ := svc.Alerts(ctx, dn.ID)
+	for _, a := range only {
+		if a.Baseline != "no-curl-8.5 rev 1" && a.Decision.Name != "curl" {
+			t.Fatalf("alert for the wrong baseline: %+v", a)
+		}
+	}
+	// Prepare without applying baselines still leaves a denied update out.
+	fs.ups[1] = []model.Update{{Name: "curl", CurrentVersion: "8.4", NewVersion: "8.5.1", Arch: "amd64"}, {Name: "bash", CurrentVersion: "1", NewVersion: "2"}}
+	if err := st.DeleteHold(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	p, _, _, err = svc.Prepare(ctx, 0, 1, model.InstallParams{}, false, nil)
+	if err != nil || len(p.Packages) != 1 || p.Packages[0] != "bash" {
+		t.Fatalf("deny filter: %+v %v", p, err)
+	}
+
 	if err := st.DeleteBaseline(ctx, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if as, _ := st.ServerAssignments(ctx, 1, []int64{1}); len(as) != 0 {
+	if as, _ := st.ListAssignments(ctx, b.ID); len(as) != 0 {
 		t.Fatalf("assignments survived the delete: %v", as)
 	}
 }

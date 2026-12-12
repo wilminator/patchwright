@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type {
   Baseline,
+  BaselineAlert,
   BaselineAssignment,
   BaselineHold,
   EffectiveBaselines,
@@ -17,6 +18,7 @@ export const ACTION_TONE: Record<string, string> = {
   install: "info",
   ok: "ok",
   held: "warn",
+  denied: "danger",
   newer: "neutral",
   blocked: "danger",
 };
@@ -25,6 +27,13 @@ export function useBaselines() {
   return useQuery({
     queryKey: ["baselines"],
     queryFn: async () => (await api.get<List<Baseline>>("/baselines")).items ?? [],
+  });
+}
+
+export function useAlerts() {
+  return useQuery({
+    queryKey: ["baseline-alerts"],
+    queryFn: async () => (await api.get<List<BaselineAlert>>("/baselines/alerts")).items ?? [],
   });
 }
 
@@ -235,6 +244,7 @@ export function DecisionTable({ decisions }: { decisions: import("../api/types")
             <td>{d.offered ?? ""}</td>
             <td>
               <Badge tone={ACTION_TONE[d.action]}>{d.action}</Badge> {d.reason}
+              {d.notice && <div className="small"><Badge tone="warn">notice</Badge> {d.notice}</div>}
             </td>
           </tr>
         ))}

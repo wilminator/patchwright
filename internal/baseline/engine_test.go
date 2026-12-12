@@ -88,20 +88,20 @@ func TestApplyHolds(t *testing.T) {
 		{Name: "bash", CurrentVersion: "1", NewVersion: "2"},
 	}
 	holds := []Hold{{Name: "nginx", VersionGlob: "1.24.*"}}
-	p, skipped := ApplyHolds(model.InstallParams{}, ups, holds)
+	p, skipped := ApplyHolds(model.InstallParams{}, ups, holds, nil)
 	if len(skipped) != 1 || skipped[0] != "nginx" || len(p.Packages) != 2 {
 		t.Fatalf("got %v skipped %v", p.Packages, skipped)
 	}
-	p, skipped = ApplyHolds(model.InstallParams{SecurityOnly: true}, ups, []Hold{{Name: "curl"}})
+	p, skipped = ApplyHolds(model.InstallParams{SecurityOnly: true}, ups, []Hold{{Name: "curl"}}, nil)
 	if len(p.Packages) != 0 || len(skipped) != 1 {
 		t.Fatalf("security only with its only update held: %v %v", p.Packages, skipped)
 	}
-	p, skipped = ApplyHolds(model.InstallParams{Packages: []string{"nginx", "bash"}}, ups, holds)
+	p, skipped = ApplyHolds(model.InstallParams{Packages: []string{"nginx", "bash"}}, ups, holds, nil)
 	if len(skipped) != 1 || len(p.Packages) != 1 || p.Packages[0] != "bash" {
 		t.Fatalf("explicit list: %v %v", p.Packages, skipped)
 	}
 	// A hold on a version that is not involved changes nothing.
-	same, sk := ApplyHolds(model.InstallParams{}, ups, []Hold{{Name: "nginx", VersionGlob: "2.*"}})
+	same, sk := ApplyHolds(model.InstallParams{}, ups, []Hold{{Name: "nginx", VersionGlob: "2.*"}}, nil)
 	if len(sk) != 0 || len(same.Packages) != 0 {
 		t.Fatalf("unrelated hold changed the plan: %v %v", same.Packages, sk)
 	}
@@ -130,5 +130,99 @@ func TestEntriesFromUpdates(t *testing.T) {
 	})
 	if len(es) != 2 || es[1].Name != "curl" || es[1].Version != "8.6" || es[0].Name != "KB1" {
 		t.Fatalf("%+v", es)
+	}
+}
+
+func srcKind(k Kind, name string, es ...Entry) Source {
+	return Source{BaselineID: 2, Name: name, Rev: 1, Kind: k, Entries: es}
+}
+
+func TestMatchVersion(t *testing.T) {
+	cases := []struct {
+		spec, v string
+		want    bool
+	}{
+		{"1.24.*", "1.24.3", true}, {"1.24.*", "1.25.0", false}, {"*", "", true},
+		{"1.2", "1.2", true}, {">=1.2,<1.5", "1.4.9", true}, {">=1.2,<1.5", "1.5", false},
+		{"<2", "1.9", true}, {">1.0", "1.0", false}, {"=3", "3", true},
+	}
+	for _, c := range cases {
+		if got := MatchVersion(c.spec, c.v); got != c.want {
+			t.Errorf("MatchVersion(%q,%q) = %v", c.spec, c.v, got)
+		}
+	}
+	if err := ValidateEntries(KindDeny, []Entry{{Name: "a", Version: ">=1,<"}}); err == nil {
+		t.Error("bad range accepted")
+	}
+	if err := ValidateEntries(KindMinimum, []Entry{{Name: "a", Version: "1.*"}}); err == nil {
+		t.Error("pattern accepted as a floor")
+	}
+	if err := ValidateEntries(KindDeny, []Entry{{Name: "a", Version: "1.*"}, {Name: "a", Version: "2.*"}}); err != nil {
+		t.Errorf("a deny list may name a package twice: %v", err)
+	}
+}
+
+func TestPrecedence(t *testing.T) {
+	installed := []model.Package{
+		{Name: "openssl", Version: "3.0.1"}, {Name: "nginx", Version: "1.24.0"},
+		{Name: "curl", Version: "8.0"}, {Name: "bad", Version: "2.1"}, {Name: "zlib", Version: "1.0"},
+	}
+	updates := []model.Update{
+		{Name: "openssl", CurrentVersion: "3.0.1", NewVersion: "3.0.13"},
+		{Name: "nginx", CurrentVersion: "1.24.0", NewVersion: "1.26.0"},
+		{Name: "curl", CurrentVersion: "8.0", NewVersion: "8.7"},
+		{Name: "zlib", CurrentVersion: "1.0", NewVersion: "1.1"},
+	}
+	holds := []Hold{{Name: "openssl"}, {Name: "nginx"}}
+	ds := Evaluate([]Source{
+		srcKind(KindMinimum, "min", Entry{Name: "openssl", Version: "3.0.5"}, Entry{Name: "nginx", Version: "1.20.0"}, Entry{Name: "zlib", Version: "1.5"}),
+		srcKind(KindDeny, "deny", Entry{Name: "curl", Version: "8.7"}, Entry{Name: "bad", Version: "2.*"}),
+		src("std", 1, Entry{Name: "curl", Version: "8.7"}),
+	}, installed, updates, holds)
+
+	// The minimum lifts the hold on openssl (3.0.1 < 3.0.5) and alerts.
+	if d := byName(ds, "openssl"); d.Action != ActionInstall || !d.Alert || !strings.Contains(d.Notice, "lifted a hold") {
+		t.Errorf("openssl: %+v", d)
+	}
+	// nginx already meets its floor, so the hold stands and nothing is needed.
+	if d := byName(ds, "nginx"); d.Action != ActionOK {
+		t.Errorf("nginx: %+v", d)
+	}
+	// Deny beats the standard baseline that wants the denied version.
+	if d := byName(ds, "curl"); d.Action != ActionBlocked || !strings.Contains(d.Reason, "do-not-install") {
+		t.Errorf("curl: %+v", d)
+	}
+	// A denied version that is installed and mentioned nowhere else.
+	if d := byName(ds, "bad"); d.Action != ActionDenied || !d.Alert {
+		t.Errorf("bad: %+v", d)
+	}
+	// The only offered version is below the floor: blocked with an alert.
+	if d := byName(ds, "zlib"); d.Action != ActionBlocked || !d.Alert || !strings.Contains(d.Reason, "below the minimum") {
+		t.Errorf("zlib: %+v", d)
+	}
+}
+
+func TestMinimumResolvesToOfferedAndSkipsDenied(t *testing.T) {
+	mins := srcKind(KindMinimum, "min", Entry{Name: "a", Version: "2.0"})
+	ups := []model.Update{{Name: "a", CurrentVersion: "1.0", NewVersion: "2.5"}}
+	inst := []model.Package{{Name: "a", Version: "1.0"}}
+	if d := byName(Evaluate([]Source{mins}, inst, ups, nil), "a"); d.Action != ActionInstall {
+		t.Errorf("offered 2.5 meets the floor: %+v", d)
+	}
+	deny := srcKind(KindDeny, "deny", Entry{Name: "a", Version: "2.5"})
+	if d := byName(Evaluate([]Source{mins, deny}, inst, ups, nil), "a"); d.Action != ActionBlocked || !d.Alert {
+		t.Errorf("offered version denied: %+v", d)
+	}
+	// Floor already met: nothing to do.
+	if d := byName(Evaluate([]Source{mins}, []model.Package{{Name: "a", Version: "3.0"}}, ups, nil), "a"); d.Action != ActionOK {
+		t.Errorf("met: %+v", d)
+	}
+}
+
+func TestApplyHoldsDeny(t *testing.T) {
+	ups := []model.Update{{Name: "curl", NewVersion: "8.7"}, {Name: "bash", NewVersion: "5.3"}}
+	p, skipped := ApplyHolds(model.InstallParams{}, ups, nil, []denyRule{{Entry: Entry{Name: "curl", Version: "8.7"}}})
+	if len(skipped) != 1 || len(p.Packages) != 1 || p.Packages[0] != "bash" {
+		t.Fatalf("%v %v", p.Packages, skipped)
 	}
 }
