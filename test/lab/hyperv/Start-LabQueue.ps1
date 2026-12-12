@@ -18,7 +18,7 @@ param(
     # powershell -File cannot pass an array).
     [string[]]$Steps = @(),
     [string]$StepsFile = '',
-    [string]$IsoDir = 'D:\ISOs',
+    [string]$IsoDir = $(if (Test-Path 'C:\PatchwrightLab\isodir.txt') { (Get-Content 'C:\PatchwrightLab\isodir.txt' -Raw).Trim() } else { 'D:\ISOs' }),
     [int]$TimeoutMinutes = 600,
     # Status window (Show-LabStatus.ps1): 0 steps only, 1 plus milestones of
     # the running step, 2 plus every check and the latest log lines.

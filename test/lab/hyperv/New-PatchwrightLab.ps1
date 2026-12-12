@@ -58,7 +58,7 @@ param(
     [string]$DomainName = 'pwlab.test',
     [string]$DomainNetbios = 'PWLAB',
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [string]$IsoDir = 'D:\ISOs',
+    [string]$IsoDir = $(if (Test-Path 'C:\PatchwrightLab\isodir.txt') { (Get-Content 'C:\PatchwrightLab\isodir.txt' -Raw).Trim() } else { 'D:\ISOs' }),
     [string]$SubnetPrefix = '192.168.250',
     [string[]]$DnsServers = @('1.1.1.1', '8.8.8.8'),
     # Server with the desktop (GUI) instead of Server Core. Core is smaller
