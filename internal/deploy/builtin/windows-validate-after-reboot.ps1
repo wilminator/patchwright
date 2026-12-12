@@ -3,7 +3,8 @@
 # $IgnoreServices excluded). Delayed-start services get $WaitSeconds to come
 # up. If "Windows - capture state before reboot" ran before the reboot, it
 # also requires every service that was running then, and every TCP port
-# that was listening then, to be back.
+# that was listening then, to be back. A service that Windows starts on
+# demand (it has start triggers) and that ended without an error is fine.
 #
 # Settings: copy this script (Validation scripts > Copy) to change them.
 $WaitSeconds = 600
@@ -24,11 +25,17 @@ if ($baseline) {
     Write-Output 'NOTE: no captured baseline on this host; checking Automatic services only.'
 }
 
+# Started by Windows when something needs it, and stopped again by itself.
+# One that never started since the boot has exit code 1077, not 0.
+function Test-OnDemand($s) {
+    $s.State -eq 'Stopped' -and $s.ExitCode -eq 0 -and (Test-Path ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $s.Name + '\TriggerInfo'))
+}
+
 function Get-Problems {
     $problems = @()
     $all = @(Get-CimInstance Win32_Service)
     foreach ($s in $all) {
-        if ($s.StartMode -eq 'Auto' -and $s.Name -notmatch $IgnoreServices -and $s.State -ne 'Running') {
+        if ($s.StartMode -eq 'Auto' -and $s.Name -notmatch $IgnoreServices -and $s.State -ne 'Running' -and -not (Test-OnDemand $s)) {
             $problems += ('service ' + $s.Name + ' (' + $s.DisplayName + ') is ' + $s.State)
         }
     }
@@ -37,7 +44,7 @@ function Get-Problems {
             if ($name -match $IgnoreServices) { continue }
             $now = $all | Where-Object { $_.Name -eq $name }
             if (-not $now) { $problems += ('service ' + $name + ' was running before the reboot and is gone') }
-            elseif ($now.State -ne 'Running') { $problems += ('service ' + $name + ' was running before the reboot, now ' + $now.State) }
+            elseif ($now.State -ne 'Running' -and -not (Test-OnDemand $now)) { $problems += ('service ' + $name + ' was running before the reboot, now ' + $now.State) }
         }
         $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.LocalPort })
         foreach ($p in @($baseline.tcp)) {
