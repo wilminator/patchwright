@@ -101,7 +101,11 @@ func TestServers(t *testing.T) {
 	db := mustServer(t, p, "db1")
 
 	// Credential in use cannot be deleted.
-	wantErr(t, p.DeleteCredential(ctx, cred.ID), ErrConflict)
+	err = p.DeleteCredential(ctx, cred.ID)
+	wantErr(t, err, ErrConflict)
+	if err.Error() != "conflict: a server still uses this credential" {
+		t.Errorf("message %q", err)
+	}
 
 	s.Address = "10.0.0.2"
 	s.Tags = nil
