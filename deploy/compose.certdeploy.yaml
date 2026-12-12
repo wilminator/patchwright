@@ -1,0 +1,18 @@
+# deploy/compose.certdeploy.yaml - let a CA's own tool (certbot, win-acme, a
+# vendor agent, a pipeline) install the web UI certificate through
+# POST /api/v1/tls/certificate without restarting the container.
+# See docs/deployment/certificates.md.
+#
+# 1. Create the deploy token (32+ random characters), readable by the container:
+#      docker run --rm ghcr.io/wilminator/patchwright:latest gen-key > deploy/secrets/patchwright_cert_deploy_token
+#      chmod 644 deploy/secrets/patchwright_cert_deploy_token
+# 2. Start with this file added:
+#      docker compose -f deploy/compose.yaml -f deploy/compose.certdeploy.yaml up -d
+services:
+  patchwright:
+    secrets:
+      - patchwright_cert_deploy_token
+
+secrets:
+  patchwright_cert_deploy_token:
+    file: ./secrets/patchwright_cert_deploy_token

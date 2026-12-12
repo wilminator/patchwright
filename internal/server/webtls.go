@@ -22,6 +22,14 @@ import (
 func setupWebTLS(cfg *config.Config) (*pki.FileCertificate, error) {
 	certFile, keyFile := cfg.TLSCertFile, cfg.TLSKeyFile
 	if certFile == "" {
+		// A certificate installed through the deploy endpoint wins over the
+		// generated one, and survives restarts on the data volume.
+		ic, ik := importedPair(cfg)
+		if c, err := pki.NewFileCertificate(ic, ik); err == nil {
+			return c, nil
+		}
+	}
+	if certFile == "" {
 		hosts := []string{"localhost", "127.0.0.1", "::1"}
 		if u, err := url.Parse(cfg.PublicURL); err == nil && u.Hostname() != "" {
 			hosts = append([]string{u.Hostname()}, hosts...)
@@ -46,6 +54,9 @@ func webPin(cfg *config.Config) deploy.TLSPin {
 	if cfg.TLSCertFile != "" {
 		return deploy.TLSPin{}
 	}
+	if ic, ik := importedPair(cfg); fileExists(ic) && fileExists(ik) {
+		return deploy.TLSPin{} // an installed certificate is trusted like a supplied one
+	}
 	b, err := os.ReadFile(filepath.Join(cfg.TLSDir, "tls.crt"))
 	if err != nil {
 		return deploy.TLSPin{}
@@ -57,3 +68,11 @@ func webPin(cfg *config.Config) deploy.TLSPin {
 	sum := sha256.Sum256(leaf.Raw)
 	return deploy.TLSPin{SPKI: pki.SPKIPin(leaf), CertSHA256: hex.EncodeToString(sum[:])}
 }
+
+// importedPair is where a certificate installed through the deploy endpoint
+// is kept.
+func importedPair(cfg *config.Config) (certFile, keyFile string) {
+	return filepath.Join(cfg.TLSDir, "imported.crt"), filepath.Join(cfg.TLSDir, "imported.key")
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
