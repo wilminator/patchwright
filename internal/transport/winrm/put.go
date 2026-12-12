@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/transport"
 )
@@ -38,6 +40,9 @@ const chunkBytes = 5700
 //     computed while sending. A mismatch fails the upload, so a truncated
 //     or corrupted transfer can never be mistaken for success.
 //
+// A large file takes thousands of commands, so one refused or lost request
+// must not end the upload: appendChunk retries it in a new shell.
+//
 // All chunks run in one WinRM shell to avoid creating a shell per chunk.
 // The whole file is decoded in memory on the server, which is fine for
 // scripts and installers up to some hundreds of MB.
@@ -53,6 +58,7 @@ func (c *Client) Put(ctx context.Context, dst string, r io.Reader, _ fs.FileMode
 	if err != nil {
 		return fmt.Errorf("winrm: open shell: %w", err)
 	}
+	// sess is replaced after a failed chunk, so close whichever is current.
 	defer func() { _ = sess.close() }()
 
 	runOK := func(line, what string) error {
@@ -83,13 +89,15 @@ func (c *Client) Put(ctx context.Context, dst string, r io.Reader, _ fs.FileMode
 
 	h := sha256.New()
 	buf := make([]byte, chunkBytes)
+	var staged int64 // bytes in the staging file so far
 	for {
 		n, rerr := io.ReadFull(r, buf)
 		if n > 0 {
 			h.Write(buf[:n])
-			if err := runOK(appendChunkCommand(staging, buf[:n]), "append chunk"); err != nil {
-				return err
+			if sess, err = c.appendChunk(ctx, sess, staging, buf[:n], staged); err != nil {
+				return fmt.Errorf("winrm: put %s: append chunk at byte %d: %w", dst, staged, err)
 			}
+			staged += stagedLen(n)
 		}
 		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
 			break
@@ -103,6 +111,92 @@ func (c *Client) Put(ctx context.Context, dst string, r io.Reader, _ fs.FileMode
 	cleanup = false
 	sum := hex.EncodeToString(h.Sum(nil))
 	return runOK(transport.PowerShellCommandLine(finalizeScript(staging, dst, sum)), "decode and verify")
+}
+
+// chunkAttempts is how often one chunk is tried, and chunkRetryDelay the
+// wait before the first retry (it doubles each time: 1+2+4+8 s in all).
+const chunkAttempts = 5
+
+var chunkRetryDelay = time.Second // a variable so tests need not wait
+
+// appendChunk appends chunk to the staging file, which holds staged bytes.
+//
+// Appending twice would corrupt the file, and an error does not say whether
+// the command ran: the request may have been refused, or only its answer
+// lost. So before a retry we ask for the file's size and send the chunk
+// again only if it is not there. Put's SHA-256 check still guards the whole.
+//
+// The retry uses a new shell because the old one may be what broke. It
+// returns the session to use from now on, which is never nil.
+func (c *Client) appendChunk(ctx context.Context, sess session, staging string, chunk []byte, staged int64) (session, error) {
+	want := staged + stagedLen(len(chunk))
+	delay := chunkRetryDelay
+	var lastErr error
+	for attempt := 1; ; attempt++ {
+		send := true
+		if attempt > 1 {
+			size, err := stagingSize(ctx, sess, staging)
+			switch {
+			case err != nil:
+				lastErr, send = err, false
+			case size == want:
+				return sess, nil // it did run; only the answer was lost
+			case size != staged:
+				return sess, fmt.Errorf("staging file has %d bytes, want %d; after: %w", size, staged, lastErr)
+			}
+		}
+		if send {
+			var stderr strings.Builder
+			code, err := sess.run(ctx, appendChunkCommand(staging, chunk), io.Discard, &stderr)
+			if err == nil && code == 0 {
+				return sess, nil
+			}
+			if err == nil {
+				// The command ran and failed (disk full, say): no retry.
+				return sess, fmt.Errorf("exited %d: %s", code, strings.TrimSpace(stderr.String()))
+			}
+			lastErr = err
+		}
+		if ctx.Err() != nil {
+			return sess, ctx.Err()
+		}
+		if attempt == chunkAttempts {
+			return sess, fmt.Errorf("failed %d times: %w", attempt, lastErr)
+		}
+		select {
+		case <-ctx.Done():
+			return sess, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+		if fresh, err := c.r.session(); err == nil {
+			_ = sess.close()
+			sess = fresh
+		}
+	}
+}
+
+// stagedLen is how many bytes n raw bytes take in the staging file: their
+// base64 plus the CRLF that echo adds.
+func stagedLen(n int) int64 { return int64(base64.StdEncoding.EncodedLen(n)) + 2 }
+
+// stagingSize returns the size of the staging file in bytes.
+func stagingSize(ctx context.Context, sess session, staging string) (int64, error) {
+	var out strings.Builder
+	code, err := sess.run(ctx, stagingSizeCommand(staging), &out, io.Discard)
+	if err != nil {
+		return 0, fmt.Errorf("read staging file size: %w", err)
+	}
+	n, perr := strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+	if code != 0 || perr != nil {
+		return 0, fmt.Errorf("read staging file size: exited %d, output %q", code, out.String())
+	}
+	return n, nil
+}
+
+// stagingSizeCommand prints the file's size: %~zI is cmd.exe's "size of".
+func stagingSizeCommand(staging string) string {
+	return `for %I in ("%TEMP%\` + staging + `") do @echo %~zI`
 }
 
 func createStagingCommand(staging string) string {

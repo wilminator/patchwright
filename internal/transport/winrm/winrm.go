@@ -331,13 +331,14 @@ func (c *Client) removeQuietly(path string) {
 type libRemote struct{ c *winrm.Client }
 
 func (l libRemote) run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error) {
-	return l.c.RunWithContext(ctx, line, stdout, stderr)
+	code, err := l.c.RunWithContext(ctx, line, stdout, stderr)
+	return code, withFault(err)
 }
 
 func (l libRemote) session() (session, error) {
 	sh, err := l.c.CreateShell()
 	if err != nil {
-		return nil, err
+		return nil, withFault(err)
 	}
 	return libSession{sh: sh}, nil
 }
@@ -347,7 +348,7 @@ type libSession struct{ sh *winrm.Shell }
 func (s libSession) run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error) {
 	cmd, err := s.sh.ExecuteWithContext(ctx, line)
 	if err != nil {
-		return -1, err
+		return -1, withFault(err)
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
