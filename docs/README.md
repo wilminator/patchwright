@@ -17,6 +17,7 @@ for their OS under **Managing clients**. Day to day, see
 |---|---|
 | [Lab deployment](deployment/lab.md) | One host, Docker Compose, all roles in one container. Start here. |
 | [Windows host (Docker Desktop, PowerShell)](deployment/windows-docker.md) | The lab setup on Windows 10/11 with Docker Desktop (WSL2): `setup.ps1` and the other PowerShell scripts, firewall, LAN access, scheduled backups, why not Windows Server |
+| [Automatic certificate renewal](deployment/certificates.md) | certbot, win-acme and other ACME clients keeping the web UI certificate current without restarts |
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
