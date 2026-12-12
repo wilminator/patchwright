@@ -185,8 +185,7 @@ func (w jobWaiter) Wait(ctx context.Context, id int64) (model.Job, error) {
 		if err != nil {
 			return j, err
 		}
-		switch j.Status {
-		case model.JobSucceeded, model.JobFailed, model.JobCancelled:
+		if j.Status.Finished() {
 			return j, nil
 		}
 		select {

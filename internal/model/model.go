@@ -153,9 +153,21 @@ const (
 	JobQueued    JobStatus = "queued"
 	JobRunning   JobStatus = "running"
 	JobSucceeded JobStatus = "succeeded"
-	JobFailed    JobStatus = "failed"
-	JobCancelled JobStatus = "cancelled"
+	// JobIncomplete: an install in which some updates went in and some did
+	// not. "succeeded" would hide the failures, "failed" the changes.
+	JobIncomplete JobStatus = "incomplete"
+	JobFailed     JobStatus = "failed"
+	JobCancelled  JobStatus = "cancelled"
 )
+
+// Finished reports whether s is a final state.
+func (s JobStatus) Finished() bool {
+	switch s {
+	case JobSucceeded, JobIncomplete, JobFailed, JobCancelled:
+		return true
+	}
+	return false
+}
 
 // InstallParams selects what an install job installs. Empty Packages and
 // SecurityOnly=false means "everything available".

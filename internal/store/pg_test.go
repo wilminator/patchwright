@@ -311,6 +311,9 @@ func TestJobs(t *testing.T) {
 	if err := p.FinishJob(ctx, scan.ID, model.JobRunning, nil, ""); err == nil {
 		t.Fatal("non-terminal status should fail")
 	}
+	if err := p.FinishJob(ctx, scan.ID, model.JobIncomplete, nil, "1 did not install"); err != nil {
+		t.Fatal(err)
+	}
 
 	j, err := p.GetJob(ctx, inst.ID)
 	if err != nil || j.Output != "line1\nline2\n" || j.Status != model.JobSucceeded ||

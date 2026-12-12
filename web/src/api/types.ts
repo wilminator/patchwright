@@ -109,7 +109,7 @@ export type JobKind =
   | "discovery_scan"
   | (string & {}); // allow future kinds without breaking the build
 
-export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type JobStatus = "queued" | "running" | "succeeded" | "incomplete" | "failed" | "cancelled";
 
 export interface InstallParams {
   packages?: string[];
@@ -517,7 +517,7 @@ export interface Deployment {
   id: number;
   plan_id: number | null;
   plan: DeploymentPlan;
-  status: "pending" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
+  status: "pending" | "running" | "cancelling" | "succeeded" | "incomplete" | "failed" | "cancelled";
   started_by: string;
   schedule_id: number | null;
   waves: number[][] | null;

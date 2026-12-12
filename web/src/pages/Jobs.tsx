@@ -10,7 +10,7 @@ export default function JobsPage() {
       <div className="toolbar">
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
-          {["queued", "running", "succeeded", "failed", "cancelled"].map((s) => (
+          {["queued", "running", "succeeded", "incomplete", "failed", "cancelled"].map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>

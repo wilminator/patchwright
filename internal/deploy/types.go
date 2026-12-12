@@ -194,13 +194,16 @@ const (
 	// jobs finish, starts nothing new, then moves to cancelled.
 	DeployCancelling DeploymentStatus = "cancelling"
 	DeploySucceeded  DeploymentStatus = "succeeded"
+	// DeployIncomplete: no server failed, but on some of them not every
+	// update went in.
+	DeployIncomplete DeploymentStatus = "incomplete"
 	DeployFailed     DeploymentStatus = "failed"
 	DeployCancelled  DeploymentStatus = "cancelled"
 )
 
 // Terminal reports whether the run has finished.
 func (s DeploymentStatus) Terminal() bool {
-	return s == DeploySucceeded || s == DeployFailed || s == DeployCancelled
+	return s == DeploySucceeded || s == DeployIncomplete || s == DeployFailed || s == DeployCancelled
 }
 
 // Stage is where one server is in its run.
@@ -236,7 +239,7 @@ type ServerRun struct {
 	RebootJobID   *int64 `json:"reboot_job_id"`
 	Rebooted      bool   `json:"rebooted"`
 	Reverted      bool   `json:"reverted"`
-	Error         string `json:"error"`
+	Error         string `json:"error"`          // with stage "done": which updates did not install
 	Output        string `json:"output"`         // validation output, truncated
 	Captured      bool   `json:"captured"`       // the plan's capture scripts ran
 	CaptureOutput string `json:"capture_output"` // their output, truncated

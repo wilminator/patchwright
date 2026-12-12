@@ -85,6 +85,12 @@ A `Job` has `progress` once its handler reports something:
 `percent` (0-100, current step) is omitted when the OS reports none. Total
 time is `finished_at` (or now) minus `started_at`.
 
+`status` is `queued`, `running`, `succeeded`, `incomplete`, `failed` or
+`cancelled`. `incomplete` is an `install` in which some updates went in and some
+did not; `error` names the ones that did not, `result` lists both. An
+install in which nothing went in is `failed`. A requested update the server
+does not need counts as neither.
+
 For group-scoped users `/jobs` is filtered after paging, so a page may hold
 fewer than `limit` items; keep following `next_cursor` until it is empty.
 Job results: scan -> `{"os","driver","packages","updates","security_updates","reboot_required","reboot_reasons"}`;

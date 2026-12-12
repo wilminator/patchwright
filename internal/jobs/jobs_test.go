@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/fake"
 	"github.com/wilminator/patchwright/internal/transport/ssh"
@@ -198,14 +199,50 @@ func TestInstallStreamsAndRescans(t *testing.T) {
 
 func TestInstallFailureStillRescans(t *testing.T) {
 	h := newHarness(t, nil)
-	testDriver.installErr = errors.New("dpkg lock")
-	defer func() { testDriver.installErr = nil }()
+	testDriver.installErr, testDriver.installRes = errors.New("dpkg lock"), &osdriver.InstallResult{}
+	defer func() { testDriver.installErr, testDriver.installRes = nil, nil }()
 	j := h.run(t, context.Background(), model.JobInstall, model.InstallParams{})
 	if j.Status != model.JobFailed || !contains(j.Error, "dpkg lock") {
 		t.Fatalf("job %+v", j)
 	}
 	if _, ok := h.st.scans[1]; !ok {
 		t.Fatal("no re-scan after failed install")
+	}
+}
+
+func TestInstallIncomplete(t *testing.T) {
+	a, b := model.Update{Name: "a", Title: "Update A"}, model.Update{Name: "b", Title: "Update B"}
+	missing := model.Update{Name: "KB9", Title: osdriver.NotOffered}
+	boom := errors.New("dpkg broke")
+	up := func(u ...model.Update) []model.Update { return u }
+	for _, c := range []struct {
+		name   string
+		res    osdriver.InstallResult
+		err    error
+		status model.JobStatus
+		msg    string
+	}{
+		{"all in", osdriver.InstallResult{Installed: up(a, b)}, nil, model.JobSucceeded, ""},
+		{"some in", osdriver.InstallResult{Installed: up(a), Failed: up(b)}, nil, model.JobIncomplete, "1 updates installed, 1 did not install: Update B"},
+		{"none in", osdriver.InstallResult{Failed: up(a, b)}, nil, model.JobFailed, "0 updates installed, 2 did not install"},
+		{"not needed here", osdriver.InstallResult{Installed: up(a), Failed: up(missing)}, nil, model.JobSucceeded, ""},
+		{"nothing to do", osdriver.InstallResult{}, nil, model.JobSucceeded, ""},
+		{"broke off half way", osdriver.InstallResult{Installed: up(a), Failed: up(b)}, boom, model.JobIncomplete, "the installer stopped: dpkg broke"},
+		{"broke off at once", osdriver.InstallResult{Failed: up(a, b)}, boom, model.JobFailed, "dpkg broke"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			testDriver.installErr, testDriver.installRes = c.err, &c.res
+			defer func() { testDriver.installErr, testDriver.installRes = nil, nil }()
+			j := h.run(t, context.Background(), model.JobInstall, model.InstallParams{})
+			if j.Status != c.status || !contains(j.Error, c.msg) || (c.msg == "" && j.Error != "") {
+				t.Fatalf("status %s error %q, want %s %q", j.Status, j.Error, c.status, c.msg)
+			}
+			var res InstallJobResult
+			if err := json.Unmarshal(j.Result, &res); err != nil || len(res.Install.Installed) != len(c.res.Installed) || (res.Error != "") != (c.err != nil) {
+				t.Fatalf("result %s", j.Result)
+			}
+		})
 	}
 }
 

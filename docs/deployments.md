@@ -53,8 +53,13 @@ or *Skip snapshots*.
    `revert_on_failure` is set, the snapshot is reverted, then the server is
    marked `failed`. Once `max_failures` servers failed (0 = no limit), no
    new server starts; the rest are `skipped`.
-5. **Finish.** `succeeded` if nothing failed, `failed` otherwise, or
-   `cancelled`.
+   An install that ends `incomplete` (some updates went in, some did not)
+   does not fail the server: it is rebooted and validated like any other, and
+   its Error column names the updates that did not install. If the package
+   manager itself broke off, the server is marked `failed` and not rebooted.
+5. **Finish.** `succeeded` if every update went in everywhere, `incomplete`
+   if no server failed but some updates did not install, `failed` if a
+   server failed, or `cancelled`.
 
 ### Reboot waves
 
