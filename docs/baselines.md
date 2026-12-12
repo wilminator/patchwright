@@ -62,6 +62,25 @@ more than once.
 You can also create a baseline from what a deployment installed: see
 [Save a deployment as a baseline](#save-a-deployment-as-a-baseline).
 
+### Start from servers, a rule or a file
+
+Instead of typing the versions, choose a source under **Start from** in the
+New baseline dialog, then **Propose versions**. The proposal fills the
+versions box, where you can still edit it before you create the baseline.
+
+| Source | What it proposes |
+|--------|------------------|
+| Servers as they are now | The versions installed on the servers and groups you pick, from their last scan. When servers differ, the highest version of each package is used. List package names (wildcards allowed) to leave everything else out. |
+| A rule against available updates | The updates the servers are offered, frozen into exact versions: the newest offered version of every package with an update, security updates only, or only the packages you list (`nginx` takes the newest offered version, `nginx=1.26.0-1` takes exactly that one when it is offered). Packages that cannot be resolved are listed as left out. |
+| Screen hosts for a minimum | A **Minimum** baseline whose floors are the highest installed version of each package across the servers you pick. The report lists every host that is below a floor, so you see which hosts a floor would catch before you assign it. The kind switches to Minimum. |
+| Import CSV or JSON | Entries from pasted text: CSV lines `name,version,arch` (the architecture and a `name,version` header line are optional, `#` starts a comment), or a JSON list of `{"name", "version", "arch"}` objects. |
+
+![Screening the Web tier for a minimum](images/baseline-new-screen.png)
+
+The proposal only fills the dialog. Nothing is saved until you choose
+**Create**, and servers must have been scanned for the first three sources to
+find anything.
+
 ## Change a baseline
 
 Open a baseline from the list. **Versions** shows the newest revision as
@@ -69,9 +88,11 @@ text. Change it, add a note about what changed, and **Save as revision N**.
 
 ![A baseline's versions](images/baseline-versions.png)
 
-**Revisions** lists every revision with who saved it, when, the note, and the
-deployment it came from (if any). Select the entry count to see that
-revision's list.
+**Revisions** lists every revision with who saved it, when, the note, the
+deployment it came from (if any), and its status. Select the entry count to
+see that revision's list. A revision that is waiting for approval is marked
+and is not used by anything until an administrator approves it; **Reject**
+discards it. Approved revisions are never changed or deleted.
 
 ![The revisions of a baseline](images/baseline-revisions.png)
 
@@ -210,6 +231,31 @@ and assign it to production.
 ![Saving a deployment as a baseline](images/deployment-save-baseline.png)
 
 If servers installed different versions of one package, the highest is saved.
+
+### Publish revisions automatically
+
+A standard baseline can name a **source group**, normally the test group.
+Whenever a deployment that targets that group finishes successfully, what it
+installed is saved as the next revision of the baseline, and the servers that
+follow the baseline start downloading the new versions (see
+[Staging and the patch cache](#staging-and-the-patch-cache)). A deployment
+that installed nothing publishes nothing, and a failed deployment never
+publishes.
+
+1. Open the baseline and choose **Publishing**.
+2. Pick the **Source group**.
+3. Tick **Require approval before a published revision is used** if someone
+   should look at each revision first.
+4. **Save publishing settings**.
+
+With approval required, each published revision waits on the same tab (and
+under **Revisions**) until an administrator chooses **Approve**, which makes
+it the newest revision and stages it, or **Reject**, which discards it. The
+Baselines list shows how many revisions are waiting. Servers that follow the
+baseline keep using the previous revision until then, and an assignment cannot
+be pinned to a revision that has not been approved.
+
+![Publishing settings with a revision waiting for approval](images/baseline-publishing.png)
 
 ## Holds
 

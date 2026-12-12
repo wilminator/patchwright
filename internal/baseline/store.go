@@ -50,13 +50,15 @@ func mapErr(err error) error {
 }
 
 const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family, b.cache_mode,
-	COALESCE((SELECT max(rev) FROM baseline_revisions r WHERE r.baseline_id = b.id), 0),
+	COALESCE((SELECT max(rev) FROM baseline_revisions r WHERE r.baseline_id = b.id AND r.approved), 0),
+	(SELECT count(*) FROM baseline_revisions r WHERE r.baseline_id = b.id AND NOT r.approved),
+	b.source_group_id, b.require_approval,
 	(SELECT count(*) FROM baseline_assignments a WHERE a.baseline_id = b.id),
 	b.created_at, b.updated_at`
 
 func scanBaseline(row pgx.Row) (Baseline, error) {
 	var b Baseline
-	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.CacheMode, &b.LatestRev, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.CacheMode, &b.LatestRev, &b.PendingRevs, &b.SourceGroupID, &b.RequireApproval, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
 	return b, mapErr(err)
 }
 
@@ -135,13 +137,20 @@ func (s *Store) DeleteBaseline(ctx context.Context, id int64) error {
 
 // AddRevision saves entries as the next revision number.
 func (s *Store) AddRevision(ctx context.Context, id int64, entries []Entry, note, by string, deployment *int64) (Revision, error) {
+	return s.AddRevisionApproval(ctx, id, entries, note, by, deployment, true)
+}
+
+// AddRevisionApproval saves the next revision; approved false leaves it
+// waiting for ApproveRevision, and nothing uses it until then.
+func (s *Store) AddRevisionApproval(ctx context.Context, id int64, entries []Entry, note, by string, deployment *int64, approved bool) (Revision, error) {
 	raw, _ := json.Marshal(entries)
 	var rev int
 	err := s.DB.QueryRow(ctx, `
-		INSERT INTO baseline_revisions (baseline_id, rev, entries, note, created_by, source_deployment_id)
+		INSERT INTO baseline_revisions (baseline_id, rev, entries, note, created_by, source_deployment_id, approved, approved_by, approved_at)
 		SELECT b.id, COALESCE((SELECT max(rev) FROM baseline_revisions r WHERE r.baseline_id = b.id), 0) + 1,
-			$2, $3, $4, $5 FROM baselines b WHERE b.id = $1
-		RETURNING rev`, id, raw, note, by, deployment).Scan(&rev)
+			$2, $3, $4, $5, $6, CASE WHEN $6 THEN $4 ELSE '' END, CASE WHEN $6 THEN now() END
+		FROM baselines b WHERE b.id = $1
+		RETURNING rev`, id, raw, note, by, deployment, approved).Scan(&rev)
 	if err != nil {
 		return Revision{}, mapErr(err)
 	}
@@ -152,7 +161,7 @@ func (s *Store) AddRevision(ctx context.Context, id int64, entries []Entry, note
 func scanRevision(row pgx.Row) (Revision, error) {
 	var r Revision
 	var raw []byte
-	if err := row.Scan(&r.BaselineID, &r.Rev, &raw, &r.Note, &r.CreatedBy, &r.SourceDeploymentID, &r.CreatedAt); err != nil {
+	if err := row.Scan(&r.BaselineID, &r.Rev, &raw, &r.Note, &r.CreatedBy, &r.SourceDeploymentID, &r.CreatedAt, &r.Approved, &r.ApprovedBy, &r.ApprovedAt); err != nil {
 		return r, mapErr(err)
 	}
 	if err := json.Unmarshal(raw, &r.Entries); err != nil {
@@ -161,16 +170,75 @@ func scanRevision(row pgx.Row) (Revision, error) {
 	return r, nil
 }
 
-const revCols = `baseline_id, rev, entries, note, created_by, source_deployment_id, created_at`
+const revCols = `baseline_id, rev, entries, note, created_by, source_deployment_id, created_at, approved, approved_by, approved_at`
 
-// GetRevision returns revision rev, or the newest when rev is 0.
+// GetRevision returns revision rev, or the newest approved one when rev is 0.
 func (s *Store) GetRevision(ctx context.Context, id int64, rev int) (Revision, error) {
 	if rev == 0 {
 		return scanRevision(s.DB.QueryRow(ctx, `SELECT `+revCols+` FROM baseline_revisions
-			WHERE baseline_id = $1 ORDER BY rev DESC LIMIT 1`, id))
+			WHERE baseline_id = $1 AND approved ORDER BY rev DESC LIMIT 1`, id))
 	}
 	return scanRevision(s.DB.QueryRow(ctx, `SELECT `+revCols+` FROM baseline_revisions
 		WHERE baseline_id = $1 AND rev = $2`, id, rev))
+}
+
+// ApproveRevision lets a waiting revision be used. It returns store.ErrNotFound
+// when the revision does not exist or is already approved.
+func (s *Store) ApproveRevision(ctx context.Context, id int64, rev int, by string) error {
+	tag, err := s.DB.Exec(ctx, `UPDATE baseline_revisions SET approved = true, approved_by = $3, approved_at = now()
+		WHERE baseline_id = $1 AND rev = $2 AND NOT approved`, id, rev, by)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	_, _ = s.DB.Exec(ctx, `UPDATE baselines SET updated_at = now() WHERE id = $1`, id)
+	return nil
+}
+
+// RejectRevision discards a revision that was never approved. Approved
+// revisions are immutable and are never deleted.
+func (s *Store) RejectRevision(ctx context.Context, id int64, rev int) error {
+	tag, err := s.DB.Exec(ctx, `DELETE FROM baseline_revisions WHERE baseline_id = $1 AND rev = $2 AND NOT approved`, id, rev)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+// SetPublishing sets the source group (nil clears it) and the approval switch.
+func (s *Store) SetPublishing(ctx context.Context, id int64, group *int64, requireApproval bool) (Baseline, error) {
+	tag, err := s.DB.Exec(ctx, `UPDATE baselines SET source_group_id = $2, require_approval = $3, updated_at = now() WHERE id = $1`, id, group, requireApproval)
+	if err != nil {
+		return Baseline{}, mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return Baseline{}, store.ErrNotFound
+	}
+	return s.GetBaseline(ctx, id)
+}
+
+// SourcedFromGroups returns the standard baselines that publish from any of the groups.
+func (s *Store) SourcedFromGroups(ctx context.Context, groupIDs []int64) ([]Baseline, error) {
+	rows, err := s.DB.Query(ctx, `SELECT `+baselineCols+` FROM baselines b
+		WHERE b.kind = 'standard' AND b.source_group_id = ANY($1) ORDER BY b.name`, groupIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Baseline
+	for rows.Next() {
+		b, err := scanBaseline(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // ListRevisions returns a baseline's revisions, newest first.

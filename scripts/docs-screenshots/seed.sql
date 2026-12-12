@@ -244,3 +244,13 @@ ON CONFLICT DO NOTHING;
 INSERT INTO cve_sync (id, nvd_at, kev_at, nvd_count, kev_count)
 VALUES (1, now() - interval '2 hour', now() - interval '2 hour', 4, 2)
 ON CONFLICT (id) DO UPDATE SET nvd_at = EXCLUDED.nvd_at, kev_at = EXCLUDED.kev_at, nvd_count = EXCLUDED.nvd_count, kev_count = EXCLUDED.kev_count;
+
+-- A revision that a successful deployment on the Web tier published and that waits for approval.
+INSERT INTO baseline_revisions (baseline_id, rev, entries, note, created_by, approved, approved_by)
+SELECT b.id, 2, '[{"name":"curl","version":"8.5.0-2ubuntu10.5"},{"name":"nginx","version":"1.24.0-2ubuntu7.1"},{"name":"openssl","version":"3.0.13-0ubuntu3.5"}]'::jsonb,
+       'published by deployment 1', 'deployment', false, ''
+FROM baselines b WHERE b.name = 'web-canary';
+
+-- web-02 was patched by hand, so the hosts of the Web tier differ for the screening.
+UPDATE server_packages SET version = '3.0.13-0ubuntu3.5'
+WHERE name = 'openssl' AND server_id = (SELECT id FROM servers WHERE name = 'web-02');

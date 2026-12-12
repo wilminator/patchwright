@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agentmgmt"
@@ -352,4 +353,32 @@ func (p patchCacheAdapter) Staged(ctx context.Context, server, id int64, rev, to
 
 func toCacheFile(f jobs.CacheFile) baseline.CacheFile {
 	return baseline.CacheFile{SHA256: f.SHA256, Name: f.Name, Package: f.Package, Version: f.Version, Arch: f.Arch, Size: f.Size}
+}
+
+// deploymentPublisher publishes what a successful deployment installed to
+// the baselines that name the deployment's groups as their source.
+type deploymentPublisher struct {
+	inst deploymentInstalls
+	svc  *baseline.Service
+	log  *slog.Logger
+}
+
+func (p deploymentPublisher) Succeeded(ctx context.Context, d deploy.Deployment) {
+	if len(d.Plan.TargetGroupIDs) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	ups, err := p.inst.InstalledByDeployment(ctx, d.ID)
+	if err != nil {
+		p.log.Warn("baseline publish: reading installs", "deployment", d.ID, "err", err)
+		return
+	}
+	pub, err := p.svc.PublishFromDeployment(ctx, d.ID, d.Plan.TargetGroupIDs, ups)
+	if err != nil {
+		p.log.Warn("baseline publish", "deployment", d.ID, "err", err)
+		return
+	}
+	for _, x := range pub {
+		p.log.Info("baseline revision published", "deployment", d.ID, "baseline", x.BaselineID, "rev", x.Rev, "approved", x.Approved)
+	}
 }

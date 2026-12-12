@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Baseline, BaselineAlert, BaselineAssignment, BaselineRevision, BaselineStaging, List, PatchCacheStats } from "../api/types";
+import type { Baseline, BaselineAlert, BaselineDraft, BaselineAssignment, BaselineRevision, BaselineStaging, List, PatchCacheStats } from "../api/types";
 import { useServerNames, useServers, useGroups } from "../api/queries";
 import { useAuth } from "../auth";
 import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
@@ -75,7 +75,10 @@ export default function BaselinesPage() {
                   </td>
                   <td>{KIND_LABEL[b.kind]}</td>
                   <td>{b.os_family || "any"}</td>
-                  <td>{b.latest_rev}</td>
+                  <td>
+                    {b.latest_rev}
+                    {b.pending_revs > 0 && <> <Badge tone="warn">{b.pending_revs} waiting for approval</Badge></>}
+                  </td>
                   <td>{b.assigned}</td>
                   <td>
                     {alertCount(b.id) > 0 ? <Badge tone="danger">{alertServers(b.id)} server(s), {alertCount(b.id)} finding(s)</Badge> : <span className="muted">none</span>}
@@ -135,6 +138,13 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
             <option value="windows">Windows only</option>
           </select>
         </label>
+        <DraftPanel
+          onDraft={(d) => {
+            setText(entriesText(d.entries));
+            setKind(d.kind);
+            if (d.os_family) setOs(d.os_family);
+          }}
+        />
         <label>
           Versions
           <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "deny" ? "nginx 1.24.*\nopenssl >=3.0.0,<3.0.5" : "curl 8.6.0-1 amd64\nnginx 1.26.0-1"} required />
@@ -154,7 +164,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-type DetailTab = "entries" | "revisions" | "assigned" | "findings" | "staging";
+type DetailTab = "entries" | "revisions" | "assigned" | "findings" | "staging" | "publishing";
 
 function BaselineDialog({ id, onClose, admin }: { id: number; onClose: () => void; admin: boolean }) {
   const qc = useQueryClient();
@@ -211,15 +221,21 @@ function DialogBody({
           { id: "revisions", label: `Revisions (${revs.length})` },
           { id: "assigned", label: `Assigned to (${baseline.assigned})` },
           { id: "findings", label: "Needs attention" },
-          ...(baseline.kind === "standard" ? [{ id: "staging" as DetailTab, label: "Staging and cache" }] : []),
+          ...(baseline.kind === "standard"
+            ? [
+                { id: "publishing" as DetailTab, label: baseline.pending_revs > 0 ? `Publishing (${baseline.pending_revs} waiting)` : "Publishing" },
+                { id: "staging" as DetailTab, label: "Staging and cache" },
+              ]
+            : []),
         ]}
       />
       <div className="tab-panel">
-        {tab === "entries" && <EntriesTab id={baseline.id} kind={baseline.kind} newest={revs[0]} admin={admin} />}
-        {tab === "revisions" && <RevisionsTab revs={revs} />}
+        {tab === "entries" && <EntriesTab id={baseline.id} kind={baseline.kind} newest={revs.find((r) => r.approved) ?? revs[0]} admin={admin} />}
+        {tab === "revisions" && <RevisionsTab baselineId={baseline.id} revs={revs} admin={admin} />}
+        {tab === "publishing" && <PublishingTab baseline={baseline} revs={revs} admin={admin} />}
         {tab === "findings" && <FindingsTab id={baseline.id} />}
         {tab === "staging" && <StagingTab baseline={baseline} admin={admin} />}
-        {tab === "assigned" && <AssignedTab baseline={baseline} revs={revs} admin={admin} />}
+        {tab === "assigned" && <AssignedTab baseline={baseline} revs={revs.filter((r) => r.approved)} admin={admin} />}
       </div>
       <ErrorBox error={error} />
       {admin && (
@@ -427,9 +443,11 @@ function FindingsTab({ id }: { id: number }) {
   );
 }
 
-function RevisionsTab({ revs }: { revs: BaselineRevision[] }) {
+function RevisionsTab({ baselineId, revs, admin }: { baselineId: number; revs: BaselineRevision[]; admin: boolean }) {
   const [shown, setShown] = useState<number | null>(null);
+  const decide = useDecision(baselineId);
   return (
+    <>
     <table className="table">
       <thead>
         <tr>
@@ -438,6 +456,7 @@ function RevisionsTab({ revs }: { revs: BaselineRevision[] }) {
           <th>By</th>
           <th>Note</th>
           <th>Versions</th>
+          <th>Status</th>
         </tr>
       </thead>
       <tbody>
@@ -456,10 +475,292 @@ function RevisionsTab({ revs }: { revs: BaselineRevision[] }) {
               </button>
               {shown === r.rev && <pre>{entriesText(r.entries)}</pre>}
             </td>
+            <td>
+              {r.approved ? (
+                <span className="muted">{r.approved_by && r.approved_by !== "deployment" ? `approved by ${r.approved_by}` : "in use"}</span>
+              ) : (
+                <>
+                  <Badge tone="warn">waiting for approval</Badge>
+                  {admin && (
+                    <div className="row-right">
+                      <button className="btn" disabled={decide.isPending} onClick={() => decide.mutate({ rev: r.rev, approve: true })}>
+                        Approve
+                      </button>
+                      <button className="btn" disabled={decide.isPending} onClick={() => decide.mutate({ rev: r.rev, approve: false })}>
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
+    <ErrorBox error={decide.error} />
+    </>
+  );
+}
+
+function useDecision(baselineId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ rev, approve }: { rev: number; approve: boolean }) =>
+      approve ? api.post(`/baselines/${baselineId}/revisions/${rev}/approve`, {}) : api.del(`/baselines/${baselineId}/revisions/${rev}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["baselines"] });
+      qc.invalidateQueries({ queryKey: ["baseline-revisions"] });
+      qc.invalidateQueries({ queryKey: ["baseline-staging"] });
+    },
+  });
+}
+
+function PublishingTab({ baseline, revs, admin }: { baseline: Baseline; revs: BaselineRevision[]; admin: boolean }) {
+  const qc = useQueryClient();
+  const groups = useGroups();
+  const [group, setGroup] = useState(baseline.source_group_id ? String(baseline.source_group_id) : "");
+  const [approval, setApproval] = useState(baseline.require_approval);
+  const decide = useDecision(baseline.id);
+  const save = useMutation({
+    mutationFn: () =>
+      api.patch(`/baselines/${baseline.id}`, { auto_publish: { source_group_id: group ? Number(group) : null, require_approval: approval } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["baselines"] }),
+  });
+  const pending = revs.filter((r) => !r.approved);
+  return (
+    <div className="form">
+      <p className="muted">
+        A successful deployment to the source group saves what it installed as the next revision of this baseline, and the servers that follow it
+        download the new versions ahead of time. With approval required, the revision waits until someone approves it.
+      </p>
+      <label>
+        Source group
+        <select value={group} onChange={(e) => setGroup(e.target.value)} disabled={!admin}>
+          <option value="">None: revisions are saved by hand</option>
+          {groups.data?.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={approval} disabled={!admin || !group} onChange={(e) => setApproval(e.target.checked)} />
+        Require approval before a published revision is used
+      </label>
+      {admin && (
+        <div className="row-right">
+          <button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>
+            Save publishing settings
+          </button>
+        </div>
+      )}
+      <ErrorBox error={save.error} />
+      <h4>Waiting for approval</h4>
+      {pending.length === 0 ? (
+        <p className="muted">No revision is waiting.</p>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Revision</th>
+              <th>Published</th>
+              <th>Note</th>
+              <th>Versions</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {pending.map((r) => (
+              <tr key={r.rev}>
+                <td>{r.rev}</td>
+                <td>{fmtTime(r.created_at)}</td>
+                <td>{r.note}</td>
+                <td>{r.entries.length}</td>
+                <td>
+                  {admin && (
+                    <div className="row-right">
+                      <button className="btn" disabled={decide.isPending} onClick={() => decide.mutate({ rev: r.rev, approve: true })}>
+                        Approve
+                      </button>
+                      <button className="btn" disabled={decide.isPending} onClick={() => decide.mutate({ rev: r.rev, approve: false })}>
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <ErrorBox error={decide.error} />
+    </div>
+  );
+}
+
+const DRAFT_MODES = [
+  { id: "", label: "Type the versions" },
+  { id: "capture", label: "Servers as they are now" },
+  { id: "rule", label: "A rule against available updates" },
+  { id: "screen", label: "Screen hosts for a minimum" },
+  { id: "import", label: "Import CSV or JSON" },
+];
+
+/** Proposes the entries of a new baseline from servers, a rule, a screening or a file. */
+function DraftPanel({ onDraft }: { onDraft: (d: BaselineDraft) => void }) {
+  const servers = useServers();
+  const groups = useGroups();
+  const [mode, setMode] = useState("");
+  const [targets, setTargets] = useState<string[]>([]);
+  const [rule, setRule] = useState("latest");
+  const [packages, setPackages] = useState("");
+  const [names, setNames] = useState("");
+  const [format, setFormat] = useState("csv");
+  const [data, setData] = useState("");
+  const [result, setResult] = useState<BaselineDraft | null>(null);
+  const propose = useMutation({
+    mutationFn: () => {
+      const list = (t: string) => t.split(/[\s,]+/).filter(Boolean);
+      return api.post<BaselineDraft>("/baselines/draft", {
+        mode,
+        server_ids: targets.filter((t) => t.startsWith("s:")).map((t) => Number(t.slice(2))),
+        group_ids: targets.filter((t) => t.startsWith("g:")).map((t) => Number(t.slice(2))),
+        names: list(names),
+        rule,
+        packages: list(packages),
+        format,
+        data,
+      });
+    },
+    onSuccess: (d) => {
+      setResult(d);
+      onDraft(d);
+    },
+  });
+  return (
+    <fieldset>
+      <legend>Start from</legend>
+      <select value={mode} onChange={(e) => { setMode(e.target.value); setResult(null); }} aria-label="Where the versions come from">
+        {DRAFT_MODES.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+      {mode && mode !== "import" && (
+        <>
+          <label>
+            Servers and groups
+            <select multiple size={5} value={targets} onChange={(e) => setTargets([...e.target.selectedOptions].map((o) => o.value))}>
+              <optgroup label="Groups">
+                {groups.data?.map((g) => (
+                  <option key={g.id} value={`g:${g.id}`}>
+                    {g.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Servers">
+                {servers.data?.map((s) => (
+                  <option key={s.id} value={`s:${s.id}`}>
+                    {s.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          {mode === "rule" && (
+            <label>
+              Rule
+              <select value={rule} onChange={(e) => setRule(e.target.value)}>
+                <option value="latest">Newest offered version of every package with an update</option>
+                <option value="security">Security updates only</option>
+                <option value="packages">Only the packages listed below</option>
+              </select>
+            </label>
+          )}
+          {mode === "rule" && rule === "packages" && (
+            <label>
+              Packages
+              <input value={packages} onChange={(e) => setPackages(e.target.value)} placeholder="nginx openssl=3.0.13-0ubuntu3.1" />
+              <span className="hint">A name takes the newest offered version; name=version takes exactly that one if it is offered.</span>
+            </label>
+          )}
+          {mode !== "rule" && (
+            <label>
+              Only these packages (optional)
+              <input value={names} onChange={(e) => setNames(e.target.value)} placeholder="openssl* nginx" />
+            </label>
+          )}
+        </>
+      )}
+      {mode === "import" && (
+        <>
+          <label>
+            Format
+            <select value={format} onChange={(e) => setFormat(e.target.value)}>
+              <option value="csv">CSV: name,version,arch</option>
+              <option value="json">JSON: a list of name, version, arch</option>
+            </select>
+          </label>
+          <label>
+            Contents
+            <textarea rows={5} value={data} onChange={(e) => setData(e.target.value)} placeholder={format === "csv" ? "name,version,arch\ncurl,8.5.0-2,amd64" : '[{"name": "curl", "version": "8.5.0-2"}]'} />
+          </label>
+        </>
+      )}
+      {mode && (
+        <div className="row-right">
+          <button type="button" className="btn" disabled={propose.isPending} onClick={() => propose.mutate()}>
+            Propose versions
+          </button>
+        </div>
+      )}
+      <ErrorBox error={propose.error} />
+      {result && <DraftReport d={result} />}
+    </fieldset>
+  );
+}
+
+function DraftReport({ d }: { d: BaselineDraft }) {
+  return (
+    <div className="hint">
+      <p>
+        {d.entries.length} version(s) proposed{d.servers ? ` from ${d.servers} server(s)` : ""}; they are in the box below, ready to edit.
+        {d.kind === "minimum" && " The kind was set to Minimum."}
+      </p>
+      {d.skipped.length > 0 && (
+        <p>
+          Left out: {d.skipped.map((s) => `${s.name} (${s.reason})`).join("; ")}
+        </p>
+      )}
+      {d.shortfalls.length > 0 && (
+        <>
+          <p>{d.shortfalls.length} host(s) are below this minimum:</p>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Server</th>
+                <th>Package</th>
+                <th>Installed</th>
+                <th>Minimum</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.shortfalls.slice(0, 50).map((s) => (
+                <tr key={`${s.server_id}/${s.name}`}>
+                  <td>{s.server}</td>
+                  <td>{s.name}</td>
+                  <td>{s.installed}</td>
+                  <td>{s.floor}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
   );
 }
 

@@ -34,6 +34,8 @@ type Orchestrator struct {
 	Snapshots Snapshotter // may be nil if no plan uses snapshots
 	Validator ValidationRunner
 	Baselines BaselineResolver // optional: version baselines and holds
+	// Publisher, when set, hears about every successful deployment.
+	Publisher DeploymentPublisher
 	Inventory Inventory
 	Locker    Locker
 	Log       *slog.Logger
@@ -902,5 +904,11 @@ func (r *run) finish(ctx context.Context) error {
 			msg += "; rollout halted at max_failures"
 		}
 	}
-	return r.o.Repo.SetDeploymentStatus(ctx, r.d.ID, status, msg)
+	if err := r.o.Repo.SetDeploymentStatus(ctx, r.d.ID, status, msg); err != nil {
+		return err
+	}
+	if status == DeploySucceeded && r.o.Publisher != nil {
+		r.o.Publisher.Succeeded(ctx, r.d)
+	}
+	return nil
 }

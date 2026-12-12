@@ -17,7 +17,7 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 | Key storage | GCP KMS and PKCS#11 providers | Vault/OpenBao, AWS KMS and Azure Key Vault exist (decision 32) |
 | OS support | Image-based Linux: SLE Micro, openSUSE MicroOS / Leap Micro, Fedora CoreOS / Silverblue / IoT | Refused with `ErrImageBased` ([supported-platforms.md](supported-platforms.md)) |
 | Snapshots | `zectl` / `bectl` for ZFS boot environments | Plain ZFS commands are used |
-| Baselines | Installing a version older than the repository's candidate (exact-version install per driver); OS-native holds (`apt-mark hold`, `dnf versionlock`, zypper locks, hidden KBs) | Plans install only offered versions and holds are enforced by plans ([baselines.md](baselines.md), decision 72) |
+| Baselines | A rule for general-availability or channel releases (scan data does not say whether an update is a preview); baselines scoped to an OS release with release pins; installing a version older than the repository's candidate (exact-version install per driver); OS-native holds (`apt-mark hold`, `dnf versionlock`, zypper locks, hidden KBs) | Plans install only offered versions and holds are enforced by plans ([baselines.md](baselines.md), decision 72) |
 | Baselines | Serving the patch cache as a package repository; caching Windows updates (`.msu`, via the Microsoft Update Catalog import); staging and cache copies of the Linux and Windows paths verified against real hosts | Staging, the cache and installs from it are tested against fakes only |
 | Discovery | Scheduled discovery scans; finding libraries bundled inside fat jars; per-user installs on Windows (HKU) | Scans are started by hand ([discovery.md](discovery.md)) |
 

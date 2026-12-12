@@ -140,11 +140,14 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | POST | `/baselines/from-deployment` | `{"deployment_id","baseline_id"}` for a new revision, or `{"deployment_id","name","os_family"}` for a new baseline; optional `note` | `Baseline` 201; 409 when the deployment installed nothing |
 | GET | `/baselines/alerts`, `/baselines/{id}/alerts` | | `{"items": [{"server_id","baseline","decision"}]}`: decisions that need attention (denied version installed, floor not met, hold lifted, blocked) |
 | GET | `/baselines/{id}` | | `Baseline` |
-| PATCH | `/baselines/{id}` | `{"name","description","cache_mode"}` | `Baseline` |
+| POST | `/baselines/draft` | `{"mode":"capture"\|"rule"\|"screen"\|"import","server_ids","group_ids","names"}`; `rule` adds `"rule":"latest"\|"security"\|"packages"` and `"packages"`; `screen` adds `"baseline_ids"`; `import` takes `"format":"csv"\|"json"` and `"data"` | `{"kind","entries","os_family","servers","shortfalls","skipped"}`: a proposal only, nothing is saved; 400 when nothing matches |
+| PATCH | `/baselines/{id}` | `{"name","description","cache_mode","auto_publish":{"source_group_id","require_approval"}}`; a null `source_group_id` turns publishing off | `Baseline` (with `pending_revs`, `source_group_id`, `require_approval`) |
 | DELETE | `/baselines/{id}` | | 204 |
 | GET | `/baselines/{id}/revisions` | | `{"items": [Revision]}`, newest first |
 | POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number) |
-| GET | `/baselines/{id}/revisions/{rev}` | | `Revision` |
+| GET | `/baselines/{id}/revisions/{rev}` | | `Revision` (with `approved`, `approved_by`) |
+| POST | `/baselines/{id}/revisions/{rev}/approve` | | `Revision`; 404 when it is not waiting for approval |
+| DELETE | `/baselines/{id}/revisions/{rev}` | | 204: discards a revision that is waiting for approval; 404 for an approved one |
 | GET | `/baselines/{id}/assignments` | | `{"items": [Assignment]}` |
 | PUT | `/baselines/{id}/assignments` | `{"group_id"` or `"server_id","pinned_rev"}`; `pinned_rev` null follows the newest | `Assignment`; 404 for a revision that does not exist |
 | DELETE | `/baseline-assignments/{id}` | | 204 |
