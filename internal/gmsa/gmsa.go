@@ -334,17 +334,21 @@ func checkKDS(ctx context.Context, d Directory, di domainInfo, now time.Time, re
 	base, err := d.Search(ctx, cont, ScopeBase, "(objectClass=*)", []string{"cn"})
 	if err != nil || len(base) == 0 {
 		rep.add("kds_root_key", CheckWarn,
-			"cannot read %s (%v), so the KDS root key could not be checked. Run Get-KdsRootKey as an admin, or grant the read described in docs/gmsa.md", cont, errOrNone(err))
+			"cannot read %s (%v), so the KDS root key could not be checked. Run Get-KdsRootKey as an admin", cont, errOrNone(err))
 		return
 	}
-	keys, err := d.Search(ctx, cont, ScopeOne, "(objectClass=msKds-ProvRootKey)", []string{"msKds-UseStartTime", "msKds-CreateTime"})
+	// Everything in this container is a root key. Asking for the class
+	// (objectClass=msKds-ProvRootKey) finds nothing: each key has protected
+	// permissions for admins only, so an ordinary account sees that the
+	// object exists but none of its attributes, not even its class.
+	keys, err := d.Search(ctx, cont, ScopeOne, "(objectClass=*)", []string{"msKds-UseStartTime"})
 	if err != nil {
 		rep.add("kds_root_key", CheckWarn, "list KDS root keys: %v", err)
 		return
 	}
 	if len(keys) == 0 {
 		rep.add("kds_root_key", CheckFail,
-			"no KDS root key found (or the integration account may not list them). Without one no host can get a gMSA password. A Domain Admin runs: Add-KdsRootKey -EffectiveImmediately, then waits about 10 hours for replication")
+			"no KDS root key found. Without one no host can get a gMSA password. A Domain Admin runs: Add-KdsRootKey -EffectiveImmediately, then waits about 10 hours for replication")
 		return
 	}
 	var earliest time.Time
@@ -359,7 +363,7 @@ func checkKDS(ctx context.Context, d Directory, di domainInfo, now time.Time, re
 	}
 	switch {
 	case earliest.IsZero():
-		rep.add("kds_root_key", CheckWarn, "%d KDS root key(s) found, but their start time is not readable", len(keys))
+		rep.add("kds_root_key", CheckWarn, "%d KDS root key(s) found. Only admins can read when a key becomes usable (10 hours after Add-KdsRootKey by default); Get-KdsRootKey shows it", len(keys))
 	case earliest.After(now):
 		rep.add("kds_root_key", CheckWarn, "a KDS root key exists but only becomes usable at %s (%s from now); hosts cannot get the password before then",
 			earliest.Format(time.RFC3339), earliest.Sub(now).Round(time.Minute))

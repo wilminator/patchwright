@@ -1,10 +1,12 @@
 package winrm
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/masterzen/winrm"
 )
@@ -20,6 +22,31 @@ func (f *faultError) Error() string {
 		return f.text
 	}
 	return strings.TrimSpace("WSMan fault " + f.code + " " + f.text)
+}
+
+// faultProfileUnloading (0x800703FA, "registry key that has been marked for
+// deletion") is what Windows answers when the account logs on just while its
+// profile from the previous session is being unloaded. It passes in seconds.
+const faultProfileUnloading = "2147943418"
+
+var profileRetryDelay = 3 * time.Second // a variable so tests need not wait
+
+// retryProfile calls start again, up to three times, while the account's
+// profile is being unloaded. start must not have run any command when it
+// returns that fault.
+func retryProfile(ctx context.Context, start func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := start()
+		var f *faultError
+		if attempt == 3 || !errors.As(err, &f) || f.code != faultProfileUnloading {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(profileRetryDelay):
+		}
+	}
 }
 
 // withFault adds the reason Windows gave to err. The library reports a

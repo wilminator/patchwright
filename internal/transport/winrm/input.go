@@ -30,24 +30,30 @@ const faultOperationTimeout = "2150858793"
 func (l libRemote) runInput(ctx context.Context, line string, next func() ([]byte, error), stdout, stderr io.Writer) (int, error) {
 	u := endpointURL(l.ep)
 	p := &l.c.Parameters
-	resp, err := l.post(winrm.NewOpenShellRequest(u, p))
+	var shell, cmd string
+	closeShell := func() { _, _ = l.post(winrm.NewDeleteShellRequest(u, shell, p)) }
+	err := retryProfile(ctx, func() error {
+		resp, err := l.post(winrm.NewOpenShellRequest(u, p))
+		if err == nil {
+			shell, err = winrm.ParseOpenShellResponse(resp)
+		}
+		if err != nil {
+			return fmt.Errorf("open shell: %w", err)
+		}
+		resp, err = l.post(winrm.NewExecuteCommandRequest(u, shell, line, nil, p))
+		if err == nil {
+			cmd, err = winrm.ParseExecuteCommandResponse(resp)
+		}
+		if err != nil {
+			closeShell()
+			return fmt.Errorf("start command: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return -1, fmt.Errorf("open shell: %w", err)
+		return -1, err
 	}
-	shell, err := winrm.ParseOpenShellResponse(resp)
-	if err != nil {
-		return -1, fmt.Errorf("open shell: %w", err)
-	}
-	defer func() { _, _ = l.post(winrm.NewDeleteShellRequest(u, shell, p)) }()
-
-	resp, err = l.post(winrm.NewExecuteCommandRequest(u, shell, line, nil, p))
-	if err != nil {
-		return -1, fmt.Errorf("start command: %w", err)
-	}
-	cmd, err := winrm.ParseExecuteCommandResponse(resp)
-	if err != nil {
-		return -1, fmt.Errorf("start command: %w", err)
-	}
+	defer closeShell()
 	// Ends the command if it still runs, and frees it on the server.
 	defer func() { _, _ = l.post(winrm.NewSignalRequest(u, shell, cmd, p)) }()
 
