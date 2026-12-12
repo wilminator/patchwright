@@ -150,6 +150,8 @@ function Assert-True($cond, [string]$message) { if (-not $cond) { throw $message
 # ---------------------------------------------------------------------------
 # Lab helpers
 # ---------------------------------------------------------------------------
+# The suite resets VMs and reads their consoles, so it runs as Administrator (an elevated window, or the PatchwrightLab-Elevated task). Fail clearly otherwise.
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Invoke-LabTests.ps1 must run as Administrator: start an elevated PowerShell and run it again.' }
 $script:CanReset = $null
 function Reset-LabVM([string[]]$names) {
     if ($NoReset) { return }
