@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Baseline, BaselineAlert, BaselineAssignment, BaselineRevision, List } from "../api/types";
+import type { Baseline, BaselineAlert, BaselineAssignment, BaselineRevision, BaselineStaging, List, PatchCacheStats } from "../api/types";
 import { useServerNames, useServers, useGroups } from "../api/queries";
 import { useAuth } from "../auth";
 import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
@@ -154,7 +154,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-type DetailTab = "entries" | "revisions" | "assigned" | "findings";
+type DetailTab = "entries" | "revisions" | "assigned" | "findings" | "staging";
 
 function BaselineDialog({ id, onClose, admin }: { id: number; onClose: () => void; admin: boolean }) {
   const qc = useQueryClient();
@@ -211,12 +211,14 @@ function DialogBody({
           { id: "revisions", label: `Revisions (${revs.length})` },
           { id: "assigned", label: `Assigned to (${baseline.assigned})` },
           { id: "findings", label: "Needs attention" },
+          ...(baseline.kind === "standard" ? [{ id: "staging" as DetailTab, label: "Staging and cache" }] : []),
         ]}
       />
       <div className="tab-panel">
         {tab === "entries" && <EntriesTab id={baseline.id} kind={baseline.kind} newest={revs[0]} admin={admin} />}
         {tab === "revisions" && <RevisionsTab revs={revs} />}
         {tab === "findings" && <FindingsTab id={baseline.id} />}
+        {tab === "staging" && <StagingTab baseline={baseline} admin={admin} />}
         {tab === "assigned" && <AssignedTab baseline={baseline} revs={revs} admin={admin} />}
       </div>
       <ErrorBox error={error} />
@@ -271,6 +273,117 @@ function EntriesTab({ id, kind, newest, admin }: { id: number; kind: string; new
         </>
       )}
     </div>
+  );
+}
+
+function fmtMB(n: number) {
+  return n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${(n / (1 << 20)).toFixed(1)} MB`;
+}
+
+function StagingTab({ baseline, admin }: { baseline: Baseline; admin: boolean }) {
+  const qc = useQueryClient();
+  const names = useServerNames();
+  const st = useQuery({
+    queryKey: ["baseline-staging", baseline.id],
+    queryFn: () => api.get<{ items: BaselineStaging[]; latest_rev: number }>(`/baselines/${baseline.id}/staging`),
+    refetchInterval: 5000,
+  });
+  const cache = useQuery({ queryKey: ["patch-cache"], queryFn: () => api.get<PatchCacheStats>("/patch-cache") });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["baseline-staging", baseline.id] });
+    qc.invalidateQueries({ queryKey: ["patch-cache"] });
+    qc.invalidateQueries({ queryKey: ["baselines"] });
+  };
+  const stage = useMutation({
+    mutationFn: () => api.post<{ queued: number[]; skipped: string[] }>(`/baselines/${baseline.id}/stage`),
+    onSuccess: refresh,
+  });
+  const mode = useMutation({
+    mutationFn: (m: string) => api.patch(`/baselines/${baseline.id}`, { cache_mode: m }),
+    onSuccess: refresh,
+  });
+  const gc = useMutation({ mutationFn: () => api.post<{ files: number; bytes: number }>("/patch-cache/gc"), onSuccess: refresh });
+  return (
+    <QueryState query={st}>
+      <div className="stack">
+        <div className="muted">
+          Staging downloads the versions of the newest revision onto each server that follows it, without installing
+          anything. A new revision is staged automatically.
+        </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Server</th>
+              <th>Revision</th>
+              <th>Staged</th>
+              <th>Problems</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(st.data?.items ?? []).length === 0 && (
+              <tr>
+                <td colSpan={4} className="muted">
+                  Nothing has been staged yet.
+                </td>
+              </tr>
+            )}
+            {(st.data?.items ?? []).map((s) => (
+              <tr key={s.server_id}>
+                <td>{names.get(s.server_id) ?? `server ${s.server_id}`}</td>
+                <td>{s.rev}{s.rev !== st.data!.latest_rev ? " (not the newest)" : ""}</td>
+                <td>
+                  {s.done}/{s.total}
+                </td>
+                <td>{(s.failures ?? []).join("; ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {admin && (
+          <div className="row">
+            <button className="btn" disabled={stage.isPending} onClick={() => stage.mutate()}>
+              Stage newest revision now
+            </button>
+            {stage.data && (
+              <span className="muted">
+                {stage.data.queued.length} server(s) queued; {stage.data.skipped.length} already complete
+              </span>
+            )}
+          </div>
+        )}
+        <ErrorBox error={stage.error} />
+
+        <h3>Patch cache</h3>
+        {cache.data?.enabled ? (
+          <div className="muted">
+            {cache.data.files} file(s), {fmtMB(cache.data.bytes ?? 0)} of {fmtMB(cache.data.max_bytes ?? 0)}. Files of each
+            baseline's newest {cache.data.keep_revisions} revisions are kept.
+          </div>
+        ) : (
+          <div className="muted">The patch cache is not available.</div>
+        )}
+        <label>
+          Where installs come from
+          <select value={baseline.cache_mode} disabled={!admin} onChange={(e) => mode.mutate(e.target.value)}>
+            <option value="repo_first">Repositories first, patch cache as the fallback</option>
+            <option value="cache_only">Always from the patch cache</option>
+          </select>
+        </label>
+        {admin && (
+          <div className="row">
+            <button className="btn" disabled={gc.isPending} onClick={() => gc.mutate()}>
+              Clean up unused files
+            </button>
+            {gc.data && (
+              <span className="muted">
+                Removed {gc.data.files} file(s), {fmtMB(gc.data.bytes)}.
+              </span>
+            )}
+          </div>
+        )}
+        <ErrorBox error={mode.error ?? gc.error} />
+      </div>
+    </QueryState>
   );
 }
 

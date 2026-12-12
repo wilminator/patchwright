@@ -2,11 +2,14 @@ package baseline
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
 )
 
 // Servers is what the service needs from the inventory.
@@ -25,6 +28,11 @@ type Pins map[int64]map[int64]int
 type Service struct {
 	Store   *Store
 	Servers Servers
+	// Enqueue starts jobs (stage jobs); nil turns staging off.
+	Enqueue func(ctx context.Context, j model.Job) (model.Job, error)
+	// CacheEnabled says whether the patch cache is configured: stage jobs
+	// then copy the files they download into it.
+	CacheEnabled bool
 }
 
 // Applied is one baseline that reaches a server.
@@ -70,8 +78,14 @@ func (s *Service) resolve(ctx context.Context, srv model.Server, pins map[int64]
 		if a.GroupID != nil {
 			via = fmt.Sprintf("group:%d", *a.GroupID)
 		}
+		src := Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, Entries: r.Entries, CacheMode: b.CacheMode}
+		if b.Kind == KindStandard {
+			if src.Cached, err = s.Store.CacheForRevision(ctx, b.ID, r.Rev); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, Applied{
-			Source: Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, Entries: r.Entries},
+			Source: src,
 			Via:    via, Pinned: a.PinnedRev != nil,
 			NotForThis: b.OSFamily != "" && srv.OSFamily != "" && b.OSFamily != srv.OSFamily,
 		})
@@ -210,11 +224,16 @@ func (s *Service) Prepare(ctx context.Context, deploymentID, serverID int64, p m
 		return p, "", false, fmt.Errorf("baseline preflight failed, nothing was changed: %s", strings.Join(parts, "; "))
 	}
 	names := installNames(ds, ups)
-	p.Packages, p.SecurityOnly = names, false
-	if len(names) == 0 {
+	p.Packages, p.SecurityOnly, p.Files = names, false, nil
+	for _, d := range ds {
+		if d.Action == ActionInstall && d.From == "cache" && d.File != nil {
+			p.Files = append(p.Files, *d.File)
+		}
+	}
+	if len(names)+len(p.Files) == 0 {
 		return p, "already at the baseline versions", true, nil
 	}
-	return p, fmt.Sprintf("installing %d package(s) from baselines", len(names)), false, nil
+	return p, fmt.Sprintf("installing %d package(s) from repositories and %d from the patch cache", len(names), len(p.Files)), false, nil
 }
 
 // Alert is one decision that needs attention on one server.
@@ -286,5 +305,118 @@ func (s *Service) Alerts(ctx context.Context, baselineID int64) ([]Alert, error)
 			out = append(out, Alert{ServerID: id, Baseline: label, Decision: d})
 		}
 	}
+	return out, nil
+}
+
+// StageResult says which servers a stage request reached.
+type StageResult struct {
+	Queued  []int64  `json:"queued"`
+	Skipped []string `json:"skipped"`
+}
+
+// Stage queues a download-only job for each server that follows the
+// baseline's newest revision (or the given servers), carrying the packages
+// of that revision the server does not have yet.
+func (s *Service) Stage(ctx context.Context, baselineID int64, only []int64, requestedBy string) (StageResult, error) {
+	var res StageResult
+	if s.Enqueue == nil {
+		return res, errors.New("staging is not available")
+	}
+	b, err := s.Store.GetBaseline(ctx, baselineID)
+	if err != nil {
+		return res, err
+	}
+	if b.Kind != KindStandard {
+		return res, errors.New("only standard baselines are staged")
+	}
+	rev, err := s.Store.GetRevision(ctx, baselineID, 0)
+	if err != nil {
+		return res, err
+	}
+	targets, err := s.followers(ctx, baselineID)
+	if err != nil {
+		return res, err
+	}
+	allow := map[int64]bool{}
+	for _, id := range only {
+		allow[id] = true
+	}
+	for _, id := range targets {
+		if len(only) > 0 && !allow[id] {
+			continue
+		}
+		srv, err := s.Servers.GetServer(ctx, id)
+		if err != nil {
+			continue
+		}
+		if b.OSFamily != "" && srv.OSFamily != "" && b.OSFamily != srv.OSFamily {
+			continue
+		}
+		pk, err := s.Servers.ListPackages(ctx, id, "")
+		if err != nil {
+			continue
+		}
+		var items []osdriver.StageItem
+		for _, e := range rev.Entries {
+			if inst, ok := findInstalled(pk, e); ok && inst.Version == e.Version {
+				continue
+			}
+			items = append(items, osdriver.StageItem{Name: e.Name, Arch: e.Arch, Version: e.Version})
+		}
+		if len(items) == 0 {
+			if err := s.recordStaged(ctx, id, baselineID, rev.Rev, 0, 0); err != nil {
+				return res, err
+			}
+			res.Skipped = append(res.Skipped, fmt.Sprintf("%s: already has every version", srv.Name))
+			continue
+		}
+		params, _ := json.Marshal(map[string]any{"items": items, "baseline_id": baselineID, "rev": rev.Rev, "capture": s.CacheEnabled && srv.OSFamily != "windows"})
+		if _, err := s.Enqueue(ctx, model.Job{Kind: model.JobStage, ServerID: id, Params: params, RequestedBy: requestedBy}); err != nil {
+			return res, err
+		}
+		res.Queued = append(res.Queued, id)
+	}
+	return res, nil
+}
+
+func (s *Service) recordStaged(ctx context.Context, server, baseline int64, rev, total, done int) error {
+	raw, _ := json.Marshal([]string{})
+	_, err := s.Store.DB.Exec(ctx, `INSERT INTO baseline_staging (server_id, baseline_id, rev, total, done, failures)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (server_id, baseline_id) DO UPDATE SET rev = $3, total = $4, done = $5, failures = $6, updated_at = now()`,
+		server, baseline, rev, total, done, raw)
+	return mapErr(err)
+}
+
+// followers returns the servers whose assignment follows the newest
+// revision of a baseline.
+func (s *Service) followers(ctx context.Context, baselineID int64) ([]int64, error) {
+	as, err := s.Store.ListAssignments(ctx, baselineID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[int64]bool{}
+	var out []int64
+	add := func(id int64) {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, a := range as {
+		if a.PinnedRev != nil {
+			continue
+		}
+		if a.ServerID != nil {
+			add(*a.ServerID)
+		} else if a.GroupID != nil {
+			if g, err := s.Servers.GetGroup(ctx, *a.GroupID); err == nil {
+				for _, id := range g.ServerIDs {
+					add(id)
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
 }

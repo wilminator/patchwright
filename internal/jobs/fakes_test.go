@@ -192,6 +192,9 @@ func (xorSealer) Open(_ context.Context, c, wk []byte) ([]byte, error) {
 // fakeDriver is registered as "apt" for these tests (the real apt driver
 // lives in another package that jobs tests do not import).
 type fakeDriver struct {
+	stageFiles  []osdriver.StagedFile
+	stageFail   []osdriver.StageFail
+	filesPassed []string
 	mu          sync.Mutex
 	installed   []model.InstallParams
 	installErr  error
@@ -248,3 +251,14 @@ func sealSecret(s model.Secret) ([]byte, []byte) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+func (d *fakeDriver) Stage(_ context.Context, _ transport.Transport, items []osdriver.StageItem) (osdriver.StageResult, error) {
+	return osdriver.StageResult{Files: d.stageFiles, Failed: d.stageFail}, nil
+}
+
+func (d *fakeDriver) InstallFiles(_ context.Context, _ transport.Transport, files []string) error {
+	d.mu.Lock()
+	d.filesPassed = append(d.filesPassed, files...)
+	d.mu.Unlock()
+	return nil
+}

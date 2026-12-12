@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/store"
 )
 
@@ -39,7 +40,10 @@ type Decision struct {
 	Offered   string `json:"offered,omitempty"`
 	Baseline  string `json:"baseline"` // "web-prod rev 7"
 	Action    Action `json:"action"`
-	Reason    string `json:"reason,omitempty"`
+	// From says where an "install" comes from: "repo" or "cache".
+	From   string             `json:"from,omitempty"`
+	File   *model.InstallFile `json:"file,omitempty"`
+	Reason string             `json:"reason,omitempty"`
 	// Notice is something to look at even when the action is fine (a denied
 	// version is installed, a minimum lifted a hold). Alert marks decisions
 	// that belong in an alert list.
@@ -57,6 +61,9 @@ type Source struct {
 	Rev        int     `json:"rev"`
 	Kind       Kind    `json:"kind"`
 	Entries    []Entry `json:"-"`
+	CacheMode  string  `json:"-"` // "repo_first" or "cache_only"
+	// Cached lists the patch cache files of this revision.
+	Cached []CacheFile `json:"-"`
 }
 
 func (s Source) label() string { return fmt.Sprintf("%s rev %d", s.Name, s.Rev) }
@@ -142,7 +149,7 @@ func Evaluate(sources []Source, installed []model.Package, updates []model.Updat
 	for _, k := range order {
 		t := targets[k]
 		covered[strings.ToLower(t.name)] = true
-		out = append(out, evaluateOne(t, denies, installed, updates, holds))
+		out = append(out, evaluateOne(t, denies, installed, updates, holds, sources))
 	}
 	// Denied versions that no other entry mentions: alert when installed.
 	seen := map[string]bool{}
@@ -163,7 +170,7 @@ func Evaluate(sources []Source, installed []model.Package, updates []model.Updat
 	return out
 }
 
-func evaluateOne(t *target, denies []denyRule, installed []model.Package, updates []model.Update, holds []Hold) Decision {
+func evaluateOne(t *target, denies []denyRule, installed []model.Package, updates []model.Update, holds []Hold, sources []Source) Decision {
 	e := Entry{Name: t.name, Arch: t.arch}
 	d := Decision{Name: t.name, Arch: t.arch}
 	switch {
@@ -244,19 +251,47 @@ func evaluateOne(t *target, denies []denyRule, installed []model.Package, update
 		d.Action, d.Reason = ActionHeld, "behind the baseline"+holdWhy(h)
 		return d
 	}
+	var cached *CacheFile
+	cacheOnly := false
+	if t.exact != "" {
+		cacheOnly = t.exactSrc.CacheMode == "cache_only"
+		cached = cacheLookup(t.exactSrc, t.name, t.arch, want)
+	}
+	fromCache := func() Decision {
+		d.Action, d.From = ActionInstall, "cache"
+		d.File = &model.InstallFile{SHA256: cached.SHA256, Name: cached.Name, Package: cached.Package, Version: cached.Version, Arch: cached.Arch}
+		return d
+	}
 	switch {
-	case haveUp && up.NewVersion == want:
-		d.Action = ActionInstall
 	case haveInst && store.CompareVersions(inst.Version, want) > 0:
 		d.Action, d.Reason = ActionNewer, "installed version is newer; plans do not downgrade"
+	case cacheOnly && cached != nil:
+		return fromCache()
+	case cacheOnly:
+		return block("this baseline installs only from the patch cache, which has no file for "+want, false)
+	case haveUp && up.NewVersion == want:
+		d.Action, d.From = ActionInstall, "repo"
+	case cached != nil:
+		return fromCache()
 	case haveUp:
-		return block(fmt.Sprintf("the repositories offer %s, not %s", up.NewVersion, want), false)
+		return block(fmt.Sprintf("the repositories offer %s, not %s, and the patch cache has no copy of %s", up.NewVersion, want, want), false)
 	case haveInst:
-		return block(fmt.Sprintf("%s is installed and no update to %s is offered", inst.Version, want), false)
+		return block(fmt.Sprintf("%s is installed and no update to %s is offered or cached", inst.Version, want), false)
 	default:
 		return block("not installed and no update is offered (baselines only update installed packages)", false)
 	}
 	return d
+}
+
+// cacheLookup finds the patch cache file of a revision for name/arch/version.
+func cacheLookup(src Source, name, arch, version string) *CacheFile {
+	for i := range src.Cached {
+		f := &src.Cached[i]
+		if strings.EqualFold(f.Package, name) && f.Version == osdriver.NormalizeVersion(version) && (arch == "" || f.Arch == arch) {
+			return f
+		}
+	}
+	return nil
 }
 
 func holdWhy(h *Hold) string {
@@ -324,7 +359,7 @@ func Blocked(ds []Decision) []Decision {
 func installNames(ds []Decision, updates []model.Update) []string {
 	var out []string
 	for _, d := range ds {
-		if d.Action != ActionInstall {
+		if d.Action != ActionInstall || d.From == "cache" {
 			continue
 		}
 		name := d.Name

@@ -2,14 +2,19 @@ package baseline
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/store"
 )
@@ -206,3 +211,132 @@ func TestPGService(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestPGCacheAndStage(t *testing.T) {
+	url := os.Getenv("PATCHWRIGHT_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PATCHWRIGHT_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	schema := fmt.Sprintf("blc_%d", time.Now().UnixNano())
+	admin, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+	cfg, _ := pgxpool.ParseConfig(url)
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, q := range []string{
+		"CREATE TABLE servers (id bigserial PRIMARY KEY)", "CREATE TABLE groups (id bigserial PRIMARY KEY)",
+		"INSERT INTO servers DEFAULT VALUES", "INSERT INTO servers DEFAULT VALUES", "INSERT INTO groups DEFAULT VALUES",
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.RunGooseMigrations(ctx, pool, Migrations, "migrations", MigrationsTable); err != nil {
+		t.Fatal(err)
+	}
+	st := NewStore(pool)
+	cache := &Cache{Store: st, Storage: &artifacts.LocalDir{Dir: t.TempDir()}, MaxBytes: 100, KeepRevisions: 1}
+
+	b, err := st.CreateBaseline(ctx, Baseline{Name: "web", Kind: KindStandard}, []Entry{{Name: "curl", Version: "8.6"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(content string, name string) CacheFile {
+		sum := sha256.Sum256([]byte(content))
+		f := CacheFile{SHA256: hex.EncodeToString(sum[:]), Name: name, Package: "curl", Version: "8.6", Arch: "amd64", Size: int64(len(content))}
+		if err := cache.Put(ctx, f, strings.NewReader(content)); err != nil {
+			t.Fatalf("put %s: %v", name, err)
+		}
+		return f
+	}
+	f1 := put("first file", "curl_8.6_amd64.deb")
+	put("first file", "curl_8.6_amd64.deb") // dedup: no error, no second copy
+	if stt, _ := cache.Stats(ctx); stt.Files != 1 || stt.Bytes != 10 {
+		t.Fatalf("stats %+v", stt)
+	}
+	// A wrong checksum is refused and leaves nothing behind.
+	bad := f1
+	bad.SHA256 = strings.Repeat("a", 64)
+	if err := cache.Put(ctx, bad, strings.NewReader("first file")); err == nil {
+		t.Fatal("a file with the wrong checksum was cached")
+	}
+	if ok, _ := cache.Has(ctx, bad.SHA256); ok {
+		t.Fatal("bad file is listed")
+	}
+	// The quota holds.
+	big := CacheFile{SHA256: strings.Repeat("b", 64), Name: "x.deb", Size: 95}
+	if err := cache.Put(ctx, big, strings.NewReader(strings.Repeat("x", 95))); !errors.Is(err, ErrCacheFull) {
+		t.Fatalf("quota: %v", err)
+	}
+
+	if err := cache.Ref(ctx, b.ID, 1, []CacheFile{f1}); err != nil {
+		t.Fatal(err)
+	}
+	if n, bytes, err := cache.GC(ctx); err != nil || n != 0 || bytes != 0 {
+		t.Fatalf("a referenced file was collected: %d %v", n, err)
+	}
+	rc, err := cache.Open(ctx, f1.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(rc); string(got) != "first file" {
+		t.Fatalf("content %q", got)
+	}
+	rc.Close()
+	if got, _ := st.CacheForRevision(ctx, b.ID, 1); len(got) != 1 || got[0].Package != "curl" {
+		t.Fatalf("revision files: %v", got)
+	}
+	// Two newer revisions push revision 1 out of the retention window.
+	for i := 0; i < 2; i++ {
+		if _, err := st.AddRevision(ctx, b.ID, []Entry{{Name: "curl", Version: "8.7"}}, "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _, err := cache.GC(ctx); err != nil || n != 1 {
+		t.Fatalf("expired revision's file not collected: %d %v", n, err)
+	}
+	if _, err := cache.Open(ctx, f1.SHA256); err == nil {
+		t.Fatal("collected file is still readable")
+	}
+
+	// Staging: a follower gets a job carrying only the versions it lacks.
+	gid := int64(1)
+	if _, err := st.PutAssignment(ctx, Assignment{BaselineID: b.ID, GroupID: &gid}); err != nil {
+		t.Fatal(err)
+	}
+	var queued []model.Job
+	svc := &Service{Store: st, CacheEnabled: true,
+		Servers: fakeServers{srv: map[int64]model.Server{1: {ID: 1, OSFamily: "linux"}}, pk: map[int64][]model.Package{1: {{Name: "curl", Version: "8.5", Arch: "amd64"}}}},
+		Enqueue: func(_ context.Context, j model.Job) (model.Job, error) { queued = append(queued, j); return j, nil }}
+	res, err := svc.Stage(ctx, b.ID, nil, "alice")
+	if err != nil || len(res.Queued) != 1 || len(queued) != 1 || queued[0].Kind != model.JobStage {
+		t.Fatalf("stage: %+v %v %v", res, queued, err)
+	}
+	if !strings.Contains(string(queued[0].Params), `"version":"8.7"`) || !strings.Contains(string(queued[0].Params), `"capture":true`) {
+		t.Fatalf("params %s", queued[0].Params)
+	}
+	// A server that already has the version is recorded as complete, no job.
+	svc.Servers = fakeServers{srv: map[int64]model.Server{1: {ID: 1, OSFamily: "linux"}}, pk: map[int64][]model.Package{1: {{Name: "curl", Version: "8.7"}}}}
+	queued = nil
+	if res, err = svc.Stage(ctx, b.ID, nil, "alice"); err != nil || len(queued) != 0 || len(res.Skipped) != 1 {
+		t.Fatalf("up-to-date server: %+v %v", res, err)
+	}
+	if err := cache.SetStaged(ctx, 1, b.ID, 3, 14, 12, []string{"x: not found"}); err != nil {
+		t.Fatal(err)
+	}
+	if ss, _ := st.ListStaging(ctx, b.ID); len(ss) != 1 || ss[0].Done != 12 || ss[0].Failures[0] != "x: not found" {
+		t.Fatalf("staging %+v", ss)
+	}
+}

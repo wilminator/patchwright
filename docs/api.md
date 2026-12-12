@@ -136,11 +136,11 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/baselines` | | `{"items": [Baseline]}` with `latest_rev` and `assigned` |
-| POST | `/baselines` | `{"name","description","os_family","kind":"standard"\|"minimum"\|"deny","entries":[{"name","arch","version"}]}`; a `deny` version is a glob or a range such as `>=1.2,<1.5` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
+| POST | `/baselines` | `{"name","description","os_family","kind":"standard"\|"minimum"\|"deny","cache_mode":"repo_first"\|"cache_only","entries":[{"name","arch","version"}]}`; a `deny` version is a glob or a range such as `>=1.2,<1.5` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
 | POST | `/baselines/from-deployment` | `{"deployment_id","baseline_id"}` for a new revision, or `{"deployment_id","name","os_family"}` for a new baseline; optional `note` | `Baseline` 201; 409 when the deployment installed nothing |
 | GET | `/baselines/alerts`, `/baselines/{id}/alerts` | | `{"items": [{"server_id","baseline","decision"}]}`: decisions that need attention (denied version installed, floor not met, hold lifted, blocked) |
 | GET | `/baselines/{id}` | | `Baseline` |
-| PATCH | `/baselines/{id}` | `{"name","description"}` | `Baseline` |
+| PATCH | `/baselines/{id}` | `{"name","description","cache_mode"}` | `Baseline` |
 | DELETE | `/baselines/{id}` | | 204 |
 | GET | `/baselines/{id}/revisions` | | `{"items": [Revision]}`, newest first |
 | POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number) |
@@ -152,6 +152,10 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | GET | `/groups/{id}/baselines` | | `{"assignments": [...]}` |
 | GET, POST | `/servers/{id}/holds`, `/groups/{id}/holds` | `{"name","version_glob","reason"}` | hold list / `Hold` 201 |
 | DELETE | `/holds/{id}` | | 204 |
+| POST | `/baselines/{id}/stage` [admin] | `{"server_ids"}` optional | 202 `{"queued":[server ids],"skipped":[...]}`: download-only jobs for the servers that follow the newest revision |
+| GET | `/baselines/{id}/staging` | | `{"items":[{"server_id","rev","total","done","failures"}],"latest_rev"}` |
+| GET | `/patch-cache` | | `{"enabled","files","bytes","max_bytes","keep_revisions"}` |
+| POST | `/patch-cache/gc` [admin] | | `{"files","bytes"}` removed |
 | GET | `/deployments/{id}/baselines` | | `{"items": [{"server_id","revisions","decisions"}]}` |
 
 ## Windows update source and Microsoft Update Catalog

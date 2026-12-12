@@ -78,6 +78,7 @@ export const SHOTS = [
   { name: "baseline-versions", path: "/baselines", height: 900, step: (p) => p.getByRole("button", { name: "web-prod" }).click() },
   { name: "baseline-revisions", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Revisions/)) },
   { name: "baseline-findings", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "no-old-curl" }).click(), tab(/Needs attention/)) },
+  { name: "baseline-staging", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Staging and cache/)) },
   { name: "baseline-assigned", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Assigned to/)) },
   { name: "server-baselines", path: `/servers/${SERVER["web-01"]}`, height: 1500, step: tab("Baselines and holds") },
   { name: "schedules", path: "/schedules" },

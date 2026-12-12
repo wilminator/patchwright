@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/artifacts"
+	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
@@ -323,4 +325,31 @@ func (d deploymentInstalls) InstalledByDeployment(ctx context.Context, id int64)
 		}
 	}
 	return out, nil
+}
+
+// patchCacheAdapter lets the jobs package use the baseline patch cache.
+type patchCacheAdapter struct{ c *baseline.Cache }
+
+func (p patchCacheAdapter) Has(ctx context.Context, sha string) (bool, error) {
+	return p.c.Has(ctx, sha)
+}
+func (p patchCacheAdapter) Store(ctx context.Context, f jobs.CacheFile, r io.Reader) error {
+	return p.c.Put(ctx, toCacheFile(f), r)
+}
+func (p patchCacheAdapter) Open(ctx context.Context, sha string) (io.ReadCloser, error) {
+	return p.c.Open(ctx, sha)
+}
+func (p patchCacheAdapter) Ref(ctx context.Context, id int64, rev int, fs []jobs.CacheFile) error {
+	out := make([]baseline.CacheFile, len(fs))
+	for i, f := range fs {
+		out[i] = toCacheFile(f)
+	}
+	return p.c.Ref(ctx, id, rev, out)
+}
+func (p patchCacheAdapter) Staged(ctx context.Context, server, id int64, rev, total, done int, failures []string) error {
+	return p.c.SetStaged(ctx, server, id, rev, total, done, failures)
+}
+
+func toCacheFile(f jobs.CacheFile) baseline.CacheFile {
+	return baseline.CacheFile{SHA256: f.SHA256, Name: f.Name, Package: f.Package, Version: f.Version, Arch: f.Arch, Size: f.Size}
 }

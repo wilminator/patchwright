@@ -73,6 +73,12 @@ type Config struct {
 	Workers int `yaml:"workers"`
 	// PATCHWRIGHT_ARTIFACT_DIR, default /var/lib/patchwright/artifacts.
 	ArtifactDir string `yaml:"artifact_dir"`
+	// PATCHWRIGHT_PATCH_CACHE_MAX_MB, default 20480: size limit of the patch
+	// cache of baseline package files (kept in the artifact directory).
+	PatchCacheMaxMB int `yaml:"patch_cache_max_mb"`
+	// PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS, default 5: how many of each
+	// baseline's newest revisions keep their cached files.
+	PatchCacheKeepRevisions int `yaml:"patch_cache_keep_revisions"`
 	// PATCHWRIGHT_AGENT_DOWNLOAD_DIR, default /opt/patchwright/agents:
 	// agent binaries (+ .sha256) served at /agent/v1/download/{os}/{arch}.
 	AgentDownloadDir string `yaml:"agent_download_dir"`
@@ -240,6 +246,8 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.Gateway.ExpiredCertGraceRaw, "PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE", "")
 	l.int(&c.Workers, "PATCHWRIGHT_WORKERS")
 	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
+	l.int(&c.PatchCacheMaxMB, "PATCHWRIGHT_PATCH_CACHE_MAX_MB")
+	l.int(&c.PatchCacheKeepRevisions, "PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS")
 	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
 	l.str(&c.LogLevel, "PATCHWRIGHT_LOG_LEVEL", "")
 	l.str(&c.Krb5Conf, "PATCHWRIGHT_KRB5_CONF", "")
@@ -406,6 +414,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Database.Port == 0 {
 		c.Database.Port = 5432
+	}
+	if c.PatchCacheMaxMB <= 0 {
+		c.PatchCacheMaxMB = 20480
+	}
+	if c.PatchCacheKeepRevisions <= 0 {
+		c.PatchCacheKeepRevisions = 5
 	}
 	if c.Workers <= 0 {
 		c.Workers = 10

@@ -38,15 +38,18 @@ type Entry struct {
 
 // Baseline is a named, versioned list of rules.
 type Baseline struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Kind        Kind      `json:"kind"`
-	OSFamily    string    `json:"os_family"` // "", linux or windows
-	LatestRev   int       `json:"latest_rev"`
-	Assigned    int       `json:"assigned"` // number of assignments
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Kind        Kind   `json:"kind"`
+	OSFamily    string `json:"os_family"` // "", linux or windows
+	// CacheMode is "repo_first" (use the repositories, fall back to the patch
+	// cache for versions they no longer offer) or "cache_only".
+	CacheMode string    `json:"cache_mode"`
+	LatestRev int       `json:"latest_rev"`
+	Assigned  int       `json:"assigned"` // number of assignments
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Revision is one immutable numbered version of a baseline's entries.

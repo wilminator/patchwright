@@ -754,6 +754,7 @@ export interface Baseline {
   description: string;
   kind: "standard" | "minimum" | "deny";
   os_family: "" | "linux" | "windows";
+  cache_mode: "repo_first" | "cache_only";
   latest_rev: number;
   assigned: number;
   created_at: string;
@@ -797,6 +798,7 @@ export interface BaselineDecision {
   installed?: string;
   offered?: string;
   baseline: string;
+  from?: "repo" | "cache";
   action: "install" | "ok" | "held" | "newer" | "blocked" | "denied";
   reason?: string;
   notice?: string;
@@ -820,4 +822,21 @@ export interface BaselineAlert {
   server_id: number;
   baseline: string;
   decision: BaselineDecision;
+}
+
+export interface BaselineStaging {
+  server_id: number;
+  baseline_id: number;
+  rev: number;
+  total: number;
+  done: number;
+  failures: string[] | null;
+}
+
+export interface PatchCacheStats {
+  enabled: boolean;
+  files?: number;
+  bytes?: number;
+  max_bytes?: number;
+  keep_revisions?: number;
 }

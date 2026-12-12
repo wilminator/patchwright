@@ -243,7 +243,7 @@ export function DecisionTable({ decisions }: { decisions: import("../api/types")
             <td>{d.installed ?? ""}</td>
             <td>{d.offered ?? ""}</td>
             <td>
-              <Badge tone={ACTION_TONE[d.action]}>{d.action}</Badge> {d.reason}
+              <Badge tone={ACTION_TONE[d.action]}>{d.action}</Badge>{d.from === "cache" && <Badge tone="info">from patch cache</Badge>} {d.reason}
               {d.notice && <div className="small"><Badge tone="warn">notice</Badge> {d.notice}</div>}
             </td>
           </tr>

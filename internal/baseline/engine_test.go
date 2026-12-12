@@ -226,3 +226,41 @@ func TestApplyHoldsDeny(t *testing.T) {
 		t.Fatalf("%v %v", p.Packages, skipped)
 	}
 }
+
+func TestCacheDecisions(t *testing.T) {
+	file := CacheFile{SHA256: sha64, Name: "curl_8.6_amd64.deb", Package: "curl", Version: "8.6", Arch: "amd64"}
+	installed := []model.Package{{Name: "curl", Version: "8.5", Arch: "amd64"}}
+	// The repositories already moved on to 8.7; the cache still has 8.6.
+	ups := []model.Update{{Name: "curl", CurrentVersion: "8.5", NewVersion: "8.7", Arch: "amd64"}}
+	s := src("web", 1, Entry{Name: "curl", Version: "8.6", Arch: "amd64"})
+	s.Cached = []CacheFile{file}
+	d := byName(Evaluate([]Source{s}, installed, ups, nil), "curl")
+	if d.Action != ActionInstall || d.From != "cache" || d.File == nil || d.File.SHA256 != sha64 {
+		t.Fatalf("repo_first falls back to the cache: %+v", d)
+	}
+	if got := installNames([]Decision{d}, ups); len(got) != 0 {
+		t.Errorf("a cache install must not also be a repository install: %v", got)
+	}
+	// Without a cached copy the same situation is blocked.
+	s.Cached = nil
+	if d := byName(Evaluate([]Source{s}, installed, ups, nil), "curl"); d.Action != ActionBlocked || !strings.Contains(d.Reason, "patch cache") {
+		t.Errorf("%+v", d)
+	}
+	// cache_only uses the cache even when the repositories offer the version.
+	s.Cached, s.CacheMode = []CacheFile{file}, "cache_only"
+	ups[0].NewVersion = "8.6"
+	if d := byName(Evaluate([]Source{s}, installed, ups, nil), "curl"); d.From != "cache" {
+		t.Errorf("cache_only: %+v", d)
+	}
+	s.Cached = nil
+	if d := byName(Evaluate([]Source{s}, installed, ups, nil), "curl"); d.Action != ActionBlocked {
+		t.Errorf("cache_only without a file: %+v", d)
+	}
+	// Repositories first when they offer the exact version.
+	s.CacheMode, s.Cached = "repo_first", []CacheFile{file}
+	if d := byName(Evaluate([]Source{s}, installed, ups, nil), "curl"); d.From != "repo" {
+		t.Errorf("repo_first: %+v", d)
+	}
+}
+
+const sha64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

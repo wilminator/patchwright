@@ -49,14 +49,14 @@ func mapErr(err error) error {
 	return err
 }
 
-const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family,
+const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family, b.cache_mode,
 	COALESCE((SELECT max(rev) FROM baseline_revisions r WHERE r.baseline_id = b.id), 0),
 	(SELECT count(*) FROM baseline_assignments a WHERE a.baseline_id = b.id),
 	b.created_at, b.updated_at`
 
 func scanBaseline(row pgx.Row) (Baseline, error) {
 	var b Baseline
-	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.LatestRev, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.CacheMode, &b.LatestRev, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
 	return b, mapErr(err)
 }
 
@@ -68,8 +68,11 @@ func (s *Store) CreateBaseline(ctx context.Context, b Baseline, entries []Entry,
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO baselines (name, description, kind, os_family)
-		VALUES ($1, $2, $3, $4) RETURNING id`, b.Name, b.Description, b.Kind, b.OSFamily).Scan(&id); err != nil {
+	if b.CacheMode == "" {
+		b.CacheMode = "repo_first"
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO baselines (name, description, kind, os_family, cache_mode)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, b.Name, b.Description, b.Kind, b.OSFamily, b.CacheMode).Scan(&id); err != nil {
 		return Baseline{}, mapErr(err)
 	}
 	raw, _ := json.Marshal(entries)
@@ -106,9 +109,9 @@ func (s *Store) GetBaseline(ctx context.Context, id int64) (Baseline, error) {
 	return scanBaseline(s.DB.QueryRow(ctx, `SELECT `+baselineCols+` FROM baselines b WHERE b.id = $1`, id))
 }
 
-// UpdateBaseline changes the name and description (never the kind).
-func (s *Store) UpdateBaseline(ctx context.Context, id int64, name, desc string) (Baseline, error) {
-	tag, err := s.DB.Exec(ctx, `UPDATE baselines SET name = $2, description = $3, updated_at = now() WHERE id = $1`, id, name, desc)
+// UpdateBaseline changes the name, description and cache mode (never the kind).
+func (s *Store) UpdateBaseline(ctx context.Context, id int64, name, desc, cacheMode string) (Baseline, error) {
+	tag, err := s.DB.Exec(ctx, `UPDATE baselines SET name = $2, description = $3, cache_mode = $4, updated_at = now() WHERE id = $1`, id, name, desc, cacheMode)
 	if err != nil {
 		return Baseline{}, mapErr(err)
 	}

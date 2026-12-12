@@ -111,6 +111,58 @@ floor).
 The table is computed from the server's last scan. Scan the server after the
 repositories change.
 
+## Staging and the patch cache
+
+**Staging** downloads the packages of a standard baseline's newest revision
+onto the servers that follow it, without installing anything, so the install
+window only has to install. It runs automatically when a revision is saved,
+and **Staging and cache → Stage newest revision now** runs it again. Each
+server shows how many of its packages are staged (for example `12/14`) and
+what failed. A server that already has every version is recorded as complete
+and gets no job.
+
+![Staging status and the patch cache](images/baseline-staging.png)
+
+How a package is staged depends on the OS:
+
+| OS | What happens |
+|---|---|
+| Debian and Ubuntu | `apt-get --download-only` into `/var/lib/patchwright/stage` |
+| RHEL family, Fedora, Amazon Linux | `dnf` or `yum install --downloadonly` into `/var/lib/patchwright/stage` (CentOS 7 / RHEL 7 need the `yum-plugin-downloadonly` package) |
+| SUSE | `zypper install --download-only`; the files are copied into the stage directory |
+| Windows | The Windows Update Agent downloads the update; nothing is installed |
+
+**The patch cache** keeps a copy of every Linux package file a baseline
+revision references. Staging copies each downloaded file (and the
+dependencies that came with it) from the first server that has it to the
+Patchwright server, checks its size and SHA-256 checksum on arrival, and
+stores it once however many revisions use it. Package signatures are not
+checked by Patchwright; the host's package manager checks them again when the
+file is installed.
+
+- **Where installs come from** (per baseline, on the *Staging and cache* tab):
+  *Repositories first* installs a version the repositories offer, and uses the
+  cache for a version they no longer offer (so "install exactly rev 7" still
+  works after the repositories moved on). *Always from the patch cache*
+  installs only from cached files. The preflight table marks these results
+  *from patch cache*; a version that is neither offered nor cached is
+  *blocked*.
+- **Limits and cleanup.** The cache is limited to
+  `PATCHWRIGHT_PATCH_CACHE_MAX_MB` and keeps the files of each baseline's
+  newest `PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS` revisions
+  ([configuration](deployment/configuration.md)). **Clean up unused files**
+  removes the rest; deleting a baseline cleans up too. Files that would take the
+  cache over its limit are not cached and the staging row says so.
+- **Installing from the cache** copies the files to the server, checks their
+  checksums, and installs them with the package manager (`apt-get install`,
+  `dnf install`, `zypper install` on the local files). Dependencies still come
+  from the server's repositories, and plans never downgrade.
+- The cache lives in `PATCHWRIGHT_ARTIFACT_DIR` and is part of its
+  [backup](maintenance/backup-restore.md); losing it only means files are
+  downloaded again on the next staging run.
+
+Windows updates are staged but not cached.
+
 ## Findings that need attention
 
 The Baselines page shows, per baseline, how many servers need attention. A
