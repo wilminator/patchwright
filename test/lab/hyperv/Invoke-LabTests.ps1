@@ -1789,11 +1789,13 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
     foreach ($vm in @('pw-win11', 'pw-win2025')) {
         try { $null = Invoke-Direct $vm { 1 } } catch { Add-Result SKIP "$vm host checks" "$vm does not answer: $($_.Exception.Message)"; continue }
         Reset-LabVM @($vm)
+        # Server Core has no print spooler.
+        $svc = if ($vm -eq 'pw-win2025') { 'MSDTC' } else { 'Spooler' }
         $bCapture = Get-Builtin 'Built-in: Windows - capture state before reboot'
         $bAfter = Get-Builtin 'Built-in: Windows - validate after reboot'
-        $bExpected = Set-Line (Get-Builtin 'Built-in: Windows - validate expected services and ports') '\$Services\s*=' '$Services = @(''Spooler'', ''WinRM'')'
+        $bExpected = Set-Line (Get-Builtin 'Built-in: Windows - validate expected services and ports') '\$Services\s*=' "`$Services = @('$svc', 'WinRM')"
         $bExpected = Set-Line $bExpected '\$TcpPorts\s*=' '$TcpPorts = @(5986)'
-        $mExpect = Set-Line (Get-Mine 'windows-expect.ps1') '\$RequiredServices\s*=' '$RequiredServices = @(''Spooler'', ''WinRM'')'
+        $mExpect = Set-Line (Get-Mine 'windows-expect.ps1') '\$RequiredServices\s*=' "`$RequiredServices = @('$svc', 'WinRM')"
         $mExpect = Set-Line $mExpect '\$RequiredPorts\s*=' '$RequiredPorts = @(5986)'
         $validators = @(
             @{ Name = 'built-in after-reboot'; Set = 'built-in'; Text = $bAfter },
@@ -1807,22 +1809,22 @@ Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own
             Restart-WindowsAndWait $vm
             Test-Validators $vm $validators $true
         }
-        $null = Test-Step "$vm`: Spooler running at capture and then set to Manual, reboot: all four validators fail and name it" {
+        $null = Test-Step "$vm`: $svc running at capture and then set to Manual, reboot: all four validators fail and name it" {
             try {
                 $c1 = Invoke-WindowsScript $vm $bCapture; Assert-True ($c1.Code -eq 0) "built-in capture exit $($c1.Code)"
                 $c2 = Invoke-WindowsScript $vm (Get-Mine 'windows-drain.ps1'); Assert-True ($c2.Code -eq 0) "lab drain exit $($c2.Code)"
-                $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Manual }
+                $null = Invoke-Direct $vm { param($s) Set-Service $s -StartupType Manual } @($svc)
                 Restart-WindowsAndWait $vm
                 $short = @($validators | ForEach-Object {
                     @{ Name = $_.Name; Set = $_.Set; Text = ($_.Text -replace '(?m)^\$WaitSeconds\s*=\s*\d+', '$WaitSeconds = 45') } })
                 $r = Test-Validators $vm $short $false
                 foreach ($v in $short) {
                     $o = Invoke-WindowsScript $vm $v.Text
-                    Assert-True ($o.Text -match 'Spooler') "$($v.Name) ($($v.Set)) failed without naming Spooler: $($o.Text)"
+                    Assert-True ($o.Text -match $svc) "$($v.Name) ($($v.Set)) failed without naming ${svc}: $($o.Text)"
                 }
                 $r
             } finally {
-                $null = Invoke-Direct $vm { Set-Service Spooler -StartupType Automatic; Start-Service Spooler }
+                $null = Invoke-Direct $vm { param($s) Set-Service $s -StartupType Automatic; Start-Service $s } @($svc)
             }
         }
     }
