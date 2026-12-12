@@ -102,7 +102,7 @@ func runScript(ctx context.Context, t transport.Transport, name string, params, 
 	}
 	payload, ok := extractJSON(res.Stdout)
 	if !ok {
-		return env, fmt.Errorf("hyperv %s: no result (exit %d): %s", name, res.ExitCode, clip(string(res.Stderr)+string(res.Stdout)))
+		return env, fmt.Errorf("hyperv %s: no result (exit %d): %s", name, res.ExitCode, clip(transport.ErrorText(res.Stderr)+string(res.Stdout)))
 	}
 	if err := json.Unmarshal(payload, &env); err != nil {
 		return env, fmt.Errorf("hyperv %s: decode result: %w", name, err)

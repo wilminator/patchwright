@@ -219,7 +219,7 @@ func runOK(ctx context.Context, t transport.Transport, cmd transport.Command, wh
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	if res.ExitCode != 0 {
-		return fmt.Errorf("%s: exit %d: %s", what, res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		return fmt.Errorf("%s: exit %d: %s", what, res.ExitCode, transport.ErrorText(res.Stderr))
 	}
 	return nil
 }

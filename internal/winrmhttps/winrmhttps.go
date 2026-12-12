@@ -424,7 +424,7 @@ func runPS(ctx context.Context, t transport.Transport, name string, params any) 
 	i := strings.Index(out, psBegin)
 	j := strings.LastIndex(out, psEnd)
 	if i < 0 || j < i {
-		msg := strings.TrimSpace(string(res.Stderr))
+		msg := transport.ErrorText(res.Stderr)
 		if msg == "" {
 			msg = strings.TrimSpace(out)
 		}

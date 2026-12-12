@@ -80,15 +80,18 @@ func winRun(ctx context.Context, t transport.Transport, name string, params any)
 		return nil, fmt.Errorf("windows %s: %w", name, err)
 	}
 	if _, ok := winExtractJSON(res.Stdout); !ok {
-		return nil, fmt.Errorf("windows %s: exit code %d, no result: %s", name, res.ExitCode, winSnippet(res.Stderr, res.Stdout))
+		return nil, fmt.Errorf("windows %s: exit code %d, no result: %s", name, res.ExitCode, winSnippet([]byte(transport.ErrorText(res.Stderr)), res.Stdout))
 	}
 	return res.Stdout, nil
 }
 
 // winSnippet returns the first useful bit of error output, trimmed for logs.
+// The position PowerShell adds ("At line:79 char:1 ...") is in a script the
+// reader never sees, so it is left out.
 func winSnippet(parts ...[]byte) string {
 	for _, p := range parts {
-		s := strings.TrimSpace(string(p))
+		s, _, _ := strings.Cut(string(p), "\nAt line:")
+		s = strings.TrimSpace(s)
 		if s == "" {
 			continue
 		}
