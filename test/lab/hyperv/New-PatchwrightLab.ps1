@@ -252,6 +252,11 @@ function Initialize-Wsl {
     # would sit waiting for a password in this (elevated) window.
     & wsl.exe @wa -e sh -c 'command -v qemu-img >/dev/null && command -v cloud-localds >/dev/null' 2>$null
     if ($LASTEXITCODE -ne 0) {
+        # WSL's root user needs no password, so install the tools unattended.
+        & wsl.exe @wa -u root -e sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-utils cloud-image-utils' 2>$null | Out-Null
+        & wsl.exe @wa -e sh -c 'command -v qemu-img >/dev/null && command -v cloud-localds >/dev/null' 2>$null
+    }
+    if ($LASTEXITCODE -ne 0) {
         $d = if ($WslDistro) { "-d $WslDistro " } else { '' }
         throw "qemu-img / cloud-localds are missing in WSL. In a normal PowerShell run:  wsl $d-- sh -c `"sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils`"  (then run this script again; -WslDistro picks another distro)"
     }
