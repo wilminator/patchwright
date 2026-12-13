@@ -273,7 +273,7 @@ func (a *Agent) session(ctx context.Context, c candidate) (connected bool, err e
 	_ = conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
 	if err := agentproto.WriteJSON(conn, agentproto.Hello{
 		Hostname: hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: version.Version,
-		Servers: cfg.Servers,
+		Servers: cfg.Servers, BootTime: bootTime(), RebootNeeded: rebootNeeded(),
 	}); err != nil {
 		conn.Close()
 		return false, err

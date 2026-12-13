@@ -56,6 +56,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | Page | What it covers |
 |---|---|
 | [Supported platforms](supported-platforms.md) | Every OS version, driver, security metadata and support status |
+| [Reboot callback](reboot-callback.md) | The opt-in one-time script that tells Patchwright a rebooted server is back: turning it on, how it installs and removes itself, security |
 | [The agent](agent.md) | Agent internals: install, service account, elevation, central management, removal |
 | [Agent as a managed gMSA](gmsa.md) | Patchwright creates the gMSA and its hosts group; least-privilege AD delegation |
 | [REST API](api.md) | Endpoints, auth, roles, errors |

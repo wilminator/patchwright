@@ -111,6 +111,11 @@ type Config struct {
 
 	Logger *slog.Logger
 
+	// Callbacks and AgentBoot are optional "server is back" signals that cut
+	// the reboot wait short (see callback.go). Without them reboots poll.
+	Callbacks RebootCallbacks
+	AgentBoot AgentBootFunc
+
 	// WindowsUpdate is optional. It picks the update source (device
 	// configuration, Microsoft Update, Windows Update) for each Windows
 	// job and records the configuration each scan detected. Without it

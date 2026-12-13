@@ -456,6 +456,15 @@ export interface PlanDefaults {
 
 export interface Settings {
   plan_defaults: PlanDefaults;
+  reboot_callback: { enabled: boolean };
+}
+
+export type RebootCallbackMode = "default" | "on" | "off";
+
+export interface RebootCallbackChoice {
+  mode: RebootCallbackMode;
+  effective: boolean;
+  available: boolean;
 }
 
 export interface TimeWindow {
