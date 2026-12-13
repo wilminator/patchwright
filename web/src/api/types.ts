@@ -754,6 +754,8 @@ export interface Baseline {
   description: string;
   kind: "standard" | "minimum" | "deny";
   os_family: "" | "linux" | "windows";
+  os_release: string;
+  native_enforce: boolean;
   cache_mode: "repo_first" | "cache_only";
   latest_rev: number;
   pending_revs: number;
@@ -804,7 +806,20 @@ export interface BaselineHold {
   name: string;
   version_glob: string;
   reason: string;
+  native: boolean;
   created_by: string;
+}
+
+export interface NativeLockItem {
+  kind: "hold" | "deny";
+  name: string;
+  arch?: string;
+  version?: string;
+}
+
+export interface NativeLocks {
+  applied: (NativeLockItem & { applied_at: string })[];
+  plan: { set: NativeLockItem[]; clear: NativeLockItem[]; unsupported: string[] };
 }
 
 export interface BaselineDecision {

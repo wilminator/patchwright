@@ -62,6 +62,9 @@ type Source struct {
 	Kind       Kind    `json:"kind"`
 	Entries    []Entry `json:"-"`
 	CacheMode  string  `json:"-"` // "repo_first" or "cache_only"
+	// NativeEnforce: a do-not-install baseline that is also set in the
+	// host's package manager.
+	NativeEnforce bool `json:"-"`
 	// Cached lists the patch cache files of this revision.
 	Cached []CacheFile `json:"-"`
 }

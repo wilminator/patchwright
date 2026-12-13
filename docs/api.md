@@ -141,7 +141,7 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | GET | `/baselines/alerts`, `/baselines/{id}/alerts` | | `{"items": [{"server_id","baseline","decision"}]}`: decisions that need attention (denied version installed, floor not met, hold lifted, blocked) |
 | GET | `/baselines/{id}` | | `Baseline` |
 | POST | `/baselines/draft` | `{"mode":"capture"\|"rule"\|"screen"\|"import","server_ids","group_ids","names"}`; `rule` adds `"rule":"latest"\|"security"\|"packages"` and `"packages"`; `screen` adds `"baseline_ids"`; `import` takes `"format":"csv"\|"json"` and `"data"` | `{"kind","entries","os_family","servers","shortfalls","skipped"}`: a proposal only, nothing is saved; 400 when nothing matches |
-| PATCH | `/baselines/{id}` | `{"name","description","cache_mode","auto_publish":{"source_group_id","require_approval"}}`; a null `source_group_id` turns publishing off | `Baseline` (with `pending_revs`, `source_group_id`, `require_approval`) |
+| PATCH | `/baselines/{id}` | `{"name","description","cache_mode","os_release","native_enforce","auto_publish":{"source_group_id","require_approval"}}`; a null `source_group_id` turns publishing off | `Baseline` (with `pending_revs`, `source_group_id`, `require_approval`) |
 | DELETE | `/baselines/{id}` | | 204 |
 | GET | `/baselines/{id}/revisions` | | `{"items": [Revision]}`, newest first |
 | POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number) |
@@ -153,7 +153,9 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | DELETE | `/baseline-assignments/{id}` | | 204 |
 | GET | `/servers/{id}/baselines` | | `{"assignments": [...], "effective": {"baselines","holds","decisions"}}` |
 | GET | `/groups/{id}/baselines` | | `{"assignments": [...]}` |
-| GET, POST | `/servers/{id}/holds`, `/groups/{id}/holds` | `{"name","version_glob","reason"}` | hold list / `Hold` 201 |
+| GET, POST | `/servers/{id}/holds`, `/groups/{id}/holds` | `{"name","version_glob","reason","native"}`; `native` also locks the installed version in the host's package manager | hold list / `Hold` 201 |
+| GET | `/servers/{id}/native-locks` | | `{"applied": [lock], "plan": {"set","clear","unsupported"}}`: the locks Patchwright has set and what a sync would change |
+| POST | `/servers/{id}/native-locks/sync` [admin] | | 202 `{"queued": [server ids]}`: a `lock` job when the locks differ, none otherwise |
 | DELETE | `/holds/{id}` | | 204 |
 | POST | `/baselines/{id}/stage` [admin] | `{"server_ids"}` optional | 202 `{"queued":[server ids],"skipped":[...]}`: download-only jobs for the servers that follow the newest revision |
 | GET | `/baselines/{id}/staging` | | `{"items":[{"server_id","rev","total","done","failures"}],"latest_rev"}` |

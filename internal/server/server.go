@@ -376,6 +376,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	patchCache := &baseline.Cache{Store: blStore, Storage: artStorage, MaxBytes: int64(cfg.PatchCacheMaxMB) << 20, KeepRevisions: cfg.PatchCacheKeepRevisions}
 	a.Runner.SetPatchCache(patchCacheAdapter{patchCache})
 	bl := &baseline.Service{Store: blStore, Servers: st, Enqueue: a.Runner.Enqueue, CacheEnabled: true}
+	a.Runner.SetNativeLocks(bl)
 	a.orch = &deploy.Orchestrator{
 		Baselines: bl,
 		Publisher: deploymentPublisher{inst: deploymentInstalls{repo: repo, st: st}, svc: bl, log: a.log.With("component", "baseline")},

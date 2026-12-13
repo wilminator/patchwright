@@ -254,3 +254,11 @@ FROM baselines b WHERE b.name = 'web-canary';
 -- web-02 was patched by hand, so the hosts of the Web tier differ for the screening.
 UPDATE server_packages SET version = '3.0.13-0ubuntu3.5'
 WHERE name = 'openssl' AND server_id = (SELECT id FROM servers WHERE name = 'web-02');
+
+-- no-old-curl is limited to Ubuntu 24.04 and also blocks its versions in apt; web-01's nginx hold is locked in apt too.
+UPDATE baselines SET os_release = 'ubuntu 24.04', native_enforce = true WHERE name = 'no-old-curl';
+UPDATE baseline_holds SET native = true WHERE name = 'nginx';
+INSERT INTO baseline_native_locks (server_id, kind, name, arch, version)
+SELECT s.id, v.kind, v.name, '', v.version FROM servers s,
+  (VALUES ('hold', 'nginx', ''), ('deny', 'curl', '8.5.0-2ubuntu10.4')) AS v(kind, name, version)
+WHERE s.name = 'web-01';

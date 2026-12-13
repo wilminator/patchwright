@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/store"
 )
 
@@ -49,7 +51,7 @@ func mapErr(err error) error {
 	return err
 }
 
-const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family, b.cache_mode,
+const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family, b.os_release, b.native_enforce, b.cache_mode,
 	COALESCE((SELECT max(rev) FROM baseline_revisions r WHERE r.baseline_id = b.id AND r.approved), 0),
 	(SELECT count(*) FROM baseline_revisions r WHERE r.baseline_id = b.id AND NOT r.approved),
 	b.source_group_id, b.require_approval,
@@ -58,7 +60,7 @@ const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family, b.cache_
 
 func scanBaseline(row pgx.Row) (Baseline, error) {
 	var b Baseline
-	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.CacheMode, &b.LatestRev, &b.PendingRevs, &b.SourceGroupID, &b.RequireApproval, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.OSRelease, &b.NativeEnforce, &b.CacheMode, &b.LatestRev, &b.PendingRevs, &b.SourceGroupID, &b.RequireApproval, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
 	return b, mapErr(err)
 }
 
@@ -73,8 +75,8 @@ func (s *Store) CreateBaseline(ctx context.Context, b Baseline, entries []Entry,
 	if b.CacheMode == "" {
 		b.CacheMode = "repo_first"
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO baselines (name, description, kind, os_family, cache_mode)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, b.Name, b.Description, b.Kind, b.OSFamily, b.CacheMode).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO baselines (name, description, kind, os_family, os_release, native_enforce, cache_mode)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, b.Name, b.Description, b.Kind, b.OSFamily, b.OSRelease, b.NativeEnforce, b.CacheMode).Scan(&id); err != nil {
 		return Baseline{}, mapErr(err)
 	}
 	raw, _ := json.Marshal(entries)
@@ -114,6 +116,18 @@ func (s *Store) GetBaseline(ctx context.Context, id int64) (Baseline, error) {
 // UpdateBaseline changes the name, description and cache mode (never the kind).
 func (s *Store) UpdateBaseline(ctx context.Context, id int64, name, desc, cacheMode string) (Baseline, error) {
 	tag, err := s.DB.Exec(ctx, `UPDATE baselines SET name = $2, description = $3, cache_mode = $4, updated_at = now() WHERE id = $1`, id, name, desc, cacheMode)
+	if err != nil {
+		return Baseline{}, mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return Baseline{}, store.ErrNotFound
+	}
+	return s.GetBaseline(ctx, id)
+}
+
+// SetScope changes the release scope and the native-enforcement switch.
+func (s *Store) SetScope(ctx context.Context, id int64, osRelease string, native bool) (Baseline, error) {
+	tag, err := s.DB.Exec(ctx, `UPDATE baselines SET os_release = $2, native_enforce = $3, updated_at = now() WHERE id = $1`, id, osRelease, native)
 	if err != nil {
 		return Baseline{}, mapErr(err)
 	}
@@ -263,6 +277,11 @@ func (s *Store) ListRevisions(ctx context.Context, id int64) ([]Revision, error)
 
 const asgCols = `id, baseline_id, group_id, server_id, pinned_rev, created_at`
 
+// GetAssignment returns one assignment.
+func (s *Store) GetAssignment(ctx context.Context, id int64) (Assignment, error) {
+	return scanAssignment(s.DB.QueryRow(ctx, `SELECT `+asgCols+` FROM baseline_assignments WHERE id = $1`, id))
+}
+
 func scanAssignment(row pgx.Row) (Assignment, error) {
 	var a Assignment
 	err := row.Scan(&a.ID, &a.BaselineID, &a.GroupID, &a.ServerID, &a.PinnedRev, &a.CreatedAt)
@@ -337,11 +356,11 @@ func (s *Store) ServerAssignments(ctx context.Context, serverID int64, groupIDs 
 
 // --- holds ---
 
-const holdCols = `id, group_id, server_id, name, version_glob, reason, created_by, created_at`
+const holdCols = `id, group_id, server_id, name, version_glob, reason, native, created_by, created_at`
 
 func scanHold(row pgx.Row) (Hold, error) {
 	var h Hold
-	err := row.Scan(&h.ID, &h.GroupID, &h.ServerID, &h.Name, &h.VersionGlob, &h.Reason, &h.CreatedBy, &h.CreatedAt)
+	err := row.Scan(&h.ID, &h.GroupID, &h.ServerID, &h.Name, &h.VersionGlob, &h.Reason, &h.Native, &h.CreatedBy, &h.CreatedAt)
 	return h, mapErr(err)
 }
 
@@ -378,9 +397,60 @@ func (s *Store) ServerHolds(ctx context.Context, serverID int64, groupIDs []int6
 // CreateHold adds a hold.
 func (s *Store) CreateHold(ctx context.Context, h Hold) (Hold, error) {
 	return scanHold(s.DB.QueryRow(ctx, `
-		INSERT INTO baseline_holds (group_id, server_id, name, version_glob, reason, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING `+holdCols,
-		h.GroupID, h.ServerID, h.Name, h.VersionGlob, h.Reason, h.CreatedBy))
+		INSERT INTO baseline_holds (group_id, server_id, name, version_glob, reason, native, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+holdCols,
+		h.GroupID, h.ServerID, h.Name, h.VersionGlob, h.Reason, h.Native, h.CreatedBy))
+}
+
+// GetHold returns one hold.
+func (s *Store) GetHold(ctx context.Context, id int64) (Hold, error) {
+	return scanHold(s.DB.QueryRow(ctx, `SELECT `+holdCols+` FROM baseline_holds WHERE id = $1`, id))
+}
+
+// NativeLock is a lock Patchwright has set in a server's package manager.
+type NativeLock struct {
+	ServerID  int64     `json:"server_id"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"`
+	Arch      string    `json:"arch,omitempty"`
+	Version   string    `json:"version,omitempty"`
+	AppliedAt time.Time `json:"applied_at"`
+}
+
+// ListNativeLocks returns the locks recorded for a server.
+func (s *Store) ListNativeLocks(ctx context.Context, serverID int64) ([]NativeLock, error) {
+	rows, err := s.DB.Query(ctx, `SELECT server_id, kind, name, arch, version, applied_at FROM baseline_native_locks
+		WHERE server_id = $1 ORDER BY kind, name, version`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NativeLock{}
+	for rows.Next() {
+		var l NativeLock
+		if err := rows.Scan(&l.ServerID, &l.Kind, &l.Name, &l.Arch, &l.Version, &l.AppliedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// RecordNativeLocks adds the locks that were set and forgets the ones that were cleared.
+func (s *Store) RecordNativeLocks(ctx context.Context, serverID int64, set, cleared []osdriver.LockItem) error {
+	for _, it := range set {
+		if _, err := s.DB.Exec(ctx, `INSERT INTO baseline_native_locks (server_id, kind, name, arch, version) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT DO NOTHING`, serverID, it.Kind, it.Name, it.Arch, it.Version); err != nil {
+			return mapErr(err)
+		}
+	}
+	for _, it := range cleared {
+		if _, err := s.DB.Exec(ctx, `DELETE FROM baseline_native_locks WHERE server_id=$1 AND kind=$2 AND name=$3 AND arch=$4 AND version=$5`,
+			serverID, it.Kind, it.Name, it.Arch, it.Version); err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
 }
 
 // DeleteHold removes a hold.

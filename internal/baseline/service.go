@@ -78,7 +78,7 @@ func (s *Service) resolve(ctx context.Context, srv model.Server, pins map[int64]
 		if a.GroupID != nil {
 			via = fmt.Sprintf("group:%d", *a.GroupID)
 		}
-		src := Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, Entries: r.Entries, CacheMode: b.CacheMode}
+		src := Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, Entries: r.Entries, CacheMode: b.CacheMode, NativeEnforce: b.NativeEnforce}
 		if b.Kind == KindStandard {
 			if src.Cached, err = s.Store.CacheForRevision(ctx, b.ID, r.Rev); err != nil {
 				return nil, err
@@ -87,7 +87,7 @@ func (s *Service) resolve(ctx context.Context, srv model.Server, pins map[int64]
 		out = append(out, Applied{
 			Source: src,
 			Via:    via, Pinned: a.PinnedRev != nil,
-			NotForThis: b.OSFamily != "" && srv.OSFamily != "" && b.OSFamily != srv.OSFamily,
+			NotForThis: !b.AppliesTo(srv),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -349,7 +349,7 @@ func (s *Service) Stage(ctx context.Context, baselineID int64, only []int64, req
 		if err != nil {
 			continue
 		}
-		if b.OSFamily != "" && srv.OSFamily != "" && b.OSFamily != srv.OSFamily {
+		if !b.AppliesTo(srv) {
 			continue
 		}
 		pk, err := s.Servers.ListPackages(ctx, id, "")
