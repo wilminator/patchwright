@@ -141,6 +141,7 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `gmsa`, `windows-update-source`, `older-windows`, `ha-groups`,
 `win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
+`linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
 

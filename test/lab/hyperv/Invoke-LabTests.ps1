@@ -73,7 +73,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -94,7 +94,7 @@ Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 # used for screenshots inherits.
 try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
@@ -2202,6 +2202,237 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
     }
     if (-not $tested) { Add-Result SKIP 'other Linux distros' 'no scale-profile VM is built' }
 }
+# ===========================================================================
+# The al2023 VM is built from the newest image, so it cannot be installed at
+# an old release. The releasever variable file makes it behave like one that
+# was launched earlier and is still locked there.
+function Set-LabReleasever([string]$addr, [string]$release) {
+    $r = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'echo $release > /etc/dnf/vars/releasever && dnf clean expire-cache -q'"
+    Assert-True ($r.Code -eq 0) "could not lock the release: $($r.Text)"
+}
+
+function Invoke-LabPlanRun([hashtable]$plan) {
+    $p = Invoke-PwApi POST /deployment-plans $plan
+    $d = Invoke-PwApi POST /deployments @{ plan_id = $p.id }
+    Wait-PwDeployment $d.id
+}
+
+Invoke-Stage 'release-lock' 'Amazon Linux 2023 held on a release: notice, move to newest, baseline release pin and its blocks' {
+    $vm = 'pw-al2023'; $addr = "$SubnetPrefix.56"
+    if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP 'release lock' 'pw-al2023 is not in Patchwright (run linux-distros first)'; return }
+    $Ip[$vm] = $addr
+    $old = '2023.5.20240624'; $pin = '2023.6.20241010'
+    Reset-LabVM @($vm)
+    $id = Get-ServerId $vm
+    $scan = { Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 | Out-Null; Get-PwServer -Id $id }
+
+    $null = Test-Step "$vm`: a locked server shows the notice and the newer release" {
+        Set-LabReleasever $addr $old
+        $s = & $scan
+        Assert-True ($s.release_target -and $s.release_notice) "notice '$($s.release_notice)', target '$($s.release_target)'"
+        "$($s.release_notice)"
+    }
+    $new = {
+        param($name, $release)
+        $bl = Invoke-PwApi POST /baselines @{ name = $name; os_family = 'linux'; kind = 'standard'; entries = @(@{ name = '@release'; version = $release }) }
+        $a = Invoke-PwApi PUT "/baselines/$($bl.id)/assignments" @{ server_id = $id }
+        @{ Baseline = $bl.id; Assignment = $a.id }
+    }
+    $run = {
+        param($name)
+        Invoke-LabPlanRun @{ name = $name; target_server_ids = @($id); target_group_ids = @(); snapshot = $false; snapshot_required = $false
+            apply_baselines = $true; install = @{}; reboot = 'never'; max_parallel = 1 }
+    }
+    $made = @()
+    try {
+        $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
+            $x = & $new 'lab-pin-future' '2023.99.20990101'; $script:pinned = $x
+            $d = & $run 'lab-pin-future-plan'
+            $err = @($d.servers)[0].error
+            Assert-True ($d.status -eq 'failed' -and $err -match 'newer than the newest') "$($d.status): $err"
+            $err
+        }
+        if ($script:pinned) { $null = Invoke-PwApi DELETE "/baselines/$($script:pinned.Baseline)" }
+        $first = & $new 'lab-pin' $pin; $made += $first.Baseline
+        $null = Test-Step "$vm`: two baselines with different pins are blocked" {
+            $other = & $new 'lab-pin-other' '2023.6.20241001'
+            try {
+                $d = & $run 'lab-pin-conflict-plan'
+                $err = @($d.servers)[0].error
+                Assert-True ($d.status -eq 'failed' -and $err -match 'different release') "$($d.status): $err"
+                $err
+            } finally { $null = Invoke-PwApi DELETE "/baselines/$($other.Baseline)" }
+        }
+        $null = Test-Step "$vm`: the plan moves the server to the pinned release $pin" {
+            $d = & $run 'lab-pin-plan'
+            Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
+            $rec = (Invoke-PwApi GET "/deployments/$($d.id)/baselines" | ConvertTo-Json -Depth 8 -Compress)
+            Assert-True ($rec -match [regex]::Escape($pin)) "the run's baseline record does not name $pin"
+            "deployment $($d.id)"
+        }
+    } finally {
+        foreach ($b in $made) { try { $null = Invoke-PwApi DELETE "/baselines/$b" } catch { } }
+    }
+    $null = Test-Step "$vm`: 'Move to' installs the newest release" {
+        Set-LabReleasever $addr $old
+        $s = & $scan
+        $j = Invoke-PwApi POST "/servers/$id/install" @{ new_release = $true } | Wait-PwJob -TimeoutSec 3600
+        "job $($j.id) to $($s.release_target)"
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'catch-up' 'install until caught up: reboots as needed until nothing is pending' {
+    $targets = @(@{ Vm = 'pw-ubuntu'; Transport = 'ssh'; Cred = 'lab-ssh-key' })
+    if ($IncludeWindowsUpdates) { $targets += @{ Vm = 'pw-win2019'; Transport = 'winrm'; Cred = 'lab-windows' } }
+    Update-CredMap
+    foreach ($x in $targets) {
+        $vm = $x.Vm
+        if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP "$vm`: catch up" 'not in Patchwright'; continue }
+        Reset-LabVM @($vm)
+        $id = Get-ServerId $vm
+        $null = Set-PwServer $id @{ transports = @($x.Transport); credential_id = $script:Cred[$x.Cred].id; winrm_insecure = $true }
+        $null = Test-Step "$vm`: install until caught up leaves nothing pending" {
+            Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 | Out-Null
+            $before = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
+            $j = Invoke-PwApi POST "/servers/$id/install" @{ until_caught_up = $true } | Wait-PwJob -TimeoutSec 14400
+            $after = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
+            Assert-True ($j.status -eq 'succeeded' -and $after -eq 0) "job $($j.id) $($j.status), $before before, $after after"
+            "job $($j.id), $before before"
+        }
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, automatic publishing, package manager locks' {
+    Update-CredMap
+    foreach ($x in @(@{ Vm = 'pw-ubuntu'; Transport = 'ssh'; Cred = 'lab-ssh-key'; Family = 'linux' },
+            @{ Vm = 'pw-win2019'; Transport = 'winrm'; Cred = 'lab-windows'; Family = 'windows' })) {
+        $vm = $x.Vm
+        if ($x.Family -eq 'windows' -and -not $IncludeWindowsUpdates) { Add-Result SKIP "$vm`: baselines" 'Windows updates are not included'; continue }
+        if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP "$vm`: baselines" 'not in Patchwright'; continue }
+        Reset-LabVM @($vm)
+        $id = Get-ServerId $vm
+        $null = Set-PwServer $id @{ transports = @($x.Transport); credential_id = $script:Cred[$x.Cred].id; winrm_insecure = $true }
+        Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 | Out-Null
+        $group = Invoke-PwApi POST /groups @{ name = "lab-bl-$vm"; server_ids = @($id) }
+        $made = $null
+        try {
+            $updates = @((Invoke-PwApi GET "/servers/$id/updates").items)
+            if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
+            # Two updates are enough; the whole list takes hours on Windows.
+            $pick = @($updates | Select-Object -First 2)
+            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $_.new_version } })
+            $null = Test-Step "$vm`: standard baseline from two pending updates" {
+                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = 'cache_only'; entries = $entries }
+                $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
+                "baseline $($script:bl.id)"
+            }
+            $made = $script:bl.id
+            $null = Test-Step "$vm`: staging downloads every entry" {
+                $null = Invoke-PwApi POST "/baselines/$made/stage" @{}
+                $until = (Get-Date).AddMinutes(60)
+                do {
+                    Start-Sleep -Seconds 20
+                    $row = @((Invoke-PwApi GET "/baselines/$made/staging").items | Where-Object { $_.server_id -eq $id })[0]
+                } until (($row -and $row.total -gt 0 -and $row.done -ge $row.total) -or (Get-Date) -gt $until)
+                Assert-True ($row -and $row.done -ge $row.total) "staged $($row.done) of $($row.total): $($row.failures)"
+                "$($row.done) of $($row.total)"
+            }
+            if ($x.Family -eq 'linux') {
+                $null = Test-Step "$vm`: the patch cache holds the files" {
+                    $c = Invoke-PwApi GET /patch-cache
+                    Assert-True ($c.files -gt 0) "cache has $($c.files) files"
+                    "$($c.files) files"
+                }
+            }
+            $null = Test-Step "$vm`: publishing is turned on for the group" {
+                $null = Invoke-PwApi PATCH "/baselines/$made" @{ auto_publish = @{ source_group_id = $group.id; require_approval = $false } }
+                $true
+            }
+            $null = Test-Step "$vm`: the plan installs exactly the baseline and publishes a revision" {
+                $rev0 = (Invoke-PwApi GET "/baselines/$made").latest_rev
+                $d = Invoke-LabPlanRun @{ name = "lab-bl-plan-$vm"; target_server_ids = @(); target_group_ids = @($group.id); snapshot = $false; snapshot_required = $false
+                    apply_baselines = $true; install = @{}; reboot = 'if_required'; max_parallel = 1; health_check_timeout_sec = 3600 }
+                Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
+                $rev1 = (Invoke-PwApi GET "/baselines/$made").latest_rev
+                Assert-True ($rev1 -gt $rev0) "revision stayed $rev0"
+                "deployment $($d.id), revision $rev1"
+            }
+            $null = Test-Step "$vm`: a native hold is locked in the package manager and released" {
+                $name = if ($x.Family -eq 'windows') { @((Invoke-PwApi GET "/servers/$id/updates").items | Where-Object { $_.kb })[0].kb } else { 'bash' }
+                Assert-True $name 'no update with a KB left to hide'
+                $hold = Invoke-PwApi POST "/servers/$id/holds" @{ name = $name; reason = 'lab'; native = $true }
+                $locks = { Start-Sleep -Seconds 60; @((Invoke-PwApi GET "/servers/$id/native-locks").applied).Count }
+                $set = & $locks
+                $null = Invoke-PwApi DELETE "/holds/$($hold.id)"
+                $left = & $locks
+                Assert-True ($set -ge 1 -and $left -eq 0) "locks after hold: $set, after release: $left"
+                "locked $name, then released"
+            }
+        } finally {
+            if ($made) { try { $null = Invoke-PwApi DELETE "/baselines/$made" } catch { } }
+            try { $null = Invoke-PwApi DELETE "/groups/$($group.id)" } catch { }
+        }
+    }
+}
+
+# ===========================================================================
+Invoke-Stage 'reboot-callback' 'opt-in reboot callback: reports, removes itself, and polling still works when it is blocked' {
+    Update-CredMap
+    $count = 'ls /etc/systemd/system/patchwright-callback-* /usr/local/lib/patchwright/patchwright-callback-* 2>/dev/null | wc -l'
+    foreach ($x in @(@{ Vm = 'pw-ubuntu'; Transport = 'ssh'; Cred = 'lab-ssh-key' }, @{ Vm = 'pw-win2012r2'; Transport = 'winrm'; Cred = 'lab-windows' })) {
+        $vm = $x.Vm; $linux = $x.Transport -eq 'ssh'
+        if (-not (Get-PwServer -Name $vm)) { Add-Result SKIP "$vm`: reboot callback" 'not in Patchwright'; continue }
+        Reset-LabVM @($vm)
+        $id = Get-ServerId $vm
+        $null = Set-PwServer $id @{ transports = @($x.Transport); credential_id = $script:Cred[$x.Cred].id; winrm_insecure = $true }
+        $leftover = {
+            if ($linux) { return [int](Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c '$count'").Text }
+            Invoke-Direct $vm {
+                @(Get-ChildItem "$env:ProgramData\Patchwright\callback-*" -ErrorAction SilentlyContinue).Count +
+                @(& schtasks.exe /Query /FO CSV /NH | Select-String 'PatchwrightCallback').Count
+            }
+        }
+        $reboot = { Restart-PwServer $id | Wait-PwJob -TimeoutSec 4200 }
+        $null = Test-Step "$vm`: callback turned on" {
+            $r = Invoke-PwApi PUT "/servers/$id/reboot-callback" @{ mode = 'on' }
+            Assert-True ($r.effective) "not effective (available: $($r.available))"
+            $true
+        }
+        $null = Test-Step "$vm`: the reboot ends on the callback's report" {
+            $j = & $reboot
+            Assert-True ($j.result.signal -eq 'callback') "signal '$($j.result.signal)'"
+            "job $($j.id)"
+        }
+        $null = Test-Step "$vm`: the callback removed itself" { $n = & $leftover; Assert-True ($n -eq 0) "$n files, units or tasks left"; $true }
+        # Block only the report: the server can no longer reach Patchwright's
+        # web port, while SSH and WinRM into it still work.
+        $block = { param($on)
+            if ($linux) {
+                $verb = if ($on) { '-I' } else { '-D' }
+                $null = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c 'iptables $verb OUTPUT -p tcp --dport 18444 -j REJECT'"
+            } else {
+                Invoke-Direct $vm { param($on)
+                    if ($on) { $null = & netsh.exe advfirewall firewall add rule name=pwlab-block-callback dir=out action=block protocol=TCP remoteport=18444 }
+                    else { $null = & netsh.exe advfirewall firewall delete rule name=pwlab-block-callback }
+                } @($on)
+            }
+        }
+        try {
+            & $block $true
+            $null = Test-Step "$vm`: with the callback blocked the reboot still succeeds by polling" {
+                $j = & $reboot
+                Assert-True ($j.status -eq 'succeeded' -and $j.result.signal -ne 'callback') "$($j.status), signal '$($j.result.signal)'"
+                "job $($j.id)"
+            }
+        } finally {
+            & $block $false
+            $null = Invoke-PwApi PUT "/servers/$id/reboot-callback" @{ mode = 'default' }
+        }
+    }
+}
+
 # ===========================================================================
 Invoke-Stage 'reports' 'every report in JSON and CSV' {
     $reports = @('software', 'software/summary', 'update-history', 'available-updates', 'jobs', 'jobs/summary', 'deployments',
