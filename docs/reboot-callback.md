@@ -61,7 +61,7 @@ invalidate the token
    the job uses, Patchwright writes the script and registers it to run once at
    the next boot:
    - **Linux**: `/usr/local/lib/patchwright/patchwright-callback-<id>.sh` and a
-     one-shot systemd unit `patchwright-callback-<id>.service`, enabled but not
+     run-once systemd unit `patchwright-callback-<id>.service`, enabled but not
      started. The script is readable by root only. A server without systemd
      cannot take the callback; the job notes this in its log and polls instead.
    - **Windows**: `%ProgramData%\Patchwright\callback-<id>.ps1` (readable by

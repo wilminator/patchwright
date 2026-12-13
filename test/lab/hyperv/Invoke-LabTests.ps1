@@ -814,6 +814,40 @@ Invoke-Stage 'agent' 'agent deployed centrally with local accounts only, used, t
         @{ Name = 'pw-win11'; T = @('ssh'); C = 'lab-ssh-win'; F = 'windows'; D = 'windows' },
         @{ Name = 'pw-win11'; T = @('rpc'); C = 'lab-windows'; F = 'windows'; D = 'windows' }
     ) | Where-Object { $vms -contains $_.Name }
+    # The web server's certificate is self-signed, so the VMs do not trust it:
+    # the agent download works only through the pin Patchwright hands out.
+    $null = Test-Step 'pw-ubuntu: agent download needs the pinned certificate (none fails, wrong pin fails, pin works)' {
+        $cmd = (Invoke-PwApi GET '/agents/install-command?os=linux').command
+        Assert-True ($cmd -match "--pinnedpubkey '(sha256//[A-Za-z0-9+/=]+)'") "no pin in the install command: $cmd"
+        $pin = $Matches[1]; $url = "$Download/agent/v1/download/linux/amd64"
+        $r = Invoke-LabSsh $Ip['pw-ubuntu'] 'labadmin' "curl -fsS -o /dev/null '$url'; echo rc=`$?"
+        Assert-True ($r.Text -match 'rc=60') "without the pin: $($r.Text)"
+        $r = Invoke-LabSsh $Ip['pw-ubuntu'] 'labadmin' "curl -fsS -k --pinnedpubkey 'sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' -o /dev/null '$url'; echo rc=`$?"
+        Assert-True ($r.Text -match 'rc=90') "with a wrong pin: $($r.Text)"
+        $r = Invoke-LabSsh $Ip['pw-ubuntu'] 'labadmin' "curl -fsS -k --pinnedpubkey '$pin' -o /tmp/pw-pin-test '$url' && stat -c %s /tmp/pw-pin-test; rm -f /tmp/pw-pin-test; echo rc=`$?"
+        Assert-True ($r.Text -match '(?m)^(\d{7,})\s*$') "with the pin: $($r.Text)"
+        "pin $pin; $($Matches[1]) bytes with it; curl exit 60 without it, 90 with a wrong one"
+    }
+    $null = Test-Step 'pw-win2025: agent download needs the pinned certificate (none fails, wrong pin fails, pin works)' {
+        $cmd = (Invoke-PwApi GET '/agents/install-command?os=windows').command
+        Assert-True ($cmd -match "\[PwPin\]::Pin = '([0-9a-f]{64})'") "no pin in the install command: $cmd"
+        $hash = $Matches[1]; $snippet = $cmd.Substring(0, $cmd.IndexOf('$f = '))
+        $url = "$Download/agent/v1/download/windows/amd64"
+        $try = {
+            param($snippet, $url)
+            if ($snippet) { Invoke-Expression $snippet }
+            $f = Join-Path $env:TEMP 'pw-pin-test.exe'
+            try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $f -TimeoutSec 60; $n = (Get-Item $f).Length; Remove-Item $f; "ok $n" }
+            catch { "error: $($_.Exception.Message)" }
+        }
+        $none = Invoke-Direct 'pw-win2025' $try @('', $url)
+        Assert-True ($none -match '^error') "without the pin: $none"
+        $wrong = Invoke-Direct 'pw-win2025' $try @($snippet.Replace($hash, ('0' * 64)), $url)
+        Assert-True ($wrong -match '^error') "with a wrong pin: $wrong"
+        $ok = Invoke-Direct 'pw-win2025' $try @($snippet, $url)
+        Assert-True ($ok -match '^ok \d{7,}') "with the pin: $ok"
+        "certificate SHA-256 $hash; $ok with it; refused without it and with a wrong one"
+    }
     foreach ($p in $plan) {
         $id = Get-ServerId $p.Name
         $label = "$($p.Name) via $($p.T -join '+')"
@@ -1487,13 +1521,24 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             $samples = New-Object System.Collections.ArrayList
             $t0 = Get-Date
             do {
-                Start-Sleep -Seconds 3
+                # Every second: a small update can spend only a few seconds counted as 1 of 1.
+                Start-Sleep -Seconds 1
                 $x = Invoke-PwApi GET "/jobs/$($j.id)"
                 if ($x.PSObject.Properties['progress'] -and $x.progress) { [void]$samples.Add($x.progress) }
-                if (-not $script:shotDone -and $x.progress -and @('downloading', 'installing') -contains $x.progress.phase) {
-                    Save-Shots @(@{ Name = '50-job-install-progress'; Path = "/jobs/$($j.id)"; Wait = 3 }); $script:shotDone = $true
+                if (-not $script:shotDone -and -not $NoScreenshots -and $x.progress -and @('downloading', 'installing') -contains $x.progress.phase) {
+                    # In the background: the browser takes longer than a small
+                    # update, and the samples must keep coming meanwhile.
+                    $script:shotJob = Start-Job -ScriptBlock { param($cap, $url, $pwFile, $dir, $jobId)
+                        & $cap -BaseUrl $url -AdminPasswordFile $pwFile -OutDir $dir -Shots @(@{ Name = '50-job-install-progress'; Path = "/jobs/$jobId"; Wait = 3 })
+                    } -ArgumentList (Join-Path $PSScriptRoot 'Capture-LabScreenshots.ps1'), $BaseUrl, $AdminPasswordFile, $script:ShotDir, $j.id
+                    $script:shotDone = $true
                 }
             } while (@('queued', 'running') -contains $x.status -and ((Get-Date) - $t0).TotalMinutes -lt 90)
+            if ($script:shotJob) {
+                $null = Wait-Job $script:shotJob -Timeout 180
+                try { $null = Receive-Job $script:shotJob -ErrorAction Stop } catch { Write-Warning "screenshots: $($_.Exception.Message)" }
+                Remove-Job $script:shotJob -Force; $script:shotJob = $null
+            }
             if ($script:pAgent) {
                 $null = Set-PwServer $id @{ transports = @('agent', 'winrm') }
                 $rm = Remove-PwAgent $script:pAgent.id -Purge; if ($rm.PSObject.Properties['kind']) { $null = Wait-PwJob $rm.id -TimeoutSec 900 }
@@ -1520,6 +1565,8 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             }
             $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
             Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
+            $seen = ($samples | ForEach-Object { if ($_.total) { "$($_.phase) $($_.current)/$($_.total)" } else { $_.phase } }) -join ' > '
+            Assert-True ($total -ge 1) "job $($x.id): no sample counted any update ($($samples.Count) samples: $seen)"   # one KB can match several updates
             # The worker logs which path ran: "progress: async download",
             # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
             $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
@@ -2423,10 +2470,40 @@ Invoke-Stage 'reboot-callback' 'opt-in reboot callback: reports, removes itself,
             Assert-True ($r.effective) "not effective (available: $($r.available))"
             $true
         }
-        $null = Test-Step "$vm`: the reboot ends on the callback's report" {
+        # These VMs answer within half a minute of a restart, long before the
+        # callback reports (Linux waits for a minute of uptime, Windows for
+        # three), so plain polling would always win. Make this one restart
+        # look like a slow server: for a few minutes after the boot it does not
+        # answer the laptop over SSH or WinRM, then the run-once task removes itself.
+        $slowBoot = {
+            if ($linux) {
+                $sh = "#!/bin/sh`niptables -I INPUT -p tcp --dport 22 -s $SubnetPrefix.1 -j REJECT`nsleep 150`niptables -D INPUT -p tcp --dport 22 -s $SubnetPrefix.1 -j REJECT`nsystemctl disable pwlab-slow-boot.service`nrm -f /etc/systemd/system/pwlab-slow-boot.service /usr/local/sbin/pwlab-slow-boot.sh`n"
+                $unit = "[Unit]`nDescription=Patchwright lab: refuse SSH from the laptop for a while after boot`nAfter=network.target`n[Service]`nType=simple`nExecStart=/usr/local/sbin/pwlab-slow-boot.sh`n[Install]`nWantedBy=multi-user.target`n"
+                $b64 = { param($s) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
+                $cmd = "echo $(& $b64 $sh) | base64 -d > /usr/local/sbin/pwlab-slow-boot.sh && chmod 0755 /usr/local/sbin/pwlab-slow-boot.sh && echo $(& $b64 $unit) | base64 -d > /etc/systemd/system/pwlab-slow-boot.service && systemctl daemon-reload && systemctl enable pwlab-slow-boot.service 2>&1 && echo ok"
+                $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c '$cmd'"
+                Assert-True ($r.Text -match 'ok') "slow-boot task not installed: $($r.Text)"
+            } else {
+                # WinRM starts before any startup task could block it, so
+                # instead it does not start on its own at the next boot: the
+                # task starts it after five minutes and restores Automatic.
+                Invoke-Direct $vm {
+                    $ps = "Start-Sleep 300; sc.exe config WinRM start= auto; Start-Service WinRM; schtasks /Delete /TN pwlab-slow-boot /F; Remove-Item -LiteralPath `$MyInvocation.MyCommand.Path"
+                    $f = "$env:ProgramData\pwlab-slow-boot.ps1"; Set-Content -Path $f -Value $ps -Encoding ascii
+                    $null = & schtasks.exe /Create /TN pwlab-slow-boot /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f"
+                    if ($LASTEXITCODE) { throw "schtasks exit $LASTEXITCODE" }
+                    $null = & sc.exe config WinRM start= demand
+                    if ($LASTEXITCODE) { throw "sc config exit $LASTEXITCODE" }
+                }
+            }
+        }
+        $null = Test-Step "$vm`: on a slow restart, the reboot ends on the callback's report" {
+            & $slowBoot
             $j = & $reboot
             Assert-True ($j.result.signal -eq 'callback') "signal '$($j.result.signal)'"
-            "job $($j.id)"
+            $log = if ($j.PSObject.Properties['output']) { [string]$j.output } else { [string](Invoke-PwApi GET "/jobs/$($j.id)").output }
+            Assert-True ($log -match 'callback reports the server is back') 'job log does not name the callback'
+            "job $($j.id), downtime $($j.result.downtime)"
         }
         $null = Test-Step "$vm`: the callback removed itself" { $n = & $leftover; Assert-True ($n -eq 0) "$n files, units or tasks left"; $true }
         # Block only the report: the server can no longer reach Patchwright's

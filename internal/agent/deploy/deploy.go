@@ -98,8 +98,13 @@ func (t TLSPin) WindowsPinSnippet() string {
 }
 
 // WindowsPinOneLiner is WindowsPinSnippet on one line, for pasted commands.
+// The C# source is joined with spaces: a "; " inside it would not compile.
 func (t TLSPin) WindowsPinOneLiner() string {
-	return strings.Join(strings.Fields(strings.ReplaceAll(t.WindowsPinSnippet(), "\n", "; ")), " ")
+	if !t.IsSet() {
+		return ""
+	}
+	return "Add-Type -TypeDefinition " + psQuote(strings.Join(strings.Fields(pwPinType), " ")) + "; [PwPin]::Pin = " + psQuote(t.CertSHA256) +
+		"; [Net.ServicePointManager]::ServerCertificateValidationCallback = [PwPin]::Callback"
 }
 
 // serverFlags renders one --server flag per gateway address.
