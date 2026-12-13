@@ -105,10 +105,10 @@ describe each step on its own.
 ```
 
 This runs Patchwright from this checkout as a separate Docker Compose project,
-`patchwright-lab`, at http://localhost:18080. It does not touch any other
+`patchwright-lab`, at https://localhost:18444. It does not touch any other
 Patchwright deployment on the machine.
 
-To look at the lab instance yourself, open http://localhost:18080 and sign in
+To look at the lab instance yourself, open https://localhost:18444 (the browser warns about the lab's self-signed certificate) and sign in
 as **admin**. The password is in
 `deploy\secrets\patchwright_admin_password`; this copies it to the clipboard:
 
@@ -141,6 +141,7 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `gmsa`, `windows-update-source`, `older-windows`, `ha-groups`,
 `win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
+`linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
 
@@ -212,3 +213,10 @@ Delete VMs:
 ```
 
 Stop the lab's Patchwright with `docker compose -p patchwright-lab down`.
+
+## Single sign-on against Keycloak
+
+`test/sso/keycloak/run.ps1` needs only Docker, not the lab. It starts Patchwright
+from this checkout next to a throwaway Keycloak, checks each role, a
+group-limited operator, an unmapped user, a wrong password, a forged callback and
+the removal of a role, then removes everything.

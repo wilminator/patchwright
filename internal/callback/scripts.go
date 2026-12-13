@@ -30,7 +30,10 @@ start=$(date +%s)
 while [ $(( $(date +%s) - start )) -lt 3600 ]; do
   up=$(cut -d. -f1 /proc/uptime)
   busy=0
-  pgrep -x 'apt|apt-get|dpkg|dnf|yum|zypper|rpm|unattended-upgr' >/dev/null 2>&1 && busy=1
+  pgrep -x 'apt|apt-get|dpkg|dnf|yum|zypper|rpm' >/dev/null 2>&1 && busy=1
+  # Not -x unattended-upgr: Ubuntu's unattended-upgrade-shutdown has that
+  # process name too and runs all the time.
+  pgrep -f 'bin/unattended-upgrade( |$)' >/dev/null 2>&1 && busy=1
   state=$(systemctl is-system-running 2>/dev/null)
   case "$state" in starting|initializing|stopping) busy=1;; esac
   [ "$up" -ge 60 ] && [ "$busy" = 0 ] && break
@@ -78,7 +81,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+# simple, not oneshot: a oneshot unit holds up the end of the boot, and the
+# script waits for systemctl is-system-running to leave "starting".
+Type=simple
 ExecStart=/usr/local/lib/patchwright/patchwright-callback-` + p.ID + `.sh
 TimeoutStartSec=0
 
@@ -138,7 +143,7 @@ if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -
 $body = '{"boot_time":"' + $bootUtc + '","reboot_needed":' + $needed.ToString().ToLower() + '}'
 for ($i = 0; $i -lt 60; $i++) {
     try {
-        Invoke-RestMethod -Uri $url -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 20 -UseBasicParsing | Out-Null
+        Invoke-WebRequest -Uri $url -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 20 -UseBasicParsing | Out-Null
         break
     } catch { Start-Sleep -Seconds 15 }
 }

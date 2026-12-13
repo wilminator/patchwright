@@ -21,7 +21,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$BaseUrl = 'http://localhost:18080',
+    [string]$BaseUrl = 'https://localhost:18444',
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$OutDir = (Join-Path 'C:\PatchwrightLab\screenshots' (Get-Date -Format 'yyyyMMdd-HHmmss')),
     [hashtable[]]$Shots,
@@ -65,7 +65,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Mark 'logged in'
 $profileDir = Join-Path $env:TEMP ('pw-edge-' + [guid]::NewGuid().ToString('N'))
 $proc = Start-Process -FilePath $edge -PassThru -WindowStyle Hidden -ArgumentList @(
-    '--headless=new', '--disable-gpu', "--remote-debugging-port=$Port", "--user-data-dir=$profileDir",
+    '--headless=new', '--disable-gpu', '--ignore-certificate-errors', "--remote-debugging-port=$Port", "--user-data-dir=$profileDir",
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', "--window-size=$Width,$Height", 'about:blank')
 
 $ws = $null
@@ -106,7 +106,7 @@ try {
     }
 
     $null = Send-Cdp 'Network.enable'
-    $null = Send-Cdp 'Network.setCookie' @{ name = 'pw_session'; value = $cookie.Value; domain = $uri.Host; path = '/'; httpOnly = $true }
+    $null = Send-Cdp 'Network.setCookie' @{ name = 'pw_session'; value = $cookie.Value; domain = $uri.Host; path = '/'; httpOnly = $true; secure = ($uri.Scheme -eq 'https') }
     $null = Send-Cdp 'Emulation.setDeviceMetricsOverride' @{ width = $Width; height = $Height; deviceScaleFactor = $Scale; mobile = $false }
 
     foreach ($s in $Shots) {

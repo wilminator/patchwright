@@ -10,8 +10,8 @@
   database volume, so it never touches a real deployment's data. It does
   share deploy\secrets\ and deploy\.env (made by scripts\setup.ps1, which
   this script runs first if they are missing), but publishes on its own
-  ports, 18080 (web/API) and 18443 (agent gateway), so it can run next to
-  a normal deployment on 8080/8443.
+  ports, 18444 (web/API, HTTPS) and 18443 (agent gateway), so it can run next to
+  a normal deployment on 8444/8443.
 
   The image is built from this checkout by default, so the tests always
   run the code you are looking at. -Pull uses PATCHWRIGHT_IMAGE_TAG from
@@ -45,7 +45,7 @@ if ($Down) {
 
 # deploy/compose.yaml publishes ${PATCHWRIGHT_HTTP_PORT} and
 # ${PATCHWRIGHT_GATEWAY_PORT}; a value in the environment beats deploy\.env.
-$env:PATCHWRIGHT_HTTP_PORT = '18080'
+$env:PATCHWRIGHT_HTTP_PORT = '18444'
 $env:PATCHWRIGHT_GATEWAY_PORT = '18443'
 
 if (-not (Test-Path (Join-Path $script:SecretsDir 'patchwright_master_key'))) {
@@ -65,5 +65,5 @@ Wait-PwHealthy $HealthTimeout
 # lab's VMs then lack. Harmless where Docker does not run on WSL.
 cmd.exe /c 'wsl.exe -d docker-desktop sh -c "sync; echo 3 > /proc/sys/vm/drop_caches" >nul 2>&1'
 $global:LASTEXITCODE = 0
-Write-PwInfo 'Patchwright is up: http://localhost:18080 (user admin, password in deploy\secrets\patchwright_admin_password)'
-Write-PwInfo 'Lab VMs reach it at http://192.168.250.1:18080 and 192.168.250.1:18443 (agents).'
+Write-PwInfo 'Patchwright is up: https://localhost:18444 (user admin, password in deploy\secrets\patchwright_admin_password)'
+Write-PwInfo 'Lab VMs reach it at https://192.168.250.1:18444 and 192.168.250.1:18443 (agents).'
