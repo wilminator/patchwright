@@ -151,6 +151,11 @@ pw -X POST $PW/api/v1/servers -d '{"name": "srv01", "address": "srv01.corp.examp
   "transports": ["winrm"], "winrm_https": true, "credential_id": 4}'
 ```
 
+Packages and other files travel over the same WinRM connection; no file share
+or extra port is needed. Patchwright sends a file as one stream to a single
+PowerShell command, which checks the SHA-256 and only then replaces the target,
+so an interrupted copy leaves the old file as it was.
+
 `winrm_https` defaults to `true` when omitted. Set it to `false` only for
 a lab listener on plain HTTP (5985).
 Active Directory import sets the transports for you
@@ -439,16 +444,16 @@ transports.
 
 ### On the server
 
-From an **elevated** PowerShell. Run a *copy* of the binary: Windows locks
-a running exe, so the installed file could otherwise only be deleted at
-the next reboot.
+From an **elevated** PowerShell:
 
 ```powershell
-$u = Join-Path $env:TEMP 'pw-uninstall.exe'
-Copy-Item 'C:\Program Files\Patchwright\patchwright-agent.exe' $u
+$u = 'C:\Program Files\Patchwright\patchwright-agent.exe'
 & $u uninstall                 # or: uninstall --purge / uninstall --keep-account
-Remove-Item $u
 ```
+
+Windows cannot delete a running exe, so the binary moves itself to
+`%SystemRoot%\Temp` and is deleted a few seconds after it exits. `--purge` also
+deletes the agent's identity, `install.json` and log.
 
 `uninstall` follows `install.json`: it removes the service, the account's
 rights and Administrators membership, the account (only if install

@@ -257,35 +257,3 @@ Every change is in the audit log (`gmsa.create`, `gmsa.provision`,
 | `check`: `gmsa_object` fail "already exists" | A gMSA of that name exists | Pick another name or set `adopt_existing` |
 | `add host`: "no computer account" | The server's name/address do not match `dNSHostName` or `NAME$` | Give the server its FQDN as address, or fix DNS registration |
 | `add host`: "is a domain controller" | Safety check, see above | Separate profile with `allow_domain_controllers` |
-
-## What is tested and what is not
-
-No Active Directory was available while this was built. Tested, in Go,
-against an in-memory fake directory (`internal/gmsa/fakedir_test.go`)
-and real Postgres:
-
-- the binary SID and security descriptor encoding (byte-for-byte against
-  a hand-checked layout), and parsing it back;
-- preflight results for missing delegation, missing / future / unreadable
-  KDS keys, old DCs, name clashes, broken links;
-- provision (create, adopt, repair, roll back the group when the gMSA
-  cannot be created), teardown (created vs adopted objects), host lookup,
-  idempotent add/remove with AD's result codes, the DC refusal;
-- the service, store, API and RBAC; the deploy / remove job integration
-  including rollback.
-
-**Not tested** against a real domain controller, and worth checking the
-first time:
-
-- that AD accepts the gMSA `add` exactly as sent (attribute set, the
-  `userAccountControl` value, the security descriptor) with only
-  create-child delegation;
-- the dsacls lines and the PowerShell delegation script;
-- reading `allowedChildClassesEffective` and the KDS container with the
-  delegated account;
-- the `klist` purge making a freshly added host able to start the service
-  without a reboot.
-
-The quickest first test: create the profile, run `check`, `provision`,
-then on one member server run `Test-ADServiceAccount pwagent` (RSAT) after
-`POST .../hosts`, before deploying any agent.

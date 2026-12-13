@@ -144,8 +144,9 @@ prefer the agent for mobile machines.
 
 ## Agent deployment
 
-Recommended for clients. Windows 10/11 64-bit (amd64). ARM64 devices
-are not supported by the agent build.
+Recommended for clients. Windows 11 or Windows 10 version 1607 and later,
+64-bit (amd64). On an older version, **Deploy agent** stops with an error and
+installs nothing. ARM64 devices are not supported by the agent build.
 
 ### Central
 
@@ -243,10 +244,8 @@ certificate is then useless, even to someone with the disk.
 ### On the machine (elevated PowerShell)
 
 ```powershell
-$u = Join-Path $env:TEMP 'pw-uninstall.exe'
-Copy-Item 'C:\Program Files\Patchwright\patchwright-agent.exe' $u    # a running exe cannot delete itself
+$u = 'C:\Program Files\Patchwright\patchwright-agent.exe'
 & $u uninstall --purge          # or: uninstall, uninstall --keep-account, cleanup --purge
-Remove-Item $u
 ```
 
 `uninstall` follows `install.json`; `cleanup` ignores it and removes

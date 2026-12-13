@@ -246,10 +246,10 @@ with supplied credentials to copy the binary, write the enrollment token, and
 register the service. Credentials can be used **once and never stored**, or
 saved to the vault (§7.3).
 
-**Windows Server 2012 R2 caveat.** Go 1.21+ binaries require Windows 10 /
-Server 2016 or later. Recommendation: manage 2012 R2 agentlessly (WinRM or
-SSH). If an agent is truly needed there, we can publish a separate legacy
-build with the Go 1.20 toolchain, clearly marked unsupported.
+**Oldest Windows version.** The agent is built with a Go version that supports
+Windows 10 version 1607 / Server 2016 (build 14393) and later. The deploy script
+stops on older builds before it downloads anything; Server 2012 R2 is managed
+without an agent, over WinRM or RPC.
 
 ---
 
