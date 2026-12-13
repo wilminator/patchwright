@@ -197,4 +197,6 @@ the server's transport list (`["agent", "ssh"]`).
 | Security-only install changes nothing | The OS publishes no security metadata (CentOS 7, often CentOS Stream) | Install all updates instead |
 | Updates "missing" on Windows 10/11 | Windows Update for Business deferrals, Intune, WSUS approvals | Patchwright installs what WUA offers; check policy |
 | apt: `Could not get lock /var/lib/dpkg/lock-frontend` | unattended-upgrades or a user is running apt | Patchwright waits up to 30 min for the lock; retry later, or schedule unattended-upgrades away from your window |
+| `re-scan after reboot: ...` | The server restarted, but five scans in a row failed | The error after the colon says why. Wait until the server has finished its updates, then click **Scan now** |
+| `the agent needs Windows Server 2016, Windows 10 version 1607 or later` | **Deploy agent** on an older Windows version; nothing was installed | Manage the server without an agent, over WinRM or RPC |
 | Scan OK, reboot job times out | Machine did not come back within the plan's health check timeout | Check the console; increase `health_check_timeout_sec` for slow hosts |
