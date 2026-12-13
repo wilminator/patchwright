@@ -78,7 +78,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+# simple, not oneshot: a oneshot unit holds up the end of the boot, and the
+# script waits for systemctl is-system-running to leave "starting".
+Type=simple
 ExecStart=/usr/local/lib/patchwright/patchwright-callback-` + p.ID + `.sh
 TimeoutStartSec=0
 
@@ -138,7 +140,7 @@ if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -
 $body = '{"boot_time":"' + $bootUtc + '","reboot_needed":' + $needed.ToString().ToLower() + '}'
 for ($i = 0; $i -lt 60; $i++) {
     try {
-        Invoke-RestMethod -Uri $url -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 20 -UseBasicParsing | Out-Null
+        Invoke-WebRequest -Uri $url -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 20 -UseBasicParsing | Out-Null
         break
     } catch { Start-Sleep -Seconds 15 }
 }

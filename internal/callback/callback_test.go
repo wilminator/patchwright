@@ -41,6 +41,15 @@ func TestLinuxScriptsParse(t *testing.T) {
 	}
 }
 
+// The unit must not be oneshot: a oneshot unit holds up the end of the boot,
+// and the script waits for the boot to end before it reports.
+func TestLinuxUnitDoesNotHoldUpBoot(t *testing.T) {
+	in := linuxInstall(params())
+	if !strings.Contains(in, "Type=simple") || strings.Contains(in, "Type=oneshot") {
+		t.Fatal("callback unit must be Type=simple")
+	}
+}
+
 // Windows scripts are plain ASCII (they go through WinRM and a .ps1 file on
 // a 2012 R2 host) and carry the URL and pin.
 func TestWindowsScripts(t *testing.T) {
@@ -57,6 +66,11 @@ func TestWindowsScripts(t *testing.T) {
 	in := windowsInstall(params())
 	if !strings.Contains(in, "callbacks/reboot/TOK") || !strings.Contains(in, "BEEF") || !strings.Contains(in, "/SC ONSTART") {
 		t.Fatal("install script incomplete")
+	}
+	// Invoke-RestMethod has no -UseBasicParsing before PowerShell 5, so on
+	// Server 2012 R2 (PowerShell 4) every report would fail.
+	if strings.Contains(windowsBody, "Invoke-RestMethod") || !strings.Contains(windowsBody, "Invoke-WebRequest") {
+		t.Fatal("report must use Invoke-WebRequest")
 	}
 }
 
