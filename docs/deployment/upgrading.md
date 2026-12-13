@@ -57,9 +57,9 @@ version works with older agents. When a release notes an agent change:
 - **On the machine:** run the new manual install command with a new
   enrollment token and `--force`.
 
-Agents installed before the dedicated service account existed (no
-`install.json`) keep running as root/SYSTEM until reinstalled; see
-[agent.md](../agent.md#upgrading-existing-installs).
+Agents without an `install.json` run as root/SYSTEM until they are
+reinstalled; see
+[agent.md](../agent.md#agents-that-run-as-root-or-system).
 
 ## Rolling back
 
