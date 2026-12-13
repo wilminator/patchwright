@@ -102,3 +102,19 @@ func TestScriptPinsSelfSignedWebCertificate(t *testing.T) {
 		t.Error("pin added without a pin")
 	}
 }
+
+// The pasted Windows command is one line; the C# inside it must still compile,
+// so the source may only be joined with spaces.
+func TestWindowsPinOneLiner(t *testing.T) {
+	one := TLSPin{SPKI: "sha256//AAAA", CertSHA256: "abcd"}.WindowsPinOneLiner()
+	src := strings.Join(strings.Fields(pwPinType), " ")
+	if strings.Contains(one, "\n") || !strings.Contains(one, "Add-Type -TypeDefinition "+psQuote(src)+"; ") {
+		t.Errorf("C# source changed:\n%s", one)
+	}
+	if !strings.HasSuffix(one, "[PwPin]::Pin = 'abcd'; [Net.ServicePointManager]::ServerCertificateValidationCallback = [PwPin]::Callback") {
+		t.Errorf("one-liner:\n%s", one)
+	}
+	if (TLSPin{}).WindowsPinOneLiner() != "" {
+		t.Error("one-liner without a pin")
+	}
+}

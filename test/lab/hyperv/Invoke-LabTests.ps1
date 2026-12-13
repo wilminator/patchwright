@@ -802,6 +802,40 @@ Invoke-Stage 'agent' 'agent deployed centrally with local accounts only, used, t
         @{ Name = 'pw-win11'; T = @('ssh'); C = 'lab-ssh-win'; F = 'windows'; D = 'windows' },
         @{ Name = 'pw-win11'; T = @('rpc'); C = 'lab-windows'; F = 'windows'; D = 'windows' }
     ) | Where-Object { $vms -contains $_.Name }
+    # The web server's certificate is self-signed, so the VMs do not trust it:
+    # the agent download works only through the pin Patchwright hands out.
+    $null = Test-Step 'pw-ubuntu: agent download needs the pinned certificate (none fails, wrong pin fails, pin works)' {
+        $cmd = (Invoke-PwApi GET '/agents/install-command?os=linux').command
+        Assert-True ($cmd -match "--pinnedpubkey '(sha256//[A-Za-z0-9+/=]+)'") "no pin in the install command: $cmd"
+        $pin = $Matches[1]; $url = "$Download/agent/v1/download/linux/amd64"
+        $r = Invoke-LabSsh $Ip['pw-ubuntu'] 'labadmin' "curl -fsS -o /dev/null '$url'; echo rc=`$?"
+        Assert-True ($r.Text -match 'rc=60') "without the pin: $($r.Text)"
+        $r = Invoke-LabSsh $Ip['pw-ubuntu'] 'labadmin' "curl -fsS -k --pinnedpubkey 'sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' -o /dev/null '$url'; echo rc=`$?"
+        Assert-True ($r.Text -match 'rc=90') "with a wrong pin: $($r.Text)"
+        $r = Invoke-LabSsh $Ip['pw-ubuntu'] 'labadmin' "curl -fsS -k --pinnedpubkey '$pin' -o /tmp/pw-pin-test '$url' && stat -c %s /tmp/pw-pin-test; rm -f /tmp/pw-pin-test; echo rc=`$?"
+        Assert-True ($r.Text -match '(?m)^(\d{7,})\s*$') "with the pin: $($r.Text)"
+        "pin $pin; $($Matches[1]) bytes with it; curl exit 60 without it, 90 with a wrong one"
+    }
+    $null = Test-Step 'pw-win2025: agent download needs the pinned certificate (none fails, wrong pin fails, pin works)' {
+        $cmd = (Invoke-PwApi GET '/agents/install-command?os=windows').command
+        Assert-True ($cmd -match "\[PwPin\]::Pin = '([0-9a-f]{64})'") "no pin in the install command: $cmd"
+        $hash = $Matches[1]; $snippet = $cmd.Substring(0, $cmd.IndexOf('$f = '))
+        $url = "$Download/agent/v1/download/windows/amd64"
+        $try = {
+            param($snippet, $url)
+            if ($snippet) { Invoke-Expression $snippet }
+            $f = Join-Path $env:TEMP 'pw-pin-test.exe'
+            try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $f -TimeoutSec 60; $n = (Get-Item $f).Length; Remove-Item $f; "ok $n" }
+            catch { "error: $($_.Exception.Message)" }
+        }
+        $none = Invoke-Direct 'pw-win2025' $try @('', $url)
+        Assert-True ($none -match '^error') "without the pin: $none"
+        $wrong = Invoke-Direct 'pw-win2025' $try @($snippet.Replace($hash, ('0' * 64)), $url)
+        Assert-True ($wrong -match '^error') "with a wrong pin: $wrong"
+        $ok = Invoke-Direct 'pw-win2025' $try @($snippet, $url)
+        Assert-True ($ok -match '^ok \d{7,}') "with the pin: $ok"
+        "certificate SHA-256 $hash; $ok with it; refused without it and with a wrong one"
+    }
     foreach ($p in $plan) {
         $id = Get-ServerId $p.Name
         $label = "$($p.Name) via $($p.T -join '+')"
