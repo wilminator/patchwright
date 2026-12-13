@@ -18,27 +18,29 @@ the Linux disk images are prepared inside WSL.
 |---|---|---|
 | Windows 10 or 11 Pro, Enterprise or Education | Hyper-V runs the VMs | you |
 | An administrator account | Hyper-V, the lab network, the elevated task | you |
-| Hyper-V turned on | the VMs | `New-PatchwrightLab.ps1` turns it on and asks for a restart |
+| Hyper-V turned on | the VMs | `Install-LabPrerequisites.ps1` |
 | 16 GB RAM or more, about 150 GB free disk | VMs and disk images | you |
 | Internet access | cloud images, Windows ISOs, packages | you |
-| OpenSSH Client (`ssh`, `ssh-keygen`) | reaching the Linux VMs | part of Windows; an optional feature |
+| OpenSSH Client (`ssh`, `ssh-keygen`) | reaching the Linux VMs | `Install-LabPrerequisites.ps1` |
 | Docker Desktop | runs the Patchwright being tested | you |
 | WSL 2 with a Linux distribution | preparing the Linux disk images | `Install-LabPrerequisites.ps1` |
 | In that distribution: `qemu-utils`, `cloud-image-utils`, `lvm2`, `openssl`, `curl` | converting images, cloud-init disks, adding the Oracle Linux 8 drivers | `Install-LabPrerequisites.ps1` |
 
 ### Prepare the computer
 
-Run this once, from `test\lab\hyperv`, in a normal PowerShell window:
+Run this once, before the build and the tests, from `test\lab\hyperv`, in a
+normal PowerShell window:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Install-LabPrerequisites.ps1
 ```
 
-It installs WSL if it is missing (restart Windows and run it again), adds a
-separate distribution named `patchwright-lab` (Ubuntu 24.04) with the packages
+It turns on WSL, Hyper-V and the OpenSSH Client if they are missing, with one
+administrator (UAC) prompt; if it asks for a restart, restart and run it
+again. It then adds a separate distribution named `patchwright-lab` (Ubuntu 24.04) with the packages
 above, and says which other requirements are still missing. Your own WSL
 distributions stay as they are. The distribution has no user account and runs
-as root. The build uses it automatically; without it, the build uses your
+as root, so no `sudo` password is asked. The build uses it automatically; without it, the build uses your
 default distribution, or the one given with `-WslDistro`. To remove it:
 `wsl --unregister patchwright-lab`.
 
