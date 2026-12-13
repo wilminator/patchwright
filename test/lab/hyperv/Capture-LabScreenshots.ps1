@@ -94,7 +94,11 @@ try {
         while ($true) {
             $ms = New-Object IO.MemoryStream
             do {
-                $r = $ws.ReceiveAsync((New-Object ArraySegment[byte] (, $buf)), [Threading.CancellationToken]::None).Result
+                # Headless Edge can stop answering (a screenshot of a busy page); an
+                # unbounded wait here once stopped a whole test run.
+                $receive = $ws.ReceiveAsync((New-Object ArraySegment[byte] (, $buf)), [Threading.CancellationToken]::None)
+                if (-not $receive.Wait(180000)) { throw "CDP $method`: no answer from Edge in 180 seconds" }
+                $r = $receive.Result
                 $ms.Write($buf, 0, $r.Count)
             } while (-not $r.EndOfMessage)
             $msg = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
