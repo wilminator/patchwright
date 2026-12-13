@@ -187,6 +187,14 @@ func evaluateOne(t *target, denies []denyRule, installed []model.Package, update
 	}
 	inst, haveInst := findInstalled(installed, e)
 	up, haveUp := findUpdate(updates, e)
+	// A Windows update has no version of its own: its KB stands for it, both
+	// while it is offered and once it is listed as an installed hotfix.
+	if haveInst && inst.Source == "hotfix" && inst.Version == "" {
+		inst.Version = inst.Name
+	}
+	if haveUp && up.NewVersion == "" {
+		up.NewVersion = up.KB
+	}
 	if haveInst {
 		d.Installed = inst.Version
 	}

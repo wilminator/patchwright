@@ -75,9 +75,14 @@ func TestEvaluateConflictAndKB(t *testing.T) {
 	if d := byName(ds, "curl"); d.Action != ActionBlocked || !strings.Contains(d.Reason, "disagree") {
 		t.Errorf("conflict not reported: %+v", d)
 	}
-	// The update has an empty NewVersion, so the exact KB "version" cannot match.
-	if d := byName(ds, "KB5034441"); d.Action != ActionBlocked {
-		t.Errorf("KB with no version offered: %+v", d)
+	// Windows offers an update without a version: the KB stands for it.
+	if d := byName(ds, "KB5034441"); d.Action != ActionInstall || d.From != "repo" {
+		t.Errorf("offered KB: %+v", d)
+	}
+	ds = Evaluate([]Source{src("win", 1, Entry{Name: "KB5034441", Version: "KB5034441"})},
+		[]model.Package{{Name: "KB5034441", Source: "hotfix"}}, nil, nil)
+	if d := byName(ds, "KB5034441"); d.Action != ActionOK {
+		t.Errorf("installed KB: %+v", d)
 	}
 }
 
