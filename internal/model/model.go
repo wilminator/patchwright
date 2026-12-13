@@ -70,8 +70,11 @@ type Server struct {
 	PendingUpdates     int        `json:"pending_updates"`
 	// ReleaseNotice says what holds the server on an older release (see
 	// osdriver.CheckRelease); ReleaseTarget is the release it can move to.
-	ReleaseNotice   string    `json:"release_notice"`
-	ReleaseTarget   string    `json:"release_target"`
+	ReleaseNotice string `json:"release_notice"`
+	ReleaseTarget string `json:"release_target"`
+	// SupportNotice warns that the OS is not one Patchwright is developed and
+	// tested against (osdriver.SupportFor): it might work. Empty when it is.
+	SupportNotice   string    `json:"support_notice,omitempty"`
 	SecurityUpdates int       `json:"security_updates"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`

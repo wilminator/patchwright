@@ -186,6 +186,11 @@ export default function ServerDetailPage() {
               {[s.os_name, s.os_version].filter(Boolean).join(" ") ||
                 s.os_family ||
                 "unknown (not scanned)"}
+              {s.support_notice && (
+                <div className="small">
+                  <Badge tone="warn">unsupported</Badge> {s.support_notice}
+                </div>
+              )}
             </dd>
             <dt>Driver</dt>
             <dd>{s.driver || "—"}</dd>

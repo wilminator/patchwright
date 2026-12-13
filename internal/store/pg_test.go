@@ -126,6 +126,7 @@ func TestServers(t *testing.T) {
 		Packages:       []model.Package{{Name: "openssl", Version: "3.0", Arch: "amd64", Source: "dpkg"}, {Name: "bash", Version: "5"}},
 		Updates:        []model.Update{{Name: "openssl", NewVersion: "3.1", Security: true}, {Name: "vim"}},
 		RebootRequired: true, RebootReasons: []string{"kernel"},
+		SupportNotice: "old OS: it might work",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +137,8 @@ func TestServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.HostKeyFingerprint != "SHA256:abc" || got.OSID != "ubuntu" || got.PendingUpdates != 2 ||
-		got.SecurityUpdates != 1 || !got.RebootRequired || got.LastScanStatus != "ok" || got.LastScanAt == nil {
+		got.SecurityUpdates != 1 || !got.RebootRequired || got.LastScanStatus != "ok" || got.LastScanAt == nil ||
+		got.SupportNotice != "old OS: it might work" {
 		t.Fatalf("after scan: %+v", got)
 	}
 	pk, err := p.ListPackages(ctx, s.ID, "")

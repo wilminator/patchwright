@@ -40,7 +40,8 @@ func TestWindowsScript(t *testing.T) {
 		"$env:PATCHWRIGHT_ENROLL_TOKEN = 'it''s'",
 		"& $exe install --force --server 'gw:8443' --ca-fingerprint 'SHA256:ab'",
 		"Get-FileHash",
-		"CurrentBuildNumber -lt 14393) { throw",
+		"if ($build -lt 14393) { Write-Output (\"patchwright: warning:",
+		"}\n# A download folder that cannot be removed yet (seen on Server 2012 R2) is\n# no reason to fail: every real failure above has already thrown.\nexit 0\n",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("script missing %q:\n%s", want, s)

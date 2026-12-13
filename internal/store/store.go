@@ -32,6 +32,9 @@ type ScanResult struct {
 	RebootRequired                                      bool
 	RebootReasons                                       []string
 	ReleaseNotice, ReleaseTarget                        string
+	// SupportNotice warns that the OS is not one Patchwright is developed
+	// against (osdriver.SupportFor); empty when it is.
+	SupportNotice string
 }
 
 // JobFilter narrows ListJobs. Cursor is an opaque string from a previous page.

@@ -1,0 +1,60 @@
+package osdriver
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSupportFor(t *testing.T) {
+	now := day("2026-12-13")
+	cases := []struct {
+		info      OSInfo
+		supported bool
+		notice    string // substring of the notice when not supported
+	}{
+		{OSInfo{Family: "linux", ID: "ubuntu", Version: "24.04", Name: "Ubuntu 24.04.5 LTS"}, true, ""},
+		{OSInfo{Family: "linux", ID: "ubuntu", Version: "25.10", Name: "Ubuntu 25.10"}, false, "not one of the operating systems"},
+		{OSInfo{Family: "linux", ID: "rocky", Version: "9.6"}, true, ""},
+		{OSInfo{Family: "linux", ID: "rhel", Version: "7.9"}, true, ""},
+		{OSInfo{Family: "linux", ID: "rhel", Version: "6.10", Name: "Red Hat Enterprise Linux 6.10"}, false, "not one of"},
+		{OSInfo{Family: "linux", ID: "centos", Version: "7", Name: "CentOS Linux 7"}, false, "support ended 2024-06-30"},
+		{OSInfo{Family: "linux", ID: "centos", Version: "9"}, true, ""},
+		{OSInfo{Family: "linux", ID: "amzn", Version: "2", Name: "Amazon Linux 2"}, false, "support ended 2026-06-30"},
+		{OSInfo{Family: "linux", ID: "amzn", Version: "2018.03"}, false, "support ended 2023-12-31"},
+		{OSInfo{Family: "linux", ID: "amzn", Version: "2023"}, true, ""},
+		{OSInfo{Family: "linux", ID: "fedora", Version: "43"}, false, "not one of"},
+		{OSInfo{Family: "linux", ID: "sles", Version: "15.7"}, true, ""},
+		{OSInfo{Family: "linux", ID: "sles", Version: "15.4"}, false, "not one of"},
+		{OSInfo{Family: "linux", ID: "linuxmint", Version: "22", IDLike: "ubuntu debian", Name: "Linux Mint 22"}, false, "Linux Mint 22 is not one of"},
+		{OSInfo{Family: "windows", ID: "windows", Version: "6.3.9600", Name: "Windows Server 2012 R2 Standard (server)"}, false, "support ended 2026-10-13"},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.14393", Name: "Windows Server 2016 Standard (server)"}, true, ""},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.26100", Name: "Windows Server 2025 Datacenter (server, domain controller)"}, true, ""},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.26100", Name: "Windows 11 Pro 24H2 (client)"}, false, "support ended 2026-10-13"},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.26100", Name: "Windows 11 Enterprise 24H2 (client)"}, true, ""},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.26100", Name: "Windows 11 IoT Enterprise LTSC 2024 (client)"}, true, ""},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.17763", Name: "Windows 10 Pro 1809 (client)"}, false, "not one of"},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.17763", Name: "Windows 10 Enterprise LTSC 2019 (client)"}, true, ""},
+		{OSInfo{Family: "windows", ID: "windows", Version: "10.0.18363", Name: "Windows Server, version 1909 (server)"}, false, "not one of"},
+	}
+	for _, c := range cases {
+		got := SupportFor(c.info, now)
+		if got.Supported != c.supported || (c.supported && got.Notice != "") || !strings.Contains(got.Notice, c.notice) {
+			t.Errorf("SupportFor(%s %s %q) = %+v; want supported=%v notice containing %q", c.info.ID, c.info.Version, c.info.Name, got, c.supported, c.notice)
+		}
+		if !c.supported && !strings.Contains(got.Notice, "might work") {
+			t.Errorf("%s %s: notice does not say it might work: %q", c.info.ID, c.info.Version, got.Notice)
+		}
+	}
+}
+
+// A release counts as supported through the last day of its support.
+func TestSupportForEndDate(t *testing.T) {
+	ws2016 := OSInfo{Family: "windows", ID: "windows", Version: "10.0.14393", Name: "Windows Server 2016 Standard (server)"}
+	if !SupportFor(ws2016, day("2027-01-12").Add(23*time.Hour)).Supported {
+		t.Error("Server 2016 should be supported on its last day")
+	}
+	if SupportFor(ws2016, day("2027-01-13")).Supported {
+		t.Error("Server 2016 should be unsupported the day after")
+	}
+}

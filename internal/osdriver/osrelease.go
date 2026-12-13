@@ -157,13 +157,13 @@ func isImageBased(fam, variant string) bool {
 //   - Debian/Ubuntu family: always apt.
 //   - Enterprise Linux (RHEL, CentOS, Oracle, Rocky, Alma and anything whose
 //     ID_LIKE says rhel/centos): yum on major version 7, dnf on 8 and later
-//     (RHEL 10 still ships dnf 4). Anything older than 7 is long out of
-//     support and refused.
+//     (RHEL 10 still ships dnf 4). Releases older than 7 also get yum: they
+//     are out of support, which SupportFor reports, but yum is there.
 //   - Fedora: dnf. Fedora 41+ ships dnf5, which the dnf driver also handles
 //     (it keeps the check-update / updateinfo aliases and output shapes; see
 //     rpm.go). Fedora has no LTS: only the two newest releases get updates.
-//   - Amazon Linux: yum on 2, dnf on 2023 and later. Amazon Linux 1
-//     (VERSION_ID 2018.03) is refused: it has been EOL since 2023.
+//   - Amazon Linux: yum on 1 (VERSION_ID 2011.09-2018.03) and 2, dnf on 2023
+//     and later. Amazon Linux 1 is out of support (SupportFor warns).
 //   - SUSE (SLES 12/15/16, SLED, openSUSE Leap/Tumbleweed): zypper.
 //   - Image-based variants (SLE Micro, MicroOS, Fedora CoreOS/Silverblue,
 //     SLES 16 Immutable) return ErrImageBased; see its comment.
@@ -189,7 +189,7 @@ func DriverFor(info OSInfo) (string, error) {
 		case numErr != nil:
 			// CentOS Stream and every EL release set VERSION_ID, so a
 			// missing one means we are not looking at what we think.
-		case n == 7:
+		case n <= 7: // 6 and older are past support but still have yum
 			return "yum", nil
 		case n >= 8:
 			return "dnf", nil
@@ -197,7 +197,7 @@ func DriverFor(info OSInfo) (string, error) {
 	case famAmazon:
 		switch {
 		case numErr != nil:
-		case n == 2:
+		case n == 2, n >= 2011 && n <= 2018: // Amazon Linux 2, and Amazon Linux 1 (2011.09-2018.03)
 			return "yum", nil
 		case n >= 2022: // AL2022 was the preview name of AL2023
 			return "dnf", nil

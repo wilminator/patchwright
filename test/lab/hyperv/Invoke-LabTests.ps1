@@ -362,7 +362,7 @@ function Install-LabAgent([string]$vm, [string[]]$transports, [string]$cred, [ha
     if (-not $script:Cred.ContainsKey($cred)) { Update-CredMap }
     $null = Set-PwServer $id @{ transports = @($transports); credential_id = $script:Cred[$cred].id; winrm_insecure = $true }
     if (-not (Get-PwServer -Id $id).os_family) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 }
-    $null = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download @extra | Wait-PwJob -TimeoutSec 1200
+    $script:LastAgentJob = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download @extra | Wait-PwJob -TimeoutSec 1200
     $deadline = (Get-Date).AddMinutes(3)
     do {
         $a = @(Get-PwAgent -ServerId $id | Where-Object { $_.status -eq 'active' }) | Select-Object -First 1
@@ -1344,24 +1344,24 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
             "job $($j.id), booted $after"
         }
 
-        if ($legacy) {
-            # Go 1.21+ binaries do not run on Server 2012 R2: the deploy must be
-            # refused or fail clearly, not leave a half-installed agent behind.
-            $null = Test-Step "$vm`: agent deploy is refused as unsupported" {
-                $j = $null
-                try { $j = Install-PwAgent $id -GatewayUrl $Gateway -DownloadUrl $Download | Wait-PwJob -TimeoutSec 1200 -AllowFailure }
-                catch { return "refused by the API: $($_.Exception.Message)" }
-                Assert-True ($j.status -ne 'succeeded') 'deploy_agent succeeded on 2012 R2'
-                $f = Get-AgentFootprint $vm
-                Assert-True (-not $f.Service -and -not $f.Process) "left behind: $($f.Raw)"
-                "job $($j.status): $($j.error)"
-            }
-            $null = Set-PwServer $id @{ transports = @('winrm') }
-            continue
-        }
-        $agent = $null
+        # Windows older than its vendor supports is managed with a warning:
+        # Patchwright is developed against supported versions, older ones
+        # might work. 2012 R2 is the lab's unsupported one.
+        $null = Test-Step "$vm`: the server page says whether this Windows version is supported" {
+            $s = Get-PwServer -Id $id
+            $note = if ($s.PSObject.Properties['support_notice']) { [string]$s.support_notice } else { '' }
+            if ($legacy) { Assert-True ($note -match 'might work') "no unsupported warning: '$note'" }
+            else { Assert-True (-not $note) "warned although supported: $note" }
+            if ($note) { $note } else { 'supported' }
+        }        $agent = $null
         if (-not (Test-Step "$vm`: agent deploys over WinRM and connects" {
             $script:agent = Install-LabAgent $vm @('winrm') 'lab-windows'
+            if ($legacy) {
+                # Go does not support Windows before Server 2016; the deploy goes ahead and says so.
+                $log = [string]$script:LastAgentJob.output
+                Assert-True ($log -match 'warning: .*might work') 'deploy log has no unsupported warning'
+                Assert-True ($log -match 'older than Windows Server 2016') 'deploy log does not name the agent''s limit'
+            }
             "agent $($script:agent.id) $($script:agent.version)"
         })) { continue }
         $agent = $script:agent

@@ -11,7 +11,7 @@ agent. Driver: `windows` (Windows Update Agent API through PowerShell).
 | Windows Server 2022 | 20348 | extended support until 2031-10-14 | yes |
 | Windows Server 2019 | 17763 | extended support until 2029-01-09 | yes |
 | Windows Server 2016 | 14393 | extended support until **2027-01-12** | yes |
-| Windows Server 2012 R2 | 9600 | **EOL** (ESU ended 2026-10-13) | **no**: agentless only |
+| Windows Server 2012 R2 | 9600 | **EOL** (ESU ended 2026-10-13) | might work (warning) |
 
 Server Core and Desktop Experience both work. Domain controllers work
 (with differences for the agent, below). Full details:
@@ -510,9 +510,10 @@ leftover `PatchwrightRPC-*` services (command above).
 
 ## Gotchas
 
-- **2012 R2 is EOL**, and the agent is not supported on it. Patchwright is
-  developed and tested against supported versions; on 2012 R2 agentless
-  management might work, with no guarantee.
+- **2012 R2 is EOL.** Patchwright is developed and tested against supported
+  versions; on 2012 R2 it might work, with no guarantee. The server page and
+  every scan log say so. **Deploy agent** installs the agent there too, with a
+  warning: the agent's Go version does not support Windows before Server 2016.
 - **2012 R2 and other hosts with .NET Framework 4.5.x: TLS.** PowerShell on
   these hosts fails every second HTTPS connection to Patchwright with "Could
   not create SSL/TLS secure channel" (resumed TLS sessions fail there). This
