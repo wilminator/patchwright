@@ -14,7 +14,7 @@ that folder in Windows PowerShell.
 - Windows 10 or 11 Pro, Enterprise or Education, with Hyper-V enabled.
 - 16 GB RAM or more, and about 150 GB of free disk.
 - Docker Desktop.
-- WSL with Ubuntu, and in it `qemu-utils` and `cloud-image-utils`:
+- WSL 2 with Ubuntu (the Linux disk images are prepared there; Oracle Linux 8 also needs `lvm2`, which the build installs), and in it `qemu-utils` and `cloud-image-utils`:
 
   ```powershell
   wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"
