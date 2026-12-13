@@ -27,6 +27,15 @@ FROM (VALUES
 ) AS v(name, fam, osid, ver, osname, drv, ago, st, err, rb, rbr, pend, sec)
 WHERE s.name = v.name;
 
+-- A Windows Server 2012 R2 server: past its vendor's support, managed with a
+-- warning.
+UPDATE servers SET os_family = 'windows', os_id = 'windows', os_version = '6.3.9600',
+  os_name = 'Windows Server 2012 R2 Standard', driver = 'windows',
+  last_scan_at = now() - interval '30 minutes', last_scan_status = 'ok', last_scan_error = '',
+  pending_updates = 0, security_updates = 0,
+  support_notice = 'Windows Server 2012 R2 Standard is no longer supported by its vendor (support ended 2026-10-13). Patchwright is developed and tested against supported versions; on this one it might work, with no guarantee.'
+WHERE name = 'legacy-01';
+
 -- An Amazon Linux server that is current within its release, with a newer one
 -- available.
 UPDATE servers SET release_notice = 'Amazon Linux 2023.12.20261211 is available; updates in newer releases are not listed until the server moves to it',
