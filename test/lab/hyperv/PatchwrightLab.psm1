@@ -18,6 +18,33 @@ Set-StrictMode -Version 2
 
 $script:Default = $null   # the session Connect-Patchwright made last
 
+# Patchwright serves HTTPS only, and a lab uses its self-signed certificate.
+# Windows PowerShell 5.1 has no -SkipCertificateCheck, so accept such a
+# certificate for this machine and the lab subnet only; every other host is
+# still verified. Compiled, because a script block cannot run on the threads
+# .NET calls this from.
+if (-not ('PatchwrightLabTls' -as [type])) {
+    Add-Type -TypeDefinition @"
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+public static class PatchwrightLabTls {
+    public static void Enable() {
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        ServicePointManager.ServerCertificateValidationCallback = Check;
+    }
+    static bool Check(object sender, X509Certificate cert, X509Chain chain, SslPolicyErrors errors) {
+        if (errors == SslPolicyErrors.None) return true;
+        var request = sender as HttpWebRequest;
+        if (request == null) return false;
+        var host = request.RequestUri.Host;
+        return host == "localhost" || host == "127.0.0.1" || host.StartsWith("192.168.250.");
+    }
+}
+"@
+}
+if ($PSVersionTable.PSVersion.Major -lt 6) { [PatchwrightLabTls]::Enable() }
+
 # ---------------------------------------------------------------------------
 # Session and the one function that talks HTTP
 # ---------------------------------------------------------------------------
@@ -29,7 +56,7 @@ function Connect-Patchwright {
     #>
     [CmdletBinding()]
     param(
-        [string]$BaseUrl = 'http://localhost:8080',
+        [string]$BaseUrl = 'https://localhost:8444',
         [string]$Username = 'admin',
         [string]$Password,
         [string]$PasswordFile,
