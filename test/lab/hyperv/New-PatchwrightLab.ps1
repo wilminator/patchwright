@@ -412,6 +412,17 @@ bootcmd:
         # the first boot cannot install packages.
         $bootcmd = "bootcmd:`n  - grep -q '^nameserver' /etc/resolv.conf || printf 'nameserver %s\n' $($DnsServers -join ' ') >> /etc/resolv.conf"
     }
+    # Debian 11 is end of life (LTS ended 2026-08-31) and its security packages
+    # are gone from security.debian.org: use the archive.
+    $aptArchive = ''
+    if ($d.Distro -eq 'debian11') {
+        $aptArchive = @"
+apt:
+  primary: [{arches: [default], uri: "http://archive.debian.org/debian"}]
+  security: [{arches: [default], uri: "http://archive.debian.org/debian-security"}]
+  conf: 'Acquire::Check-Valid-Until "false";'
+"@
+    }
     if ($d.Distro -eq 'centos7') {
         # CentOS 7 is end of life: its mirrors are gone, use the vault.
         $bootcmd += "`n  - |`n    sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#\?baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/CentOS-*.repo"
@@ -425,6 +436,7 @@ hostname: $($d.Name)
 manage_etc_hosts: true
 ssh_pwauth: false
 $subscription
+$aptArchive
 $bootcmd
 users:
   - name: labadmin
