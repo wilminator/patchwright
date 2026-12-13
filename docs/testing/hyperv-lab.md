@@ -11,17 +11,39 @@ that folder in Windows PowerShell.
 
 ## Requirements
 
-- Windows 10 or 11 Pro, Enterprise or Education, with Hyper-V enabled.
-- 16 GB RAM or more, and about 150 GB of free disk.
-- Docker Desktop.
-- WSL 2 with Ubuntu (the Linux disk images are prepared there; Oracle Linux 8 also needs `lvm2`, which the build installs), and in it `qemu-utils` and `cloud-image-utils`:
+The lab runs only on a Windows computer with Hyper-V, and it needs **WSL 2**:
+the Linux disk images are prepared inside WSL.
 
-  ```powershell
-  wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"
-  ```
+| Requirement | Used for | Who installs it |
+|---|---|---|
+| Windows 10 or 11 Pro, Enterprise or Education | Hyper-V runs the VMs | you |
+| An administrator account | Hyper-V, the lab network, the elevated task | you |
+| Hyper-V turned on | the VMs | `New-PatchwrightLab.ps1` turns it on and asks for a restart |
+| 16 GB RAM or more, about 150 GB free disk | VMs and disk images | you |
+| Internet access | cloud images, Windows ISOs, packages | you |
+| OpenSSH Client (`ssh`, `ssh-keygen`) | reaching the Linux VMs | part of Windows; an optional feature |
+| Docker Desktop | runs the Patchwright being tested | you |
+| WSL 2 with a Linux distribution | preparing the Linux disk images | `Install-LabPrerequisites.ps1` |
+| In that distribution: `qemu-utils`, `cloud-image-utils`, `lvm2`, `openssl`, `curl` | converting images, cloud-init disks, adding the Oracle Linux 8 drivers | `Install-LabPrerequisites.ps1` |
 
-- Internet access. The build downloads the Windows evaluation ISOs (about
-  8 GB each) into `D:\ISOs`, or into the folder given with `-IsoDir`.
+### Prepare the computer
+
+Run this once, from `test\lab\hyperv`, in a normal PowerShell window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-LabPrerequisites.ps1
+```
+
+It installs WSL if it is missing (restart Windows and run it again), adds a
+separate distribution named `patchwright-lab` (Ubuntu 24.04) with the packages
+above, and says which other requirements are still missing. Your own WSL
+distributions stay as they are. The distribution has no user account and runs
+as root. The build uses it automatically; without it, the build uses your
+default distribution, or the one given with `-WslDistro`. To remove it:
+`wsl --unregister patchwright-lab`.
+
+The build downloads the Windows evaluation ISOs (about 8 GB each) into
+`D:\ISOs`, or into the folder given with `-IsoDir`.
 
 ## Build the lab
 

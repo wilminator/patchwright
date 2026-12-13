@@ -69,7 +69,8 @@ param(
     [string]$WindowsServer2019IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195167&clcid=0x409&culture=en-us&country=US',
     [string]$WindowsServer2012R2IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195443&clcid=0x409&culture=en-us&country=US',
     [string]$Windows11IsoUrl = 'https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us',
-    # WSL distro that does the Linux image work; empty = your default distro.
+    # WSL distro that does the Linux image work; empty = "patchwright-lab" if
+    # Install-LabPrerequisites.ps1 made it, else your default distro.
     [string]$WslDistro = '',
     [int]$WaitMinutes = 30,
     # Adds you to the local "Hyper-V Administrators" group, so Reset-PatchwrightLab.ps1
@@ -88,6 +89,10 @@ $SwitchName = 'PatchwrightLab'
 $NatName = 'PatchwrightLabNAT'
 $LabSubnet = "$SubnetPrefix.0/24"
 $HostIP = "$SubnetPrefix.1"
+if (-not $WslDistro) {
+    $env:WSL_UTF8 = '1'   # otherwise wsl.exe lists names in UTF-16
+    if (@(wsl.exe --list --quiet) -contains 'patchwright-lab') { $WslDistro = 'patchwright-lab' }
+}
 
 $Defs = [ordered]@{
     ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
