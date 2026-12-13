@@ -23,7 +23,7 @@ page is the quick reference.
 | `Invoke-LabTests.ps1` | the end-to-end suite |
 | `PatchwrightLab.psm1` | PowerShell commands for Patchwright's API (used by the suite, handy by hand) |
 | `compose.lab.yaml`, `krb5.conf` | the lab overlay for `deploy/compose.yaml` |
-| `Install-LabPrerequisites.ps1` | run once first: the lab's WSL distribution, its packages, a requirements check |
+| `Install-LabPrerequisites.ps1` | run once first: Windows features, the lab's WSL distribution and packages, a requirements check |
 | `linux-image.sh` | runs in WSL: cloud image -> VHDX, cloud-init seed ISO |
 | `guest/` | first-boot script for the Windows VMs |
 
@@ -47,7 +47,7 @@ Windows Pro, Enterprise or Education with Hyper-V, WSL 2, Docker Desktop, the Op
 ## Run it
 
 ```powershell
-# once: WSL 2, the lab's own distribution and its packages, then a requirements check
+# once: Windows features, WSL 2, the lab's own distribution and its packages, then a requirements check
 powershell -ExecutionPolicy Bypass -File .\Install-LabPrerequisites.ps1
 
 # elevated Windows PowerShell, from this folder:
