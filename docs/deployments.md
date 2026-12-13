@@ -217,6 +217,8 @@ target server is in one of their groups.
 | `snapshot` | take a snapshot before installing, as each server's [snapshot policy](snapshots.md#snapshot-policy) says (servers whose policy is `none` are not snapshotted) |
 | `snapshot_required` | default `true`: a server with no snapshot source (no hypervisor/cloud target and no usable [OS-level method](snapshots.md#os-level-snapshots)) fails before installing. So does one whose only method reinstalls old package versions, if the repositories no longer offer the installed version of an update ([details](snapshots.md#can-the-updates-be-undone)), unless that was accepted at the start. `false`: install anyway and record why in the server's `snapshot_note`. Servers whose policy is `none` are never failed by this option |
 | `install` | `InstallParams`: `packages`, `security_only`, `until_caught_up`, `new_release` |
+| `apply_baselines` | install exactly the versions of the [baselines](baselines.md) assigned to each server; a blocked entry fails the server before anything changes. Holds apply with or without it |
+| `baseline_pins` | set when a deployment starts, read-only: per server, the revision of each baseline that reaches it |
 | `reboot` | `never` \| `if_required` (default) \| `always` |
 | `reboot_window` | `TimeWindow`; reboots wait for it, installs don't |
 | `checks` | built-in checks `[{"kind","arg"}]` |

@@ -9,10 +9,10 @@ services:
     # Build the image from this checkout instead of pulling a release.
     pull_policy: never
     environment:
-      PATCHWRIGHT_PUBLIC_URL: http://patchwright.lab.example:8080
+      PATCHWRIGHT_PUBLIC_URL: https://patchwright.lab.example:8444
       PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: patchwright.lab.example:8443
     ports: !override
-      - "127.0.0.1:${DOCS_HTTP_PORT:-18080}:8080"
+      - "127.0.0.1:${DOCS_HTTP_PORT:-18444}:8444"
 secrets:
   patchwright_master_key:
     file: ${DOCS_SECRETS}/patchwright_master_key

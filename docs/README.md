@@ -17,6 +17,7 @@ for their OS under **Managing clients**. Day to day, see
 |---|---|
 | [Lab deployment](deployment/lab.md) | One host, Docker Compose, all roles in one container. Start here. |
 | [Windows host (Docker Desktop, PowerShell)](deployment/windows-docker.md) | The lab setup on Windows 10/11 with Docker Desktop (WSL2): `setup.ps1` and the other PowerShell scripts, firewall, LAN access, scheduled backups, why not Windows Server |
+| [Automatic certificate renewal](deployment/certificates.md) | CA tools (certbot, win-acme, vendor agents) keeping the web UI certificate current without restarts |
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
@@ -60,6 +61,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [REST API](api.md) | Endpoints, auth, roles, errors |
 | [Importing servers](importing-servers.md) | CSV, Active Directory, AWS, Azure, VMware, Nutanix |
 | [Groups](groups.md) | Operator guide: shared credential, HA clusters, dependencies, deployment targets and access; create, maintain, remove, use |
+| [Baselines and holds](baselines.md) | Operator guide: exact-version baselines with numbered revisions, assignment to groups and servers, applying them in a plan, holds |
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |
 | [Built-in scripts](builtin-scripts.md) | Ready-made drain, capture, validation and resume scripts |
 | [Snapshots](snapshots.md) | Snapshot providers and revert on failure |

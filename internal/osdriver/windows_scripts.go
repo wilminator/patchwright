@@ -39,6 +39,7 @@ var winIncludes = map[string][]string{
 	"updates":            {"wuhelpers"},
 	"install-worker":     {"workercommon", "wuhelpers", "muregister"},
 	"mu-register-worker": {"workercommon", "wuhelpers", "muregister"},
+	"lock-worker":        {"workercommon", "wuhelpers"},
 }
 
 // winAssemble concatenates common.ps1, the script's helpers and the script.

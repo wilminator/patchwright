@@ -15,7 +15,7 @@
 # Environment: BASE_URL, ADMIN_PASSWORD_FILE, SSH_KEY_FILE (see run.sh).
 set -euo pipefail
 
-BASE_URL="${BASE_URL:-http://localhost:8080}"
+BASE_URL="${BASE_URL:-https://localhost:8444}"
 API="$BASE_URL/api/v1"
 : "${ADMIN_PASSWORD_FILE:?}" "${SSH_KEY_FILE:?}"
 SCAN_TIMEOUT="${SCAN_TIMEOUT:-600}"   # seconds; apt/dnf metadata downloads are slow
@@ -32,7 +32,7 @@ pass() { printf '\033[32mok\033[0m  %s\n' "$*"; }
 # Non-GET requests carry X-Requested-With: patchwright, the API's CSRF guard.
 api() {
   local method="$1" path="$2" body="${3:-}" out code
-  local args=(-sS -b "$JAR" -c "$JAR" -X "$method" -o - -w '\n%{http_code}')
+  local args=(-sSk -b "$JAR" -c "$JAR" -X "$method" -o - -w '\n%{http_code}')
   [[ "$method" != GET ]] && args+=(-H 'X-Requested-With: patchwright')
   [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
   out="$(curl "${args[@]}" "$API$path")" || fail "$method $path: curl error"
@@ -45,8 +45,8 @@ api() {
 # 1. Health --------------------------------------------------------------------
 log "Waiting for $BASE_URL/healthz"
 for i in $(seq 1 90); do
-  if curl -fsS "$BASE_URL/healthz" 2>/dev/null | jq -e '.status == "ok"' >/dev/null; then
-    pass "healthz ok ($(curl -fsS "$BASE_URL/healthz" | jq -r .version))"
+  if curl -kfsS "$BASE_URL/healthz" 2>/dev/null | jq -e '.status == "ok"' >/dev/null; then
+    pass "healthz ok ($(curl -kfsS "$BASE_URL/healthz" | jq -r .version))"
     break
   fi
   [[ $i -eq 90 ]] && fail "healthz did not return ok within 180s"

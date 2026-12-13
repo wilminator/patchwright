@@ -21,6 +21,7 @@ setting is ambiguous: set only one.
 | `patchwright_master_key` | `PATCHWRIGHT_MASTER_KEY_FILE` | 32 bytes, base64. Wraps the per-secret data keys of every stored credential and the gateway CA key. Required unless a KMS is configured (`PATCHWRIGHT_KMS`, below); Patchwright refuses to start with neither. Generate with `patchwright gen-key`. |
 | `patchwright_master_key_previous` | `PATCHWRIGHT_MASTER_KEY_PREVIOUS_FILE` | Optional, normally empty. During rotation it holds the old key, used **only to unwrap**; everything new is wrapped with the current key. |
 | `patchwright_kms_transit_token`, `patchwright_kms_transit_secret_id`, `patchwright_kms_azure_client_secret` | `PATCHWRIGHT_KMS_TRANSIT_TOKEN_FILE`, `..._SECRET_ID_FILE`, `PATCHWRIGHT_KMS_AZURE_CLIENT_SECRET_FILE` | Only with an enterprise KMS (`deploy/compose.kms.yaml`); empty when unused. |
+| `patchwright_cert_deploy_token` | `PATCHWRIGHT_CERT_DEPLOY_TOKEN_FILE` | Optional, 32+ characters. Turns on `POST /api/v1/tls/certificate` so a CA tool can install the web certificate without a restart; added with `deploy/compose.certdeploy.yaml` ([Automatic certificate renewal](certificates.md)). |
 | `patchwright_cookie_key` | `PATCHWRIGHT_COOKIE_KEY_FILE` | 32 bytes, base64. Encrypts the short-lived SSO login state cookie. Must be identical on all server replicas. If unset a random key is made at startup (fine for one replica). |
 | `patchwright_admin_password` | `PATCHWRIGHT_ADMIN_PASSWORD_FILE` | Password of the bootstrap `admin` account. Used **only** when the database has no users yet; changing the file later does nothing (use `reset-admin-password`). If unset on first start, a random password is generated and logged once. |
 | `patchwright_db_password` | `PATCHWRIGHT_DATABASE_PASSWORD_FILE` | Postgres password, used together with a `PATCHWRIGHT_DATABASE_URL` that contains no password. The bundled Postgres container reads the same file. |
@@ -30,10 +31,11 @@ setting is ambiguous: set only one.
 | Variable | Default | Roles | Meaning |
 |---|---|---|---|
 | `PATCHWRIGHT_DATABASE_URL` | (required) | all | Postgres URL, e.g. `postgres://patchwright@postgres:5432/patchwright?sslmode=disable` (lab) or `...?sslmode=verify-full` (production). |
-| `PATCHWRIGHT_LISTEN` | `:8080` | server | Address the UI/API listens on inside the container. |
-| `PATCHWRIGHT_PUBLIC_URL` | | server | The URL users reach, e.g. `https://patchwright.example.com`. Used for the SSO redirect URL (`<public URL>/api/v1/auth/oidc/callback`), for the agent download URL in install commands, and to decide whether cookies are `Secure` (when it starts with `https://`). |
-| `PATCHWRIGHT_TLS_CERT_FILE` | | server | PEM certificate (full chain) to serve HTTPS directly on `PATCHWRIGHT_LISTEN`. Leave unset behind a TLS-terminating proxy. |
+| `PATCHWRIGHT_LISTEN` | `:8444` | server | Address the UI/API listens on inside the container (HTTPS only). |
+| `PATCHWRIGHT_PUBLIC_URL` | | server | The URL users reach, e.g. `https://patchwright.example.com`. Used for the SSO redirect URL (`<public URL>/api/v1/auth/oidc/callback`), for the agent download URL in install commands, Must start with `https://`: Patchwright serves HTTPS only and refuses to start with an `http://` URL. |
+| `PATCHWRIGHT_TLS_CERT_FILE` | | server | PEM certificate (full chain) the UI/API serves. Set together with the key, or leave both unset to use the generated self-signed certificate. Reloaded when the file changes. |
 | `PATCHWRIGHT_TLS_KEY_FILE` | | server | Matching PEM private key. |
+| `PATCHWRIGHT_TLS_DIR` | `/var/lib/patchwright/tls` | server | Where the generated self-signed certificate (`tls.crt`, `tls.key`) is kept. |
 | `PATCHWRIGHT_GATEWAY_LISTEN` | `:8443` | gateway | Address the agent gateway listens on. |
 | `PATCHWRIGHT_GATEWAY_PUBLIC_ADDR` | `<PUBLIC_URL host>:<gateway listen port>` | gateway, server, worker | `host:port` agents dial, e.g. `patchwright.example.com:8443`, or a comma-separated list, primary first, the rest fallbacks: `patchwright.example.com:8443,10.0.0.5:8443`. An entry may also be `srv:<domain>` (no port), e.g. `srv:corp.example.com,10.0.0.5:8443`: agents then look up the DNS SRV records `_patchwright._tcp.corp.example.com` and dial their targets ([DNS discovery](../agent.md#dns-discovery)); the server stores and forwards such an entry as text and leaves it out of its certificate. Goes into install commands and deploys (one `--server` flag each) and into the gateway's TLS certificate. It must be an address the **managed machines** can reach: at startup the gateway logs a warning when it is unset or points at localhost, and install commands / `deploy_agent` refuse a loopback address unless `allow_localhost` is set (an agent on the Patchwright machine itself). Once an admin saves a list on the Agents page (`PUT /api/v1/agents/gateway-addresses`), the saved list wins over this setting. See [docs/agent.md](../agent.md#connecting-to-the-gateway). |
 | `PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY` | `90d` | gateway | Lifetime of agent client certificates, as days (`30d`) or a Go duration (`720h`); at least `1h`. Agents renew automatically when a third of the lifetime (at most 30 days) is left. |
@@ -42,6 +44,8 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_REBOOT_TIMEOUT` | `15m` | worker | How long a reboot job waits for a Linux server to answer and list its updates again. |
 | `PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS` | `60m` | worker | The same for Windows, which can take long to apply updates during a reboot. |
 | `PATCHWRIGHT_ARTIFACT_DIR` | `/var/lib/patchwright/artifacts` | server, worker | Storage for uploaded packages ([third-party apps](../third-party-apps.md)). Mount a persistent volume; with several replicas it must be shared storage. |
+| `PATCHWRIGHT_PATCH_CACHE_MAX_MB` | `20480` | server, worker | Size limit of the [patch cache](../baselines.md#staging-and-the-patch-cache) (package files that baselines reference). It lives in `PATCHWRIGHT_ARTIFACT_DIR`; a file that would exceed the limit is not cached. |
+| `PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS` | `5` | server, worker | How many of each baseline's newest revisions keep their cached files; older revisions' files are removed when the cache is cleaned. |
 | `PATCHWRIGHT_AGENT_DOWNLOAD_DIR` | (bundled in the image) | server, gateway | Directory with `patchwright-agent-linux-amd64`, `patchwright-agent-linux-arm64`, `patchwright-agent-windows-amd64.exe`, each with a `.sha256` file. Served at `/agent/v1/download/{os}/{arch}`. |
 | `PATCHWRIGHT_OIDC_ISSUER` | | server | OIDC issuer URL. SSO is disabled when empty. See [SSO](sso-oidc.md). |
 | `PATCHWRIGHT_OIDC_CLIENT_ID` | | server | Client (application) ID registered at the IdP. |
@@ -80,7 +84,7 @@ a subcommand with `docker compose run --rm patchwright <subcommand>`.
 
 | Port | Service | Protocol |
 |---|---|---|
-| 8080 | UI and REST API (`PATCHWRIGHT_LISTEN`) | HTTP, or HTTPS with `PATCHWRIGHT_TLS_*` |
+| 8444 | UI and REST API (`PATCHWRIGHT_LISTEN`) | HTTPS (your certificate, or a self-signed one Patchwright generates) |
 | 8443 | Agent gateway (`PATCHWRIGHT_GATEWAY_LISTEN`) | TLS with client certificates (never terminate at a proxy) |
 
 ## Helper scripts

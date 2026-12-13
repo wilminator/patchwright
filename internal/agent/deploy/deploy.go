@@ -50,6 +50,10 @@ type Params struct {
 	Server        string
 	Token         string // one-time enrollment token
 	CAFingerprint string // "SHA256:<hex>"
+	// Pin, when set, makes the script accept the web server's self-signed
+	// certificate if (and only if) it matches. Empty means the certificate
+	// must be trusted by the machine as usual.
+	Pin TLSPin
 	// SHA256 optionally maps "os/arch" (e.g. "linux/arm64") to the expected
 	// lowercase hex digest of that binary.
 	SHA256 map[string]string
@@ -59,6 +63,43 @@ type Params struct {
 	SudoMode string // --sudo-mode (Linux): "full" (default) or "restricted"
 	GMSA     string // --gmsa (Windows): DOMAIN\name$
 	Proxy    string // --proxy: http://[user:pass@]host:port or "env"
+}
+
+// TLSPin identifies the self-signed certificate Patchwright's web server
+// presents, so a machine that does not trust it can still download the agent
+// safely. SPKI is curl's "sha256//base64" public-key pin; CertSHA256 is the
+// lowercase hex SHA-256 of the DER certificate (used by PowerShell).
+type TLSPin struct {
+	SPKI       string
+	CertSHA256 string
+}
+
+// IsSet reports whether a pin is present.
+func (t TLSPin) IsSet() bool { return t.SPKI != "" && t.CertSHA256 != "" }
+
+const pwPinType = `using System; using System.Net.Security; using System.Security.Cryptography; using System.Security.Cryptography.X509Certificates;
+public static class PwPin {
+  public static string Pin;
+  public static RemoteCertificateValidationCallback Callback = new RemoteCertificateValidationCallback(Check);
+  static bool Check(object s, X509Certificate c, X509Chain ch, SslPolicyErrors e) {
+    if (e == SslPolicyErrors.None) return true;
+    using (var h = SHA256.Create()) { return BitConverter.ToString(h.ComputeHash(c.GetRawCertData())).Replace("-", "").ToLowerInvariant() == Pin; }
+  }
+}`
+
+// WindowsPinSnippet is PowerShell (multi-line) that makes this session
+// accept only the pinned certificate, or any certificate Windows trusts.
+func (t TLSPin) WindowsPinSnippet() string {
+	if !t.IsSet() {
+		return ""
+	}
+	return "Add-Type -TypeDefinition " + psQuote(pwPinType) + "\n[PwPin]::Pin = " + psQuote(t.CertSHA256) +
+		"\n[Net.ServicePointManager]::ServerCertificateValidationCallback = [PwPin]::Callback\n"
+}
+
+// WindowsPinOneLiner is WindowsPinSnippet on one line, for pasted commands.
+func (t TLSPin) WindowsPinOneLiner() string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(t.WindowsPinSnippet(), "\n", "; ")), " ")
 }
 
 // serverFlags renders one --server flag per gateway address.
@@ -124,13 +165,24 @@ esac
 	// Expected digests, selected by arch at run time.
 	fmt.Fprintf(&b, "case \"$ARCH\" in amd64) EXPECTED=%s ;; arm64) EXPECTED=%s ;; esac\n",
 		shQuote(p.SHA256["linux/amd64"]), shQuote(p.SHA256["linux/arm64"]))
-	b.WriteString(`TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
-fetch() {
+	b.WriteString("TMP=$(mktemp -d)\ntrap 'rm -rf \"$TMP\"' EXIT\n")
+	if p.Pin.IsSet() {
+		// Self-signed web certificate: curl checks it against the pinned
+		// public key instead of a CA. wget cannot pin, so it is not used.
+		fmt.Fprintf(&b, `fetch() {
+  command -v curl >/dev/null 2>&1 || { echo "patchwright: need curl" >&2; exit 1; }
+  curl -fsSL --retry 3 -k --pinnedpubkey %s -o "$2" "$1"
+}
+`, shQuote(p.Pin.SPKI))
+	} else {
+		b.WriteString(`fetch() {
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
   else echo "patchwright: need curl or wget" >&2; exit 1; fi
 }
+`)
+	}
+	b.WriteString(`
 fetch "$URL" "$TMP/patchwright-agent"
 if [ -z "$EXPECTED" ]; then
   fetch "$URL.sha256" "$TMP/sum"
@@ -156,6 +208,7 @@ if (-not [Environment]::Is64BitOperatingSystem) { throw 'patchwright: 32-bit Win
 # 14393 is Server 2016 and Windows 10 1607, the oldest the agent's Go version supports.
 if ([int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt 14393) { throw 'patchwright: the agent needs Windows Server 2016, Windows 10 version 1607 or later. Manage this server without an agent, over WinRM or RPC.' }
 `)
+	b.WriteString(p.Pin.WindowsPinSnippet())
 	fmt.Fprintf(&b, "$url = %s\n", psQuote(base+"windows/amd64"))
 	fmt.Fprintf(&b, "$expected = %s\n", psQuote(p.SHA256["windows/amd64"]))
 	b.WriteString(`$dir = Join-Path $env:TEMP ('patchwright-' + [guid]::NewGuid())

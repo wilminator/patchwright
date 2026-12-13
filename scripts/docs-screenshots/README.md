@@ -14,7 +14,7 @@ make docs-check            # no Docker, no browser: the doc rules below
 `run.sh` does this, in order:
 
 1. Starts the lab stack (`deploy/compose.yaml` plus `compose.docs.yaml`:
-   throwaway secrets, port 18080) and builds the image from this checkout.
+   throwaway secrets, port 18444) and builds the image from this checkout.
 2. `seed.mjs` fills it through the REST API: credentials, ten servers
    (Linux and Windows), four groups, reboot dependencies, users, role
    mappings, a snapshot provider, a validation script, a deployment plan,

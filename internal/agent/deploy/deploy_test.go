@@ -87,3 +87,18 @@ func TestScriptFallbackServersAndProxy(t *testing.T) {
 		t.Fatalf("windows:\n%s", s)
 	}
 }
+
+func TestScriptPinsSelfSignedWebCertificate(t *testing.T) {
+	pin := TLSPin{SPKI: "sha256//AAAA", CertSHA256: "abcd"}
+	lin := Script(Params{OS: "linux", BaseURL: "https://pw.example.com:8444", Servers: []string{"pw:8443"}, Token: "t", CAFingerprint: "SHA256:x", Pin: pin})
+	if !strings.Contains(lin, "--pinnedpubkey 'sha256//AAAA'") || strings.Contains(lin, "wget") {
+		t.Errorf("linux script not pinned:\n%s", lin)
+	}
+	win := Script(Params{OS: "windows", BaseURL: "https://pw.example.com:8444", Servers: []string{"pw:8443"}, Token: "t", CAFingerprint: "SHA256:x", Pin: pin})
+	if !strings.Contains(win, "[PwPin]::Pin = 'abcd'") {
+		t.Errorf("windows script not pinned:\n%s", win)
+	}
+	if plain := Script(Params{OS: "linux", BaseURL: "https://pw", Servers: []string{"pw:8443"}}); strings.Contains(plain, "pinnedpubkey") {
+		t.Error("pin added without a pin")
+	}
+}

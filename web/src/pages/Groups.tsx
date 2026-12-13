@@ -6,6 +6,7 @@
 // The "Used for" column shows which of these each group does, so it is
 // clear what editing or deleting it affects.
 
+import BaselineTargetPanel from "../components/BaselineTargetPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -596,6 +597,13 @@ function GroupDialog({
             </>
           )}
         </fieldset>
+
+        {group && (
+          <fieldset>
+            <legend>Baselines and holds</legend>
+            <BaselineTargetPanel groupId={group.id} canEdit />
+          </fieldset>
+        )}
 
         <ErrorBox error={save.error} />
         <div className="row-right">

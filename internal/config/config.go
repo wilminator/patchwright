@@ -54,15 +54,18 @@ type Config struct {
 	DatabaseURL string   `yaml:"database_url"`
 	Database    Database `yaml:"database"`
 
-	// PATCHWRIGHT_LISTEN, default ":8080". UI + REST API.
+	// PATCHWRIGHT_LISTEN, default ":8444". UI + REST API, HTTPS only.
 	Listen string `yaml:"listen"`
 	// PATCHWRIGHT_PUBLIC_URL, e.g. https://patch.example.com. Used for the
 	// OIDC redirect URL and in agent install commands (download base URL).
 	PublicURL string `yaml:"public_url"`
-	// PATCHWRIGHT_TLS_CERT_FILE / PATCHWRIGHT_TLS_KEY_FILE: serve HTTPS
-	// directly. Usually a reverse proxy terminates TLS instead.
+	// PATCHWRIGHT_TLS_CERT_FILE / PATCHWRIGHT_TLS_KEY_FILE: the certificate
+	// the UI/API serves. Unset: a self-signed one is generated in TLSDir.
 	TLSCertFile string `yaml:"tls_cert_file"`
 	TLSKeyFile  string `yaml:"tls_key_file"`
+	// PATCHWRIGHT_TLS_DIR, default /var/lib/patchwright/tls: where the
+	// generated self-signed certificate (tls.crt, tls.key) is kept.
+	TLSDir string `yaml:"tls_dir"`
 
 	Gateway Gateway `yaml:"gateway"`
 
@@ -78,6 +81,12 @@ type Config struct {
 	RebootTimeoutWindows    time.Duration `yaml:"-"`
 	// PATCHWRIGHT_ARTIFACT_DIR, default /var/lib/patchwright/artifacts.
 	ArtifactDir string `yaml:"artifact_dir"`
+	// PATCHWRIGHT_PATCH_CACHE_MAX_MB, default 20480: size limit of the patch
+	// cache of baseline package files (kept in the artifact directory).
+	PatchCacheMaxMB int `yaml:"patch_cache_max_mb"`
+	// PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS, default 5: how many of each
+	// baseline's newest revisions keep their cached files.
+	PatchCacheKeepRevisions int `yaml:"patch_cache_keep_revisions"`
 	// PATCHWRIGHT_AGENT_DOWNLOAD_DIR, default /opt/patchwright/agents:
 	// agent binaries (+ .sha256) served at /agent/v1/download/{os}/{arch}.
 	AgentDownloadDir string `yaml:"agent_download_dir"`
@@ -112,6 +121,11 @@ type Config struct {
 	// PATCHWRIGHT_COOKIE_KEY(_FILE), default file
 	// /run/secrets/patchwright_cookie_key: 32 bytes, base64.
 	CookieKey []byte `yaml:"-"`
+	// CertDeployToken (PATCHWRIGHT_CERT_DEPLOY_TOKEN / Docker secret
+	// patchwright_cert_deploy_token) lets a CA's own deployment tool install
+	// the web certificate through POST /api/v1/tls/certificate. Empty
+	// disables that endpoint.
+	CertDeployToken string `yaml:"-"`
 	// PATCHWRIGHT_ADMIN_PASSWORD(_FILE), default file
 	// /run/secrets/patchwright_admin_password. Only used to create the
 	// first admin when the database has no users.
@@ -233,6 +247,7 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.PublicURL, "PATCHWRIGHT_PUBLIC_URL", "")
 	l.str(&c.TLSCertFile, "PATCHWRIGHT_TLS_CERT_FILE", "")
 	l.str(&c.TLSKeyFile, "PATCHWRIGHT_TLS_KEY_FILE", "")
+	l.str(&c.TLSDir, "PATCHWRIGHT_TLS_DIR", "")
 	l.str(&c.Gateway.Listen, "PATCHWRIGHT_GATEWAY_LISTEN", "")
 	l.str(&c.Gateway.PublicAddr, "PATCHWRIGHT_GATEWAY_PUBLIC_ADDR", "")
 	l.str(&c.Gateway.AgentCertValidityRaw, "PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY", "")
@@ -241,6 +256,8 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.RebootTimeoutRaw, "PATCHWRIGHT_REBOOT_TIMEOUT", "")
 	l.str(&c.RebootTimeoutWindowsRaw, "PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS", "")
 	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
+	l.int(&c.PatchCacheMaxMB, "PATCHWRIGHT_PATCH_CACHE_MAX_MB")
+	l.int(&c.PatchCacheKeepRevisions, "PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS")
 	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
 	l.str(&c.LogLevel, "PATCHWRIGHT_LOG_LEVEL", "")
 	l.str(&c.Krb5Conf, "PATCHWRIGHT_KRB5_CONF", "")
@@ -282,11 +299,18 @@ func LoadFrom(env Env) (*Config, error) {
 	l.raw(&mk, "PATCHWRIGHT_MASTER_KEY", "patchwright_master_key")
 	l.raw(&prev, "PATCHWRIGHT_MASTER_KEY_PREVIOUS", "patchwright_master_key_previous")
 	l.raw(&ck, "PATCHWRIGHT_COOKIE_KEY", "patchwright_cookie_key")
+	l.raw(&c.CertDeployToken, "PATCHWRIGHT_CERT_DEPLOY_TOKEN", "patchwright_cert_deploy_token")
 	if l.err != nil {
 		return nil, l.err
 	}
 	if err := c.KMS.Validate(); err != nil {
 		return nil, err
+	}
+	if err := c.validateTLS(); err != nil {
+		return nil, err
+	}
+	if c.CertDeployToken = strings.TrimSpace(c.CertDeployToken); c.CertDeployToken != "" && len(c.CertDeployToken) < 32 {
+		return nil, errors.New("config: the certificate deploy token must be at least 32 characters (generate one with `patchwright gen-key`)")
 	}
 	var err error
 	if strings.TrimSpace(mk) != "" {
@@ -386,7 +410,8 @@ func (c *Config) applyDefaults() {
 			*p = v
 		}
 	}
-	def(&c.Listen, ":8080")
+	def(&c.Listen, ":8444")
+	def(&c.TLSDir, "/var/lib/patchwright/tls")
 	def(&c.Gateway.Listen, ":8443")
 	def(&c.ArtifactDir, "/var/lib/patchwright/artifacts")
 	def(&c.AgentDownloadDir, "/opt/patchwright/agents")
@@ -402,6 +427,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Database.Port == 0 {
 		c.Database.Port = 5432
+	}
+	if c.PatchCacheMaxMB <= 0 {
+		c.PatchCacheMaxMB = 20480
+	}
+	if c.PatchCacheKeepRevisions <= 0 {
+		c.PatchCacheKeepRevisions = 5
 	}
 	if c.Workers <= 0 {
 		c.Workers = 10
@@ -439,11 +470,20 @@ func (c *Config) DSN() (string, error) {
 	return u.String(), nil
 }
 
-// CookieSecure reports whether cookies should carry the Secure flag: yes
-// whenever users reach Patchwright over HTTPS.
-func (c *Config) CookieSecure() bool {
-	return strings.HasPrefix(c.PublicURL, "https://") || c.TLSCertFile != ""
+// validateTLS enforces HTTPS only: the public URL must be https://, and a
+// certificate and key are given together or not at all.
+func (c *Config) validateTLS() error {
+	if c.PublicURL != "" && !strings.HasPrefix(strings.ToLower(c.PublicURL), "https://") {
+		return fmt.Errorf("config: PATCHWRIGHT_PUBLIC_URL %q must start with https:// (Patchwright serves HTTPS only)", c.PublicURL)
+	}
+	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
+		return errors.New("config: set both PATCHWRIGHT_TLS_CERT_FILE and PATCHWRIGHT_TLS_KEY_FILE, or neither (a self-signed certificate is then generated)")
+	}
+	return nil
 }
+
+// CookieSecure is always true: the UI is only served over HTTPS.
+func (c *Config) CookieSecure() bool { return true }
 
 // SlogLevel maps LogLevel to a slog.Level (unknown values mean info).
 func (c *Config) SlogLevel() slog.Level {

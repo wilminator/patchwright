@@ -140,6 +140,40 @@ FROM d, ids i JOIN (VALUES
  ('db-01', 'skipped', 'not started: the plan stops after 1 failed server', interval '3 minutes'),
  ('db-02', 'failed', 'install: dpkg lock held by another process', interval '3 minutes')) AS r(name, stage, error, since) ON r.name = i.name;
 
+-- A finished deployment that applied the web-prod baseline (revision 2).
+WITH w AS (SELECT id FROM servers WHERE name = 'web-02'),
+d AS (
+  INSERT INTO deployments (plan_id, plan, status, started_by, waves, prereqs, error, created_at, started_at, finished_at)
+  SELECT NULL, jsonb_build_object('name', 'Web tier baseline', 'target_group_ids', '[]'::jsonb,
+      'target_server_ids', jsonb_build_array(w.id), 'snapshot', false, 'snapshot_required', false, 'apply_baselines', true,
+      'install', '{}'::jsonb, 'reboot', 'never', 'validations', '[]'::jsonb, 'checks', '[]'::jsonb,
+      'revert_on_failure', false, 'max_parallel', 2, 'max_failures', 0, 'health_check_timeout_sec', 600),
+    'succeeded', 'pat.admin', jsonb_build_array(jsonb_build_array(w.id)), '{}'::jsonb, '',
+    now() - interval '2 days', now() - interval '2 days', now() - interval '2 days' + interval '9 minutes'
+  FROM w RETURNING id),
+r AS (
+  INSERT INTO deployment_servers (deployment_id, server_id, position, wave, stage, error, updated_at)
+  SELECT d.id, w.id, 1, 0, 'done', '', now() - interval '2 days' FROM d, w RETURNING deployment_id, server_id)
+INSERT INTO baseline_runs (deployment_id, server_id, revisions, decisions)
+SELECT deployment_id, server_id, '{"web-prod": 2}'::jsonb, $j$[
+ {"name":"bash","want":"5.2.21-2ubuntu4","installed":"5.2.21-2ubuntu4","baseline":"web-prod rev 2","action":"ok"},
+ {"name":"curl","want":"8.5.0-2ubuntu10.5","installed":"8.5.0-2ubuntu10.4","offered":"8.5.0-2ubuntu10.5","baseline":"web-prod rev 2","action":"install"},
+ {"name":"nginx","want":"1.24.0-2ubuntu7.1","installed":"1.24.0-2ubuntu7","offered":"1.24.0-2ubuntu7.1","baseline":"web-prod rev 2","action":"install"},
+ {"name":"openssl","want":"3.0.13-0ubuntu3.5","installed":"3.0.13-0ubuntu3.4","offered":"3.0.13-0ubuntu3.5","baseline":"web-prod rev 2","action":"install"}
+]$j$::jsonb FROM r;
+
+-- Staging and the patch cache for web-prod revision 2.
+INSERT INTO baseline_cache_files (sha256, name, package, version, arch, size_bytes) VALUES
+ (repeat('a', 64), 'openssl_3.0.13-0ubuntu3.5_amd64.deb', 'openssl', '3.0.13-0ubuntu3.5', 'amd64', 1181696),
+ (repeat('b', 64), 'curl_8.5.0-2ubuntu10.5_amd64.deb', 'curl', '8.5.0-2ubuntu10.5', 'amd64', 226304),
+ (repeat('c', 64), 'nginx_1.24.0-2ubuntu7.1_amd64.deb', 'nginx', '1.24.0-2ubuntu7.1', 'amd64', 564224);
+INSERT INTO baseline_cache_refs (baseline_id, rev, sha256)
+SELECT b.id, 2, f.sha256 FROM baselines b, baseline_cache_files f WHERE b.name = 'web-prod';
+INSERT INTO baseline_staging (server_id, baseline_id, rev, total, done, failures)
+SELECT s.id, b.id, 2, 3, v.done, v.failures::jsonb
+FROM baselines b, servers s JOIN (VALUES ('web-01', 3, '[]'), ('web-02', 2, '["nginx 1.24.0-2ubuntu7.1: E: Version not found"]')) AS v(name, done, failures) ON s.name = v.name
+WHERE b.name = 'web-prod';
+
 -- Update history for the reports.
 INSERT INTO package_history (server_id, name, arch, old_version, new_version, change, detected_at)
 SELECT s.id, h.name, 'amd64', h.old, h.new, h.change, now() - h.ago * interval '1 hour'
@@ -225,3 +259,21 @@ ON CONFLICT DO NOTHING;
 INSERT INTO cve_sync (id, nvd_at, kev_at, nvd_count, kev_count)
 VALUES (1, now() - interval '2 hour', now() - interval '2 hour', 4, 2)
 ON CONFLICT (id) DO UPDATE SET nvd_at = EXCLUDED.nvd_at, kev_at = EXCLUDED.kev_at, nvd_count = EXCLUDED.nvd_count, kev_count = EXCLUDED.kev_count;
+
+-- A revision that a successful deployment on the Web tier published and that waits for approval.
+INSERT INTO baseline_revisions (baseline_id, rev, entries, note, created_by, approved, approved_by)
+SELECT b.id, 2, '[{"name":"curl","version":"8.5.0-2ubuntu10.5"},{"name":"nginx","version":"1.24.0-2ubuntu7.1"},{"name":"openssl","version":"3.0.13-0ubuntu3.5"}]'::jsonb,
+       'published by deployment 1', 'deployment', false, ''
+FROM baselines b WHERE b.name = 'web-canary';
+
+-- web-02 was patched by hand, so the hosts of the Web tier differ for the screening.
+UPDATE server_packages SET version = '3.0.13-0ubuntu3.5'
+WHERE name = 'openssl' AND server_id = (SELECT id FROM servers WHERE name = 'web-02');
+
+-- no-old-curl is limited to Ubuntu 24.04 and also blocks its versions in apt; web-01's nginx hold is locked in apt too.
+UPDATE baselines SET os_release = 'ubuntu 24.04', native_enforce = true WHERE name = 'no-old-curl';
+UPDATE baseline_holds SET native = true WHERE name = 'nginx';
+INSERT INTO baseline_native_locks (server_id, kind, name, arch, version)
+SELECT s.id, v.kind, v.name, '', v.version FROM servers s,
+  (VALUES ('hold', 'nginx', ''), ('deny', 'curl', '8.5.0-2ubuntu10.4')) AS v(kind, name, version)
+WHERE s.name = 'web-01';

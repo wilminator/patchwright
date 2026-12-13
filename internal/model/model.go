@@ -147,6 +147,8 @@ const (
 	JobScan        JobKind = "scan"
 	JobInstall     JobKind = "install"
 	JobReboot      JobKind = "reboot"
+	JobStage       JobKind = "stage" // download package versions without installing
+	JobLock        JobKind = "lock"  // set or clear native package-manager locks
 	JobDeployAgent JobKind = "deploy_agent"
 )
 
@@ -189,6 +191,18 @@ type InstallParams struct {
 	// It installs everything that release offers, so Packages and
 	// SecurityOnly are ignored.
 	NewRelease bool `json:"new_release,omitempty"`
+	// Files are package files from the patch cache to install (Linux). When
+	// Files is set and Packages is empty, only the files are installed.
+	Files []InstallFile `json:"files,omitempty"`
+}
+
+// InstallFile names one cached package file.
+type InstallFile struct {
+	SHA256  string `json:"sha256"`
+	Name    string `json:"name"` // file name, e.g. curl_8.6.0-1_amd64.deb
+	Package string `json:"package"`
+	Version string `json:"version"`
+	Arch    string `json:"arch,omitempty"`
 }
 
 // MaxCatchUpRounds bounds InstallParams.UntilCaughtUp.

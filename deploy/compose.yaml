@@ -62,8 +62,8 @@ services:
       PATCHWRIGHT_DATABASE_USER: patchwright
       PATCHWRIGHT_DATABASE_NAME: patchwright
       # How users and agents reach this host. Change for anything but a
-      # laptop lab (e.g. https://patch.example.com and patch.example.com:8443).
-      PATCHWRIGHT_PUBLIC_URL: ${PATCHWRIGHT_PUBLIC_URL:-http://localhost:8080}
+      # laptop lab (e.g. https://patch.example.com:8444 and patch.example.com:8443).
+      PATCHWRIGHT_PUBLIC_URL: ${PATCHWRIGHT_PUBLIC_URL:-https://localhost:8444}
       PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: ${PATCHWRIGHT_GATEWAY_PUBLIC_ADDR:-localhost:8443}
       PATCHWRIGHT_LOG_LEVEL: ${PATCHWRIGHT_LOG_LEVEL:-info}
       # PATCHWRIGHT_KRB5_CONF: /etc/patchwright/krb5.conf  # see volumes below
@@ -74,10 +74,15 @@ services:
       - patchwright_admin_password
       - patchwright_db_password
     ports:
-      - "${PATCHWRIGHT_HTTP_PORT:-8080}:8080" # web UI + REST API
+      - "${PATCHWRIGHT_HTTP_PORT:-8444}:8444" # web UI + REST API (HTTPS only)
       - "${PATCHWRIGHT_GATEWAY_PORT:-8443}:8443" # agent gateway (agents dial in)
     volumes:
       - data:/var/lib/patchwright
+      # HTTPS certificate for the web UI. Without these two lines Patchwright
+      # makes a self-signed one in the data volume (docs/deployment/production.md).
+      # - ./secrets/tls.crt:/etc/patchwright/tls/tls.crt:ro
+      # - ./secrets/tls.key:/etc/patchwright/tls/tls.key:ro
+      # and set PATCHWRIGHT_TLS_CERT_FILE / PATCHWRIGHT_TLS_KEY_FILE to those paths.
       # Kerberos for WinRM (docs/deployment/kerberos.md), only if DNS SRV
       # discovery is not enough: mount a krb5.conf and point at it.
       # - ./krb5.conf:/etc/patchwright/krb5.conf:ro

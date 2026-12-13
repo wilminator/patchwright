@@ -14,7 +14,7 @@
 #   scripts/setup.sh [options]
 #
 # Options:
-#   --public-url URL        URL users browse to (default http://localhost:8080)
+#   --public-url URL        URL users browse to (default https://localhost:8444)
 #   --gateway-addr H:P      address agents dial (default <host of URL>:8443)
 #   --image-tag TAG         image tag to run (default main)
 #   --force                 overwrite existing secrets and .env. DANGEROUS on a
@@ -32,7 +32,7 @@
 
 usage() { sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-PUBLIC_URL="http://localhost:8080"
+PUBLIC_URL="https://localhost:8444"
 GATEWAY_ADDR=""
 IMAGE_TAG="main"
 FORCE=0

@@ -494,12 +494,21 @@ func (m *Manager) InstallCommand(ctx context.Context, osName, token string, o In
 		}
 		return b.String()
 	}
+	pin := m.downloadPin()
+	psPrefix := ""
+	if pin.IsSet() {
+		psPrefix = pin.WindowsPinOneLiner() + "; "
+	}
 	switch osName {
 	case "linux":
-		return fmt.Sprintf(`A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && curl -fsSL -o /tmp/patchwright-agent %slinux/$A && chmod 0755 /tmp/patchwright-agent && sudo env %s=%s /tmp/patchwright-agent install%s --ca-fingerprint %s && rm -f /tmp/patchwright-agent`,
+		curl := "curl -fsSL"
+		if pin.IsSet() {
+			curl += " -k --pinnedpubkey " + shQuote(pin.SPKI)
+		}
+		return fmt.Sprintf(`A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && `+curl+` -o /tmp/patchwright-agent %slinux/$A && chmod 0755 /tmp/patchwright-agent && sudo env %s=%s /tmp/patchwright-agent install%s --ca-fingerprint %s && rm -f /tmp/patchwright-agent`,
 			base, deploy.TokenEnv, shQuote(token), flags(shQuote), shQuote(fp)), nil
 	case "windows":
-		return fmt.Sprintf(`$f = Join-Path $env:TEMP 'patchwright-agent.exe'; Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile $f; $env:%s = %s; & $f install%s --ca-fingerprint %s; Remove-Item Env:\%s; Remove-Item $f`,
+		return fmt.Sprintf(psPrefix+`$f = Join-Path $env:TEMP 'patchwright-agent.exe'; Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile $f; $env:%s = %s; & $f install%s --ca-fingerprint %s; Remove-Item Env:\%s; Remove-Item $f`,
 			psQuote(base+"windows/amd64"), deploy.TokenEnv, psQuote(token), flags(psQuote), psQuote(fp), deploy.TokenEnv), nil
 	}
 	return "", fmt.Errorf("unsupported os %q", osName)

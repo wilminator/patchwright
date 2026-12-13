@@ -135,6 +135,40 @@ arrival and never returned.
 Only global admins change groups: a group admin who could edit membership
 could pull any server into their own scope.
 
+## Baselines and holds
+
+See [baselines.md](baselines.md). Reads need viewer; changes need admin.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/baselines` | | `{"items": [Baseline]}` with `latest_rev` and `assigned` |
+| POST | `/baselines` | `{"name","description","os_family","kind":"standard"\|"minimum"\|"deny","cache_mode":"repo_first"\|"cache_only","entries":[{"name","arch","version"}]}`; a `deny` version is a glob or a range such as `>=1.2,<1.5` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
+| POST | `/baselines/from-deployment` | `{"deployment_id","baseline_id"}` for a new revision, or `{"deployment_id","name","os_family"}` for a new baseline; optional `note` | `Baseline` 201; 409 when the deployment installed nothing |
+| GET | `/baselines/alerts`, `/baselines/{id}/alerts` | | `{"items": [{"server_id","baseline","decision"}]}`: decisions that need attention (denied version installed, floor not met, hold lifted, blocked) |
+| GET | `/baselines/{id}` | | `Baseline` |
+| POST | `/baselines/draft` | `{"mode":"capture"\|"rule"\|"screen"\|"import","server_ids","group_ids","names"}`; `rule` adds `"rule":"latest"\|"security"\|"packages"` and `"packages"`; `screen` adds `"baseline_ids"`; `import` takes `"format":"csv"\|"json"` and `"data"` | `{"kind","entries","os_family","servers","shortfalls","skipped"}`: a proposal only, nothing is saved; 400 when nothing matches |
+| PATCH | `/baselines/{id}` | `{"name","description","cache_mode","os_release","native_enforce","auto_publish":{"source_group_id","require_approval"}}`; a null `source_group_id` turns publishing off | `Baseline` (with `pending_revs`, `source_group_id`, `require_approval`) |
+| DELETE | `/baselines/{id}` | | 204 |
+| GET | `/baselines/{id}/revisions` | | `{"items": [Revision]}`, newest first |
+| POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number) |
+| GET | `/baselines/{id}/revisions/{rev}` | | `Revision` (with `approved`, `approved_by`) |
+| POST | `/baselines/{id}/revisions/{rev}/approve` | | `Revision`; 404 when it is not waiting for approval |
+| DELETE | `/baselines/{id}/revisions/{rev}` | | 204: discards a revision that is waiting for approval; 404 for an approved one |
+| GET | `/baselines/{id}/assignments` | | `{"items": [Assignment]}` |
+| PUT | `/baselines/{id}/assignments` | `{"group_id"` or `"server_id","pinned_rev"}`; `pinned_rev` null follows the newest | `Assignment`; 404 for a revision that does not exist |
+| DELETE | `/baseline-assignments/{id}` | | 204 |
+| GET | `/servers/{id}/baselines` | | `{"assignments": [...], "effective": {"baselines","holds","decisions"}}` |
+| GET | `/groups/{id}/baselines` | | `{"assignments": [...]}` |
+| GET, POST | `/servers/{id}/holds`, `/groups/{id}/holds` | `{"name","version_glob","reason","native"}`; `native` also locks the installed version in the host's package manager | hold list / `Hold` 201 |
+| GET | `/servers/{id}/native-locks` | | `{"applied": [lock], "plan": {"set","clear","unsupported"}}`: the locks Patchwright has set and what a sync would change |
+| POST | `/servers/{id}/native-locks/sync` [admin] | | 202 `{"queued": [server ids]}`: a `lock` job when the locks differ, none otherwise |
+| DELETE | `/holds/{id}` | | 204 |
+| POST | `/baselines/{id}/stage` [admin] | `{"server_ids"}` optional | 202 `{"queued":[server ids],"skipped":[...]}`: download-only jobs for the servers that follow the newest revision |
+| GET | `/baselines/{id}/staging` | | `{"items":[{"server_id","rev","total","done","failures"}],"latest_rev"}` |
+| GET | `/patch-cache` | | `{"enabled","files","bytes","max_bytes","keep_revisions"}` |
+| POST | `/patch-cache/gc` [admin] | | `{"files","bytes"}` removed |
+| GET | `/deployments/{id}/baselines` | | `{"items": [{"server_id","revisions","decisions"}]}` |
+
 ## Windows update source and Microsoft Update Catalog
 
 See [windows-update-source.md](windows-update-source.md). `UpdateSource` is

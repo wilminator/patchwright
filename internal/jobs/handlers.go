@@ -297,7 +297,20 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	for round := 1; ; round++ {
 		env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
 		env.SetPhase(model.PhaseInstalling)
-		got, err := d.Install(env.WithProgress(osdriver.WithReleasever(ctx, release)), t, p)
+		var got osdriver.InstallResult
+		var err error
+		if len(p.Files) > 0 && round == 1 {
+			// Cached package files (Linux) install once, in the first round.
+			got, err = installFromCache(env.WithProgress(ctx), env, raw, d, p.Files)
+		}
+		if len(p.Files) == 0 || len(p.Packages) > 0 {
+			r, ierr := d.Install(env.WithProgress(osdriver.WithReleasever(ctx, release)), t, p)
+			got.Installed = append(got.Installed, r.Installed...)
+			got.Failed = append(got.Failed, r.Failed...)
+			got.RebootRequired = got.RebootRequired || r.RebootRequired
+			got.Duration += r.Duration
+			err = errors.Join(err, ierr)
+		}
 		installErr = err
 		res.Install.Installed = append(res.Install.Installed, got.Installed...)
 		res.Install.Failed = got.Failed

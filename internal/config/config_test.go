@@ -126,3 +126,15 @@ func TestKMSSettings(t *testing.T) {
 		t.Fatal("unknown KMS accepted")
 	}
 }
+
+func TestValidateTLSHTTPSOnly(t *testing.T) {
+	if err := (&Config{PublicURL: "http://pw.example.com"}).validateTLS(); err == nil {
+		t.Error("http:// public URL accepted")
+	}
+	if err := (&Config{PublicURL: "https://pw.example.com", TLSCertFile: "c"}).validateTLS(); err == nil {
+		t.Error("certificate without key accepted")
+	}
+	if err := (&Config{PublicURL: "https://pw.example.com"}).validateTLS(); err != nil {
+		t.Error(err)
+	}
+}

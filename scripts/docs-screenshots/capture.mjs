@@ -1,7 +1,7 @@
 // Takes the documentation screenshots (docs/images/*.png) from a running,
 // seeded Patchwright. Usage (run.sh does all of this for you):
 //
-//   PW_URL=http://localhost:8080 PW_ADMIN_PASSWORD=... node capture.mjs [outdir]
+//   PW_URL=https://localhost:8444 PW_ADMIN_PASSWORD=... node capture.mjs [outdir]
 //
 // Every shot is listed in SHOTS: a file name, the page to open and an
 // optional step that gets the page into the state the docs describe
@@ -14,14 +14,14 @@ import { SHOTS } from "./shots.mjs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const url = process.env.PW_URL ?? "http://localhost:8080";
+const url = process.env.PW_URL ?? "https://localhost:8444";
 const password = process.env.PW_ADMIN_PASSWORD;
 if (!password) throw new Error("set PW_ADMIN_PASSWORD");
 const out = resolve(process.argv[2] ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../docs/images"));
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: "light" });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: "light", ignoreHTTPSErrors: true });
 const page = await ctx.newPage();
 
 // The login page is itself a screenshot, so sign in through the form.
