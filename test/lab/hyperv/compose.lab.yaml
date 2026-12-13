@@ -25,3 +25,4 @@ services:
       - "pw-dc.pwlab.test:192.168.250.20"
       - "pw-win2025.pwlab.test:192.168.250.21"
       - "pw-win11.pwlab.test:192.168.250.22"
+      - "pw-dc2.pwlab.test:192.168.250.28"

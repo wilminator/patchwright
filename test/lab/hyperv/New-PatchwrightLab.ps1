@@ -50,7 +50,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'dc2', 'wsus', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -124,6 +124,12 @@ $Defs = [ordered]@{
     rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
+    # Bigger setup: a second domain controller and a WSUS server. Both are built as
+    # workgroup machines; the second-dc and wsus test stages give them their role.
+    dc2       = @{ Name = 'pw-dc2';  Kind = 'windows'; Octet = 28; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (second domain controller)'
+                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Workgroup = $true }
+    wsus      = @{ Name = 'pw-wsus'; Kind = 'windows'; Octet = 29; Cpu = 4; Start = 4GB; Min = 2GB; Max = 8GB; Disk = 120GB; Os = 'Windows Server 2025 (WSUS)'
+                   IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Workgroup = $true }
     # Opt-in (-VM ...,hv): a nested Hyper-V host, so Patchwright's hyperv
     # snapshot provider and import are tested against a host Patchwright
     # manages, never against this laptop. It holds one tiny VM, pw-nested.

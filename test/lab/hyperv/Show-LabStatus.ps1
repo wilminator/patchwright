@@ -114,7 +114,16 @@ do {
             elseif ($stepAt.ContainsKey($i) -and -not $done) { $mark = '[~]'; $age = "  running $(Format-Age $stepAt[$i])" }
             else { $mark = '[ ]'; $age = '' }
             Write-Mark $mark ("$label$age") 2
-            if ($Verbosity -ge 1 -and $mark -eq '[~]' -and $label -notmatch '^(download|wait-file)') {
+            $jobs = @(Get-ChildItem (Join-Path $LabRoot 'unattended\jobs\running') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name)
+            if ($Verbosity -ge 1 -and $mark -eq '[~]' -and $label -notmatch '^(download|wait-file)' -and $jobs) {
+                # The runner does several jobs at once: show each.
+                foreach ($f in $jobs) {
+                    $r = (Read-Shared $f.FullName) -join "`n" | ConvertFrom-Json
+                    if (-not $r) { continue }
+                    Write-Mark '[~]' "job: $($r.Action) $($r.Items -join ',')" 4
+                    Show-ActionMilestones $r.Log $true
+                }
+            } elseif ($Verbosity -ge 1 -and $mark -eq '[~]' -and $label -notmatch '^(download|wait-file)') {
                 $st = @(Read-Shared $statusTxt)
                 $cur = @($st | Where-Object { $_ -match ' start .* -> ' }) | Select-Object -Last 1
                 if ($cur -and $cur -match ' -> (.+\.log)$') {
