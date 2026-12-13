@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/osdriver"
+	"github.com/wilminator/patchwright/internal/store"
 )
 
 var kbLike = regexp.MustCompile(`(?i)^KB\d{4,8}$`)
@@ -153,11 +156,33 @@ func (s *Service) SyncNative(ctx context.Context, serverIDs []int64, requestedBy
 		}
 		params, _ := json.Marshal(map[string]any{"set": plan.Set, "clear": plan.Clear})
 		if _, err := s.Enqueue(ctx, model.Job{Kind: model.JobLock, ServerID: id, Params: params, RequestedBy: requestedBy}); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				// The server is busy: the lock is still wanted, try again.
+				s.syncLater(id, requestedBy)
+				continue
+			}
 			return queued, err
 		}
 		queued = append(queued, id)
 	}
 	return queued, nil
+}
+
+// syncRetry is how long SyncNative waits before it tries a busy server again.
+var syncRetry = 30 * time.Second
+
+// syncLater syncs a busy server's locks later, once at a time per server. A
+// restart forgets it; the next change to a hold or a baseline syncs again.
+func (s *Service) syncLater(id int64, requestedBy string) {
+	if _, waiting := s.retrying.LoadOrStore(id, true); waiting {
+		return
+	}
+	time.AfterFunc(syncRetry, func() {
+		s.retrying.Delete(id)
+		if _, err := s.SyncNative(context.Background(), []int64{id}, requestedBy); err != nil {
+			slog.Warn("baseline native lock sync", "server", id, "err", err)
+		}
+	})
 }
 
 // Applied records the outcome of a lock job (jobs.NativeLocks).

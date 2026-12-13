@@ -187,14 +187,6 @@ func evaluateOne(t *target, denies []denyRule, installed []model.Package, update
 	}
 	inst, haveInst := findInstalled(installed, e)
 	up, haveUp := findUpdate(updates, e)
-	// A Windows update has no version of its own: its KB stands for it, both
-	// while it is offered and once it is listed as an installed hotfix.
-	if haveInst && inst.Source == "hotfix" && inst.Version == "" {
-		inst.Version = inst.Name
-	}
-	if haveUp && up.NewVersion == "" {
-		up.NewVersion = up.KB
-	}
 	if haveInst {
 		d.Installed = inst.Version
 	}
@@ -326,6 +318,10 @@ func findInstalled(ps []model.Package, e Entry) (model.Package, bool) {
 		if !nameMatch(e.Name, p.Name, "") || (e.Arch != "" && p.Arch != e.Arch) {
 			continue
 		}
+		// An installed Windows hotfix has no version: its KB stands for it.
+		if p.Source == "hotfix" && p.Version == "" {
+			p.Version = p.Name
+		}
 		if !found || store.CompareVersions(p.Version, best.Version) > 0 {
 			best, found = p, true
 		}
@@ -336,6 +332,10 @@ func findInstalled(ps []model.Package, e Entry) (model.Package, bool) {
 func findUpdate(us []model.Update, e Entry) (model.Update, bool) {
 	for _, u := range us {
 		if nameMatch(e.Name, u.Name, u.KB) && (e.Arch == "" || u.Arch == e.Arch) {
+			// An offered Windows update has no version either.
+			if u.NewVersion == "" {
+				u.NewVersion = u.KB
+			}
 			return u, true
 		}
 	}
