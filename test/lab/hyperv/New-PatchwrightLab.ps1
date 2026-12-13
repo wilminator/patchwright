@@ -199,16 +199,19 @@ function Confirm-Network {
     }
     # Agents in the VMs connect back to the Patchwright gateway on the laptop
     # (18443), and a deploy-agent job makes the VM download the agent binary
-    # from Patchwright's web port (18080).
+    # from Patchwright's web port (18444).
     if (-not (Get-NetFirewallRule -Name PW-Lab-Gateway -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -Name PW-Lab-Gateway -DisplayName 'Patchwright lab: agent gateway 18443' -Direction Inbound `
             -Protocol TCP -LocalPort 18443 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
         Write-Note 'Firewall: VMs may reach the laptop on TCP 18443 (Patchwright agent gateway).'
     }
+    # A lab built before the web port became 18444 has a rule for the old one.
+    $web = Get-NetFirewallRule -Name PW-Lab-Web -ErrorAction SilentlyContinue
+    if ($web -and ($web | Get-NetFirewallPortFilter).LocalPort -ne '18444') { Remove-NetFirewallRule -Name PW-Lab-Web }
     if (-not (Get-NetFirewallRule -Name PW-Lab-Web -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -Name PW-Lab-Web -DisplayName 'Patchwright lab: web/agent download 18080' -Direction Inbound `
-            -Protocol TCP -LocalPort 18080 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
-        Write-Note 'Firewall: VMs may reach the laptop on TCP 18080 (agent binary download).'
+        New-NetFirewallRule -Name PW-Lab-Web -DisplayName 'Patchwright lab: web/agent download 18444' -Direction Inbound `
+            -Protocol TCP -LocalPort 18444 -RemoteAddress $LabSubnet -Action Allow -Profile Any | Out-Null
+        Write-Note 'Firewall: VMs may reach the laptop on TCP 18444 (agent binary download).'
     }
 }
 

@@ -1,0 +1,38 @@
+# Patchwright next to a throwaway Keycloak, for test/sso/keycloak/run.ps1.
+# Nothing is published on the host: the test runs inside the Compose network.
+# Paths are relative to deploy/. SSO_DIR is the temporary directory run.ps1
+# fills with secret files and the realm to import.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://keycloak:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: kcadmin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SSO_KC_ADMIN_PASSWORD}
+    volumes:
+      - ${SSO_DIR}/realm.json:/opt/keycloak/data/import/realm.json:ro
+
+  patchwright:
+    pull_policy: never
+    environment:
+      PATCHWRIGHT_PUBLIC_URL: https://patchwright:8444
+      PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: patchwright:8443
+      PATCHWRIGHT_OIDC_ISSUER: http://keycloak:8080/realms/pwtest
+      PATCHWRIGHT_OIDC_CLIENT_ID: patchwright
+      PATCHWRIGHT_OIDC_CLIENT_SECRET: ${SSO_CLIENT_SECRET}
+      PATCHWRIGHT_OIDC_ROLE_CLAIM: realm_access.roles
+      PATCHWRIGHT_OIDC_DISPLAY_NAME: Keycloak
+    ports: !override []
+
+secrets:
+  patchwright_master_key:
+    file: ${SSO_DIR}/patchwright_master_key
+  patchwright_master_key_previous:
+    file: ${SSO_DIR}/patchwright_master_key_previous
+  patchwright_cookie_key:
+    file: ${SSO_DIR}/patchwright_cookie_key
+  patchwright_admin_password:
+    file: ${SSO_DIR}/patchwright_admin_password
+  patchwright_db_password:
+    file: ${SSO_DIR}/patchwright_db_password
