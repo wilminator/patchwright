@@ -263,6 +263,15 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
     }
 }
 
+# Stages can run again without 'setup' (which starts from an empty lab), so
+# remove what an earlier run of the same stage left, whatever it got to.
+function Remove-LabLeftovers([string]$path, [string]$namePattern) {
+    foreach ($x in @((Invoke-PwApi GET $path).items)) {
+        if ($namePattern -and $x.name -notlike $namePattern) { continue }
+        try { $null = Invoke-PwApi DELETE "$path/$($x.id)" } catch { Write-Warning "cleanup $path/$($x.id): $($_.Exception.Message)" }
+    }
+}
+
 # UI screenshots into one folder per run ($LabRoot\screenshots\<time>).
 $script:ShotDir = Join-Path $LabRoot ('screenshots\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 function Save-Shots([hashtable[]]$shots) {
@@ -1872,6 +1881,9 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $script:Cred['lab-ssh-key'].id } }
     foreach ($id in @($ubuntu, $rocky)) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200 }
     $null = Get-OrCreateOsProvider
+    Remove-LabLeftovers /deployment-plans 'lab-plan-*'
+    Remove-LabLeftovers /validation-scripts 'lab-val-*'
+    Remove-LabLeftovers /reboot-dependencies
 
     $ok = $null; $bad = $null
     $null = Test-Step 'validation scripts are versioned (PUT makes version 2)' {
@@ -2246,6 +2258,8 @@ Invoke-Stage 'release-lock' 'Amazon Linux 2023 held on a release: notice, move t
         Invoke-LabPlanRun @{ name = $name; target_server_ids = @($id); target_group_ids = @(); snapshot = $false; snapshot_required = $false
             apply_baselines = $true; install = @{}; reboot = 'never'; max_parallel = 1 }
     }
+    Remove-LabLeftovers /deployment-plans 'lab-pin-*'
+    Remove-LabLeftovers /baselines 'lab-pin*'
     $made = @()
     try {
         $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
@@ -2318,6 +2332,9 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
         $id = Get-ServerId $vm
         $null = Set-PwServer $id @{ transports = @($x.Transport); credential_id = $script:Cred[$x.Cred].id; winrm_insecure = $true }
         Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 | Out-Null
+        Remove-LabLeftovers /deployment-plans "lab-bl-plan-$vm"
+        Remove-LabLeftovers /baselines "lab-std-$vm"
+        Remove-LabLeftovers /groups "lab-bl-$vm"
         $group = Invoke-PwApi POST /groups @{ name = "lab-bl-$vm"; server_ids = @($id) }
         $made = $null
         try {
