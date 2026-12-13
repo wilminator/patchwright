@@ -138,7 +138,7 @@ $Defs = [ordered]@{
                    IsoPattern = 'WindowsServer2016-Eval.iso'; IsoFile = 'WindowsServer2016-Eval.iso'; IsoUrl = ''; Tpm = $false; Workgroup = $true }
     win10     = @{ Name = 'pw-win10';   Kind = 'windows'; Octet = 27; Cpu = 2; Start = 3GB; Min = 2GB; Max = 4GB; Disk = 64GB; Os = 'Windows 10 Enterprise'; Ver = '10'
                    IsoPattern = 'Windows10-Enterprise-Eval.iso'; IsoFile = 'Windows10-Enterprise-Eval.iso'; IsoUrl = ''; Tpm = $false; Client = $true; Workgroup = $true }
-    win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'
+    win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'; NoSecureBoot = $true
                    IsoPattern = 'WindowsServer2012R2-Eval.iso'; IsoFile = 'WindowsServer2012R2-Eval.iso'; IsoUrl = $WindowsServer2012R2IsoUrl; Tpm = $false; Workgroup = $true; Legacy = $true }
 }
 
@@ -328,8 +328,14 @@ function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
     }
     Set-VMNetworkAdapter -VMName $d.Name -StaticMacAddress (Get-LabMac $d.Octet)
     if ($generation -eq 2) {
-        Set-VMFirmware -VMName $d.Name -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate `
-            -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+        # A host's Secure Boot revocation list (DBX) refuses some old boot
+        # loaders (Windows Server 2012 R2's: "The image's hash was denied").
+        if ($d.NoSecureBoot) {
+            Set-VMFirmware -VMName $d.Name -EnableSecureBoot Off -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+        } else {
+            Set-VMFirmware -VMName $d.Name -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate `
+                -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+        }
     }
     # Debian's cloud images panic on the first boot after their disk was grown
     # unless the VM has a serial port.
