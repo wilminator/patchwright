@@ -75,6 +75,12 @@ export const SHOTS = [
   { name: "baselines", path: "/baselines" },
   { name: "baseline-new", path: "/baselines", height: 900, step: click("New baseline") },
   { name: "baseline-new-deny", path: "/baselines", height: 900, step: then(click("New baseline"), (p) => p.getByLabel("Kind").selectOption("deny")) },
+  {
+    name: "baseline-new-screen", path: "/baselines", height: 1500,
+    step: then(click("New baseline"), (p) => p.getByLabel("Where the versions come from").selectOption({ label: "Screen hosts for a minimum" }),
+      (p) => p.getByLabel("Servers and groups").selectOption({ label: "Web tier" }), click("Propose versions"), (p) => p.getByText(/proposed/).waitFor()),
+  },
+  { name: "baseline-publishing", path: "/baselines", height: 1100, step: then((p) => p.getByRole("button", { name: "web-canary" }).click(), tab(/Publishing/)) },
   { name: "baseline-versions", path: "/baselines", height: 900, step: (p) => p.getByRole("button", { name: "web-prod" }).click() },
   { name: "baseline-revisions", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Revisions/)) },
   { name: "baseline-findings", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "no-old-curl" }).click(), tab(/Needs attention/)) },

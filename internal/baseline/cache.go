@@ -154,7 +154,7 @@ func (s *Store) CacheForRevision(ctx context.Context, baselineID int64, rev int)
 func (c *Cache) GC(ctx context.Context) (files int, bytes int64, err error) {
 	if c.KeepRevisions > 0 {
 		if _, err = c.Store.DB.Exec(ctx, `DELETE FROM baseline_cache_refs r
-			WHERE r.rev <= (SELECT max(rev) FROM baseline_revisions v WHERE v.baseline_id = r.baseline_id) - $1`, c.KeepRevisions); err != nil {
+			WHERE r.rev <= (SELECT max(rev) FROM baseline_revisions v WHERE v.baseline_id = r.baseline_id AND v.approved) - $1`, c.KeepRevisions); err != nil {
 			return
 		}
 	}

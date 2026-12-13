@@ -45,11 +45,18 @@ type Baseline struct {
 	OSFamily    string `json:"os_family"` // "", linux or windows
 	// CacheMode is "repo_first" (use the repositories, fall back to the patch
 	// cache for versions they no longer offer) or "cache_only".
-	CacheMode string    `json:"cache_mode"`
-	LatestRev int       `json:"latest_rev"`
-	Assigned  int       `json:"assigned"` // number of assignments
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	CacheMode string `json:"cache_mode"`
+	// LatestRev is the newest approved revision; PendingRevs counts the
+	// revisions still waiting for approval.
+	LatestRev   int `json:"latest_rev"`
+	PendingRevs int `json:"pending_revs"`
+	// SourceGroupID names the group whose successful deployments publish a
+	// new revision; RequireApproval holds each one back until approved.
+	SourceGroupID   *int64    `json:"source_group_id"`
+	RequireApproval bool      `json:"require_approval"`
+	Assigned        int       `json:"assigned"` // number of assignments
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // Revision is one immutable numbered version of a baseline's entries.
@@ -61,6 +68,10 @@ type Revision struct {
 	CreatedBy          string    `json:"created_by"`
 	SourceDeploymentID *int64    `json:"source_deployment_id"`
 	CreatedAt          time.Time `json:"created_at"`
+	// Approved is false while a published revision waits for approval.
+	Approved   bool       `json:"approved"`
+	ApprovedBy string     `json:"approved_by"`
+	ApprovedAt *time.Time `json:"approved_at"`
 }
 
 // Assignment ties a baseline to one group or one server. PinnedRev nil

@@ -37,6 +37,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/baselines", view(a.list))
 	mux.Handle("POST "+p+"/baselines", admin(a.create))
 	mux.Handle("POST "+p+"/baselines/from-deployment", admin(a.fromDeployment))
+	mux.Handle("POST "+p+"/baselines/draft", admin(a.draft))
 	mux.Handle("GET "+p+"/baselines/alerts", view(a.alerts))
 	mux.Handle("GET "+p+"/baselines/{id}", view(a.get))
 	mux.Handle("GET "+p+"/baselines/{id}/alerts", view(a.alerts))
@@ -45,6 +46,8 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("GET "+p+"/baselines/{id}/revisions", view(a.revisions))
 	mux.Handle("POST "+p+"/baselines/{id}/revisions", admin(a.addRevision))
 	mux.Handle("GET "+p+"/baselines/{id}/revisions/{rev}", view(a.revision))
+	mux.Handle("POST "+p+"/baselines/{id}/revisions/{rev}/approve", admin(a.approveRevision))
+	mux.Handle("DELETE "+p+"/baselines/{id}/revisions/{rev}", admin(a.rejectRevision))
 	mux.Handle("GET "+p+"/baselines/{id}/assignments", view(a.assignments))
 	mux.Handle("PUT "+p+"/baselines/{id}/assignments", admin(a.putAssignment))
 	mux.Handle("DELETE "+p+"/baseline-assignments/{id}", admin(a.deleteAssignment))
@@ -257,6 +260,12 @@ type patchReq struct {
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
 	CacheMode   *string `json:"cache_mode"`
+	// AutoPublish sets where new revisions come from (null source group
+	// turns it off) and whether they wait for approval.
+	AutoPublish *struct {
+		SourceGroupID   *int64 `json:"source_group_id"`
+		RequireApproval bool   `json:"require_approval"`
+	} `json:"auto_publish"`
 }
 
 func (a *API) patch(w http.ResponseWriter, r *http.Request) {
@@ -289,6 +298,23 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		storeError(w, err)
 		return
+	}
+	if in.AutoPublish != nil {
+		ap := in.AutoPublish
+		if ap.SourceGroupID != nil {
+			if b.Kind != KindStandard {
+				badReq(w, errors.New("only standard baselines can publish from a deployment"))
+				return
+			}
+			if _, err := a.Svc.Servers.GetGroup(r.Context(), *ap.SourceGroupID); err != nil {
+				badReq(w, errors.New("that source group does not exist"))
+				return
+			}
+		}
+		if out, err = a.Svc.Store.SetPublishing(r.Context(), b.ID, ap.SourceGroupID, ap.RequireApproval && ap.SourceGroupID != nil); err != nil {
+			storeError(w, err)
+			return
+		}
 	}
 	a.audit(r, "baseline.update", "baseline:"+strconv.FormatInt(b.ID, 10), in)
 	writeJSON(w, http.StatusOK, out)
@@ -402,6 +428,12 @@ func (a *API) putAssignment(w http.ResponseWriter, r *http.Request) {
 	if (in.GroupID == nil) == (in.ServerID == nil) {
 		badReq(w, errors.New("give exactly one of group_id and server_id"))
 		return
+	}
+	if in.PinnedRev != nil {
+		if pr, err := a.Svc.Store.GetRevision(r.Context(), b.ID, *in.PinnedRev); err != nil || !pr.Approved {
+			badReq(w, errors.New("pin an approved revision of this baseline"))
+			return
+		}
 	}
 	out, err := a.Svc.Store.PutAssignment(r.Context(), Assignment{BaselineID: b.ID, GroupID: in.GroupID, ServerID: in.ServerID, PinnedRev: in.PinnedRev})
 	if err != nil {
@@ -706,4 +738,73 @@ func (a *API) cacheGC(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit(r, "patchcache.gc", "patchcache", map[string]any{"files": files, "bytes": bytes})
 	writeJSON(w, http.StatusOK, map[string]any{"files": files, "bytes": bytes})
+}
+
+// draft proposes entries from servers, a rule, a screening or an import.
+func (a *API) draft(w http.ResponseWriter, r *http.Request) {
+	var in DraftRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	d, err := a.Svc.MakeDraft(r.Context(), in)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			storeError(w, err)
+			return
+		}
+		badReq(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func revParam(w http.ResponseWriter, r *http.Request) (int, bool) {
+	n, err := strconv.Atoi(r.PathValue("rev"))
+	if err != nil || n <= 0 {
+		badReq(w, errors.New("invalid revision"))
+		return 0, false
+	}
+	return n, true
+}
+
+// approveRevision lets a revision that waits for approval be used, and stages it.
+func (a *API) approveRevision(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	rev, ok := revParam(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Svc.Store.ApproveRevision(r.Context(), b.ID, rev, actor(r)); err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.approve", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"rev": rev})
+	a.autoStage(r, b.ID)
+	out, err := a.Svc.Store.GetRevision(r.Context(), b.ID, rev)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// rejectRevision discards a revision that was never approved.
+func (a *API) rejectRevision(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	rev, ok := revParam(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Svc.Store.RejectRevision(r.Context(), b.ID, rev); err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.reject", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"rev": rev})
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -153,6 +153,12 @@ const deny = await call("POST", "/baselines", {
   entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }],
 });
 await call("PUT", `/baselines/${deny.id}/assignments`, { group_id: gWeb.id });
+// A baseline that publishes from the Web tier group after successful deployments, with approval on.
+const canary = await call("POST", "/baselines", {
+  name: "web-canary", description: "Whatever last worked on the Web tier", os_family: "linux", kind: "standard",
+  entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }, { name: "nginx", version: "1.24.0-2ubuntu7" }],
+});
+await call("PATCH", `/baselines/${canary.id}`, { auto_publish: { source_group_id: gWeb.id, require_approval: true } });
 await call("POST", `/servers/${id["web-01"]}/holds`, { name: "nginx", version_glob: "1.24.*", reason: "Vendor module is built for 1.24.0" });
 
 // A package to deploy.

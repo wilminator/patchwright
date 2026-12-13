@@ -378,6 +378,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	bl := &baseline.Service{Store: blStore, Servers: st, Enqueue: a.Runner.Enqueue, CacheEnabled: true}
 	a.orch = &deploy.Orchestrator{
 		Baselines: bl,
+		Publisher: deploymentPublisher{inst: deploymentInstalls{repo: repo, st: st}, svc: bl, log: a.log.With("component", "baseline")},
 		Repo:      repo,
 		Locker:    repo,
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},

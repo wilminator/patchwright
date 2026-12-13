@@ -77,3 +77,32 @@ func TestHoldsApplyWithoutBaselines(t *testing.T) {
 		t.Errorf("status %s applied=%v pins=%v", d.Status, fb.applied[1], d.Plan.BaselinePins)
 	}
 }
+
+type fakePublisher struct {
+	mu   sync.Mutex
+	seen []int64
+}
+
+func (f *fakePublisher) Succeeded(_ context.Context, d Deployment) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen = append(f.seen, d.ID)
+}
+
+func TestPublisherHearsOnlyAboutSuccess(t *testing.T) {
+	h := newHarness(1)
+	pub := &fakePublisher{}
+	h.o.Publisher = pub
+	d := h.startAndRun(t, h.plan(t, DeploymentPlan{Reboot: RebootNever}))
+	if d.Status != DeploySucceeded || len(pub.seen) != 1 || pub.seen[0] != d.ID {
+		t.Fatalf("status %s seen %v", d.Status, pub.seen)
+	}
+	h2 := newHarness(1)
+	pub2 := &fakePublisher{}
+	h2.o.Publisher = pub2
+	h2.o.Baselines = &fakeBaselines{err: map[int64]error{1: errors.New("no")}}
+	d = h2.startAndRun(t, h2.plan(t, DeploymentPlan{ApplyBaselines: true, Reboot: RebootNever}))
+	if d.Status != DeployFailed || len(pub2.seen) != 0 {
+		t.Errorf("a failed deployment must not publish: %s %v", d.Status, pub2.seen)
+	}
+}

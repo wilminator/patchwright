@@ -756,9 +756,22 @@ export interface Baseline {
   os_family: "" | "linux" | "windows";
   cache_mode: "repo_first" | "cache_only";
   latest_rev: number;
+  pending_revs: number;
+  source_group_id: number | null;
+  require_approval: boolean;
   assigned: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface BaselineDraft {
+  mode: "capture" | "rule" | "screen" | "import";
+  kind: "standard" | "minimum";
+  entries: BaselineEntry[];
+  os_family: "" | "linux" | "windows";
+  servers: number;
+  shortfalls: { server_id: number; server: string; name: string; installed: string; floor: string }[];
+  skipped: { name: string; reason: string }[];
 }
 
 export interface BaselineRevision {
@@ -769,6 +782,9 @@ export interface BaselineRevision {
   created_by: string;
   source_deployment_id: number | null;
   created_at: string;
+  approved: boolean;
+  approved_by: string;
+  approved_at: string | null;
 }
 
 export interface BaselineAssignment {

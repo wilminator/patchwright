@@ -103,3 +103,10 @@ type BaselineResolver interface {
 	// means there is no install left to run.
 	Prepare(ctx context.Context, deploymentID, serverID int64, p model.InstallParams, apply bool, pins map[int64]int) (out model.InstallParams, note string, nothing bool, err error)
 }
+
+// DeploymentPublisher is told when a deployment finishes successfully, so
+// that what it installed can be published as a new baseline revision.
+// internal/server wires it to the baseline service.
+type DeploymentPublisher interface {
+	Succeeded(ctx context.Context, d Deployment)
+}
