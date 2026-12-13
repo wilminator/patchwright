@@ -680,3 +680,23 @@ func parseWinPoll(stdout []byte) (winPollJSON, error) {
 	}
 	return v, nil
 }
+
+// WindowsLockResult is what the lock worker reports: the KB numbers whose
+// hidden state it changed.
+type WindowsLockResult struct {
+	Changed []string `json:"changed"`
+	Error   string   `json:"error"`
+}
+
+// ParseWindowsLockResult parses lock-worker result.json.
+func ParseWindowsLockResult(b []byte) (WindowsLockResult, error) {
+	b = bytes.TrimPrefix(bytes.TrimSpace(b), []byte{0xEF, 0xBB, 0xBF})
+	var v WindowsLockResult
+	if err := json.Unmarshal(b, &v); err != nil {
+		return v, fmt.Errorf("windows lock result: %w", err)
+	}
+	if v.Error != "" {
+		return v, fmt.Errorf("windows lock: %s", v.Error)
+	}
+	return v, nil
+}

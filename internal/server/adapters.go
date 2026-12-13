@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/artifacts"
+	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
@@ -358,5 +361,93 @@ func discoveryScanHandler(sc *discovery.Scanner) jobs.Handler {
 		}
 		defer t.Close()
 		return sc.Run(ctx, t, srv, job.ID, p, env.Output)
+	}
+}
+
+// deploymentInstalls reports what a deployment installed, for "save as
+// baseline": the installed updates in each finished server's install job.
+type deploymentInstalls struct {
+	repo deploy.Repo
+	st   *store.PG
+}
+
+func (d deploymentInstalls) InstalledByDeployment(ctx context.Context, id int64) ([]model.Update, error) {
+	dep, err := d.repo.GetDeployment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.Update
+	for _, sr := range dep.Servers {
+		if sr.InstallJobID == nil {
+			continue
+		}
+		j, err := d.st.GetJob(ctx, *sr.InstallJobID)
+		if err != nil || j.Status != model.JobSucceeded {
+			continue
+		}
+		var res struct {
+			Install struct {
+				Installed []model.Update `json:"installed"`
+			} `json:"install"`
+		}
+		if json.Unmarshal(j.Result, &res) == nil {
+			out = append(out, res.Install.Installed...)
+		}
+	}
+	return out, nil
+}
+
+// patchCacheAdapter lets the jobs package use the baseline patch cache.
+type patchCacheAdapter struct{ c *baseline.Cache }
+
+func (p patchCacheAdapter) Has(ctx context.Context, sha string) (bool, error) {
+	return p.c.Has(ctx, sha)
+}
+func (p patchCacheAdapter) Store(ctx context.Context, f jobs.CacheFile, r io.Reader) error {
+	return p.c.Put(ctx, toCacheFile(f), r)
+}
+func (p patchCacheAdapter) Open(ctx context.Context, sha string) (io.ReadCloser, error) {
+	return p.c.Open(ctx, sha)
+}
+func (p patchCacheAdapter) Ref(ctx context.Context, id int64, rev int, fs []jobs.CacheFile) error {
+	out := make([]baseline.CacheFile, len(fs))
+	for i, f := range fs {
+		out[i] = toCacheFile(f)
+	}
+	return p.c.Ref(ctx, id, rev, out)
+}
+func (p patchCacheAdapter) Staged(ctx context.Context, server, id int64, rev, total, done int, failures []string) error {
+	return p.c.SetStaged(ctx, server, id, rev, total, done, failures)
+}
+
+func toCacheFile(f jobs.CacheFile) baseline.CacheFile {
+	return baseline.CacheFile{SHA256: f.SHA256, Name: f.Name, Package: f.Package, Version: f.Version, Arch: f.Arch, Size: f.Size}
+}
+
+// deploymentPublisher publishes what a successful deployment installed to
+// the baselines that name the deployment's groups as their source.
+type deploymentPublisher struct {
+	inst deploymentInstalls
+	svc  *baseline.Service
+	log  *slog.Logger
+}
+
+func (p deploymentPublisher) Succeeded(ctx context.Context, d deploy.Deployment) {
+	if len(d.Plan.TargetGroupIDs) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	ups, err := p.inst.InstalledByDeployment(ctx, d.ID)
+	if err != nil {
+		p.log.Warn("baseline publish: reading installs", "deployment", d.ID, "err", err)
+		return
+	}
+	pub, err := p.svc.PublishFromDeployment(ctx, d.ID, d.Plan.TargetGroupIDs, ups)
+	if err != nil {
+		p.log.Warn("baseline publish", "deployment", d.ID, "err", err)
+		return
+	}
+	for _, x := range pub {
+		p.log.Info("baseline revision published", "deployment", d.ID, "baseline", x.BaselineID, "rev", x.Rev, "approved", x.Approved)
 	}
 }

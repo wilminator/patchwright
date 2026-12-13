@@ -1,10 +1,21 @@
 // Canned answers for the few screens whose data cannot come from a seeded
-// database because the real thing needs a live Windows machine or the
-// internet (the WinRM HTTPS check and the Microsoft Update Catalog). The
+// database because the real thing needs live servers or the internet (the
+// WinRM HTTPS check, the Microsoft Update Catalog, and the check whether a
+// deployment's updates can be undone). The
 // capture script serves them with Playwright's page.route, so the UI itself
 // is real; only the HTTP answer is replaced.
 
 const finding = (id, area, status, source, message, fix = "", fixable = false) => ({ id, area, status, source, message, fix, fixable });
+
+export function undoCheck(serverId) {
+  return {
+    problems: [{
+      server_id: serverId, packages: ["openssl"],
+      reason: "1 of 3 updates cannot be undone, because the installed versions can no longer be downloaded (openssl), and no disk snapshot is available",
+    }],
+    unchecked: [],
+  };
+}
 
 export function winrmCheck(serverId, address) {
   const thumb = "9F2B7C41D0A35E6B8C1D7F20A4E3B5C6D8E9F012";

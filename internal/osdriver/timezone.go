@@ -19,12 +19,21 @@ func DetectTimezone(ctx context.Context, t transport.Transport, family string) s
 		}
 		return WindowsToIANA(strings.TrimSpace(string(res.Stdout)))
 	}
-	res, err := linuxRun(ctx, t, `timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || readlink /etc/localtime | sed 's|.*/zoneinfo/||'`, false, 0, 1)
+	res, err := linuxRun(ctx, t, linuxTimezoneScript, false, 0, 1)
 	if err != nil {
 		return ""
 	}
 	return cleanZone(string(res.Stdout))
 }
+
+// Each source is tried until one gives a name: timedatectl succeeds and
+// prints nothing when /etc/localtime is a plain file (Amazon Linux 2023),
+// where only the clock's abbreviation says the zone is UTC.
+const linuxTimezoneScript = `z=$(timedatectl show -p Timezone --value 2>/dev/null)
+[ -n "$z" ] || z=$(cat /etc/timezone 2>/dev/null)
+[ -n "$z" ] || z=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')
+[ -n "$z" ] || { [ "$(date +%Z)" = UTC ] && z=UTC; }
+echo "$z"`
 
 // cleanZone keeps the first line of s if it is a zone Go knows.
 func cleanZone(s string) string {

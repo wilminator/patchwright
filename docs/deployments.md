@@ -59,6 +59,9 @@ every server is protected.
    which ends the wait early. A server whose reboot
    prerequisite did not end `done` is `skipped`, not rebooted.
    Servers that need no reboot go straight to validation.
+   The `reboot` job scans the server once it is back. If that scan fails, the
+   job connects again and retries, up to five scans and for at least five
+   minutes, before the reboot counts as failed.
 4. **Failures.** If validation (or the post-reboot health check) fails and
    `revert_on_failure` is set, the snapshot is reverted, then the server is
    marked `failed`. Once `max_failures` servers failed (0 = no limit), no
@@ -70,6 +73,20 @@ every server is protected.
 5. **Finish.** `succeeded` if every update went in everywhere, `incomplete`
    if no server failed but some updates did not install, `failed` if a
    server failed, or `cancelled`.
+
+### Applying everything
+
+In the **New deployment plan** dialog:
+
+- **Apply updates until none remain (up to 5 rounds)** installs again after
+  the reboot, and reboots again when asked, until no update is left. With
+  reboot **never** it repeats only while no reboot is needed. A server with
+  updates left ends `incomplete`.
+- **Move to the newest OS release where updates are gated by release (Amazon
+  Linux 2023)** moves such servers to the newest release and installs all its
+  updates, ignoring the package list and **Security updates only**. Other
+  servers install as usual. See
+  [Servers held on an older release](using-patchwright.md#servers-held-on-an-older-release).
 
 ### Reboot waves
 
@@ -201,7 +218,9 @@ target server is in one of their groups.
 | `snapshot_mode` | `default` (each server's or group's [snapshot policy](snapshots.md#snapshot-policy) applies), `all` (snapshot every server, also those whose policy is `none`) or `skip`. `snapshot` follows it: `true` unless `skip` |
 | `snapshot` | take a snapshot before installing, as each server's [snapshot policy](snapshots.md#snapshot-policy) says (servers whose policy is `none` are not snapshotted) |
 | `snapshot_required` | default `true`: a server with no snapshot source (no hypervisor/cloud target and no usable [OS-level method](snapshots.md#os-level-snapshots)) fails before installing. So does one whose only method reinstalls old package versions, if the repositories no longer offer the installed version of an update ([details](snapshots.md#can-the-updates-be-undone)), unless that was accepted at the start. `false`: install anyway and record why in the server's `snapshot_note`. Servers whose policy is `none` are never failed by this option |
-| `install` | `InstallParams`: `packages`, `security_only` |
+| `install` | `InstallParams`: `packages`, `security_only`, `until_caught_up`, `new_release` |
+| `apply_baselines` | install exactly the versions of the [baselines](baselines.md) assigned to each server; a blocked entry fails the server before anything changes. Holds apply with or without it |
+| `baseline_pins` | set when a deployment starts, read-only: per server, the revision of each baseline that reaches it |
 | `reboot` | `never` \| `if_required` (default) \| `always` |
 | `reboot_window` | `TimeWindow`; reboots wait for it, installs don't |
 | `checks` | built-in checks `[{"kind","arg"}]` |

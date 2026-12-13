@@ -105,7 +105,7 @@ hours.
   certificate Patchwright generates by default, the script accepts only that
   certificate (Windows) or public key (Linux, `curl --pinnedpubkey`), so no
   trust setup is needed on the server. With a certificate you supply
-  (`PATCHWRIGHT_TLS_CERT_FILE`) it uses the operating system's trust store, so
+  (`PATCHWRIGHT_TLS_CERT_FILE`) or install through the certificate endpoint it uses the operating system's trust store, so
   the server must trust that certificate's issuer.
 - The token is visible to administrators of that server for the few minutes
   the script exists, and is useless afterwards.

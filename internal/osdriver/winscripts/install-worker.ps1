@@ -79,6 +79,7 @@ try {
     $wanted = @()
     if ($params.packages) { $wanted = @($params.packages) }
     $securityOnly = [bool]$params.securityOnly
+    $downloadOnly = [bool]$params.downloadOnly
     $source = ''
     if ($params.source) { $source = [string]$params.source }
     if ($source -eq 'microsoft_update' -and -not (Test-PWMicrosoftUpdateRegistered)) {
@@ -154,6 +155,13 @@ try {
                     Write-PWLog ($label + ': ' + $info.error)
                     continue
                 }
+            }
+            if ($downloadOnly) {
+                # Staging: the download is the whole job. "installed" in the
+                # result then means "downloaded".
+                [void]$installed.Add($info)
+                Write-PWLog ($label + ': downloaded')
+                continue
             }
             Write-PWLog ($label + ': installing')
             $installer = $session.CreateUpdateInstaller()

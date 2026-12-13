@@ -17,6 +17,8 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 | Key storage | GCP KMS and PKCS#11 providers | Vault/OpenBao, AWS KMS and Azure Key Vault exist (decision 32) |
 | OS support | Image-based Linux: SLE Micro, openSUSE MicroOS / Leap Micro, Fedora CoreOS / Silverblue / IoT | Refused with `ErrImageBased` ([supported-platforms.md](supported-platforms.md)) |
 | Snapshots | `zectl` / `bectl` for ZFS boot environments | Plain ZFS commands are used |
+| Baselines | A rule for general-availability or channel releases (scan data does not say whether an update is a preview); release pins (holding a server on an OS release, such as the Amazon Linux 2023 releasever); installing a version older than the repository's candidate (exact-version install per driver); native blocks for version ranges, and yum blocks of versions | Plans install only offered versions and holds are enforced by plans ([baselines.md](baselines.md), decision 72) |
+| Baselines | Serving the patch cache as a package repository; caching Windows updates (`.msu`, via the Microsoft Update Catalog import); staging and cache copies of the Linux and Windows paths verified against real hosts | Staging, the cache, installs from it and native locks (apt, dnf, zypper, hidden KBs) are tested against fakes only; a change to a group's members does not sync native locks by itself |
 | Discovery | Scheduled discovery scans; finding libraries bundled inside fat jars; per-user installs on Windows (HKU) | Scans are started by hand ([discovery.md](discovery.md)) |
 
 ## Verified only against fakes
@@ -26,14 +28,11 @@ real system yet. Reports from a real run, good or bad, are welcome.
 
 - Every OS driver, against fixtures in `internal/osdriver/testdata`
   ([supported-platforms.md](supported-platforms.md)).
-- Snapshot providers for VMware, Nutanix, AWS, Azure, Hyper-V, KVM/libvirt,
-  OS-level methods and TrueNAS, against fakes ([snapshots.md](snapshots.md)).
+- Snapshot providers for VMware, Nutanix, AWS, Azure, KVM/libvirt and
+  TrueNAS, and the OS-level LVM, ZFS and Btrfs methods, against fakes
+  ([snapshots.md](snapshots.md)).
 - The PowerShell setup scripts for a Windows Docker host
   ([windows-docker.md](deployment/windows-docker.md)).
-- Kerberos over RPC and WinRM against a real Active Directory domain
-  ([kerberos.md](deployment/kerberos.md)); NTLM over RPC is tested against
-  Samba in CI.
-- Creating and deleting gMSAs in a real domain ([gmsa.md](gmsa.md)).
 - Discovery on Windows ([discovery.md](discovery.md)): the PowerShell 4
   walk and inspection scripts only pass the PS 4 lint. The Linux scripts run
   against a real shell and file tree in the tests.

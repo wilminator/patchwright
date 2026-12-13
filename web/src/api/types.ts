@@ -38,6 +38,8 @@ export interface Server {
   last_scan_status: string;
   last_scan_error: string;
   reboot_required: boolean;
+  release_notice?: string;
+  release_target?: string;
   reboot_reasons: string[] | null;
   pending_updates: number;
   security_updates: number;
@@ -116,6 +118,7 @@ export interface InstallParams {
   security_only?: boolean;
   /** Repeat install, reboot and scan until nothing is left (reboots as needed). */
   until_caught_up?: boolean;
+  new_release?: boolean;
 }
 
 /** Live progress of a running job (model.JobProgress). */
@@ -488,6 +491,8 @@ export interface DeploymentPlan {
   /** Omitted/null = true: a server that cannot be snapshotted fails instead of being patched unprotected. */
   snapshot_required?: boolean | null;
   install: InstallParams;
+  /** Install exactly the versions each server's baselines name. */
+  apply_baselines?: boolean;
   reboot: RebootMode;
   reboot_window: TimeWindow | null;
   captures?: { script_id: number; version: number }[] | null;
@@ -756,4 +761,136 @@ export interface SnapshotPolicy {
 export interface ServerSnapshotPolicy {
   override: (SnapshotPolicy & { server_id: number }) | null;
   effective: SnapshotPolicy & { source: "server" | "group" | "default"; group_id?: number };
+}
+
+// --- version baselines ---
+
+export interface BaselineEntry {
+  name: string;
+  arch?: string;
+  version: string;
+}
+
+export interface Baseline {
+  id: number;
+  name: string;
+  description: string;
+  kind: "standard" | "minimum" | "deny";
+  os_family: "" | "linux" | "windows";
+  os_release: string;
+  native_enforce: boolean;
+  cache_mode: "repo_first" | "cache_only";
+  latest_rev: number;
+  pending_revs: number;
+  source_group_id: number | null;
+  require_approval: boolean;
+  assigned: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BaselineDraft {
+  mode: "capture" | "rule" | "screen" | "import";
+  kind: "standard" | "minimum";
+  entries: BaselineEntry[];
+  os_family: "" | "linux" | "windows";
+  servers: number;
+  shortfalls: { server_id: number; server: string; name: string; installed: string; floor: string }[];
+  skipped: { name: string; reason: string }[];
+}
+
+export interface BaselineRevision {
+  baseline_id: number;
+  rev: number;
+  entries: BaselineEntry[];
+  note: string;
+  created_by: string;
+  source_deployment_id: number | null;
+  created_at: string;
+  approved: boolean;
+  approved_by: string;
+  approved_at: string | null;
+}
+
+export interface BaselineAssignment {
+  id: number;
+  baseline_id: number;
+  baseline_name?: string;
+  latest_rev?: number;
+  group_id: number | null;
+  server_id: number | null;
+  pinned_rev: number | null;
+}
+
+export interface BaselineHold {
+  id: number;
+  group_id: number | null;
+  server_id: number | null;
+  name: string;
+  version_glob: string;
+  reason: string;
+  native: boolean;
+  created_by: string;
+}
+
+export interface NativeLockItem {
+  kind: "hold" | "deny";
+  name: string;
+  arch?: string;
+  version?: string;
+}
+
+export interface NativeLocks {
+  applied: (NativeLockItem & { applied_at: string })[];
+  plan: { set: NativeLockItem[]; clear: NativeLockItem[]; unsupported: string[] };
+}
+
+export interface BaselineDecision {
+  name: string;
+  arch?: string;
+  want: string;
+  installed?: string;
+  offered?: string;
+  baseline: string;
+  from?: "repo" | "cache";
+  action: "install" | "ok" | "held" | "newer" | "blocked" | "denied";
+  reason?: string;
+  notice?: string;
+  alert?: boolean;
+}
+
+export interface EffectiveBaselines {
+  baselines: { name: string; rev: number; kind: string; via: string; pinned: boolean; not_applicable: boolean }[];
+  holds: BaselineHold[];
+  decisions: BaselineDecision[];
+}
+
+export interface BaselineRun {
+  deployment_id: number;
+  server_id: number;
+  revisions: Record<string, number>;
+  decisions: BaselineDecision[];
+}
+
+export interface BaselineAlert {
+  server_id: number;
+  baseline: string;
+  decision: BaselineDecision;
+}
+
+export interface BaselineStaging {
+  server_id: number;
+  baseline_id: number;
+  rev: number;
+  total: number;
+  done: number;
+  failures: string[] | null;
+}
+
+export interface PatchCacheStats {
+  enabled: boolean;
+  files?: number;
+  bytes?: number;
+  max_bytes?: number;
+  keep_revisions?: number;
 }

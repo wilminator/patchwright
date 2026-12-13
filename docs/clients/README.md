@@ -137,6 +137,10 @@ The same actions are on **Administration > Agents**:
 - **Binary gone, `install.json` lost, half-installed:** `cleanup`, or the
   standalone script if the binary is missing.
 
+**Remove...** on **Administration > Agents** asks how:
+
+![The Remove agent dialog](../images/agent-remove.png)
+
 All removal paths are idempotent: running one twice, or one after the
 other, is harmless.
 

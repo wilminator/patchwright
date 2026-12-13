@@ -27,6 +27,7 @@ import (
 	"github.com/wilminator/patchwright/internal/api"
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/auth"
+	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
@@ -282,7 +283,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	wu := &winupdate.Store{DB: pool}
 	// Opt-in "server is back" callback for reboots (docs/reboot-callback.md).
 	// The script pins the generated self-signed certificate (same as the
-	// agent install scripts); an admin-supplied certificate is trusted by the OS.
+	// agent install scripts); an admin-supplied or installed certificate is
+	// trusted by the OS.
 	cbSvc := &callback.Service{DB: pool, PublicURL: cfg.PublicURL, Pin: func() callback.Pin {
 		p := webPin(cfg)
 		return callback.Pin{SPKI: p.SPKI, CertSHA256: p.CertSHA256}
@@ -383,7 +385,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// KVM/libvirt providers run virsh on the KVM host the same way.
 	kvm.SetConnector(kvmConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
 	repo := deploy.NewPG(pool) // also the advisory Locker
+	blStore := baseline.NewStore(pool)
+	patchCache := &baseline.Cache{Store: blStore, Storage: artStorage, MaxBytes: int64(cfg.PatchCacheMaxMB) << 20, KeepRevisions: cfg.PatchCacheKeepRevisions}
+	a.Runner.SetPatchCache(patchCacheAdapter{patchCache})
+	bl := &baseline.Service{Store: blStore, Servers: st, Enqueue: a.Runner.Enqueue, CacheEnabled: true}
+	a.Runner.SetNativeLocks(bl)
 	a.orch = &deploy.Orchestrator{
+		Baselines: bl,
+		Publisher: deploymentPublisher{inst: deploymentInstalls{repo: repo, st: st}, svc: bl, log: a.log.With("component", "baseline")},
 		Repo:      repo,
 		Locker:    repo,
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
@@ -437,6 +446,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
+	(&baseline.API{Svc: bl, Cache: patchCache, Deployments: deploymentInstalls{repo: repo, st: st}, Audit: st.Audit}).Routes(mux)
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/artifacts"
+	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
@@ -47,6 +48,7 @@ var packageMigrations = []struct {
 	{"winupdate", winupdate.Migrations, winupdate.MigrationsTable},
 	{"settings", settings.Migrations, settings.MigrationsTable},
 	{"discovery", discovery.Migrations, discovery.MigrationsTable},
+	{"baseline", baseline.Migrations, baseline.MigrationsTable},
 	{"callback", callback.Migrations, callback.MigrationsTable},
 }
 

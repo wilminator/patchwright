@@ -125,6 +125,42 @@ await call("POST", "/schedules", {
   maintenance_window: { weekdays: [6], start: "21:00", end: "05:00", tz: "Europe/Berlin" },
 });
 
+// A baseline for the web tier: two revisions, followed by the group, with a
+// hold on web-01 that keeps nginx on 1.24.0.
+const web = await call("POST", "/baselines", {
+  name: "web-prod", description: "Packages the public web tier runs", os_family: "linux", kind: "standard",
+  entries: [
+    { name: "openssl", version: "3.0.13-0ubuntu3.4" }, { name: "curl", version: "8.5.0-2ubuntu10.4" },
+    { name: "nginx", version: "1.24.0-2ubuntu7" },
+  ],
+});
+await call("POST", `/baselines/${web.id}/revisions`, {
+  note: "December security round, tested on web-02",
+  entries: [
+    { name: "openssl", version: "3.0.13-0ubuntu3.5" }, { name: "curl", version: "8.5.0-2ubuntu10.5" },
+    { name: "nginx", version: "1.24.0-2ubuntu7.1" }, { name: "bash", version: "5.2.21-2ubuntu4" },
+  ],
+});
+await call("PUT", `/baselines/${web.id}/assignments`, { group_id: gWeb.id });
+// A floor and a deny list for the same group.
+const floor = await call("POST", "/baselines", {
+  name: "min-nginx", description: "Fixes CVE-2024-7347", os_family: "linux", kind: "minimum",
+  entries: [{ name: "nginx", version: "1.24.0-2ubuntu7.1" }],
+});
+await call("PUT", `/baselines/${floor.id}/assignments`, { group_id: gWeb.id });
+const deny = await call("POST", "/baselines", {
+  name: "no-old-curl", description: "curl 8.5.0-2ubuntu10.4 breaks the proxy auth", os_family: "linux", kind: "deny",
+  entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }],
+});
+await call("PUT", `/baselines/${deny.id}/assignments`, { group_id: gWeb.id });
+// A baseline that publishes from the Web tier group after successful deployments, with approval on.
+const canary = await call("POST", "/baselines", {
+  name: "web-canary", description: "Whatever last worked on the Web tier", os_family: "linux", kind: "standard",
+  entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }, { name: "nginx", version: "1.24.0-2ubuntu7" }],
+});
+await call("PATCH", `/baselines/${canary.id}`, { auto_publish: { source_group_id: gWeb.id, require_approval: true } });
+await call("POST", `/servers/${id["web-01"]}/holds`, { name: "nginx", version_glob: "1.24.*", reason: "Vendor module is built for 1.24.0" });
+
 // A package to deploy.
 const form = new FormData();
 form.set("name", "contoso-agent"); form.set("version", "4.2.1"); form.set("os_family", "linux");

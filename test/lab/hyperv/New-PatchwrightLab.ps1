@@ -404,6 +404,11 @@ bootcmd:
     fi
 "@
     }
+    if ($family -eq 'deb' -and $d.Distro -notlike 'ubuntu*') {
+        # Debian 11's image does not apply the static DNS servers: without one
+        # the first boot cannot install packages.
+        $bootcmd = "bootcmd:`n  - grep -q '^nameserver' /etc/resolv.conf || printf 'nameserver %s\n' $($DnsServers -join ' ') >> /etc/resolv.conf"
+    }
     if ($d.Distro -eq 'centos7') {
         # CentOS 7 is end of life: its mirrors are gone, use the vault.
         $bootcmd += "`n  - |`n    sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#\?baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/CentOS-*.repo"
@@ -779,7 +784,9 @@ function Test-LabReady($d) {
         # cloud-init writes "status: done" once every module has run
         # (users, packages, runcmd); "running" means it is still busy.
         # "; true": a degraded-but-done boot makes cloud-init status exit 2.
-        $s = Invoke-LabSsh $ip 'labadmin' 'cloud-init status; true'
+        # The Python 2 cloud-init (CentOS 7, Amazon Linux 2) crashes on "status"
+        # for a normal user; boot-finished says the same thing there.
+        $s = Invoke-LabSsh $ip 'labadmin' 'cloud-init status 2>&1 | grep -q PermissionError && test -f /var/lib/cloud/instance/boot-finished && echo status: done; cloud-init status 2>/dev/null; true'
         return ($s -match 'status: done')
     }
     if (-not (Test-Port $ip 5986)) { return $false }

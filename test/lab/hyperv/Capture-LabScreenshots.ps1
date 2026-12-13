@@ -54,15 +54,18 @@ $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$en
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $edge) { throw 'Microsoft Edge not found.' }
 
+function Mark([string]$n) { try { Add-Content C:\PatchwrightLab\screenshot-timing.txt "$(Get-Date -Format HH:mm:ss.f) $n" } catch { } }
+Mark 'start'
 $session = Connect-Patchwright -BaseUrl $BaseUrl -PasswordFile $AdminPasswordFile -NotDefault
 $cookie = $session.Web.Cookies.GetCookies($session.BaseUrl) | Where-Object { $_.Name -eq 'pw_session' } | Select-Object -First 1
 if (-not $cookie) { throw 'login gave no pw_session cookie' }
 $uri = [Uri]$session.BaseUrl
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+Mark 'logged in'
 $profileDir = Join-Path $env:TEMP ('pw-edge-' + [guid]::NewGuid().ToString('N'))
 $proc = Start-Process -FilePath $edge -PassThru -WindowStyle Hidden -ArgumentList @(
-    '--headless=new', "--remote-debugging-port=$Port", "--user-data-dir=$profileDir",
+    '--headless=new', '--disable-gpu', "--remote-debugging-port=$Port", "--user-data-dir=$profileDir",
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', "--window-size=$Width,$Height", 'about:blank')
 
 $ws = $null
@@ -75,6 +78,7 @@ try {
     }
     if (-not $target) { throw 'headless Edge did not open its DevTools port' }
 
+    Mark 'edge up'
     $ws = New-Object System.Net.WebSockets.ClientWebSocket
     $ws.Options.KeepAliveInterval = [TimeSpan]::FromSeconds(20)
     $ws.ConnectAsync([Uri]$target.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
@@ -115,8 +119,10 @@ try {
                 $null = Send-Cdp 'Runtime.evaluate' @{ expression = $s.Js; awaitPromise = $true }
                 Start-Sleep -Seconds 2
             }
+            Mark 'loaded'
             $png = Send-Cdp 'Page.captureScreenshot' @{ format = 'png' }
             [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($png.data))
+            Mark 'shot'
             Write-Host "  shot $file"
         } catch {
             Write-Warning "screenshot $($s.Name): $($_.Exception.Message)"
@@ -128,6 +134,8 @@ try {
     Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -like "*$profileDir*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 500
+    Mark 'edge stopped'
     Remove-Item $profileDir -Recurse -Force -ErrorAction SilentlyContinue
+    Mark 'done'
 }
 $OutDir

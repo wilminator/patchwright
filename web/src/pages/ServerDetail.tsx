@@ -1,6 +1,7 @@
 // One server: summary, actions, and tabs for updates, packages, apps,
 // jobs and reboot dependencies.
 
+import BaselineTargetPanel from "../components/BaselineTargetPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -47,6 +48,7 @@ type Tab =
   | "jobs"
   | "reboot"
   | "snapshots"
+  | "baselines"
   | "callback"
   | "winrm";
 
@@ -261,6 +263,7 @@ export default function ServerDetailPage() {
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
+              { id: "baselines", label: "Baselines and holds" },
               { id: "callback", label: "Reboot callback" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
@@ -293,6 +296,7 @@ export default function ServerDetailPage() {
               <RebootDepsTab server={s} canEdit={can("admin")} />
             )}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
+            {tab === "baselines" && <BaselineTargetPanel serverId={id} canEdit={canOn("admin", s.group_ids)} />}
             {tab === "callback" && <ServerCallbackTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
@@ -325,6 +329,25 @@ function UpdatesTab({
 
   return (
     <QueryState query={updates}>
+      {server.release_notice && (
+        <div className="toolbar">
+          <span>
+            <Badge tone="warn">release</Badge> {server.release_notice}
+          </span>
+          {canInstall && server.release_target && (
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Move this server to ${server.release_target} and install all of that release's updates?`))
+                  onInstall({ new_release: true });
+              }}
+            >
+              Move to {server.release_target}
+            </button>
+          )}
+        </div>
+      )}
       {canInstall && (
         <div className="toolbar">
           <button

@@ -90,6 +90,9 @@ $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
+# The scheduled task runs at below-normal priority, which the headless browser
+# used for screenshots inherits.
+try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
@@ -861,7 +864,13 @@ Invoke-Stage 'agent' 'agent deployed centrally with local accounts only, used, t
             Assert-AgentRemovedInApi $p.Name $agent
         }
         $null = Test-Step "$label`: connecting directly, nothing of the agent is left" {
-            $f = Get-AgentFootprint $p.Name $sid
+            # The agent uninstalls itself a few seconds after the API drops it.
+            $deadline = (Get-Date).AddMinutes(2)
+            do {
+                $f = Get-AgentFootprint $p.Name $sid
+                $left = $f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection
+                if ($left) { Start-Sleep -Seconds 10 }
+            } while ($left -and (Get-Date) -lt $deadline)
             Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection)) "left: $($f.Raw)"
             'service, binary, rights, account, config, process, connection: all gone'
         }
@@ -1936,6 +1945,10 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         # from its archive, so only an update from a version that is still
         # there can be undone: patch is at the version Ubuntu released with.
         $pkg = 'patch'
+        # A newer cloud image already has the security update: go back to the
+        # release version so that there is an update to install.
+        $down = Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' ('sudo -n sh -c ''apt-get -q update >/dev/null; v=$(apt-cache madison patch | grep noble/main | head -n1 | cut -d\| -f2 | tr -d [:blank:]); DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades patch=$v''')
+        Assert-True ($down.Code -eq 0) "could not put patch back to its release version: $($down.Text)"
         $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
         $null = Start-PwScan $ubuntu | Wait-PwJob -TimeoutSec 1200
         Assert-True (@((Invoke-PwApi GET "/servers/$ubuntu/updates").items | Where-Object { $_.name -eq $pkg }).Count) "no update offered for $pkg ($before)"

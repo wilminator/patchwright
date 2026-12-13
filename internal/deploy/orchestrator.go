@@ -33,6 +33,9 @@ type Orchestrator struct {
 	Jobs      JobRunner
 	Snapshots Snapshotter // may be nil if no plan uses snapshots
 	Validator ValidationRunner
+	Baselines BaselineResolver // optional: version baselines and holds
+	// Publisher, when set, hears about every successful deployment.
+	Publisher DeploymentPublisher
 	Inventory Inventory
 	Locker    Locker
 	Log       *slog.Logger
@@ -169,6 +172,14 @@ func (o *Orchestrator) StartAccepting(ctx context.Context, planID int64, started
 			pinned[i].Version = s.Version
 		}
 		*refs = pinned
+	}
+
+	if plan.ApplyBaselines && o.Baselines != nil {
+		pins, err := o.Baselines.PinRevisions(ctx, targets)
+		if err != nil {
+			return Deployment{}, fmt.Errorf("resolve baselines: %w", err)
+		}
+		plan.BaselinePins = pins
 	}
 
 	d := Deployment{
@@ -587,7 +598,22 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 			return err
 		}
 	}
-	first := p.Install
+	install := p.Install
+	if sr.InstallJobID == nil && r.o.Baselines != nil {
+		// Holds, and baselines when the plan applies them, decide the
+		// package list from the last scan. A blocked baseline entry fails
+		// the server here, before anything is installed.
+		var nothing bool
+		var err error
+		install, _, nothing, err = r.o.Baselines.Prepare(ctx, r.d.ID, sr.ServerID, p.Install, p.ApplyBaselines, p.BaselinePins[sr.ServerID])
+		if err != nil {
+			return r.fail(ctx, sr, err)
+		}
+		if nothing {
+			return r.afterInstall(ctx, sr)
+		}
+	}
+	first := install
 	first.UntilCaughtUp, first.NoReboot = false, false
 	if err := r.job(ctx, sr, &sr.InstallJobID, model.JobInstall, first); err != nil {
 		return r.fail(ctx, sr, err)
@@ -597,6 +623,13 @@ func (r *run) installServer(ctx context.Context, sr *ServerRun) error {
 			return r.fail(ctx, sr, err)
 		}
 	}
+	return r.afterInstall(ctx, sr)
+}
+
+// afterInstall re-scans when the plan reboots only if required, then waits
+// for the reboot window.
+func (r *run) afterInstall(ctx context.Context, sr *ServerRun) error {
+	p := r.d.Plan
 	// A fresh scan after installing tells us whether this server needs a
 	// reboot (only relevant for if_required).
 	if p.Reboot == RebootIfRequired {
@@ -944,5 +977,11 @@ func (r *run) finish(ctx context.Context) error {
 		status = DeployIncomplete
 		msg = fmt.Sprintf("on %d of %d servers some updates did not install", incomplete, len(r.d.Servers))
 	}
-	return r.o.Repo.SetDeploymentStatus(ctx, r.d.ID, status, msg)
+	if err := r.o.Repo.SetDeploymentStatus(ctx, r.d.ID, status, msg); err != nil {
+		return err
+	}
+	if status == DeploySucceeded && r.o.Publisher != nil {
+		r.o.Publisher.Succeeded(ctx, r.d)
+	}
+	return nil
 }

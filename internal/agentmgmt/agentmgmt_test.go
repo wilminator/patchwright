@@ -504,6 +504,30 @@ func TestInstallCommand(t *testing.T) {
 	}
 }
 
+// PowerShell's XML errors reach the job log and the job's error as text.
+func TestRunScriptPowerShellError(t *testing.T) {
+	tr := &scriptedTransport{kind: transport.WinRM}
+	tr.fn = func(c transport.Command) (transport.Result, error) {
+		if c.Stderr != nil {
+			t.Error("raw PowerShell errors go to the job log")
+		}
+		_, _ = io.WriteString(c.Stdout, "starting\n")
+		return transport.Result{ExitCode: 1, Stderr: []byte("#< CLIXML\r\n" +
+			`<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="Error">too old, use pwe_SECRET _x000D__x000A_</S>` +
+			`<S S="Error">or WinRM._x000D__x000A_</S><S S="Error">At line:7 char:114_x000D__x000A_</S></Objs>`)}, nil
+	}
+	var log strings.Builder
+	m := New(Config{})
+	err := m.runScript(context.Background(), tr, "windows", "x", &log, []string{"pwe_SECRET"})
+	if want := "exited with code 1: too old, use [REDACTED] or WinRM."; err == nil || err.Error() != want {
+		t.Errorf("error %v, want %q", err, want)
+	}
+	if l := log.String(); !strings.Contains(l, "starting\n") || !strings.Contains(l, "too old") || !strings.Contains(l, "At line:7") ||
+		strings.Contains(l, "<S S=") || strings.Contains(l, "pwe_SECRET") {
+		t.Errorf("job log:\n%s", l)
+	}
+}
+
 // The boot time and reboot-needed flag from an agent's Hello are stored, and
 // an older agent that sends none does not erase them.
 func TestBootReport(t *testing.T) {

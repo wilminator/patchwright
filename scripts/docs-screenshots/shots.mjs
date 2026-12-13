@@ -2,7 +2,7 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, winrmCheck } from "./fixtures.mjs";
+import { catalogSearch, undoCheck, winrmCheck } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
@@ -24,6 +24,7 @@ export const SHOTS = [
   },
   { name: "server-add", path: "/servers/new" },
   { name: "server-updates", path: `/servers/${SERVER["web-01"]}` },
+  { name: "server-release-notice", path: `/servers/${SERVER["amzn-01"]}`, height: 640 },
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
   { name: "server-jobs", path: `/servers/${SERVER["web-01"]}`, step: tab("Jobs") },
   { name: "server-reboot-dependencies", path: `/servers/${SERVER["app-01"]}`, step: tab("Reboot dependencies") },
@@ -57,18 +58,51 @@ export const SHOTS = [
     name: "job-progress", path: "/jobs", height: 760,
     step: then((p) => p.getByRole("row", { name: /dc-02.*running/ }).getByRole("link").first().click(), (p) => p.getByTestId("job-progress").waitFor()),
   },
+  {
+    name: "job-incomplete", path: "/jobs", height: 700,
+    step: then((p) => p.getByRole("row", { name: /file-01.*incomplete/ }).getByRole("link").first().click(), (p) => p.getByText("1 did not install").first().waitFor()),
+  },
   { name: "server-install-progress", path: `/servers/${SERVER["app-01"]}`, height: 560 },
   { name: "dependencies", path: "/dependencies" },
   { name: "deployments", path: "/deployments" },
   {
+    name: "deployment-undo-step", path: "/deployments", height: 640,
+    step: then(mock("**/api/v1/deployment-plans/*/undo-check", () => undoCheck(SERVER["app-01"])), (p) => p.getByRole("button", { name: "Start", exact: true }).first().click(),
+      click("Start deployment"), (p) => p.getByText("These updates cannot be undone").waitFor()),
+  },
+  {
     name: "deployment-progress", path: "/deployments", height: 800,
-    step: then((p) => p.getByRole("link", { name: /^#\d+$/ }).first().click(), (p) => p.getByText("in this stage").first().waitFor()),
+    step: then((p) => p.getByRole("row", { name: /Weekend security updates/ }).getByRole("link", { name: /^#\d+$/ }).first().click(), (p) => p.getByText("in this stage").first().waitFor()),
   },
   {
     name: "deployment-plan-new", path: "/deployments", height: 1900,
     step: then(click(/New plan/), (p) => p.getByRole("listbox").nth(1).selectOption([{ label: "web-01" }, { label: "web-02" }]),
       (p) => p.getByText("Maintenance windows for the selected servers").waitFor()),
   },
+  {
+    name: "deployment-baselines", path: "/deployments", height: 1100,
+    step: then((p) => p.getByRole("row", { name: /Web tier baseline/ }).getByRole("link").first().click(), (p) => p.getByText("Baselines applied").waitFor()),
+  },
+  {
+    name: "deployment-save-baseline", path: "/deployments", height: 900,
+    step: then((p) => p.getByRole("row", { name: /Web tier baseline/ }).getByRole("link").first().click(), click("Save as baseline")),
+  },
+  { name: "baselines", path: "/baselines" },
+  { name: "baseline-new", path: "/baselines", height: 900, step: click("New baseline") },
+  { name: "baseline-new-deny", path: "/baselines", height: 900, step: then(click("New baseline"), (p) => p.getByLabel("Kind").selectOption("deny")) },
+  {
+    name: "baseline-new-screen", path: "/baselines", height: 1500,
+    step: then(click("New baseline"), (p) => p.getByLabel("Where the versions come from").selectOption({ label: "Screen hosts for a minimum" }),
+      (p) => p.getByLabel("Servers and groups").selectOption({ label: "Web tier" }), click("Propose versions"), (p) => p.getByText(/proposed/).waitFor()),
+  },
+  { name: "baseline-publishing", path: "/baselines", height: 1100, step: then((p) => p.getByRole("button", { name: "web-canary" }).click(), tab(/Publishing/)) },
+  { name: "baseline-versions", path: "/baselines", height: 900, step: (p) => p.getByRole("button", { name: "web-prod" }).click() },
+  { name: "baseline-revisions", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Revisions/)) },
+  { name: "baseline-findings", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "no-old-curl" }).click(), tab(/Needs attention/)) },
+  { name: "baseline-staging", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Staging and cache/)) },
+  { name: "baseline-assigned", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Assigned to/)) },
+  { name: "baseline-scope", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "no-old-curl" }).click(), tab(/Scope and enforcement/)) },
+  { name: "server-baselines", path: `/servers/${SERVER["web-01"]}`, height: 1400, step: tab("Baselines and holds") },
   { name: "schedules", path: "/schedules" },
   { name: "schedule-new", path: "/schedules", height: 1500, step: click("New schedule") },
   { name: "settings", path: "/settings" },
@@ -105,6 +139,7 @@ export const SHOTS = [
   },
   { name: "agents", path: "/agents" },
   { name: "agent-install-command", path: "/agents", step: click("Get install command") },
+  { name: "agent-remove", path: "/agents", step: click(/^Remove/) },
   { name: "snapshot-providers", path: "/snapshot-providers" },
   { name: "snapshot-provider-add", path: "/snapshot-providers", step: click(/Add/) },
   { name: "users", path: "/users" },

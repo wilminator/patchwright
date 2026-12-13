@@ -23,9 +23,10 @@ make docs-check            # no Docker, no browser: the doc rules below
    OS details, packages, pending updates, job history, agents, a changed
    SSH host key, a detected WSUS policy.
 4. `capture.mjs` opens each page listed in `shots.mjs` with Playwright
-   (1280 px wide, light theme) and saves `docs/images/<name>.png`. Two
-   screens need a live Windows machine or the internet (the WinRM HTTPS check
-   and the Microsoft Update Catalog search); for those `fixtures.mjs`
+   (1280 px wide, light theme) and saves `docs/images/<name>.png`. Three
+   screens need live servers or the internet (the WinRM HTTPS check, the
+   Microsoft Update Catalog search and the check whether a deployment's
+   updates can be undone); for those `fixtures.mjs`
    supplies the HTTP answer, so the page is real but the data is canned.
 5. Removes the stack and its volumes.
 

@@ -192,6 +192,12 @@ func (xorSealer) Open(_ context.Context, c, wk []byte) ([]byte, error) {
 // fakeDriver is registered as "apt" for these tests (the real apt driver
 // lives in another package that jobs tests do not import).
 type fakeDriver struct {
+	stageFiles  []osdriver.StagedFile
+	stageFail   []osdriver.StageFail
+	filesPassed []string
+	lockFail    []osdriver.LockFail
+	lockSet     []osdriver.LockItem
+	lockCleared []osdriver.LockItem
 	mu          sync.Mutex
 	installed   []model.InstallParams
 	installErr  error
@@ -252,3 +258,28 @@ func sealSecret(s model.Secret) ([]byte, []byte) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+func (d *fakeDriver) Stage(_ context.Context, _ transport.Transport, items []osdriver.StageItem) (osdriver.StageResult, error) {
+	return osdriver.StageResult{Files: d.stageFiles, Failed: d.stageFail}, nil
+}
+
+func (d *fakeDriver) InstallFiles(_ context.Context, _ transport.Transport, files []string) error {
+	d.mu.Lock()
+	d.filesPassed = append(d.filesPassed, files...)
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *fakeDriver) ApplyLocks(_ context.Context, _ transport.Transport, items []osdriver.LockItem) (osdriver.LockResult, error) {
+	d.mu.Lock()
+	d.lockSet = append(d.lockSet, items...)
+	d.mu.Unlock()
+	return osdriver.LockResult{Failed: d.lockFail}, nil
+}
+
+func (d *fakeDriver) RemoveLocks(_ context.Context, _ transport.Transport, items []osdriver.LockItem) (osdriver.LockResult, error) {
+	d.mu.Lock()
+	d.lockCleared = append(d.lockCleared, items...)
+	d.mu.Unlock()
+	return osdriver.LockResult{}, nil
+}
