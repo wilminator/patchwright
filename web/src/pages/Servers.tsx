@@ -175,7 +175,17 @@ export default function ServersPage() {
                   ))}
                 </td>
                 <td className="mono">{s.address}</td>
-                <td>{s.os_name || s.os_family || <span className="muted">unknown</span>}</td>
+                <td>
+                  {s.os_name || s.os_family || <span className="muted">unknown</span>}
+                  {s.support_notice && (
+                    <>
+                      {" "}
+                      <span title={s.support_notice}>
+                        <Badge tone="warn">unsupported</Badge>
+                      </span>
+                    </>
+                  )}
+                </td>
                 <td className="num">{s.pending_updates || <span className="muted">0</span>}</td>
                 <td className="num">
                   {s.security_updates ? <Badge tone="danger">{s.security_updates}</Badge> : <span className="muted">0</span>}

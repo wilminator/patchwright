@@ -1,0 +1,20 @@
+Windows Registry Editor Version 5.00
+
+; Patchwright: TLS setting for Windows Server 2012 R2 (and other hosts with
+; .NET Framework 4.5.x). Import as an administrator, then restart:
+;   reg import patchwright-tls-2012r2.reg
+;   shutdown /r /t 0
+;
+; ClientCacheTime = 0: the host does not resume earlier TLS sessions as a
+; client. With .NET Framework 4.5.x every resumed session to Patchwright fails
+; with "Could not create SSL/TLS secure channel", so every second connection
+; from PowerShell fails. Takes effect after the restart.
+;
+; .NET Framework 4.5.x also offers only SSL 3.0 and TLS 1.0 unless a script
+; asks for TLS 1.2; Patchwright accepts TLS 1.2 and later. Patchwright's own
+; scripts ask for TLS 1.2. Your own scripts that call Patchwright must run
+;   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+; first.
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL]
+"ClientCacheTime"=dword:00000000

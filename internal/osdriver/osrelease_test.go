@@ -50,7 +50,7 @@ func TestParseOSReleaseFixtures(t *testing.T) {
 		// Amazon Linux.
 		{file: "amzn-2.os-release", id: "amzn", version: "2", driver: "yum"},
 		{file: "amzn-2023.os-release", id: "amzn", version: "2023", driver: "dnf"},
-		{file: "amzn-2018.03.os-release", id: "amzn", version: "2018.03", driver: ""}, // Amazon Linux 1, EOL
+		{file: "amzn-2018.03.os-release", id: "amzn", version: "2018.03", driver: "yum"}, // Amazon Linux 1: out of support, still yum
 
 		// Fedora: dnf (dnf5 since 41); image-based editions refused.
 		{file: "fedora-44.os-release", id: "fedora", version: "44", driver: "dnf"},
@@ -122,7 +122,7 @@ func TestDriverForIDLike(t *testing.T) {
 		{OSInfo{ID: "fedora", Version: "45", VariantID: "cloud"}, "dnf"},
 		{OSInfo{ID: "fedora", Version: "44", VariantID: "cosmic-atomic"}, ""},
 		{OSInfo{ID: "opensuse-microos", Version: "20261201"}, ""},
-		{OSInfo{ID: "rhel", Version: "6.10"}, ""},
+		{OSInfo{ID: "rhel", Version: "6.10"}, "yum"}, // out of support, still yum
 		{OSInfo{ID: "rhel", Version: ""}, ""},
 		{OSInfo{ID: "arch", IDLike: ""}, ""},
 		{OSInfo{ID: "gentoo"}, ""},

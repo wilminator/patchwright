@@ -165,6 +165,10 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 		return nil, err
 	}
 	env.Logf("detected %s (%s %s), driver %s", info.Name, info.ID, info.Version, d.Name())
+	support := osdriver.SupportFor(info, time.Now())
+	if !support.Supported {
+		env.Logf("warning: %s", support.Notice)
+	}
 	if err := checkSubscription(ctx, env, info, t); err != nil {
 		return nil, err
 	}
@@ -200,7 +204,7 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 		env.Logf("release: %s", rel.Notice)
 	}
 	r := store.ScanResult{
-		ReleaseNotice: rel.Notice, ReleaseTarget: rel.Target,
+		ReleaseNotice: rel.Notice, ReleaseTarget: rel.Target, SupportNotice: support.Notice,
 		OSFamily: info.Family, OSID: info.ID, OSVersion: info.Version, OSName: info.Name,
 		Timezone: osdriver.DetectTimezone(ctx, t, info.Family),
 		Driver:   d.Name(), Packages: pkgs, Updates: ups,

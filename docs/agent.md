@@ -8,8 +8,10 @@ that account gets the extra rights patching needs.
 ## Install and uninstall
 
 The agent runs on 64-bit Linux (amd64, arm64) and on 64-bit Windows (amd64):
-Windows Server 2016, Windows 10 version 1607 or later. **Deploy agent** refuses
-older Windows versions; manage those servers without an agent.
+Windows Server 2016, Windows 10 version 1607 or later. On older Windows,
+**Deploy agent** installs it anyway and writes a warning in the job log: the
+agent is built with a Go version that does not support those Windows
+versions, so it might work, with no guarantee.
 
 Run as root (Linux) or from an elevated prompt (Windows):
 

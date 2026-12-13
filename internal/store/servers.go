@@ -22,7 +22,7 @@ const serverCols = `
 	          FROM group_servers gs WHERE gs.server_id = s.id), '{}') AS group_ids,
 	s.last_scan_at, s.last_scan_status, s.last_scan_error,
 	s.reboot_required, s.reboot_reasons, s.pending_updates, s.security_updates,
-	s.release_notice, s.release_target,
+	s.release_notice, s.release_target, s.support_notice,
 	s.created_at, s.updated_at,
 	cg.id, cg.default_credential_id`
 
@@ -46,7 +46,7 @@ func scanServer(row pgx.Row) (model.Server, error) {
 		&s.GroupIDs,
 		&s.LastScanAt, &s.LastScanStatus, &s.LastScanError,
 		&s.RebootRequired, &s.RebootReasons, &s.PendingUpdates, &s.SecurityUpdates,
-		&s.ReleaseNotice, &s.ReleaseTarget,
+		&s.ReleaseNotice, &s.ReleaseTarget, &s.SupportNotice,
 		&s.CreatedAt, &s.UpdatedAt,
 		&s.CredentialGroupID, &s.EffectiveCredentialID,
 	)
@@ -294,11 +294,11 @@ func (p *PG) SaveScanResult(ctx context.Context, serverID int64, r ScanResult) e
 				reboot_required = $7, reboot_reasons = $8, pending_updates = $9,
 				security_updates = $10, updated_at = now(),
 				timezone = CASE WHEN $11 <> '' THEN $11 ELSE timezone END,
-				release_notice = $12, release_target = $13
+				release_notice = $12, release_target = $13, support_notice = $14
 			WHERE id = $1`,
 			serverID, r.OSFamily, r.OSID, r.OSVersion, r.OSName, r.Driver,
 			r.RebootRequired, strSlice(r.RebootReasons), len(r.Updates), security, r.Timezone,
-			r.ReleaseNotice, r.ReleaseTarget))
+			r.ReleaseNotice, r.ReleaseTarget, r.SupportNotice))
 		if err != nil {
 			return err
 		}

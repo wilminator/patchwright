@@ -61,6 +61,7 @@ const defs = [
   ["dc-02", "10.20.5.52", ["winrm"], win, ["identity", "prod"]],
   ["file-01", "10.20.5.61", ["winrm", "agent"], win, ["files"]],
   ["build-01", "build-01.lab.example", ["ssh"], key, ["ci"]],
+  ["legacy-01", "10.20.5.71", ["winrm"], win, ["legacy"]],
 ];
 const id = {};
 for (const [name, address, transports, cred, tags] of defs) {

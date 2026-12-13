@@ -211,7 +211,9 @@ $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is very slow with 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'patchwright: 32-bit Windows is not supported' }
 # 14393 is Server 2016 and Windows 10 1607, the oldest the agent's Go version supports.
-if ([int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt 14393) { throw 'patchwright: the agent needs Windows Server 2016, Windows 10 version 1607 or later. Manage this server without an agent, over WinRM or RPC.' }
+# Older Windows gets the agent with a warning: it might work.
+$build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
+if ($build -lt 14393) { Write-Output ("patchwright: warning: Windows build $build is older than Windows Server 2016 and Windows 10 version 1607, the oldest the agent is built for. The agent might work here, with no guarantee.") }
 `)
 	b.WriteString(p.Pin.WindowsPinSnippet())
 	fmt.Fprintf(&b, "$url = %s\n", psQuote(base+"windows/amd64"))
@@ -244,6 +246,9 @@ try {
   Remove-Item Env:\` + TokenEnv + ` -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force -Path $dir -ErrorAction SilentlyContinue
 }
+# A download folder that cannot be removed yet (seen on Server 2012 R2) is
+# no reason to fail: every real failure above has already thrown.
+exit 0
 `)
 	return b.String()
 }

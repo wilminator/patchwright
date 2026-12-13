@@ -8,7 +8,7 @@ const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
 
 // Server ids follow the creation order in seed.mjs.
-export const SERVER = { "web-01": 1, "web-02": 2, "app-01": 3, "db-01": 4, "db-02": 5, "amzn-01": 6, "dc-01": 7, "dc-02": 8, "file-01": 9, "build-01": 10 };
+export const SERVER = { "web-01": 1, "web-02": 2, "app-01": 3, "db-01": 4, "db-02": 5, "amzn-01": 6, "dc-01": 7, "dc-02": 8, "file-01": 9, "build-01": 10, "legacy-01": 11 };
 
 // Serve a canned JSON answer for matching requests (see fixtures.mjs).
 const mock = (glob, body) => (p) => p.route(glob, (r) => r.fulfill({ json: typeof body === "function" ? body() : body }));
@@ -24,6 +24,8 @@ export const SHOTS = [
   },
   { name: "server-add", path: "/servers/new" },
   { name: "server-updates", path: `/servers/${SERVER["web-01"]}` },
+  { name: "servers-unsupported", path: "/servers", height: 640 },
+  { name: "server-unsupported", path: `/servers/${SERVER["legacy-01"]}`, height: 640 },
   { name: "server-release-notice", path: `/servers/${SERVER["amzn-01"]}`, height: 640 },
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
   { name: "server-jobs", path: `/servers/${SERVER["web-01"]}`, step: tab("Jobs") },
