@@ -1508,10 +1508,13 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             }
             $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
             Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
-            Assert-True ($total -ge 1) "job $($x.id): no sample counted any update"   # one KB can match several updates
             # The worker logs which path ran: "progress: async download",
             # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
             $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
+            # One KB can match several updates. A very small one (a Defender
+            # definition) can finish between two samples; the log then has to show
+            # that it was counted.
+            Assert-True ($total -ge 1 -or ($dur -lt 90 -and $out -match '\[1/\d+\]')) "job $($x.id): no sample counted any update"
             $ran = @([regex]::Matches($out, 'progress: (async (download|install)|sync fallback, \w+ failed \([^)]*\))') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
             $how = if ($ran) { $ran -join '; ' } else { 'path not logged' }
             $path = if ($sawMid) { "intermediate percent seen; $how" } else { "no intermediate percent; $how" }
