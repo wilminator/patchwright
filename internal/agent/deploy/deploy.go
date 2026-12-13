@@ -153,6 +153,8 @@ func windowsScript(p Params, base string) string {
 $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is very slow with the progress bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'patchwright: 32-bit Windows is not supported' }
+# 14393 is Server 2016 and Windows 10 1607, the oldest the agent's Go version supports.
+if ([int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt 14393) { throw 'patchwright: the agent needs Windows Server 2016, Windows 10 version 1607 or later. Manage this server without an agent, over WinRM or RPC.' }
 `)
 	fmt.Fprintf(&b, "$url = %s\n", psQuote(base+"windows/amd64"))
 	fmt.Fprintf(&b, "$expected = %s\n", psQuote(p.SHA256["windows/amd64"]))

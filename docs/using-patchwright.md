@@ -94,7 +94,10 @@ On the **Updates** tab:
    shows the new state without another click. A reboot counts as finished
    when the server answers **and** its updates can be listed again, within 15
    minutes on Linux and 60 on Windows
-   ([settings](deployment/configuration.md)).
+   ([settings](deployment/configuration.md)). If the scan after a reboot
+   fails, the reboot job connects again and retries it, up to five scans in
+   total: a server that is finishing its updates can drop the connection or
+   restart once more. The job fails only if none of them works.
 
 Only one install or reboot runs on a server at a time; a second request is
 refused until the first finishes.
@@ -151,6 +154,19 @@ The **Progress** column shows what a running job is doing and **Total time**
 how long it has run (or took). Click a job number to read its output and
 result. A failed job shows the error in the list as well. Operators can
 cancel a queued or running job from its page.
+
+| Status | Meaning |
+|---|---|
+| `queued`, `running` | Waiting for a free worker, or at work |
+| `succeeded` | Everything the job was asked to do is done |
+| `incomplete` | An install in which some updates went in and some did not. The job names the ones that did not install |
+| `failed` | The job did not do what it was asked. An install in which no update went in is `failed` too |
+| `cancelled` | Somebody cancelled it |
+
+![An incomplete install: two updates went in, one did not](images/job-incomplete.png)
+
+After an `incomplete` install, read the output to see why an update did not
+go in, then install it again from the server's **Updates** tab.
 
 ![A running install on the job page](images/job-progress.png)
 

@@ -57,6 +57,9 @@ every server is protected.
    (default 10 min), then validation runs. A server whose reboot
    prerequisite did not end `done` is `skipped`, not rebooted.
    Servers that need no reboot go straight to validation.
+   The `reboot` job scans the server once it is back. If that scan fails, the
+   job connects again and retries, up to five scans and for at least five
+   minutes, before the reboot counts as failed.
 4. **Failures.** If validation (or the post-reboot health check) fails and
    `revert_on_failure` is set, the snapshot is reverted, then the server is
    marked `failed`. Once `max_failures` servers failed (0 = no limit), no
