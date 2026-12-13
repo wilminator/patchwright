@@ -4,9 +4,10 @@
 # cloud image into a Hyper-V disk, cloud-localds to build a cloud-init seed
 # ISO) are one apt-get away on Linux and awkward on Windows.
 #
-#   linux-image.sh image <ubuntu|rocky> <download-dir> <out.vhdx>
+#   linux-image.sh image <distro> <download-dir> <out.vhdx>
 #       Download the distro's cloud image (once), check its SHA-256 and
-#       convert it to a dynamic VHDX.
+#       convert it to a dynamic VHDX. ol8 also gets Hyper-V drivers added,
+#       which needs root.
 #   linux-image.sh seed <dir-with-user-data> <out.iso>
 #       Build the cloud-init "NoCloud" seed ISO (volume label cidata) from
 #       user-data, meta-data and network-config in that directory. The lab
@@ -38,17 +39,84 @@ need_tools() {
 copy_dense() { cp --sparse=never "$1" "$2.tmp" && mv -f "$2.tmp" "$2"; }
 
 convert_image() {
-  local src=$1 out=$2
+  local src=$1 out=$2 fmt=${3:-qcow2}
   # Convert on the Linux file system (fast), then copy densely to Windows.
   local tmp
   tmp=$(mktemp -d)
-  echo "Converting to VHDX (qcow2 -> vhdx, dynamic) ..."
-  qemu-img convert -p -f qcow2 -O vhdx -o subformat=dynamic "$src" "$tmp/disk.vhdx"
+  echo "Converting to VHDX ($fmt -> vhdx, dynamic) ..."
+  qemu-img convert -p -f "$fmt" -O vhdx -o subformat=dynamic "$src" "$tmp/disk.vhdx"
   mkdir -p "$(dirname "$out")"
   copy_dense "$tmp/disk.vhdx" "$out"
   rm -rf "$tmp"
   echo "  wrote $out"
 }
+
+# Oracle Linux 8's KVM image ships only the kernel-uek-core package, which has
+# no Hyper-V disk (hv_storvsc) or network (hv_netvsc) driver: on Hyper-V the
+# VM stops in the initramfs, waiting for its root disk. Install the matching
+# kernel-uek-modules package into the image and rebuild the initramfs. This
+# mounts the image, so it runs as root (New-PatchwrightLab.ps1 uses
+# "wsl -u root", which needs no password). A subshell, for the cleanup trap.
+add_hyperv_modules() (
+  src=$1 out=$2
+  command -v vgchange >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lvm2; }
+  work=$(mktemp -d -p /var/tmp) root=$work/root loop='' vg=''
+  cleanup() {
+    umount -R "$root" 2>/dev/null || true
+    [[ -z $vg ]] || vgchange -an "$vg" >/dev/null 2>&1 || true
+    [[ -z $loop ]] || losetup -d "$loop" || true
+    rm -rf --one-file-system "$work"
+  }
+  trap cleanup EXIT
+  echo "Adding the Hyper-V drivers to the image ..."
+  qemu-img convert -f qcow2 -O raw "$src" "$work/disk.raw"
+  loop=$(losetup -Pf --show "$work/disk.raw")
+  pv='' boot=''
+  for part in "$loop"p*; do
+    case $(blkid -o value -s TYPE "$part" || true) in
+      LVM2_member) pv=$part ;;
+      xfs) boot=$part ;;
+    esac
+  done
+  [[ -n $pv && -n $boot ]] || die "unexpected partitions in $src"
+  vg=$(pvs --noheadings -o vg_name "$pv" | tr -d ' ')
+  vgchange -ay "$vg" >/dev/null
+  mkdir "$root"
+  # Private: otherwise the mounts are copied into other mount namespaces
+  # (systemd services) and the volume group stays busy afterwards.
+  mount --bind "$root" "$root"
+  mount --make-private "$root"
+  mount -o nouuid "/dev/$vg/lv_root" "$root"
+  mount -o nouuid "$boot" "$root/boot"
+  mount --bind /dev "$root/dev"
+  mount -t proc proc "$root/proc"
+  mount -t sysfs sysfs "$root/sys"
+  mount -t tmpfs tmpfs "$root/run"
+  mount -t tmpfs tmpfs "$root/tmp"
+
+  kver=$(ls "$root/usr/lib/modules" | sort -V | tail -n1)   # e.g. 5.15.0-...el8uek.x86_64
+  rpm=kernel-uek-modules-$kver.rpm
+  uek=${kver%%-*}   # upstream version, which names the UEK release
+  case $uek in 5.15.0) repo=UEKR7 ;; 5.4.17) repo=UEKR6 ;; *) die "no UEK repository known for kernel $kver" ;; esac
+  curl -fsSL "https://yum.oracle.com/repo/OracleLinux/OL8/$repo/x86_64/getPackage/$rpm" -o "$root/tmp/$rpm"
+  chroot "$root" rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle
+  chroot "$root" rpm -K "/tmp/$rpm" | grep 'signatures OK' >/dev/null || die "bad signature on $rpm"
+  chroot "$root" rpm -i "/tmp/$rpm"
+  chroot "$root" depmod "$kver"
+  initrd=/boot/initramfs-$kver.img
+  chroot "$root" dracut -f --kver "$kver" "$initrd"
+  for drv in hv_storvsc hv_netvsc; do
+    # Not grep -q: it stops reading early, and pipefail then fails the line.
+    chroot "$root" lsinitrd "$initrd" | grep "/$drv\.ko" || die "$drv is not in the new initramfs"
+  done
+  # Without SELinux in WSL the new files have no label, and OL8 enforces.
+  chroot "$root" setfiles -F /etc/selinux/targeted/contexts/files/file_contexts \
+    "/usr/lib/modules/$kver" "$initrd" /var/lib/rpm
+  umount -R "$root"
+  vgchange -an "$vg" >/dev/null; vg=
+  losetup -d "$loop"; loop=
+  convert_image "$work/disk.raw" "$out" raw
+)
 
 cmd_image() {
   local distro=$1 dl=$2 out=$3 base file sums=
@@ -86,6 +154,7 @@ cmd_image() {
     rhel10)     base=; file=rhel-10.3-x86_64-kvm.qcow2 ;;
     *) die "unknown distro '$distro'" ;;
   esac
+  [[ $distro != ol8 || $EUID -eq 0 ]] || die "the ol8 image must be prepared as root (wsl -u root)"
   need_tools
   mkdir -p "$dl"
   if [[ -z ${sums:-} ]]; then
@@ -94,7 +163,8 @@ cmd_image() {
       [[ -n $base ]] || die "put $file into $dl"
       curl -fL --progress-bar "$base/$file" -o "$dl/$file.part" && mv -f "$dl/$file.part" "$dl/$file"
     fi
-    convert_image "$dl/$file" "$out"
+    if [[ $distro == ol8 ]]; then add_hyperv_modules "$dl/$file" "$out"
+    else convert_image "$dl/$file" "$out"; fi
     return
   fi
   echo "Checking $file ..."
