@@ -1513,10 +1513,20 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
                 Start-Sleep -Seconds 1
                 $x = Invoke-PwApi GET "/jobs/$($j.id)"
                 if ($x.PSObject.Properties['progress'] -and $x.progress) { [void]$samples.Add($x.progress) }
-                if (-not $script:shotDone -and $x.progress -and @('downloading', 'installing') -contains $x.progress.phase) {
-                    Save-Shots @(@{ Name = '50-job-install-progress'; Path = "/jobs/$($j.id)"; Wait = 3 }); $script:shotDone = $true
+                if (-not $script:shotDone -and -not $NoScreenshots -and $x.progress -and @('downloading', 'installing') -contains $x.progress.phase) {
+                    # In the background: the browser takes longer than a small
+                    # update, and the samples must keep coming meanwhile.
+                    $script:shotJob = Start-Job -ScriptBlock { param($cap, $url, $pwFile, $dir, $jobId)
+                        & $cap -BaseUrl $url -AdminPasswordFile $pwFile -OutDir $dir -Shots @(@{ Name = '50-job-install-progress'; Path = "/jobs/$jobId"; Wait = 3 })
+                    } -ArgumentList (Join-Path $PSScriptRoot 'Capture-LabScreenshots.ps1'), $BaseUrl, $AdminPasswordFile, $script:ShotDir, $j.id
+                    $script:shotDone = $true
                 }
             } while (@('queued', 'running') -contains $x.status -and ((Get-Date) - $t0).TotalMinutes -lt 90)
+            if ($script:shotJob) {
+                $null = Wait-Job $script:shotJob -Timeout 180
+                try { $null = Receive-Job $script:shotJob -ErrorAction Stop } catch { Write-Warning "screenshots: $($_.Exception.Message)" }
+                Remove-Job $script:shotJob -Force; $script:shotJob = $null
+            }
             if ($script:pAgent) {
                 $null = Set-PwServer $id @{ transports = @('agent', 'winrm') }
                 $rm = Remove-PwAgent $script:pAgent.id -Purge; if ($rm.PSObject.Properties['kind']) { $null = Wait-PwJob $rm.id -TimeoutSec 900 }
