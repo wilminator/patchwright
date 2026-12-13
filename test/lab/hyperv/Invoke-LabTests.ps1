@@ -1509,7 +1509,8 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             $samples = New-Object System.Collections.ArrayList
             $t0 = Get-Date
             do {
-                Start-Sleep -Seconds 3
+                # Every second: a small update can spend only a few seconds counted as 1 of 1.
+                Start-Sleep -Seconds 1
                 $x = Invoke-PwApi GET "/jobs/$($j.id)"
                 if ($x.PSObject.Properties['progress'] -and $x.progress) { [void]$samples.Add($x.progress) }
                 if (-not $script:shotDone -and $x.progress -and @('downloading', 'installing') -contains $x.progress.phase) {
@@ -1542,7 +1543,8 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             }
             $dur = ((Get-Date $x.finished_at) - (Get-Date $x.started_at)).TotalSeconds
             Assert-True (-not $bad) ("job $($x.id): " + (($bad | Select-Object -Unique) -join '; '))
-            Assert-True ($total -ge 1) "job $($x.id): no sample counted any update"   # one KB can match several updates
+            $seen = ($samples | ForEach-Object { if ($_.total) { "$($_.phase) $($_.current)/$($_.total)" } else { $_.phase } }) -join ' > '
+            Assert-True ($total -ge 1) "job $($x.id): no sample counted any update ($($samples.Count) samples: $seen)"   # one KB can match several updates
             # The worker logs which path ran: "progress: async download",
             # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
             $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
@@ -2434,10 +2436,35 @@ Invoke-Stage 'reboot-callback' 'opt-in reboot callback: reports, removes itself,
             Assert-True ($r.effective) "not effective (available: $($r.available))"
             $true
         }
-        $null = Test-Step "$vm`: the reboot ends on the callback's report" {
+        # These VMs answer within half a minute of a restart, long before the
+        # callback reports (Linux waits for a minute of uptime, Windows for
+        # three), so plain polling would always win. Make this one restart
+        # look like a slow server: a run-once boot task refuses the laptop's
+        # SSH or WinRM connections for a few minutes, then removes itself.
+        $slowBoot = {
+            if ($linux) {
+                $sh = "#!/bin/sh`niptables -I INPUT -p tcp --dport 22 -s $SubnetPrefix.1 -j REJECT`nsleep 150`niptables -D INPUT -p tcp --dport 22 -s $SubnetPrefix.1 -j REJECT`nsystemctl disable pwlab-slow-boot.service`nrm -f /etc/systemd/system/pwlab-slow-boot.service /usr/local/sbin/pwlab-slow-boot.sh`n"
+                $unit = "[Unit]`nDescription=Patchwright lab: refuse SSH from the laptop for a while after boot`nAfter=network.target`n[Service]`nType=simple`nExecStart=/usr/local/sbin/pwlab-slow-boot.sh`n[Install]`nWantedBy=multi-user.target`n"
+                $b64 = { param($s) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
+                $cmd = "echo $(& $b64 $sh) | base64 -d > /usr/local/sbin/pwlab-slow-boot.sh && chmod 0755 /usr/local/sbin/pwlab-slow-boot.sh && echo $(& $b64 $unit) | base64 -d > /etc/systemd/system/pwlab-slow-boot.service && systemctl daemon-reload && systemctl enable pwlab-slow-boot.service 2>&1 && echo ok"
+                $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c '$cmd'"
+                Assert-True ($r.Text -match 'ok') "slow-boot task not installed: $($r.Text)"
+            } else {
+                Invoke-Direct $vm { param($from)
+                    $ps = "netsh advfirewall firewall add rule name=pwlab-slow-boot dir=in action=block protocol=TCP localport=5986 remoteip=$from; Start-Sleep 300; netsh advfirewall firewall delete rule name=pwlab-slow-boot; schtasks /Delete /TN pwlab-slow-boot /F; Remove-Item -LiteralPath `$MyInvocation.MyCommand.Path"
+                    $f = "$env:ProgramData\pwlab-slow-boot.ps1"; Set-Content -Path $f -Value $ps -Encoding ascii
+                    $null = & schtasks.exe /Create /TN pwlab-slow-boot /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f"
+                    if ($LASTEXITCODE) { throw "schtasks exit $LASTEXITCODE" }
+                } @("$SubnetPrefix.1")
+            }
+        }
+        $null = Test-Step "$vm`: on a slow restart, the reboot ends on the callback's report" {
+            & $slowBoot
             $j = & $reboot
             Assert-True ($j.result.signal -eq 'callback') "signal '$($j.result.signal)'"
-            "job $($j.id)"
+            $log = if ($j.PSObject.Properties['output']) { [string]$j.output } else { [string](Invoke-PwApi GET "/jobs/$($j.id)").output }
+            Assert-True ($log -match 'callback reports the server is back') 'job log does not name the callback'
+            "job $($j.id), downtime $($j.result.downtime)"
         }
         $null = Test-Step "$vm`: the callback removed itself" { $n = & $leftover; Assert-True ($n -eq 0) "$n files, units or tasks left"; $true }
         # Block only the report: the server can no longer reach Patchwright's
