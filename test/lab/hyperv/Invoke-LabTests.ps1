@@ -140,6 +140,9 @@ function Invoke-Stage([string]$name, [string]$what, [scriptblock]$body) {
     $script:CurrentStage = $name
     Write-Host ''
     Write-Host "=== $name : $what" -ForegroundColor Cyan
+    # Without 'setup' in this run nothing has read the credentials yet, and a
+    # stage would then take a server's credential away instead of setting it.
+    if (-not $script:Cred.Count) { try { Update-CredMap } catch { } }
     try { & $body } catch { Add-Result FAIL 'stage aborted' ($_.Exception.Message -replace '\s+', ' ') }
     Save-RunResults
 }
