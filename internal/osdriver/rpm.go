@@ -408,7 +408,7 @@ func (d rpmDriver) Inventory(ctx context.Context, t transport.Transport) ([]mode
 // rather than a per-user one. updateinfo failures are tolerated: CentOS 7
 // mirrors publish no updateinfo at all, and the updates are still real.
 func (d rpmDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
-	res, err := linuxRun(ctx, t, d.f.name+" -q check-update", true, 0, 100)
+	res, err := linuxRun(ctx, t, d.f.name+" -q check-update"+releaseverArg(ctx), true, 0, 100)
 	if err != nil {
 		return nil, fmt.Errorf("%s check-update: %w", d.f.name, err)
 	}
@@ -417,7 +417,7 @@ func (d rpmDriver) AvailableUpdates(ctx context.Context, t transport.Transport) 
 		return nil, nil
 	}
 	var advs map[string]rpmAdvisory
-	if r, err := linuxRun(ctx, t, d.f.updateinfo, true, 0); err == nil {
+	if r, err := linuxRun(ctx, t, d.f.updateinfo+releaseverArg(ctx), true, 0); err == nil {
 		advs = rpmParseUpdateinfo(string(r.Stdout))
 	}
 	inv, err := rpmInventory(ctx, t)
@@ -442,17 +442,17 @@ func (d rpmDriver) AvailableUpdates(ctx context.Context, t transport.Transport) 
 // -y answers the confirmation prompt; dnf/yum never ask anything else.
 func (d rpmDriver) Install(ctx context.Context, t transport.Transport, p model.InstallParams) (InstallResult, error) {
 	return linuxInstall(ctx, t, d, p, func(ctx context.Context, t transport.Transport, sel []model.Update) error {
-		script := d.f.upgradeAll
+		script := d.f.upgradeAll + releaseverArg(ctx)
 		switch {
 		case len(p.Packages) > 0:
 			// Pass exactly the selected name.arch values so a
 			// security-only + named install never widens its scope.
-			script = d.f.upgradeNamed
+			script = d.f.upgradeNamed + releaseverArg(ctx)
 			for _, u := range sel {
 				script += " " + linuxQuote(u.Name+"."+u.Arch)
 			}
 		case p.SecurityOnly:
-			script = d.f.upgradeSecurity
+			script = d.f.upgradeSecurity + releaseverArg(ctx)
 		}
 		_, err := linuxRunTo(ctx, t, script, true, linuxProgressWriter(ctx, d.f.name, len(sel)), 0)
 		return err

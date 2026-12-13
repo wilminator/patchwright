@@ -75,7 +75,7 @@ Open `deploy/.env`. For a lab, set at least:
 
 ```sh
 # The URL people (and agent install scripts) use to reach the UI.
-PATCHWRIGHT_PUBLIC_URL=http://patchwright.lab.example:8080
+PATCHWRIGHT_PUBLIC_URL=https://patchwright.lab.example:8444
 # host:port agents dial. Must be reachable from the machines you patch.
 PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=patchwright.lab.example:8443
 ```
@@ -101,10 +101,11 @@ Open `PATCHWRIGHT_PUBLIC_URL` in a browser and log in as `admin`.
 
 ![The sign-in page](../images/login.png)
 
-> **Plain HTTP is for a lab only.** Login passwords and session cookies
-> cross the network unencrypted. Before anyone uses it for real, put TLS
-> in front ([Production deployment](production.md#tls)). The agent
-> gateway on 8443 is always TLS, whatever you do with 8080.
+> **HTTPS only.** The UI is served over HTTPS on port 8444 with a
+> self-signed certificate that Patchwright creates on first start, so your
+> browser shows a warning once. For real use give it your own certificate
+> ([Production deployment](production.md#tls)). The agent gateway on 8443
+> is always TLS too.
 
 ## 5. Add your first machines
 

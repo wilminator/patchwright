@@ -261,14 +261,18 @@ this OS:
 **Release versions (Amazon Linux 2023).** AL2023 locks each instance to
 the repository *version* it was launched with (deterministic upgrades).
 `dnf upgrade`, and therefore Patchwright, installs only updates **within
-that version**. Newer versions are announced by `dnf check-release-update`
-and applied by hand or by your AMI pipeline:
+that version**. Every scan runs `dnf check-release-update`; when a newer
+version exists the server's **Updates** tab says so and offers **Move to**
+*version*, and deployment plans have the same choice
+([details](../using-patchwright.md#servers-held-on-an-older-release)).
+You can also move it by hand or in your AMI pipeline:
 
 ```sh
 sudo dnf upgrade --releasever=<version shown by check-release-update>
 ```
 
-Patchwright will not move instances to a new release version for you.
+Patchwright moves an instance to a new release version only when you choose
+it.
 If you prefer always-latest, set `releasever=latest` in
 `/etc/dnf/vars/releasever` (understand the trade-off first).
 

@@ -67,25 +67,58 @@ master key ring.
 
 ## TLS
 
-### UI and API (port 8080)
+### UI and API (port 8444): HTTPS only
 
-Pick one:
+Patchwright serves the UI and API over HTTPS only. There is no plain HTTP
+listener, and `PATCHWRIGHT_PUBLIC_URL` must start with `https://` or
+Patchwright refuses to start. Session cookies always carry the `Secure`
+flag.
 
-**A. Reverse proxy (recommended).** nginx, Traefik, Caddy or a cloud load
-balancer terminates TLS with your certificate and forwards to
-`patchwright:8080`. Set `PATCHWRIGHT_PUBLIC_URL=https://patchwright.example.com`.
-The proxy must pass `Host` and `X-Forwarded-Proto` and allow request
-bodies large enough for package uploads.
+**A. Your own certificate (recommended).** Put the PEM certificate (full
+chain) and its private key where the container can read them, for example
+`deploy/secrets/tls.crt` and `deploy/secrets/tls.key`, mount them (see the
+commented lines under `volumes:` in `deploy/compose.yaml`) and set:
+
+```sh
+PATCHWRIGHT_TLS_CERT_FILE=/etc/patchwright/tls/tls.crt
+PATCHWRIGHT_TLS_KEY_FILE=/etc/patchwright/tls/tls.key
+PATCHWRIGHT_PUBLIC_URL=https://patchwright.example.com:8444
+```
+
+Patchwright reloads the files when they change, so a renewed certificate
+needs no restart. Machines that receive the agent must trust the issuing
+CA. To renew automatically with certbot, win-acme, a vendor CA tool or any
+other client without restarting, see
+[Automatic certificate renewal](certificates.md).
+
+**B. The built-in self-signed certificate (labs).** With no certificate
+configured, Patchwright creates one on first start in
+`PATCHWRIGHT_TLS_DIR` (`/var/lib/patchwright/tls`, on the data volume). It
+covers the host in `PATCHWRIGHT_PUBLIC_URL`, `localhost` and the loopback
+addresses, lasts about 27 months and is replaced automatically 30 days
+before it expires or when the public URL's host changes. Browsers warn
+about it once. The agent install commands and scripts that Patchwright
+generates pin this exact certificate, so downloading the agent works on
+machines that do not trust it.
+
+**C. Behind a reverse proxy.** If you want a public certificate on port 443,
+let nginx, Traefik, Caddy or a cloud load balancer terminate TLS and
+forward to `https://patchwright:8444` (the proxy must accept the
+backend's certificate, or you give the backend a certificate it trusts).
+Set `PATCHWRIGHT_PUBLIC_URL` to the proxy's `https://` address. The proxy
+must pass `Host` and allow request bodies large enough for package
+uploads.
 
 ```nginx
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
     server_name patchwright.example.com;
     ssl_certificate     /etc/ssl/patchwright.crt;
     ssl_certificate_key /etc/ssl/patchwright.key;
     client_max_body_size 2g;          # uploaded packages (third-party apps)
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass https://127.0.0.1:8444;
+        proxy_ssl_verify off;         # or point proxy_ssl_trusted_certificate at the backend certificate
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -94,16 +127,8 @@ server {
 }
 ```
 
-Then bind 8080 to localhost only (`ports: ["127.0.0.1:8080:8080"]`) so
+Then bind 8444 to localhost only (`ports: ["127.0.0.1:8444:8444"]`) so
 nobody can bypass the proxy.
-
-**B. Built-in TLS.** Set `PATCHWRIGHT_TLS_CERT_FILE` and
-`PATCHWRIGHT_TLS_KEY_FILE` (PEM, full chain in the cert file), mount the
-files, and Patchwright serves HTTPS on `PATCHWRIGHT_LISTEN` itself.
-Restart the container after renewing the certificate.
-
-Either way, with an `https://` public URL the session cookie gets the
-`Secure` flag, so browsers never send it over plain HTTP.
 
 ### Agent gateway (port 8443): do not terminate
 
@@ -150,6 +175,14 @@ Run migrations explicitly before starting a new version if you prefer
 controlled changes: `docker compose run --rm patchwright migrate`. `serve`
 also migrates on start.
 
+## Reboot timeout
+
+A reboot job waits for the server to come back with a new boot time: **15
+minutes for Linux, 60 for Windows**, which can spend most of an hour applying
+updates during a restart. To change it, set `PATCHWRIGHT_REBOOT_TIMEOUT`
+(Linux) and `PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS` on the workers, for example
+`90m`. Setting only the first applies it to both.
+
 ## Scaling workers
 
 - `PATCHWRIGHT_WORKERS` sets how many jobs one worker process runs at once
@@ -183,9 +216,9 @@ scheduled deployments simply wait.
 
 | From | To | Port | Why |
 |---|---|---|---|
-| Users' browsers, API clients | reverse proxy / server role | 443 (or 8080) | UI and API |
+| Users' browsers, API clients | reverse proxy / server role | 443 (proxy) or **8444/tcp** | UI and API (HTTPS) |
 | Agents (managed machines) | gateway | **8443/tcp** | agent tunnel, enrollment, certificate renewal |
-| Machines being given an agent | server role (via `PATCHWRIGHT_PUBLIC_URL`) | 443 | agent binary download (`/agent/v1/download/...`) |
+| Machines being given an agent | server role (via `PATCHWRIGHT_PUBLIC_URL`) | 443 or 8444 | agent binary download (`/agent/v1/download/...`) |
 | Workers | Linux machines, Windows with OpenSSH | **22/tcp** | SSH transport |
 | Workers | Windows machines | **5986/tcp** | WinRM over HTTPS (5985 only if you chose plain HTTP per server) |
 | Workers | snapshot / import providers | 443 | vCenter, Nutanix Prism (9440), AWS / Azure APIs |

@@ -290,6 +290,7 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 	g.log.Info("agent connected", "agent", agentID, "hostname", hello.Hostname, "version", hello.Version, "remote", c.RemoteAddr())
 
 	rec.Hostname, rec.OS, rec.Arch, rec.Version, rec.LastSeenAt = hello.Hostname, hello.OS, hello.Arch, hello.Version, now
+	rec.BootTime, rec.RebootNeeded = hello.BootTime, hello.RebootNeeded
 	if err := g.cfg.Store.SaveAgent(ctx, rec); err != nil {
 		g.log.Warn("save agent", "agent", agentID, "err", err)
 	}

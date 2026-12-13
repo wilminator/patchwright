@@ -87,6 +87,10 @@ type Config struct {
 	// RebootTimeout bounds how long a reboot job waits for the server to
 	// come back. Default 15 minutes.
 	RebootTimeout time.Duration
+	// RebootTimeoutWindows is the same for Windows servers, which can spend
+	// 45 minutes applying updates during a restart. Default 60 minutes, or
+	// RebootTimeout when only that one is set.
+	RebootTimeoutWindows time.Duration
 	// RebootInitialWait is how long to wait after issuing the reboot before
 	// the first reconnect attempt. Default 20 seconds.
 	RebootInitialWait time.Duration
@@ -107,6 +111,11 @@ type Config struct {
 
 	Logger *slog.Logger
 
+	// Callbacks and AgentBoot are optional "server is back" signals that cut
+	// the reboot wait short (see callback.go). Without them reboots poll.
+	Callbacks RebootCallbacks
+	AgentBoot AgentBootFunc
+
 	// WindowsUpdate is optional. It picks the update source (device
 	// configuration, Microsoft Update, Windows Update) for each Windows
 	// job and records the configuration each scan detected. Without it
@@ -123,6 +132,12 @@ type WindowsUpdatePolicy interface {
 }
 
 func (c *Config) defaults() {
+	if c.RebootTimeoutWindows == 0 {
+		c.RebootTimeoutWindows = c.RebootTimeout
+	}
+	if c.RebootTimeoutWindows == 0 {
+		c.RebootTimeoutWindows = 60 * time.Minute
+	}
 	if c.RebootTimeout == 0 {
 		c.RebootTimeout = 15 * time.Minute
 	}
@@ -161,6 +176,8 @@ type Runner struct {
 
 	mu       sync.RWMutex
 	handlers map[model.JobKind]Handler
+	cache    PatchCache
+	locks    NativeLocks
 }
 
 // New builds a Runner with the built-in scan, install and reboot handlers
@@ -204,6 +221,8 @@ func newRunner(cfg Config) *Runner {
 	r.Register(model.JobScan, scanHandler)
 	r.Register(model.JobInstall, installHandler)
 	r.Register(model.JobReboot, r.rebootHandler)
+	r.Register(model.JobStage, stageHandler(r))
+	r.Register(model.JobLock, lockHandler(r))
 	return r
 }
 

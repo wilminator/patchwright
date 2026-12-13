@@ -223,6 +223,9 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
   const [snapReq, setSnapReq] = useState(plan ? snapshotRequired(plan) : true);
   const [revert, setRevert] = useState(plan?.revert_on_failure ?? false);
   const [securityOnly, setSecurityOnly] = useState(plan?.install?.security_only ?? false);
+  const [untilCaughtUp, setUntilCaughtUp] = useState(plan?.install?.until_caught_up ?? false);
+  const [newRelease, setNewRelease] = useState(plan?.install?.new_release ?? false);
+  const [applyBaselines, setApplyBaselines] = useState(plan?.apply_baselines ?? false);
   const [packages, setPackages] = useState((plan?.install?.packages ?? []).join(", "));
   const [reboot, setReboot] = useState<RebootMode>(plan?.reboot ?? "if_required");
   const [rwin, setRwin] = useState<TimeWindow | null>(plan?.reboot_window ?? null);
@@ -258,8 +261,11 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
         snapshot_mode: snapMode,
         snapshot_required: snapReq,
         revert_on_failure: snapshot && revert,
+        apply_baselines: applyBaselines,
         install: {
           security_only: securityOnly,
+          until_caught_up: untilCaughtUp,
+          new_release: newRelease,
           packages: packages
             .split(",")
             .map((x) => x.trim())
@@ -397,11 +403,27 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
             <input type="checkbox" checked={securityOnly} onChange={(e) => setSecurityOnly(e.target.checked)} />
             Security updates only
           </label>
+          <label className="check">
+            <input type="checkbox" checked={untilCaughtUp} onChange={(e) => setUntilCaughtUp(e.target.checked)} />
+            Apply updates until none remain (up to 5 rounds)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={newRelease} onChange={(e) => setNewRelease(e.target.checked)} />
+            Move to the newest OS release where updates are gated by release (Amazon Linux 2023)
+          </label>
           <label>
             Only these packages (optional)
             <input value={packages} onChange={(e) => setPackages(e.target.value)} placeholder="openssl, curl" />
             <span className="hint">Comma-separated. Empty = everything available.</span>
           </label>
+          <label className="check">
+            <input type="checkbox" checked={applyBaselines} onChange={(e) => setApplyBaselines(e.target.checked)} />
+            Apply version baselines
+          </label>
+          <span className="hint">
+            Installs exactly the versions of the baselines assigned to each server, from its last scan, and fails a server
+            before changing anything when a version cannot be installed. Held packages are always left out.
+          </span>
         </fieldset>
 
         <fieldset>

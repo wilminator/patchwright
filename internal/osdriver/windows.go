@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -135,11 +136,36 @@ func (d *windowsDriver) Inventory(ctx context.Context, t transport.Transport) ([
 	return inv.Packages, nil
 }
 
+// How often, and how far apart, a search is retried while the Windows Update
+// service is not ready.
+const winServiceTries = 4
+
+var winServiceRetryWait = 30 * time.Second
+
+// AvailableUpdates lists the updates. A service that is not ready yet (it
+// often is not just after a boot) is tried again a few times; a search that
+// could not get updates is an error at once.
 func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
+	for try := 1; ; try++ {
+		ups, err := d.searchUpdates(ctx, t)
+		var we *WindowsUpdateError
+		if try >= winServiceTries || !errors.As(err, &we) || !we.NotReady() {
+			return ups, err
+		}
+		fmt.Fprintf(winProgress(ctx), "%v; trying again in %s (%d of %d)\n", err, winServiceRetryWait, try, winServiceTries-1)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(winServiceRetryWait):
+		}
+	}
+}
+
+func (d *windowsDriver) searchUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
 	params := map[string]string{"source": winSourceParam(WindowsUpdateSourceFrom(ctx))}
 	out, err := winRun(ctx, t, "updates", params)
 	if err != nil {
-		return nil, err
+		return nil, winSearchError(ctx, t, err)
 	}
 	ups, err := ParseWindowsUpdates(out)
 	if !errors.Is(err, ErrMicrosoftUpdateNotRegistered) {
@@ -151,9 +177,27 @@ func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transp
 		return nil, err
 	}
 	if out, err = winRun(ctx, t, "updates", params); err != nil {
-		return nil, err
+		return nil, winSearchError(ctx, t, err)
 	}
 	return ParseWindowsUpdates(out)
+}
+
+var winHResultRe = regexp.MustCompile(`0x[0-9A-Fa-f]{8}`)
+
+// winSearchError says why an update search that ran on the server failed:
+// the Windows Update service is not working, or it could not retrieve the
+// updates. An error from the connection itself is returned unchanged.
+func winSearchError(ctx context.Context, t transport.Transport, err error) error {
+	msg := err.Error()
+	if !strings.Contains(msg, "no result:") {
+		return err // the script never ran
+	}
+	res, serr := t.Run(ctx, transport.Command{Shell: transport.PowerShell, Script: "[Console]::Out.Write((Get-Service wuauserv).StartType)"})
+	if serr != nil {
+		return err
+	}
+	_, detail, _ := strings.Cut(msg, "no result: ")
+	return winUpdateFailure(winHResultRe.FindString(msg), strings.TrimSpace(string(res.Stdout)), detail)
 }
 
 // registerMicrosoftUpdate runs mu-register-worker.ps1 as SYSTEM.
@@ -257,6 +301,8 @@ type winInstallParams struct {
 	Packages     []string `json:"packages"`
 	SecurityOnly bool     `json:"securityOnly"`
 	Source       string   `json:"source"`
+	// DownloadOnly stops after the download: staging, not installing.
+	DownloadOnly bool `json:"downloadOnly"`
 }
 
 // Install installs updates through a one-shot scheduled task.

@@ -61,8 +61,8 @@ COPY --from=build --chown=65532:65532 /out/data/ /var/lib/patchwright/
 USER nonroot:nonroot
 # Uploaded artifacts live here; mount a volume so they survive upgrades.
 VOLUME /var/lib/patchwright
-# 8080: web UI + REST API. 8443: agent gateway (mTLS, agents dial in).
-EXPOSE 8080 8443
+# 8444: web UI + REST API, HTTPS only. 8443: agent gateway (mTLS, agents dial in).
+EXPOSE 8444 8443
 # No curl in distroless: the binary checks its own /healthz.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["/usr/local/bin/patchwright", "healthcheck"]

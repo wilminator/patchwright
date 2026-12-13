@@ -36,7 +36,7 @@
 param(
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv'),
     [string]$WslDistro = '',
-    [string]$IsoDir = 'D:\ISOs',
+    [string]$IsoDir = $(if (Test-Path 'C:\PatchwrightLab\isodir.txt') { (Get-Content 'C:\PatchwrightLab\isodir.txt' -Raw).Trim() } else { 'D:\ISOs' }),
     [switch]$RunTests,
     [double]$Hours = 10,
     # Run the lines in request.txt once and exit (how the scheduled task

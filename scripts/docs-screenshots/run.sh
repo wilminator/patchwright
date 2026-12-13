@@ -22,10 +22,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 mode=compose; [ "${1:-}" = "--local" ] && mode=local
 out=${DOCS_IMAGES_DIR:-$root/docs/images}
-port=${DOCS_HTTP_PORT:-18080}
+port=${DOCS_HTTP_PORT:-18444}
 work=$(mktemp -d)
 admin_pw="demo-admin-pw-$RANDOM$RANDOM"
-export PW_URL="http://127.0.0.1:$port" PW_ADMIN_PASSWORD="$admin_pw"
+export PW_URL="https://127.0.0.1:$port" PW_ADMIN_PASSWORD="$admin_pw"
 server_pid=
 
 dc() { docker compose -p pwdocs -f "$root/deploy/compose.yaml" -f "$here/compose.docs.yaml" "$@"; }
@@ -61,7 +61,7 @@ else
   PATCHWRIGHT_DATABASE_URL=$DOCS_DATABASE_URL PATCHWRIGHT_MASTER_KEY=$("$bin" gen-key) \
   PATCHWRIGHT_COOKIE_KEY=$("$bin" gen-key) PATCHWRIGHT_ADMIN_PASSWORD=$admin_pw \
   PATCHWRIGHT_LISTEN=127.0.0.1:$port PATCHWRIGHT_GATEWAY_LISTEN=127.0.0.1:$((port+1)) \
-  PATCHWRIGHT_PUBLIC_URL=http://patchwright.lab.example:8080 \
+  PATCHWRIGHT_PUBLIC_URL=https://patchwright.lab.example:8444 PATCHWRIGHT_TLS_DIR=$work/tls \
   PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=patchwright.lab.example:8443 \
   PATCHWRIGHT_ARTIFACT_DIR=$work/artifacts PATCHWRIGHT_AGENT_DOWNLOAD_DIR=$work/agents \
     "$bin" serve >"$work/server.log" 2>&1 &
@@ -69,10 +69,10 @@ else
   psql_cmd=(psql "$DOCS_DATABASE_URL" -q -v ON_ERROR_STOP=1)
 fi
 
-for _ in $(seq 60); do curl -sf "$PW_URL/healthz" >/dev/null && break; sleep 1; done
-curl -sf "$PW_URL/healthz" >/dev/null || { echo "Patchwright did not become healthy" >&2; [ -f "$work/server.log" ] && tail -20 "$work/server.log"; exit 1; }
+for _ in $(seq 60); do curl -ksf "$PW_URL/healthz" >/dev/null && break; sleep 1; done
+curl -ksf "$PW_URL/healthz" >/dev/null || { echo "Patchwright did not become healthy" >&2; [ -f "$work/server.log" ] && tail -20 "$work/server.log"; exit 1; }
 
-node "$here/seed.mjs"
+NODE_TLS_REJECT_UNAUTHORIZED=0 node "$here/seed.mjs"
 "${psql_cmd[@]}" < "$here/seed.sql"
 
 mkdir -p "$out"

@@ -5,7 +5,7 @@
 | Check | How | Healthy |
 |---|---|---|
 | Container | Compose / Docker health status (runs `patchwright healthcheck`) | `healthy` |
-| HTTP | `GET /healthz` on port 8080 (no login needed) | `200 {"status":"ok","version":"..."}` |
+| HTTPS | `GET /healthz` on port 8444 (no login needed; `curl -k` with the self-signed certificate) | `200 {"status":"ok","version":"..."}` |
 | Gateway | TCP connect to 8443 from an agent's network | connects |
 | Database | `pg_isready`, or your provider's monitoring | accepting connections |
 

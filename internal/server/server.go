@@ -21,11 +21,14 @@ import (
 	"sync"
 	"time"
 
+	agentdeploy "github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/api"
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/auth"
+	"github.com/wilminator/patchwright/internal/baseline"
+	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/deploy"
@@ -35,6 +38,7 @@ import (
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/pki"
 	"github.com/wilminator/patchwright/internal/reports"
 	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
@@ -119,10 +123,11 @@ type Options struct {
 
 // App is one assembled Patchwright process.
 type App struct {
-	cfg   *config.Config
-	opts  Options
-	log   *slog.Logger
-	roles Roles
+	webCert *pki.FileCertificate // UI/API certificate (server role)
+	cfg     *config.Config
+	opts    Options
+	log     *slog.Logger
+	roles   Roles
 
 	Store  *store.PG
 	Runner *jobs.Runner
@@ -276,15 +281,27 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// Windows update source settings (device config, or bypass WSUS for
 	// Microsoft Update / Windows Update) are read by scan and install jobs.
 	wu := &winupdate.Store{DB: pool}
+	// Opt-in "server is back" callback for reboots (docs/reboot-callback.md).
+	// The script pins the generated self-signed certificate (same as the
+	// agent install scripts); an admin-supplied or installed certificate is
+	// trusted by the OS.
+	cbSvc := &callback.Service{DB: pool, PublicURL: cfg.PublicURL, Pin: func() callback.Pin {
+		p := webPin(cfg)
+		return callback.Pin{SPKI: p.SPKI, CertSHA256: p.CertSHA256}
+	}}
 	a.Runner, err = jobs.New(jobs.Config{
-		Pool:          pool,
-		Store:         st,
-		Sealer:        sealer,
-		Dial:          d.Dial,
-		Detect:        detectOS,
-		Workers:       workers,
-		Logger:        a.log.With("component", "jobs"),
-		WindowsUpdate: &winupdate.Service{Store: wu},
+		Callbacks:            cbSvc,
+		AgentBoot:            agents.BootReport,
+		Pool:                 pool,
+		Store:                st,
+		Sealer:               sealer,
+		Dial:                 d.Dial,
+		Detect:               detectOS,
+		Workers:              workers,
+		RebootTimeout:        cfg.RebootTimeout,
+		RebootTimeoutWindows: cfg.RebootTimeoutWindows,
+		Logger:               a.log.With("component", "jobs"),
+		WindowsUpdate:        &winupdate.Service{Store: wu},
 	})
 	if err != nil {
 		return nil, err
@@ -336,7 +353,13 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Audit:     st.Audit,
 		Log:       a.log.With("component", "gmsa"),
 	}
+	if a.roles.Server {
+		if a.webCert, err = setupWebTLS(cfg); err != nil {
+			return nil, fmt.Errorf("web TLS: %w", err)
+		}
+	}
 	mgr := agentmgmt.New(agentmgmt.Config{
+		DownloadPin:     func() agentdeploy.TLSPin { return webPin(cfg) },
 		Store:           agents,
 		Core:            st,
 		Gateway:         agentGW,
@@ -362,7 +385,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// KVM/libvirt providers run virsh on the KVM host the same way.
 	kvm.SetConnector(kvmConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
 	repo := deploy.NewPG(pool) // also the advisory Locker
+	blStore := baseline.NewStore(pool)
+	patchCache := &baseline.Cache{Store: blStore, Storage: artStorage, MaxBytes: int64(cfg.PatchCacheMaxMB) << 20, KeepRevisions: cfg.PatchCacheKeepRevisions}
+	a.Runner.SetPatchCache(patchCacheAdapter{patchCache})
+	bl := &baseline.Service{Store: blStore, Servers: st, Enqueue: a.Runner.Enqueue, CacheEnabled: true}
+	a.Runner.SetNativeLocks(bl)
 	a.orch = &deploy.Orchestrator{
+		Baselines: bl,
+		Publisher: deploymentPublisher{inst: deploymentInstalls{repo: repo, st: st}, svc: bl, log: a.log.With("component", "baseline")},
 		Repo:      repo,
 		Locker:    repo,
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
@@ -397,16 +427,26 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		fmt.Fprintf(w, `{"status":"ok","version":%q}`, version.Version)
 	})
 	a.Auth.Routes(mux)
+	if a.webCert != nil {
+		(&certDeploy{cfg: cfg, cert: a.webCert, audit: func(r *http.Request, action string, d any) {
+			if err := st.Audit(r.Context(), auditEntry(r, action, d)); err != nil {
+				a.log.Error("audit failed", "action", action, "err", err)
+			}
+		}}).routes(mux)
+	}
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
 	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	(&discovery.API{Store: disc, CVE: &discovery.CVEService{Store: disc,
 		Feed: &discovery.Feed{NVDURL: cfg.NVDURL, KEVURL: cfg.KEVURL, APIKey: cfg.NVDAPIKey, Log: io.Discard}}, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
 		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	cbSvc.Routes(mux)
+	(&callback.API{S: cbSvc, Audit: st.Audit}).Routes(mux)
 	(&settings.API{Store: &settings.Store{DB: pool}, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
+	(&baseline.API{Svc: bl, Cache: patchCache, Deployments: deploymentInstalls{repo: repo, st: st}, Audit: st.Audit}).Routes(mux)
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)
@@ -523,15 +563,11 @@ func (a *App) Run(ctx context.Context) error {
 		// legitimately take minutes. ReadHeaderTimeout stops slow-loris.
 		srv = &http.Server{Handler: a.handler, ReadHeaderTimeout: 10 * time.Second,
 			ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelWarn)}
-		tls := a.cfg.TLSCertFile != "" && a.cfg.TLSKeyFile != ""
-		a.log.Info("http listening", "addr", ln.Addr().String(), "tls", tls)
+		srv.TLSConfig = webTLSConfig(a.webCert)
+		a.log.Info("https listening", "addr", ln.Addr().String(), "self_signed", a.cfg.TLSCertFile == "")
 		go func() {
-			var err error
-			if tls {
-				err = srv.ServeTLS(ln, a.cfg.TLSCertFile, a.cfg.TLSKeyFile)
-			} else {
-				err = srv.Serve(ln)
-			}
+			// The certificate comes from TLSConfig, so no file names here.
+			err := srv.ServeTLS(ln, "", "")
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- fmt.Errorf("http: %w", err)
 			}

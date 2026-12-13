@@ -23,7 +23,7 @@ already exists.
 Works on Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER PublicUrl
-URL users browse to (default http://localhost:8080).
+URL users browse to (default https://localhost:8444).
 
 .PARAMETER GatewayAddr
 host:port that agents dial (default <host of PublicUrl>:8443).
@@ -46,7 +46,7 @@ Only write files; do not look for Docker.
 .\scripts\setup.ps1
 
 .EXAMPLE
-.\scripts\setup.ps1 -PublicUrl http://patchwright.lab.example:8080
+.\scripts\setup.ps1 -PublicUrl https://patchwright.lab.example:8444
 
 .EXAMPLE
 .\scripts\setup.ps1 -WhatIf
@@ -54,7 +54,7 @@ Shows what would be created; changes nothing.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$PublicUrl = 'http://localhost:8080',
+    [string]$PublicUrl = 'https://localhost:8444',
     [string]$GatewayAddr = '',
     [string]$ImageTag = 'main',
     [switch]$Force,

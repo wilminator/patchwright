@@ -1,4 +1,3 @@
-#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
   Builds a small Hyper-V lab on this laptop for testing Patchwright.
@@ -51,14 +50,14 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2012r2')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'rocky8', 'centos7', 'stream9', 'fedora44', 'fedora45', 'leap156', 'ol8', 'ol9', 'ol10', 'al2023', 'al2', 'rhel8', 'rhel9', 'rhel10')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
     [string]$DomainName = 'pwlab.test',
     [string]$DomainNetbios = 'PWLAB',
     [string]$LabRoot = 'C:\PatchwrightLab',
-    [string]$IsoDir = 'D:\ISOs',
+    [string]$IsoDir = $(if (Test-Path 'C:\PatchwrightLab\isodir.txt') { (Get-Content 'C:\PatchwrightLab\isodir.txt' -Raw).Trim() } else { 'D:\ISOs' }),
     [string]$SubnetPrefix = '192.168.250',
     [string[]]$DnsServers = @('1.1.1.1', '8.8.8.8'),
     # Server with the desktop (GUI) instead of Server Core. Core is smaller
@@ -81,6 +80,8 @@ param(
     [switch]$NoElevatedRunner
 )
 
+# Self-elevate: one UAC prompt when started from a normal window.
+. (Join-Path $PSScriptRoot 'Invoke-SelfElevate.ps1'); Invoke-SelfElevate $PSCommandPath $PSBoundParameters
 $ErrorActionPreference = 'Stop'
 $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 $SwitchName = 'PatchwrightLab'
@@ -91,6 +92,27 @@ $HostIP = "$SubnetPrefix.1"
 $Defs = [ordered]@{
     ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
     rocky     = @{ Name = 'pw-rocky';   Kind = 'linux';   Distro = 'rocky';  Octet = 12; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 9' }
+    # Scale profile (-VM ...): one VM per other Linux distro Patchwright supports.
+    debian11  = @{ Name = 'pw-debian11'; Kind = 'linux'; Distro = 'debian11'; Family = 'deb'; Octet = 41; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Debian 11' }
+    debian12  = @{ Name = 'pw-debian12'; Kind = 'linux'; Distro = 'debian12'; Family = 'deb'; Octet = 42; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Debian 12' }
+    debian13  = @{ Name = 'pw-debian13'; Kind = 'linux'; Distro = 'debian13'; Family = 'deb'; Octet = 43; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Debian 13' }
+    ubuntu2204= @{ Name = 'pw-ubuntu2204'; Kind = 'linux'; Distro = 'ubuntu2204'; Family = 'deb'; Octet = 44; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 22.04 LTS' }
+    alma8     = @{ Name = 'pw-alma8'; Kind = 'linux'; Distro = 'alma8'; Family = 'rhel'; Octet = 45; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 8' }
+    alma9     = @{ Name = 'pw-alma9'; Kind = 'linux'; Distro = 'alma9'; Family = 'rhel'; Octet = 46; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'AlmaLinux 9' }
+    rocky8    = @{ Name = 'pw-rocky8'; Kind = 'linux'; Distro = 'rocky8'; Family = 'rhel'; Octet = 47; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Rocky Linux 8' }
+    centos7   = @{ Name = 'pw-centos7'; Kind = 'linux'; Distro = 'centos7'; Family = 'rhel'; Octet = 48; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS 7'; Bios = $true }
+    stream9   = @{ Name = 'pw-stream9'; Kind = 'linux'; Distro = 'stream9'; Family = 'rhel'; Octet = 49; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'CentOS Stream 9' }
+    fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
+    fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
+    leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
+    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8'; Bios = $true }
+    ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
+    ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
+    al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
+    al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true; Bios = $true }
+    rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
+    rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
+    rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Opt-in (-VM ...,hv): a nested Hyper-V host, so Patchwright's hyperv
@@ -110,6 +132,12 @@ $Defs = [ordered]@{
                    IsoPattern = 'WindowsServer2022-Eval.iso'; IsoFile = 'WindowsServer2022-Eval.iso'; IsoUrl = $WindowsServer2022IsoUrl; Tpm = $false; Workgroup = $true }
     win2019   = @{ Name = 'pw-win2019'; Kind = 'windows'; Octet = 24; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2019'; Ver = '2019'
                    IsoPattern = 'WindowsServer2019-Eval.iso'; IsoFile = 'WindowsServer2019-Eval.iso'; IsoUrl = $WindowsServer2019IsoUrl; Tpm = $false; Workgroup = $true }
+    # Server 2016 and Windows 10 Enterprise: put the evaluation ISOs in the ISO folder as
+    # WindowsServer2016-Eval.iso and Windows10-Enterprise-Eval.iso (no download link is built in).
+    win2016   = @{ Name = 'pw-win2016'; Kind = 'windows'; Octet = 26; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2016'; Ver = '2016'
+                   IsoPattern = 'WindowsServer2016-Eval.iso'; IsoFile = 'WindowsServer2016-Eval.iso'; IsoUrl = ''; Tpm = $false; Workgroup = $true }
+    win10     = @{ Name = 'pw-win10';   Kind = 'windows'; Octet = 27; Cpu = 2; Start = 3GB; Min = 2GB; Max = 4GB; Disk = 64GB; Os = 'Windows 10 Enterprise'; Ver = '10'
+                   IsoPattern = 'Windows10-Enterprise-Eval.iso'; IsoFile = 'Windows10-Enterprise-Eval.iso'; IsoUrl = ''; Tpm = $false; Client = $true; Workgroup = $true }
     win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'
                    IsoPattern = 'WindowsServer2012R2-Eval.iso'; IsoFile = 'WindowsServer2012R2-Eval.iso'; IsoUrl = $WindowsServer2012R2IsoUrl; Tpm = $false; Workgroup = $true; Legacy = $true }
 }
@@ -246,6 +274,11 @@ function Initialize-Wsl {
     # would sit waiting for a password in this (elevated) window.
     & wsl.exe @wa -e sh -c 'command -v qemu-img >/dev/null && command -v cloud-localds >/dev/null' 2>$null
     if ($LASTEXITCODE -ne 0) {
+        # WSL's root user needs no password, so install the tools unattended.
+        & wsl.exe @wa -u root -e sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-utils cloud-image-utils' 2>$null | Out-Null
+        & wsl.exe @wa -e sh -c 'command -v qemu-img >/dev/null && command -v cloud-localds >/dev/null' 2>$null
+    }
+    if ($LASTEXITCODE -ne 0) {
         $d = if ($WslDistro) { "-d $WslDistro " } else { '' }
         throw "qemu-img / cloud-localds are missing in WSL. In a normal PowerShell run:  wsl $d-- sh -c `"sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils`"  (then run this script again; -WslDistro picks another distro)"
     }
@@ -270,7 +303,10 @@ function Invoke-LinuxHelper([string[]]$helperArgs, [string]$stdin) {
 # ---------------------------------------------------------------------------
 function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
     $vmPath = Join-Path $LabRoot 'vms'
-    $v = New-VM -Name $d.Name -Generation 2 -MemoryStartupBytes $d.Start -VHDPath $vhd -SwitchName $SwitchName -Path $vmPath
+    # CentOS 7 and Amazon Linux 2 cloud images are BIOS only, and Oracle Linux 8's
+    # KVM image has no Hyper-V disk driver in its initramfs: Generation 1 VMs.
+    $generation = if ($d.Bios) { 1 } else { 2 }
+    $v = New-VM -Name $d.Name -Generation $generation -MemoryStartupBytes $d.Start -VHDPath $vhd -SwitchName $SwitchName -Path $vmPath
     # Checkpoints: Production (application-consistent, what Patchwright's
     # Hyper-V provider expects); no automatic checkpoint on every start, which
     # client Hyper-V does by default and which would clutter snapshot tests.
@@ -288,8 +324,13 @@ function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
         Set-VM -VM $v -DynamicMemory -MemoryMinimumBytes $d.Min -MemoryMaximumBytes $d.Max
     }
     Set-VMNetworkAdapter -VMName $d.Name -StaticMacAddress (Get-LabMac $d.Octet)
-    Set-VMFirmware -VMName $d.Name -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate `
-        -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+    if ($generation -eq 2) {
+        Set-VMFirmware -VMName $d.Name -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate `
+            -FirstBootDevice (Get-VMHardDiskDrive -VMName $d.Name)
+    }
+    # Debian's cloud images panic on the first boot after their disk was grown
+    # unless the VM has a serial port.
+    if ($d.Family -eq 'deb') { Set-VMComPort -VMName $d.Name -Number 1 -Path "\\.\pipe\$($d.Name)-com1" }
     Enable-VMIntegrationService -VMName $d.Name -Name 'Guest Service Interface' -ErrorAction SilentlyContinue
     $v
 }
@@ -313,19 +354,37 @@ function New-LinuxVM($d) {
     Copy-Item $base $vhd -Force
     # The cloud image is ~3.5 GB; grow the virtual disk. cloud-init's growpart
     # extends the root partition to fill it on first boot.
-    Resize-VHD -Path $vhd -SizeBytes $d.Disk
+    # Some cloud images (Oracle Linux) are already bigger than this: only grow.
+    if ((Get-VHD -Path $vhd).Size -lt $d.Disk) { Resize-VHD -Path $vhd -SizeBytes $d.Disk }
 
     $mac = (Format-Mac (Get-LabMac $d.Octet) ':').ToLower()
-    if ($d.Distro -eq 'ubuntu') {
+    $family = if ($d.Family) { $d.Family } elseif ($d.Distro -eq 'ubuntu') { 'deb' } else { 'rhel' }
+    if ($d.Distro -like 'ubuntu*') {
         # linux-cloud-tools = the Hyper-V KVP daemon, which reports the VM's IP
         # and FQDN to the host (Patchwright matches VMs by them).
         $pkgs = '[linux-cloud-tools-virtual, curl]'; $kvp = 'hv-kvp-daemon'
+    } elseif ($family -eq 'deb') {
+        $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hv-kvp-daemon'
+    } elseif ($family -eq 'suse') {
+        $pkgs = '[hyper-v, curl]'; $kvp = 'hv_kvp_daemon'
     } else {
         $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hypervkvpd'
     }
+    # Amazon Linux 2023 has no Hyper-V daemons and ships curl-minimal.
+    if ($d.Distro -eq 'al2023') { $pkgs = '[]' }
+    # RHEL registers with the activation key in <LabRoot>\rhel-activation.txt
+    # ("org=..." and "key=..."); without it the VM builds but has no repositories.
+    $subscription = ''
+    if ($d.Distro -like 'rhel*') {
+        $keyFile = Join-Path $LabRoot 'rhel-activation.txt'
+        if (Test-Path $keyFile) {
+            $kv = @{}; Get-Content $keyFile | ForEach-Object { $n, $v = $_ -split '=', 2; if ($v) { $kv[$n.Trim()] = $v.Trim() } }
+            $subscription = "rh_subscription:`n  activation-key: `"$($kv['key'])`"`n  org: `"$($kv['org'])`""
+        } else { Write-Warning "$keyFile is missing: $($d.Name) is not registered, so it has no package repositories." }
+    }
     $ipEarly = "$SubnetPrefix.$($d.Octet)"
     $bootcmd = ''
-    if ($d.Distro -ne 'ubuntu') {
+    if ($family -eq 'rhel') {
         # RHEL family: write the NetworkManager connection ourselves, early
         # (bootcmd runs before packages are installed), instead of relying on
         # how this image's cloud-init renders network-config. On Hyper-V the
@@ -345,6 +404,15 @@ bootcmd:
     fi
 "@
     }
+    if ($family -eq 'deb' -and $d.Distro -notlike 'ubuntu*') {
+        # Debian 11's image does not apply the static DNS servers: without one
+        # the first boot cannot install packages.
+        $bootcmd = "bootcmd:`n  - grep -q '^nameserver' /etc/resolv.conf || printf 'nameserver %s\n' $($DnsServers -join ' ') >> /etc/resolv.conf"
+    }
+    if ($d.Distro -eq 'centos7') {
+        # CentOS 7 is end of life: its mirrors are gone, use the vault.
+        $bootcmd += "`n  - |`n    sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#\?baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/CentOS-*.repo"
+    }
     # pwremote = the account Patchwright uses (docs/clients/ubuntu.md, rhel.md):
     # key only, usable only from the lab subnet, sudo to sh without a password.
     # labadmin = you, at the Hyper-V console (password) or over SSH (key).
@@ -353,6 +421,7 @@ bootcmd:
 hostname: $($d.Name)
 manage_etc_hosts: true
 ssh_pwauth: false
+$subscription
 $bootcmd
 users:
   - name: labadmin
@@ -414,6 +483,7 @@ ethernets:
     Remove-Item $seedDir -Recurse -Force
 
     New-LabVMShell $d $vhd 'MicrosoftUEFICertificateAuthority' | Out-Null
+    if ($d.NoSecureBoot -and -not $d.Bios) { Set-VMFirmware -VMName $d.Name -EnableSecureBoot Off }
     Add-VMDvdDrive -VMName $d.Name -Path $seedIso
     Start-VM -Name $d.Name
 }
@@ -535,7 +605,7 @@ function Get-NewerBootManager([string]$images) {
 # copies are fine: each one gets its own machine SID during first boot.
 function Get-WindowsBaseDisk($d) {
     $ver = if ($d.Ver) { $d.Ver } else { '2025' }
-    $edition = if ($d.Tpm) { 'win11-enterprise' } elseif ($ServerDesktop) { "server$ver-desktop" } else { "server$ver-core" }
+    $edition = if ($d.Tpm) { 'win11-enterprise' } elseif ($d.Client) { "win$ver-enterprise" } elseif ($ServerDesktop) { "server$ver-desktop" } else { "server$ver-core" }
     $images = Join-Path $LabRoot 'images'
     New-Item -ItemType Directory -Force -Path $images | Out-Null
     $base = Join-Path $images "$edition.vhdx"
@@ -544,8 +614,8 @@ function Get-WindowsBaseDisk($d) {
     $bootMgr = if ($d.Legacy) { Get-NewerBootManager $images }
     $isoPath = Get-WindowsIso $d
     # New-VHD insists on a .vhdx extension, also for the temporary file.
-    $tmp = Join-Path $images "$edition.building.vhdx"
-    if (Test-Path $tmp) { Remove-Item $tmp -Force }   # leftover from a failed run
+    $tmp = Join-Path $images "$edition.building-$PID.vhdx"   # per run: a hung earlier run may still hold its own
+    foreach ($old in Get-ChildItem $images -Filter "$edition.building*.vhdx" -ErrorAction SilentlyContinue) { try { Dismount-VHD -Path $old.FullName -ErrorAction SilentlyContinue } catch { }; Remove-Item $old.FullName -Force -ErrorAction SilentlyContinue }   # leftover from a failed run
     Write-Note "Mounting $isoPath"
     $isoImg = Mount-DiskImage -ImagePath $isoPath -PassThru
     # Stop Explorer from popping up "format this disk?" for each new partition.
@@ -557,7 +627,7 @@ function Get-WindowsBaseDisk($d) {
         $wim = "${isoLetter}:\sources\install.wim"
         if (-not (Test-Path $wim)) { $wim = "${isoLetter}:\sources\install.esd" }
         $all = Get-WindowsImage -ImagePath $wim
-        if ($d.Tpm) {
+        if ($d.Tpm -or $d.Client) {
             $img = $all | Where-Object { $_.ImageName -like '*Enterprise*' } | Select-Object -First 1
         } elseif ($ServerDesktop) {
             $img = $all | Where-Object { $_.ImageName -like '*Standard*Desktop*' } | Select-Object -First 1
@@ -582,7 +652,14 @@ function Get-WindowsBaseDisk($d) {
         $osL = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $osPart.PartitionNumber).DriveLetter
 
         Write-Note "Applying the image to the base disk (5-15 minutes, once per edition)..."
-        Expand-WindowsImage -ImagePath $wim -Index $img.ImageIndex -ApplyPath "${osL}:\" | Out-Null
+        # dism.exe rather than Expand-WindowsImage: it reports progress to a log and
+        # can be stopped, where the cmdlet has been seen to hang for over an hour.
+        $dismLog = Join-Path $images "$edition.apply.log"
+        $p = Start-Process dism.exe -NoNewWindow -PassThru -RedirectStandardOutput $dismLog -ArgumentList @(
+            '/Apply-Image', "/ImageFile:$wim", "/Index:$($img.ImageIndex)", "/ApplyDir:${osL}:\")
+        $null = $p.Handle   # without this, ExitCode can come back empty
+        if (-not $p.WaitForExit(30 * 60 * 1000)) { $p.Kill(); throw "dism did not finish applying the image within 30 minutes (progress in $dismLog)" }
+        if ($p.ExitCode -ne 0) { throw "dism failed to apply the image, exit $($p.ExitCode) (see $dismLog)" }
 
         # Boot files onto the EFI partition, then give it its real type.
         if (-not $espL) {
@@ -694,7 +771,7 @@ function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
     # own ~/.ssh/config (elevated, ssh.exe refuses one it thinks is unsafe).
     # Continue: in 5.1 anything on stderr would otherwise stop the script.
     $ErrorActionPreference = 'Continue'
-    $out = & ssh.exe -F NUL -i $script:KeyPath -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no `
+    $out = & ssh.exe -n -F NUL -i $script:KeyPath -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no `
         -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$user@$ip" $command 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     ($out | Out-String).Trim()
@@ -706,7 +783,10 @@ function Test-LabReady($d) {
         if (-not (Test-Port $ip 22)) { return $false }
         # cloud-init writes "status: done" once every module has run
         # (users, packages, runcmd); "running" means it is still busy.
-        $s = Invoke-LabSsh $ip 'labadmin' 'cloud-init status'
+        # "; true": a degraded-but-done boot makes cloud-init status exit 2.
+        # The Python 2 cloud-init (CentOS 7, Amazon Linux 2) crashes on "status"
+        # for a normal user; boot-finished says the same thing there.
+        $s = Invoke-LabSsh $ip 'labadmin' 'cloud-init status 2>&1 | grep -q PermissionError && test -f /var/lib/cloud/instance/boot-finished && echo status: done; cloud-init status 2>/dev/null; true'
         return ($s -match 'status: done')
     }
     if (-not (Test-Port $ip 5986)) { return $false }
@@ -812,8 +892,9 @@ function Initialize-LabDomain($dc, $members) {
         # LDAPS for the AD import: AD DS uses any certificate in the machine
         # store that names the DC and allows server authentication. A
         # self-signed one is fine for a lab (the import source sets insecure).
-        if (-not (Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" })) {
-            New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
+        $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" } | Select-Object -First 1
+        if (-not $cert) {
+            $cert = New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
                 -KeyUsage DigitalSignature, KeyEncipherment -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.1') `
                 -NotAfter (Get-Date).AddYears(5) | Out-Null
         }
@@ -991,7 +1072,11 @@ foreach ($d in $want) {
     Write-Step "$($d.Name): $($d.Os)"
     $have = Get-VM -Name $d.Name -ErrorAction SilentlyContinue
     if ($have -and $have.Notes -notlike 'patchwright-lab:*') { throw "A VM named $($d.Name) exists that is not a lab VM; rename or remove it yourself." }
-    if ($have) { Write-Note 'Exists already; skipped.'; continue }
+    if ($have) {
+        # Off after a host reboot (the lab VMs never auto-start): start it, so this run can finish its setup.
+        if ($have.State -ne 'Running') { Start-VM -Name $d.Name; Write-Note 'Exists already; started.' } else { Write-Note 'Exists already; skipped.' }
+        continue
+    }
     if ($d.Kind -eq 'linux') { New-LinuxVM $d } else { New-WindowsVM $d }
     $created += $d
     Write-Note 'Created and started.'

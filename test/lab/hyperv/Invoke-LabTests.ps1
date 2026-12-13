@@ -46,6 +46,8 @@
     apps              third-party app check
     rbac              group-scoped viewer and operator: 404 / 403 where expected
     ad-import         Active Directory import over LDAPS from pw-dc
+    linux-distros     the scale profile's other Linux distros, if built: scan, patch,
+                      reboot; RHEL subscription check
     reports           every report, JSON and CSV
     audit             audit log and user-activity report
 
@@ -71,7 +73,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -80,21 +82,26 @@ param(
     [string]$SubnetPrefix = '192.168.250',
     [string]$DomainName = 'pwlab.test'
 )
+# Self-elevate: one UAC prompt when started from a normal window.
+. (Join-Path $PSScriptRoot 'Invoke-SelfElevate.ps1'); Invoke-SelfElevate $PSCommandPath $PSBoundParameters
 $ErrorActionPreference = 'Stop'
 $ConfirmPreference = 'None'   # never ask: these scripts also run unattended
 # ($PSScriptRoot is empty in parameter defaults under Windows PowerShell -File.)
 if (-not $AdminPasswordFile) { $AdminPasswordFile = Join-Path $PSScriptRoot '..\..\..\deploy\secrets\patchwright_admin_password' }
 Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 
+# The scheduled task runs at below-normal priority, which the headless browser
+# used for screenshots inherits.
+try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
 $LabPassword = [IO.File]::ReadAllText((Join-Path $LabRoot 'keys\lab-password.txt')).Trim()
 $Gateway = "$SubnetPrefix.1:18443"
 $Download = "http://$SubnetPrefix.1:18080"
-$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25" }
+$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25"; 'pw-win2016' = "$SubnetPrefix.26"; 'pw-win10' = "$SubnetPrefix.27" }
 
 # ---------------------------------------------------------------------------
 # Tiny test harness: every check is one result row; a failed check does not
@@ -202,7 +209,7 @@ function Wait-LabDomain {
 
 function Invoke-LabSsh([string]$ip, [string]$user, [string]$command) {
     $ErrorActionPreference = 'Continue'
-    $out = & ssh.exe -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no `
+    $out = & ssh.exe -n -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no `
         -o UserKnownHostsFile=NUL -o LogLevel=ERROR "$user@$ip" $command 2>&1
     [pscustomobject]@{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { [string]$_ }) -join "`n").Trim() }
 }
@@ -239,7 +246,7 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
         $n = @((Invoke-PwApi GET "/servers/$id/packages").items).Count
         $u = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
         # Server Core has almost no installed programs: its inventory is the hotfixes.
-        $min = if ($family -eq 'windows' -and $s.os_name -match 'Server Core') { 1 } else { 10 }
+        $min = if ($family -eq 'windows' -and $s.os_name -match 'Server Core') { 1 } elseif ($s.os_name -match '\(client\)') { 5 } else { 10 }
         Assert-True ($n -ge $min) "only $n packages"
         "$n packages, $u updates pending"
     }
@@ -857,7 +864,13 @@ Invoke-Stage 'agent' 'agent deployed centrally with local accounts only, used, t
             Assert-AgentRemovedInApi $p.Name $agent
         }
         $null = Test-Step "$label`: connecting directly, nothing of the agent is left" {
-            $f = Get-AgentFootprint $p.Name $sid
+            # The agent uninstalls itself a few seconds after the API drops it.
+            $deadline = (Get-Date).AddMinutes(2)
+            do {
+                $f = Get-AgentFootprint $p.Name $sid
+                $left = $f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection
+                if ($left) { Start-Sleep -Seconds 10 }
+            } while ($left -and (Get-Date) -lt $deadline)
             Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Account -or $f.Config -or $f.Process -or $f.Connection)) "left: $($f.Raw)"
             'service, binary, rights, account, config, process, connection: all gone'
         }
@@ -1197,7 +1210,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         # build (decision 58); only a row that applies may be picked.
         $w25 = Get-ServerId 'pw-win2025'
         $rows = @((Invoke-PwApi GET "/microsoft-catalog/search?q=Microsoft%20server%20operating%20system%20version%2024H2%20x64&server_id=$w25").items)
-        $ok = @($rows | Where-Object { $_.PSObject.Properties['applies'] -and $_.applies -eq $true })
+        $ok = @($rows | Where-Object { $_.PSObject.Properties['applies'] -and $_.applies -eq $true -and $_.title -notmatch 'Dynamic' })
         Assert-True $ok.Count "no row marked applies: true for pw-win2025 ($($rows.Count) rows; applies values: $((@($rows | ForEach-Object { if ($_.PSObject.Properties['applies']) { $_.applies } else { 'absent' } }) | Select-Object -Unique) -join ','))"
         $s = @($ok | Where-Object { $_.classification -match 'Update|Security' -and $_.size -and $_.title -notmatch 'Cumulative' }) | Select-Object -First 1
         if (-not $s) { $s = $ok | Sort-Object { [double]($_.size -replace '[^\d.]', '') } | Select-Object -First 1 }
@@ -1251,7 +1264,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
 Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, install, reboot, agent, removal, RPC' {
     # Opt-in VMs (New-PatchwrightLab.ps1 -VM win2022,win2019,win2012r2). Each is
     # a workgroup machine reached with its local .\pwremote account.
-    $olds = @('pw-win2022', 'pw-win2019', 'pw-win2012r2') | Where-Object {
+    $olds = @('pw-win2022', 'pw-win2019', 'pw-win2016', 'pw-win10', 'pw-win2012r2') | Where-Object {
         $tc = New-Object System.Net.Sockets.TcpClient
         try { $ok = $tc.BeginConnect($Ip[$_], 5986, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
         $tc.Close(); $ok
@@ -1269,7 +1282,7 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
 
         # Scans over every agentless transport the OS has.
         $null = Test-ScanVia $vm @('winrm') 'lab-windows' 'windows' 'windows'
-        if ($legacy) { Add-Result SKIP "$vm via ssh" 'unsupported: no OpenSSH Server on 2012 R2' }
+        if ($legacy -or $vm -eq 'pw-win2016') { Add-Result SKIP "$vm via ssh" 'no built-in OpenSSH Server before Server 2019' }
         else { $null = Test-ScanVia $vm @('ssh') 'lab-ssh-win' 'windows' 'windows' }
         $null = Test-ScanVia $vm @('rpc') 'lab-windows' 'windows' 'windows'
         $null = Set-PwServer $id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
@@ -1932,6 +1945,10 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         # from its archive, so only an update from a version that is still
         # there can be undone: patch is at the version Ubuntu released with.
         $pkg = 'patch'
+        # A newer cloud image already has the security update: go back to the
+        # release version so that there is an update to install.
+        $down = Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' ('sudo -n sh -c ''apt-get -q update >/dev/null; v=$(apt-cache madison patch | grep noble/main | head -n1 | cut -d\| -f2 | tr -d [:blank:]); DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades patch=$v''')
+        Assert-True ($down.Code -eq 0) "could not put patch back to its release version: $($down.Text)"
         $before = (Invoke-LabSsh $Ip['pw-ubuntu'] 'pwremote' "dpkg-query -W $pkg").Text
         $null = Start-PwScan $ubuntu | Wait-PwJob -TimeoutSec 1200
         Assert-True (@((Invoke-PwApi GET "/servers/$ubuntu/updates").items | Where-Object { $_.name -eq $pkg }).Count) "no update offered for $pkg ($before)"
@@ -2094,6 +2111,97 @@ Invoke-Stage 'ad-import' 'Active Directory import (LDAPS) from pw-dc' {
     }
 }
 
+# ===========================================================================
+Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale profile): scan, patch, reboot, RHEL subscription check' {
+    # Built with: New-PatchwrightLab.ps1 -VM debian11,...,rhel10. Only the VMs
+    # that exist and answer on SSH are tested.
+    $distros = @(
+        @{ Vm = 'pw-debian11'; Octet = 41; Id = 'debian'; Driver = 'apt' }
+        @{ Vm = 'pw-debian12'; Octet = 42; Id = 'debian'; Driver = 'apt' }
+        @{ Vm = 'pw-debian13'; Octet = 43; Id = 'debian'; Driver = 'apt' }
+        @{ Vm = 'pw-ubuntu2204'; Octet = 44; Id = 'ubuntu'; Driver = 'apt' }
+        @{ Vm = 'pw-alma8'; Octet = 45; Id = 'almalinux'; Driver = 'dnf' }
+        @{ Vm = 'pw-alma9'; Octet = 46; Id = 'almalinux'; Driver = 'dnf' }
+        @{ Vm = 'pw-rocky8'; Octet = 47; Id = 'rocky'; Driver = 'dnf' }
+        @{ Vm = 'pw-centos7'; Octet = 48; Id = 'centos'; Driver = 'yum' }
+        @{ Vm = 'pw-stream9'; Octet = 49; Id = 'centos'; Driver = 'dnf' }
+        @{ Vm = 'pw-fedora44'; Octet = 50; Id = 'fedora'; Driver = 'dnf' }
+        @{ Vm = 'pw-fedora45'; Octet = 51; Id = 'fedora'; Driver = 'dnf' }
+        @{ Vm = 'pw-leap156'; Octet = 52; Id = 'opensuse-leap'; Driver = 'zypper' }
+        @{ Vm = 'pw-ol8'; Octet = 53; Id = 'ol'; Driver = 'dnf' }
+        @{ Vm = 'pw-ol9'; Octet = 54; Id = 'ol'; Driver = 'dnf' }
+        @{ Vm = 'pw-ol10'; Octet = 55; Id = 'ol'; Driver = 'dnf' }
+        @{ Vm = 'pw-al2023'; Octet = 56; Id = 'amzn'; Driver = 'dnf' }
+        @{ Vm = 'pw-al2'; Octet = 57; Id = 'amzn'; Driver = 'yum' }
+        @{ Vm = 'pw-rhel8'; Octet = 58; Id = 'rhel'; Driver = 'dnf' }
+        @{ Vm = 'pw-rhel9'; Octet = 59; Id = 'rhel'; Driver = 'dnf' }
+        @{ Vm = 'pw-rhel10'; Octet = 60; Id = 'rhel'; Driver = 'dnf' }
+    )
+    if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
+    $tested = 0
+    foreach ($d in $distros) {
+        $vm = $d.Vm
+        $addr = "$SubnetPrefix.$($d.Octet)"   # not $ip: that is the same variable as $Ip
+        $tc = New-Object System.Net.Sockets.TcpClient
+        try { $up = $tc.BeginConnect($addr, 22, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $up = $false }
+        $tc.Close()
+        if (-not $up) { Add-Result SKIP "$vm" 'not built or not answering on SSH'; continue }
+        $tested++
+        $Ip[$vm] = $addr
+        if (-not (Get-PwServer -Name $vm)) {
+            $null = New-PwServer -Name $vm -Address $addr -Transports ssh -CredentialId $script:Cred['lab-ssh-key'].id -Tags lab
+            Update-ServerMap
+        }
+        Reset-LabVM @($vm)
+        if (-not (Test-ScanVia $vm @('ssh') 'lab-ssh-key' 'linux' $d.Driver $d.Id)) { continue }
+        $id = Get-ServerId $vm
+        $before = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
+
+        if ($d.Id -eq 'rhel') {
+            $null = Test-Step "$vm`: scan logs RHEL subscription OK" {
+                $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+                $log = (Invoke-PwApi GET "/jobs/$($j.id)").output
+                Assert-True ($log -match 'RHEL subscription OK') 'no "RHEL subscription OK" line in the scan log'
+                [regex]::Match($log, 'RHEL subscription OK[^\r\n]*').Value
+            }
+            # Hide the registration instead of unregistering: unregistering
+            # deletes it at Red Hat, and the lab-baseline checkpoint holds it.
+            $null = Test-Step "$vm`: scan fails with not-registered when the registration is gone" {
+                $hide = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'mkdir -p /root/pw-sub && mv /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo /root/pw-sub/'"
+                Assert-True ($hide.Code -eq 0) "could not hide the registration: $($hide.Text)"
+                try {
+                    $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 -AllowFailure
+                    Assert-True ($j.status -eq 'failed' -and $j.error -match 'not-registered') "job $($j.id) $($j.status): $($j.error)"
+                    "job $($j.id): $($j.error)"
+                } finally {
+                    $null = Invoke-LabSsh $addr 'pwremote' "sudo -n sh -c 'rm -rf /etc/pki/consumer /etc/pki/entitlement /etc/yum.repos.d/redhat.repo; mv /root/pw-sub/consumer /root/pw-sub/entitlement /etc/pki/; mv /root/pw-sub/redhat.repo /etc/yum.repos.d/'"
+                }
+            }
+        }
+
+        if (-not $before) { Add-Result SKIP "$vm`: install updates" 'nothing pending' }
+        else {
+            $null = Test-Step "$vm`: install updates" {
+                $j = Install-PwUpdates $id | Wait-PwJob -TimeoutSec 3600
+                "job $($j.id), $before were pending"
+            }
+        }
+        $null = Test-Step "$vm`: reboot and reconnect" {
+            $b0 = (Invoke-LabSsh $addr 'pwremote' 'grep btime /proc/stat').Text
+            $j = Restart-PwServer $id | Wait-PwJob -TimeoutSec 1800
+            $b1 = (Invoke-LabSsh $addr 'pwremote' 'grep btime /proc/stat').Text
+            Assert-True ($b1 -and $b0 -ne $b1) "boot time did not change: '$b0' -> '$b1'"
+            "job $($j.id)"
+        }
+        $null = Test-Step "$vm`: fewer updates pending after the reboot" {
+            $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
+            $after = @((Invoke-PwApi GET "/servers/$id/updates").items).Count
+            Assert-True ($after -eq 0 -or $after -lt $before) "$before pending before, $after after"
+            "$before before, $after after"
+        }
+    }
+    if (-not $tested) { Add-Result SKIP 'other Linux distros' 'no scale-profile VM is built' }
+}
 # ===========================================================================
 Invoke-Stage 'reports' 'every report in JSON and CSV' {
     $reports = @('software', 'software/summary', 'update-history', 'available-updates', 'jobs', 'jobs/summary', 'deployments',

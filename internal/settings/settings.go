@@ -47,6 +47,14 @@ type PlanDefaults struct {
 // Settings is the whole settings document returned by the API.
 type Settings struct {
 	PlanDefaults PlanDefaults `json:"plan_defaults"`
+	// RebootCallback is the global opt-in for the "server is back" callback
+	// (internal/callback). Off by default; a server can override it.
+	RebootCallback RebootCallback `json:"reboot_callback"`
+}
+
+// RebootCallback is the global callback setting.
+type RebootCallback struct {
+	Enabled bool `json:"enabled"`
 }
 
 // Defaults are what is used until an admin saves something else.
@@ -85,7 +93,7 @@ func (s *Store) Get(ctx context.Context) (Settings, error) {
 	var raw []byte
 	err := s.DB.QueryRow(ctx, `SELECT value FROM app_settings WHERE key=$1`, planKey).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
+		return s.getCallback(ctx, out)
 	}
 	if err != nil {
 		return out, err
@@ -94,11 +102,36 @@ func (s *Store) Get(ctx context.Context) (Settings, error) {
 	if err := json.Unmarshal(raw, &out.PlanDefaults); err != nil {
 		return Defaults(), fmt.Errorf("settings %s: %w", planKey, err)
 	}
+	return s.getCallback(ctx, out)
+}
+
+const callbackKey = "reboot_callback"
+
+func (s *Store) getCallback(ctx context.Context, out Settings) (Settings, error) {
+	var raw []byte
+	err := s.DB.QueryRow(ctx, `SELECT value FROM app_settings WHERE key=$1`, callbackKey).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(raw, &out.RebootCallback); err != nil {
+		return Defaults(), fmt.Errorf("settings %s: %w", callbackKey, err)
+	}
 	return out, nil
 }
 
 // Put saves the settings.
 func (s *Store) Put(ctx context.Context, v Settings) error {
+	cb, err := json.Marshal(v.RebootCallback)
+	if err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec(ctx, `INSERT INTO app_settings (key, value) VALUES ($1,$2)
+		ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, callbackKey, cb); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(v.PlanDefaults)
 	if err != nil {
 		return err

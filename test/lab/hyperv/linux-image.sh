@@ -37,8 +37,21 @@ need_tools() {
 # files must be uncompressed and unencrypted and must not be sparse").
 copy_dense() { cp --sparse=never "$1" "$2.tmp" && mv -f "$2.tmp" "$2"; }
 
+convert_image() {
+  local src=$1 out=$2
+  # Convert on the Linux file system (fast), then copy densely to Windows.
+  local tmp
+  tmp=$(mktemp -d)
+  echo "Converting to VHDX (qcow2 -> vhdx, dynamic) ..."
+  qemu-img convert -p -f qcow2 -O vhdx -o subformat=dynamic "$src" "$tmp/disk.vhdx"
+  mkdir -p "$(dirname "$out")"
+  copy_dense "$tmp/disk.vhdx" "$out"
+  rm -rf "$tmp"
+  echo "  wrote $out"
+}
+
 cmd_image() {
-  local distro=$1 dl=$2 out=$3 base file sums
+  local distro=$1 dl=$2 out=$3 base file sums=
   case $distro in
     ubuntu) # Ubuntu 24.04 LTS (Noble) generic cloud image, UEFI bootable.
       base=https://cloud-images.ubuntu.com/releases/noble/release
@@ -48,10 +61,42 @@ cmd_image() {
       base=https://dl.rockylinux.org/pub/rocky/9/images/x86_64
       file=Rocky-9-GenericCloud-Base.latest.x86_64.qcow2
       sums=CHECKSUM ;;
-    *) die "unknown distro '$distro' (ubuntu or rocky)" ;;
+    # Extra distros of the scale profile: official cloud images, fetched over
+    # HTTPS into the download folder once (no published-checksum check).
+    debian11)   base=https://cloud.debian.org/images/cloud/bullseye/latest; file=debian-11-genericcloud-amd64.qcow2 ;;
+    debian12)   base=https://cloud.debian.org/images/cloud/bookworm/latest; file=debian-12-genericcloud-amd64.qcow2 ;;
+    debian13)   base=https://cloud.debian.org/images/cloud/trixie/latest; file=debian-13-genericcloud-amd64.qcow2 ;;
+    ubuntu2204) base=https://cloud-images.ubuntu.com/releases/jammy/release; file=ubuntu-22.04-server-cloudimg-amd64.img ;;
+    alma8)      base=https://repo.almalinux.org/almalinux/8/cloud/x86_64/images; file=AlmaLinux-8-GenericCloud-latest.x86_64.qcow2 ;;
+    alma9)      base=https://repo.almalinux.org/almalinux/9/cloud/x86_64/images; file=AlmaLinux-9-GenericCloud-latest.x86_64.qcow2 ;;
+    rocky8)     base=https://dl.rockylinux.org/pub/rocky/8/images/x86_64; file=Rocky-8-GenericCloud-Base.latest.x86_64.qcow2 ;;
+    centos7)    base=https://cloud.centos.org/centos/7/images; file=CentOS-7-x86_64-GenericCloud.qcow2 ;;
+    stream9)    base=https://cloud.centos.org/centos/9-stream/x86_64/images; file=CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2 ;;
+    fedora44)   base=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images; file=Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2 ;;
+    fedora45)   base=https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images; file=Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2 ;;
+    leap156)    base=https://download.opensuse.org/distribution/leap/15.6/appliances; file=openSUSE-Leap-15.6-Minimal-VM.x86_64-Cloud.qcow2 ;;
+    ol8)        base=https://yum.oracle.com/templates/OracleLinux/OL8/u10/x86_64; file=OL8U10_x86_64-kvm-b287.qcow2 ;;
+    ol9)        base=https://yum.oracle.com/templates/OracleLinux/OL9/u8/x86_64; file=OL9U8_x86_64-kvm-b293.qcow2 ;;
+    ol10)       base=https://yum.oracle.com/templates/OracleLinux/OL10/u1/x86_64; file=OL10U1_x86_64-kvm-b291.qcow2 ;;
+    al2023)     base=https://cdn.amazonlinux.com/al2023/os-images/latest/kvm; file=$(cd "$dl" 2>/dev/null && ls al2023-kvm-*.qcow2 2>/dev/null | tail -n1) ;;
+    al2)        base=https://cdn.amazonlinux.com/os-images/latest/kvm; file=$(cd "$dl" 2>/dev/null && ls amzn2-kvm-*.qcow2 2>/dev/null | tail -n1) ;;
+    # RHEL needs a Red Hat sign-in: put the "KVM Guest Image" files here by hand.
+    rhel8)      base=; file=rhel-8.10-x86_64-kvm.qcow2 ;;
+    rhel9)      base=; file=rhel-9.9-x86_64-kvm.qcow2 ;;
+    rhel10)     base=; file=rhel-10.3-x86_64-kvm.qcow2 ;;
+    *) die "unknown distro '$distro'" ;;
   esac
   need_tools
   mkdir -p "$dl"
+  if [[ -z ${sums:-} ]]; then
+    [[ -n $file ]] || die "no image for $distro in $dl (download it first)"
+    if [[ ! -f $dl/$file ]]; then
+      [[ -n $base ]] || die "put $file into $dl"
+      curl -fL --progress-bar "$base/$file" -o "$dl/$file.part" && mv -f "$dl/$file.part" "$dl/$file"
+    fi
+    convert_image "$dl/$file" "$out"
+    return
+  fi
   echo "Checking $file ..."
   curl -fsSL "$base/$sums" -o "$dl/$distro.$sums"
   # Ubuntu: "<hash> *<file>". Rocky: "SHA256 (<file>) = <hash>".
@@ -68,15 +113,7 @@ cmd_image() {
     echo "$want  $dl/$file.part" | sha256sum -c --quiet || die "checksum mismatch for $file"
     mv -f "$dl/$file.part" "$dl/$file"
   fi
-  # Convert on the Linux file system (fast), then copy densely to Windows.
-  local tmp
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' RETURN
-  echo "Converting to VHDX (qcow2 -> vhdx, dynamic) ..."
-  qemu-img convert -p -f qcow2 -O vhdx -o subformat=dynamic "$dl/$file" "$tmp/disk.vhdx"
-  mkdir -p "$(dirname "$out")"
-  copy_dense "$tmp/disk.vhdx" "$out"
-  echo "  wrote $out"
+  convert_image "$dl/$file" "$out"
 }
 
 cmd_seed() {
@@ -102,7 +139,7 @@ cmd_seed() {
 }
 
 case ${1:-} in
-  image) [[ $# -eq 4 ]] || die "usage: image <ubuntu|rocky> <download-dir> <out.vhdx>"; cmd_image "$2" "$3" "$4" ;;
+  image) [[ $# -eq 4 ]] || die "usage: image <distro> <download-dir> <out.vhdx>"; cmd_image "$2" "$3" "$4" ;;
   seed)  [[ $# -eq 3 ]] || die "usage: seed <dir> <out.iso>"; cmd_seed "$2" "$3" ;;
   *) die "usage: linux-image.sh image|seed ..." ;;
 esac

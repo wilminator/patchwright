@@ -246,6 +246,41 @@ func TestInstallIncomplete(t *testing.T) {
 	}
 }
 
+// The fake driver always needs a reboot and always lists one update, so a
+// catch-up install reboots every round and gives up after the last one.
+func TestInstallUntilCaughtUp(t *testing.T) {
+	dials := 0
+	h := newHarness(t, nil)
+	h.r.cfg.RebootInitialWait = time.Millisecond
+	h.r.cfg.RebootPollMin = time.Millisecond
+	h.r.cfg.RebootPollMax = 2 * time.Millisecond
+	h.r.cfg.Dial = func(context.Context, model.Server, *model.Credential, model.Secret, func(string, string) error) (transport.Transport, error) {
+		dials++
+		// Each connection reports a shorter uptime, so every reboot shows a newer boot.
+		return fake.New(transport.SSH).On("dpkg-query", fake.Response{}).On("apt-get install", fake.Response{}).On("shutdown", fake.Response{}).
+			On("/proc/uptime", fake.Response{Stdout: fmt.Sprintf("%d 1\n", 1000000-dials*10000)}), nil
+	}
+	before := testDriver.rebootCalls
+	j := h.run(t, context.Background(), model.JobInstall, model.InstallParams{UntilCaughtUp: true})
+	if j.Status != model.JobIncomplete || !contains(j.Error, "still pending after 5 round(s)") {
+		t.Fatalf("status %s error %q output %q", j.Status, j.Error, j.Output)
+	}
+	if got := testDriver.rebootCalls - before; got != model.MaxCatchUpRounds {
+		t.Fatalf("reboots %d", got)
+	}
+
+	// Without rebooting it stops as soon as a reboot is needed.
+	before = testDriver.rebootCalls
+	j = h.run(t, context.Background(), model.JobInstall, model.InstallParams{UntilCaughtUp: true, NoReboot: true})
+	var res InstallJobResult
+	if err := json.Unmarshal(j.Result, &res); err != nil || j.Status != model.JobIncomplete || res.Rounds != 1 || res.Remaining != 1 {
+		t.Fatalf("status %s result %s", j.Status, j.Result)
+	}
+	if testDriver.rebootCalls != before {
+		t.Fatal("rebooted with no_reboot")
+	}
+}
+
 func TestReboot(t *testing.T) {
 	// Before: up 1000s. First reconnect: unreachable. Second: still the old
 	// boot (shutdown not yet happened). Third: fresh boot, up 3s.
@@ -331,6 +366,7 @@ func TestRebootRetriesScan(t *testing.T) {
 func TestRebootTimeout(t *testing.T) {
 	h := newHarness(t, nil)
 	h.r.cfg.RebootTimeout = 20 * time.Millisecond
+	h.r.cfg.RebootTimeoutWindows = 20 * time.Millisecond
 	h.r.cfg.RebootInitialWait = time.Millisecond
 	h.r.cfg.RebootPollMin = time.Millisecond
 	h.fakeT.On("/proc/uptime", fake.Response{Stdout: "1000 1\n"}).On("shutdown", fake.Response{})

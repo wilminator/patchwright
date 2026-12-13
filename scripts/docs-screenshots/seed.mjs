@@ -1,14 +1,14 @@
 // Seeds a fresh Patchwright with the demo data used by the documentation
 // screenshots (see README.md in this folder).
 //
-//   PW_URL=http://localhost:8080 PW_ADMIN_PASSWORD=... node seed.mjs
+//   PW_URL=https://localhost:8444 PW_ADMIN_PASSWORD=... node seed.mjs
 //
 // Everything that has a public API goes through it. What a scan would have
 // found (packages, pending updates, job history) cannot be made up through
 // the API, so the seed.sql step writes it directly; run.sh does both.
 import { generateKeyPairSync } from "node:crypto";
 
-const base = (process.env.PW_URL ?? "http://localhost:8080") + "/api/v1";
+const base = (process.env.PW_URL ?? "https://localhost:8444") + "/api/v1";
 const password = process.env.PW_ADMIN_PASSWORD;
 if (!password) throw new Error("set PW_ADMIN_PASSWORD");
 
@@ -124,6 +124,47 @@ await call("POST", "/schedules", {
   plan_id: plan.id, name: "Saturday night", cron: "0 22 * * 6", tz: "Europe/Berlin", enabled: true,
   maintenance_window: { weekdays: [6], start: "21:00", end: "05:00", tz: "Europe/Berlin" },
 });
+
+// A baseline for the web tier: two revisions, followed by the group, with a
+// hold on web-01 that keeps nginx on 1.24.0.
+const web = await call("POST", "/baselines", {
+  name: "web-prod", description: "Packages the public web tier runs", os_family: "linux", kind: "standard",
+  entries: [
+    { name: "openssl", version: "3.0.13-0ubuntu3.4" }, { name: "curl", version: "8.5.0-2ubuntu10.4" },
+    { name: "nginx", version: "1.24.0-2ubuntu7" },
+  ],
+});
+await call("POST", `/baselines/${web.id}/revisions`, {
+  note: "December security round, tested on web-02",
+  entries: [
+    { name: "openssl", version: "3.0.13-0ubuntu3.5" }, { name: "curl", version: "8.5.0-2ubuntu10.5" },
+    { name: "nginx", version: "1.24.0-2ubuntu7.1" }, { name: "bash", version: "5.2.21-2ubuntu4" },
+  ],
+});
+await call("PUT", `/baselines/${web.id}/assignments`, { group_id: gWeb.id });
+// A floor and a deny list for the same group.
+const floor = await call("POST", "/baselines", {
+  name: "min-nginx", description: "Fixes CVE-2024-7347", os_family: "linux", kind: "minimum",
+  entries: [{ name: "nginx", version: "1.24.0-2ubuntu7.1" }],
+});
+await call("PUT", `/baselines/${floor.id}/assignments`, { group_id: gWeb.id });
+const deny = await call("POST", "/baselines", {
+  name: "no-old-curl", description: "curl 8.5.0-2ubuntu10.4 breaks the proxy auth", os_family: "linux", kind: "deny",
+  entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }],
+});
+await call("PUT", `/baselines/${deny.id}/assignments`, { group_id: gWeb.id });
+// A baseline that holds Amazon Linux 2023 servers on one release.
+await call("POST", "/baselines", {
+  name: "al2023-release", description: "Amazon Linux 2023 stays on the October release", os_family: "linux", os_release: "amzn 2023", kind: "standard",
+  entries: [{ name: "@release", version: "2023.6.20241010" }],
+});
+// A baseline that publishes from the Web tier group after successful deployments, with approval on.
+const canary = await call("POST", "/baselines", {
+  name: "web-canary", description: "Whatever last worked on the Web tier", os_family: "linux", kind: "standard",
+  entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }, { name: "nginx", version: "1.24.0-2ubuntu7" }],
+});
+await call("PATCH", `/baselines/${canary.id}`, { auto_publish: { source_group_id: gWeb.id, require_approval: true } });
+await call("POST", `/servers/${id["web-01"]}/holds`, { name: "nginx", version_glob: "1.24.*", reason: "Vendor module is built for 1.24.0" });
 
 // A package to deploy.
 const form = new FormData();

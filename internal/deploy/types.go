@@ -141,7 +141,16 @@ type DeploymentPlan struct {
 	// only on a deployment's own copy of the plan, by whoever started it.
 	AcceptNoSnapshot []int64             `json:"accept_no_snapshot,omitempty"`
 	Install          model.InstallParams `json:"install"`
-	Reboot           RebootMode          `json:"reboot"`
+	// ApplyBaselines makes the install step follow each server's version
+	// baselines: exactly the versions they name, nothing else. Holds apply
+	// to every plan, with or without this.
+	ApplyBaselines bool `json:"apply_baselines,omitempty"`
+	// BaselinePins is filled when a deployment starts: per server, the
+	// revision of each baseline that reaches it (server id -> baseline id
+	// -> revision). Like script versions, a later revision cannot change
+	// a run in flight.
+	BaselinePins map[int64]map[int64]int `json:"baseline_pins,omitempty"`
+	Reboot       RebootMode              `json:"reboot"`
 	// RebootWindow, when set, holds reboots until the window is open.
 	// Installs still run immediately: this is update/reboot decoupling
 	// (install during the day, reboot at night).
@@ -241,6 +250,7 @@ type ServerRun struct {
 	InstallJobID  *int64 `json:"install_job_id"`
 	ScanJobID     *int64 `json:"scan_job_id"`
 	RebootJobID   *int64 `json:"reboot_job_id"`
+	CatchUpJobID  *int64 `json:"catchup_job_id"` // install until nothing is left
 	Rebooted      bool   `json:"rebooted"`
 	Reverted      bool   `json:"reverted"`
 	Error         string `json:"error"`          // with stage "done": which updates did not install

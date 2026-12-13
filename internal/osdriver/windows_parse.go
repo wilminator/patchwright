@@ -486,6 +486,64 @@ func winSeverity(s string) string {
 // it as SYSTEM and searches again.
 var ErrMicrosoftUpdateNotRegistered = errors.New("windows updates: the Microsoft Update service is not registered on this server")
 
+// Causes reported in WindowsUpdateError.Cause.
+const (
+	// WUServiceUnavailable: the Windows Update service itself is not working
+	// (disabled, missing or unable to start). Fix it on the server.
+	WUServiceUnavailable = "service-unavailable"
+	// WUSearchFailed: the service works but could not get the list of updates
+	// from its source (WSUS or Microsoft unreachable, proxy, certificate).
+	WUSearchFailed = "search-failed"
+)
+
+// WindowsUpdateError is a failure to list a Windows server's updates.
+type WindowsUpdateError struct {
+	Cause   string // one of the WU* constants
+	HResult string // e.g. "0x80072EE2", when Windows gave one
+	Detail  string
+	// Disabled: the service's start type is Disabled.
+	Disabled bool
+}
+
+// NotReady reports whether waiting can help: the service is not working, and
+// it has not been disabled, which only an admin can undo.
+func (e *WindowsUpdateError) NotReady() bool {
+	return e.Cause == WUServiceUnavailable && !e.Disabled
+}
+
+func (e *WindowsUpdateError) Error() string {
+	what := "Windows Update could not retrieve updates"
+	if e.Cause == WUServiceUnavailable {
+		what = "the Windows Update service is not working on this server"
+	}
+	code := ""
+	if e.HResult != "" {
+		code = " " + e.HResult
+	}
+	return fmt.Sprintf("%s (%s%s): %s", what, e.Cause, code, e.Detail)
+}
+
+// winServiceHResults mean the service could not be used at all.
+var winServiceHResults = map[string]bool{
+	"0X80070422": true, // the service is disabled
+	"0X80070424": true, // the service does not exist
+	"0X8007045B": true, // a system shutdown is in progress
+	"0X80080005": true, // the service would not start
+	"0X8024001E": true, // the service is being stopped
+}
+
+func winUpdateFailure(hresult, startMode, msg string) *WindowsUpdateError {
+	e := &WindowsUpdateError{Cause: WUSearchFailed, HResult: hresult, Detail: strings.TrimSpace(msg)}
+	if winServiceHResults[strings.ToUpper(hresult)] || strings.EqualFold(startMode, "Disabled") {
+		e.Cause = WUServiceUnavailable
+	}
+	e.Disabled = strings.EqualFold(startMode, "Disabled") || strings.EqualFold(hresult, "0x80070422")
+	if startMode != "" {
+		e.Detail += fmt.Sprintf(" [wuauserv start type: %s]", startMode)
+	}
+	return e
+}
+
 // ParseWindowsUpdates parses updates.ps1 output (a WUA search).
 func ParseWindowsUpdates(stdout []byte) ([]model.Update, error) {
 	payload, ok := winExtractJSON(stdout)
@@ -506,7 +564,7 @@ func ParseWindowsUpdates(stdout []byte) ([]model.Update, error) {
 	// OperationResultCode: 2 succeeded, 3 succeeded with errors; 4 failed,
 	// 5 aborted. A failed search must not look like "fully patched".
 	if v.ResultCode == 4 || v.ResultCode == 5 {
-		return nil, fmt.Errorf("windows updates: search failed (result code %d)", v.ResultCode)
+		return nil, &WindowsUpdateError{Cause: WUSearchFailed, Detail: fmt.Sprintf("the search ended with result code %d", v.ResultCode)}
 	}
 	out := make([]model.Update, 0, len(v.Updates))
 	for _, u := range v.Updates {
@@ -619,6 +677,26 @@ func parseWinPoll(stdout []byte) (winPollJSON, error) {
 	var v winPollJSON
 	if err := json.Unmarshal(payload, &v); err != nil {
 		return winPollJSON{}, fmt.Errorf("windows install poll: %w", err)
+	}
+	return v, nil
+}
+
+// WindowsLockResult is what the lock worker reports: the KB numbers whose
+// hidden state it changed.
+type WindowsLockResult struct {
+	Changed []string `json:"changed"`
+	Error   string   `json:"error"`
+}
+
+// ParseWindowsLockResult parses lock-worker result.json.
+func ParseWindowsLockResult(b []byte) (WindowsLockResult, error) {
+	b = bytes.TrimPrefix(bytes.TrimSpace(b), []byte{0xEF, 0xBB, 0xBF})
+	var v WindowsLockResult
+	if err := json.Unmarshal(b, &v); err != nil {
+		return v, fmt.Errorf("windows lock result: %w", err)
+	}
+	if v.Error != "" {
+		return v, fmt.Errorf("windows lock: %s", v.Error)
 	}
 	return v, nil
 }

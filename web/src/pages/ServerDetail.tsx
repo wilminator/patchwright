@@ -1,6 +1,7 @@
 // One server: summary, actions, and tabs for updates, packages, apps,
 // jobs and reboot dependencies.
 
+import BaselineTargetPanel from "../components/BaselineTargetPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -22,6 +23,7 @@ import HostKeyPanel from "../components/HostKeyPanel";
 import JobsTable from "../components/JobsTable";
 import { ActiveJobBanner } from "../components/JobProgress";
 import { DeployAgentDialog } from "./Agents";
+import ServerCallbackTab from "./ServerCallback";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
@@ -46,6 +48,8 @@ type Tab =
   | "jobs"
   | "reboot"
   | "snapshots"
+  | "baselines"
+  | "callback"
   | "winrm";
 
 export default function ServerDetailPage() {
@@ -259,6 +263,8 @@ export default function ServerDetailPage() {
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
+              { id: "baselines", label: "Baselines and holds" },
+              { id: "callback", label: "Reboot callback" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
                 ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
@@ -290,6 +296,8 @@ export default function ServerDetailPage() {
               <RebootDepsTab server={s} canEdit={can("admin")} />
             )}
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
+            {tab === "baselines" && <BaselineTargetPanel serverId={id} canEdit={canOn("admin", s.group_ids)} />}
+            {tab === "callback" && <ServerCallbackTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
         </>
@@ -321,6 +329,25 @@ function UpdatesTab({
 
   return (
     <QueryState query={updates}>
+      {server.release_notice && (
+        <div className="toolbar">
+          <span>
+            <Badge tone="warn">release</Badge> {server.release_notice}
+          </span>
+          {canInstall && server.release_target && (
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Move this server to ${server.release_target} and install all of that release's updates?`))
+                  onInstall({ new_release: true });
+              }}
+            >
+              Move to {server.release_target}
+            </button>
+          )}
+        </div>
+      )}
       {canInstall && (
         <div className="toolbar">
           <button
@@ -344,8 +371,18 @@ function UpdatesTab({
           >
             Security only
           </button>
+          <button
+            className="btn"
+            disabled={busy || rows.length === 0}
+            onClick={() => {
+              if (window.confirm("Install all updates and reboot this server as often as needed until none are left?"))
+                onInstall({ until_caught_up: true });
+            }}
+          >
+            Install until caught up (reboots)
+          </button>
           <span className="muted small">
-            Installing never reboots; use the Reboot button when ready.
+            The other install buttons never reboot; use the Reboot button when ready.
           </span>
         </div>
       )}

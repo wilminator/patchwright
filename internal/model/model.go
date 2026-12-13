@@ -68,9 +68,13 @@ type Server struct {
 	RebootRequired     bool       `json:"reboot_required"`
 	RebootReasons      []string   `json:"reboot_reasons"`
 	PendingUpdates     int        `json:"pending_updates"`
-	SecurityUpdates    int        `json:"security_updates"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	// ReleaseNotice says what holds the server on an older release (see
+	// osdriver.CheckRelease); ReleaseTarget is the release it can move to.
+	ReleaseNotice   string    `json:"release_notice"`
+	ReleaseTarget   string    `json:"release_target"`
+	SecurityUpdates int       `json:"security_updates"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // ConnCredentialID is the credential to connect with: the server's own, or
@@ -143,6 +147,8 @@ const (
 	JobScan        JobKind = "scan"
 	JobInstall     JobKind = "install"
 	JobReboot      JobKind = "reboot"
+	JobStage       JobKind = "stage" // download package versions without installing
+	JobLock        JobKind = "lock"  // set or clear native package-manager locks
 	JobDeployAgent JobKind = "deploy_agent"
 )
 
@@ -174,7 +180,37 @@ func (s JobStatus) Finished() bool {
 type InstallParams struct {
 	Packages     []string `json:"packages,omitempty"`
 	SecurityOnly bool     `json:"security_only,omitempty"`
+	// UntilCaughtUp repeats install, reboot and scan until nothing is left
+	// to install, so updates that only appear after another one are applied
+	// too. It stops when a round installs nothing or after MaxCatchUpRounds.
+	// The job reboots the server as needed, unless NoReboot.
+	UntilCaughtUp bool `json:"until_caught_up,omitempty"`
+	NoReboot      bool `json:"no_reboot,omitempty"`
+	// NewRelease moves the server to the newest release of its operating
+	// system first, where updates are gated by release (Amazon Linux 2023).
+	// It installs everything that release offers, so Packages and
+	// SecurityOnly are ignored.
+	NewRelease bool `json:"new_release,omitempty"`
+	// Release moves the server to exactly this release (an Amazon Linux 2023
+	// releasever such as 2023.6.20241010) and installs everything it offers.
+	// A version baseline's release pin sets it; it wins over NewRelease.
+	Release string `json:"release,omitempty"`
+	// Files are package files from the patch cache to install (Linux). When
+	// Files is set and Packages is empty, only the files are installed.
+	Files []InstallFile `json:"files,omitempty"`
 }
+
+// InstallFile names one cached package file.
+type InstallFile struct {
+	SHA256  string `json:"sha256"`
+	Name    string `json:"name"` // file name, e.g. curl_8.6.0-1_amd64.deb
+	Package string `json:"package"`
+	Version string `json:"version"`
+	Arch    string `json:"arch,omitempty"`
+}
+
+// MaxCatchUpRounds bounds InstallParams.UntilCaughtUp.
+const MaxCatchUpRounds = 5
 
 // Job phases reported in JobProgress.Phase.
 const (
