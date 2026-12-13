@@ -2392,7 +2392,7 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
             if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
             # Two updates are enough; the whole list takes hours on Windows.
             $pick = @($updates | Select-Object -First 2)
-            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $_.new_version } })
+            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
             $null = Test-Step "$vm`: standard baseline from two pending updates" {
                 $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = 'cache_only'; entries = $entries }
                 $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }

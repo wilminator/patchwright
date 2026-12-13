@@ -32,7 +32,9 @@ to a server can see which baselines and holds apply to it.
   time a plan runs, while a pinned server stays on the revision you chose.
 - **Names.** An entry is a package name (Linux), or a KB number such as
   `KB5034441` (Windows), with an exact version and optionally an
-  architecture. Baselines can be limited to Linux or Windows servers; a
+  architecture. A Windows update has no version of its own, so write the KB
+  number in both places (`KB5034441 KB5034441`), as a drafted baseline
+  does. Baselines can be limited to Linux or Windows servers; a
   baseline for the other OS is shown as not applied.
 - **Several baselines on one server** are combined. Two baselines that name
   different versions of one package conflict, and the server is not patched
