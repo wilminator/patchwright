@@ -510,8 +510,20 @@ leftover `PatchwrightRPC-*` services (command above).
 
 ## Gotchas
 
-- **2012 R2 is EOL**, and the agent is not supported on it. It still scans and
-  installs agentless, but receives nothing new.
+- **2012 R2 is EOL**, and the agent is not supported on it. Patchwright is
+  developed and tested against supported versions; on 2012 R2 agentless
+  management might work, with no guarantee.
+- **2012 R2 and other hosts with .NET Framework 4.5.x: TLS.** PowerShell on
+  these hosts fails every second HTTPS connection to Patchwright with "Could
+  not create SSL/TLS secure channel" (resumed TLS sessions fail there). This
+  affects what the host itself sends to Patchwright, such as the reboot
+  callback and pasted install commands; retries hide it, but each failed try
+  costs time. Import
+  [`scripts/windows-2012r2/patchwright-tls-2012r2.reg`](../../scripts/windows-2012r2/patchwright-tls-2012r2.reg)
+  as an administrator (`reg import patchwright-tls-2012r2.reg`) and restart the
+  server. It turns off TLS session reuse for the host's outgoing connections.
+  Your own scripts on such hosts must also ask for TLS 1.2 first:
+  `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`.
 - **Domain controllers**: patch them one at a time. Use reboot
   dependencies or a deployment's `max_parallel: 1` so not all DCs reboot
   together. The agent runs as LocalSystem there unless you use a gMSA.
