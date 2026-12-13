@@ -30,7 +30,10 @@ start=$(date +%s)
 while [ $(( $(date +%s) - start )) -lt 3600 ]; do
   up=$(cut -d. -f1 /proc/uptime)
   busy=0
-  pgrep -x 'apt|apt-get|dpkg|dnf|yum|zypper|rpm|unattended-upgr' >/dev/null 2>&1 && busy=1
+  pgrep -x 'apt|apt-get|dpkg|dnf|yum|zypper|rpm' >/dev/null 2>&1 && busy=1
+  # Not -x unattended-upgr: Ubuntu's unattended-upgrade-shutdown has that
+  # process name too and runs all the time.
+  pgrep -f 'bin/unattended-upgrade( |$)' >/dev/null 2>&1 && busy=1
   state=$(systemctl is-system-running 2>/dev/null)
   case "$state" in starting|initializing|stopping) busy=1;; esac
   [ "$up" -ge 60 ] && [ "$busy" = 0 ] && break

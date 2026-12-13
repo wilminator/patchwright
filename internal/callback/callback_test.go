@@ -48,6 +48,11 @@ func TestLinuxUnitDoesNotHoldUpBoot(t *testing.T) {
 	if !strings.Contains(in, "Type=simple") || strings.Contains(in, "Type=oneshot") {
 		t.Fatal("callback unit must be Type=simple")
 	}
+	// Ubuntu's unattended-upgrade-shutdown is always running and its process
+	// name is unattended-upgr: matching that name would wait the full hour.
+	if strings.Contains(linuxBody, "unattended-upgr'") {
+		t.Fatal("idle check matches unattended-upgrade-shutdown")
+	}
 }
 
 // Windows scripts are plain ASCII (they go through WinRM and a .ps1 file on

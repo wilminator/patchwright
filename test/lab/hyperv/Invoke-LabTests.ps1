@@ -2449,8 +2449,8 @@ Invoke-Stage 'reboot-callback' 'opt-in reboot callback: reports, removes itself,
         # These VMs answer within half a minute of a restart, long before the
         # callback reports (Linux waits for a minute of uptime, Windows for
         # three), so plain polling would always win. Make this one restart
-        # look like a slow server: a run-once boot task refuses the laptop's
-        # SSH or WinRM connections for a few minutes, then removes itself.
+        # look like a slow server: for a few minutes after the boot it does not
+        # answer the laptop over SSH or WinRM, then the run-once task removes itself.
         $slowBoot = {
             if ($linux) {
                 $sh = "#!/bin/sh`niptables -I INPUT -p tcp --dport 22 -s $SubnetPrefix.1 -j REJECT`nsleep 150`niptables -D INPUT -p tcp --dport 22 -s $SubnetPrefix.1 -j REJECT`nsystemctl disable pwlab-slow-boot.service`nrm -f /etc/systemd/system/pwlab-slow-boot.service /usr/local/sbin/pwlab-slow-boot.sh`n"
@@ -2460,12 +2460,17 @@ Invoke-Stage 'reboot-callback' 'opt-in reboot callback: reports, removes itself,
                 $r = Invoke-LabSsh $Ip[$vm] 'pwremote' "sudo -n sh -c '$cmd'"
                 Assert-True ($r.Text -match 'ok') "slow-boot task not installed: $($r.Text)"
             } else {
-                Invoke-Direct $vm { param($from)
-                    $ps = "netsh advfirewall firewall add rule name=pwlab-slow-boot dir=in action=block protocol=TCP localport=5986 remoteip=$from; Start-Sleep 300; netsh advfirewall firewall delete rule name=pwlab-slow-boot; schtasks /Delete /TN pwlab-slow-boot /F; Remove-Item -LiteralPath `$MyInvocation.MyCommand.Path"
+                # WinRM starts before any startup task could block it, so
+                # instead it does not start on its own at the next boot: the
+                # task starts it after five minutes and restores Automatic.
+                Invoke-Direct $vm {
+                    $ps = "Start-Sleep 300; sc.exe config WinRM start= auto; Start-Service WinRM; schtasks /Delete /TN pwlab-slow-boot /F; Remove-Item -LiteralPath `$MyInvocation.MyCommand.Path"
                     $f = "$env:ProgramData\pwlab-slow-boot.ps1"; Set-Content -Path $f -Value $ps -Encoding ascii
                     $null = & schtasks.exe /Create /TN pwlab-slow-boot /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f"
                     if ($LASTEXITCODE) { throw "schtasks exit $LASTEXITCODE" }
-                } @("$SubnetPrefix.1")
+                    $null = & sc.exe config WinRM start= demand
+                    if ($LASTEXITCODE) { throw "sc config exit $LASTEXITCODE" }
+                }
             }
         }
         $null = Test-Step "$vm`: on a slow restart, the reboot ends on the callback's report" {
