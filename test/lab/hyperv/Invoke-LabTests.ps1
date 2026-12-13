@@ -140,6 +140,9 @@ function Invoke-Stage([string]$name, [string]$what, [scriptblock]$body) {
     $script:CurrentStage = $name
     Write-Host ''
     Write-Host "=== $name : $what" -ForegroundColor Cyan
+    # Without 'setup' in this run nothing has read the credentials yet, and a
+    # stage would then take a server's credential away instead of setting it.
+    if (-not $script:Cred.Count) { try { Update-CredMap } catch { } }
     try { & $body } catch { Add-Result FAIL 'stage aborted' ($_.Exception.Message -replace '\s+', ' ') }
     Save-RunResults
 }
@@ -260,6 +263,15 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
         if (@('succeeded', 'incomplete', 'failed', 'cancelled') -contains $d.status) { return $d }
         if ((Get-Date) -gt $deadline) { throw "deployment $id still $($d.status) after ${timeoutSec}s" }
         Start-Sleep -Seconds 10
+    }
+}
+
+# Stages can run again without 'setup' (which starts from an empty lab), so
+# remove what an earlier run of the same stage left, whatever it got to.
+function Remove-LabLeftovers([string]$path, [string]$namePattern) {
+    foreach ($x in @((Invoke-PwApi GET $path).items)) {
+        if ($namePattern -and $x.name -notlike $namePattern) { continue }
+        try { $null = Invoke-PwApi DELETE "$path/$($x.id)" } catch { Write-Warning "cleanup $path/$($x.id): $($_.Exception.Message)" }
     }
 }
 
@@ -1558,6 +1570,10 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             # The worker logs which path ran: "progress: async download",
             # "progress: async install", or "progress: sync fallback, <Begin*> failed (...)".
             $out = if ($x.PSObject.Properties['output']) { [string]$x.output } else { '' }
+            # One KB can match several updates. A very small one (a Defender
+            # definition) can finish between two samples; the log then has to show
+            # that it was counted.
+            Assert-True ($total -ge 1 -or ($dur -lt 90 -and $out -match '\[1/\d+\]')) "job $($x.id): no sample counted any update"
             $ran = @([regex]::Matches($out, 'progress: (async (download|install)|sync fallback, \w+ failed \([^)]*\))') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
             $how = if ($ran) { $ran -join '; ' } else { 'path not logged' }
             $path = if ($sawMid) { "intermediate percent seen; $how" } else { "no intermediate percent; $how" }
@@ -1915,6 +1931,9 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $script:Cred['lab-ssh-key'].id } }
     foreach ($id in @($ubuntu, $rocky)) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200 }
     $null = Get-OrCreateOsProvider
+    Remove-LabLeftovers /deployment-plans 'lab-plan-*'
+    Remove-LabLeftovers /validation-scripts 'lab-val-*'
+    Remove-LabLeftovers /reboot-dependencies
 
     $ok = $null; $bad = $null
     $null = Test-Step 'validation scripts are versioned (PUT makes version 2)' {
@@ -2289,6 +2308,8 @@ Invoke-Stage 'release-lock' 'Amazon Linux 2023 held on a release: notice, move t
         Invoke-LabPlanRun @{ name = $name; target_server_ids = @($id); target_group_ids = @(); snapshot = $false; snapshot_required = $false
             apply_baselines = $true; install = @{}; reboot = 'never'; max_parallel = 1 }
     }
+    Remove-LabLeftovers /deployment-plans 'lab-pin-*'
+    Remove-LabLeftovers /baselines 'lab-pin*'
     $made = @()
     try {
         $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
@@ -2361,6 +2382,9 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
         $id = Get-ServerId $vm
         $null = Set-PwServer $id @{ transports = @($x.Transport); credential_id = $script:Cred[$x.Cred].id; winrm_insecure = $true }
         Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 | Out-Null
+        Remove-LabLeftovers /deployment-plans "lab-bl-plan-$vm"
+        Remove-LabLeftovers /baselines "lab-std-$vm"
+        Remove-LabLeftovers /groups "lab-bl-$vm"
         $group = Invoke-PwApi POST /groups @{ name = "lab-bl-$vm"; server_ids = @($id) }
         $made = $null
         try {
@@ -2368,9 +2392,9 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
             if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
             # Two updates are enough; the whole list takes hours on Windows.
             $pick = @($updates | Select-Object -First 2)
-            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $_.new_version } })
+            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
             $null = Test-Step "$vm`: standard baseline from two pending updates" {
-                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = 'cache_only'; entries = $entries }
+                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = $(if ($x.Family -eq 'linux') { 'cache_only' } else { 'repo_first' }); entries = $entries }
                 $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
                 "baseline $($script:bl.id)"
             }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/osdriver"
@@ -33,6 +34,8 @@ type Service struct {
 	// CacheEnabled says whether the patch cache is configured: stage jobs
 	// then copy the files they download into it.
 	CacheEnabled bool
+
+	retrying sync.Map // server ids with a lock sync waiting (syncLater)
 }
 
 // Applied is one baseline that reaches a server.

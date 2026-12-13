@@ -1,0 +1,6 @@
+# Runs test/lab/kvm/selftest.ps1: libvirt and QEMU inside one container, with
+# the host's /dev/kvm. No privileged mode: guests use user-mode networking.
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    libvirt-daemon-system libvirt-clients qemu-system-x86 qemu-utils cloud-image-utils curl ca-certificates
+RUN printf '%s\n' 'user = "root"' 'group = "root"' 'security_driver = "none"' 'cgroup_controllers = []' 'namespaces = []' 'remember_owner = 0' 'dynamic_ownership = 0' >> /etc/libvirt/qemu.conf

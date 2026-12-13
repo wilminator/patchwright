@@ -14,7 +14,8 @@
       one of these, and nothing else is ever run:
 
         build [vm,vm,...]      New-PatchwrightLab.ps1 -VM ...
-        test [stage,stage,...] Invoke-LabTests.ps1 -Stage ...; the word
+        test [stage,stage,...] Invoke-LabTests.ps1 -Stage ...; 'parallel' runs
+                               it in two lanes, and the word
                                windows-updates adds -IncludeWindowsUpdates
         reset [vm,vm,...]      Reset-PatchwrightLab.ps1 -Name ...
         inspect [vm,vm,...]    Get-LabVMConsole.ps1 -Name ... (read-only: state, console PNG)
@@ -76,6 +77,8 @@ function Invoke-LabAction([string]$action, [string]$list) {
         }
         'test' {
             $script = Join-Path $here 'Invoke-LabTests.ps1'
+            # 'parallel' runs stages that share no VM side by side.
+            if ($items -contains 'parallel') { $script = Join-Path $here 'Invoke-LabTestsParallel.ps1'; $items = @($items | Where-Object { $_ -ne 'parallel' }) }
             if ($items -contains 'windows-updates') { $prm.IncludeWindowsUpdates = $true; $items = @($items | Where-Object { $_ -ne 'windows-updates' }) }
             if ($items) { $prm.Stage = $items }
         }
