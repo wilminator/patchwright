@@ -92,7 +92,6 @@ this:
 | gMSA objects in that OU | Read / write `msDS-GroupMSAMembership` | link the hosts group; repair; unlink an adopted gMSA |
 | Group OU (this OU only) | Create / delete `group` objects | provision / teardown the hosts group |
 | Group objects in that OU | Read / write `member` | add / remove hosts |
-| *(optional)* KDS root key container | List contents; read `msKds-UseStartTime` on root keys | lets `check` verify the KDS key |
 
 Nothing else: no rights on computer objects, no domain-wide rights, no
 group nesting rights elsewhere. Reading computer accounts and the schema
@@ -138,24 +137,17 @@ grants the same ACEs (looking up each class's and attribute's
 .\Set-PatchwrightGmsaDelegation.ps1 -Account svc-patchwright-ad -GmsaOU $gmsaOU -GroupOU $groupOU -Revoke
 ```
 
-### Optional: let `check` see the KDS root key
+### The KDS root key needs no delegation
 
-The root keys live in the configuration partition. By default an ordinary
-account may not list them, so `check` reports `kds_root_key: warn` ("could
-not be checked") and you confirm with `Get-KdsRootKey` yourself. To let
-Patchwright check, an **Enterprise Admin** grants a very narrow read
-(`-KdsRead` in the script does the same):
+Every domain account can see that a root key exists, and that is all
+`check` looks for. Only admins can read when the key becomes usable, so
+`check` reports `kds_root_key: warn` with the number of keys; confirm the
+start time once with `Get-KdsRootKey` as an admin. With no key at all,
+`check` reports `fail`.
 
-```powershell
-$kds = 'CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,CN=Configuration,DC=corp,DC=example,DC=com'
-dsacls $kds /G "${acct}:LCRP"
-dsacls $kds /I:S /G "${acct}:RP;msKds-UseStartTime;msKds-ProvRootKey"
-```
-
-> **Never grant general read on the root keys.** Anyone who can read a root
-> key's `msKds-RootKeyData` can compute the password of every gMSA in the
-> forest, offline, forever (the "Golden gMSA" attack). Only
-> `msKds-UseStartTime` is needed.
+> **Never grant read on the root keys.** Anyone who can read a root key's
+> `msKds-RootKeyData` can compute the password of every gMSA in the
+> forest, offline, forever (the "Golden gMSA" attack).
 
 ### Verify
 
@@ -260,39 +252,8 @@ Every change is in the audit log (`gmsa.create`, `gmsa.provision`,
 |---|---|---|
 | Deploy fails, service will not start (error 1069, logon failure) | The host cannot get the password yet: replication, an old ticket, or a KDS key under 10 hours old | Wait for replication; on the host `klist -li 0x3e7 purge`; with RSAT `Test-ADServiceAccount pwagent` should say `True` |
 | `check`: `account_ou` / `group_ou` fail | Delegation missing or on the wrong OU | Re-run the delegation; `dsacls <ou>` should list the account |
-| `check`: `kds_root_key` warn "could not be checked" | The account may not list root keys (normal) | `Get-KdsRootKey` as an admin, or grant the narrow read above |
+| `check`: `kds_root_key` warn "Only admins can read when a key becomes usable" | Normal: the keys' details are for admins only | `Get-KdsRootKey` as an admin; the `EffectiveTime` must be in the past |
+| `check`: `kds_root_key` fail "no KDS root key found" | The forest has none | Create one, see [Prerequisites](#prerequisites) |
 | `check`: `gmsa_object` fail "already exists" | A gMSA of that name exists | Pick another name or set `adopt_existing` |
 | `add host`: "no computer account" | The server's name/address do not match `dNSHostName` or `NAME$` | Give the server its FQDN as address, or fix DNS registration |
 | `add host`: "is a domain controller" | Safety check, see above | Separate profile with `allow_domain_controllers` |
-
-## What is tested and what is not
-
-No Active Directory was available while this was built. Tested, in Go,
-against an in-memory fake directory (`internal/gmsa/fakedir_test.go`)
-and real Postgres:
-
-- the binary SID and security descriptor encoding (byte-for-byte against
-  a hand-checked layout), and parsing it back;
-- preflight results for missing delegation, missing / future / unreadable
-  KDS keys, old DCs, name clashes, broken links;
-- provision (create, adopt, repair, roll back the group when the gMSA
-  cannot be created), teardown (created vs adopted objects), host lookup,
-  idempotent add/remove with AD's result codes, the DC refusal;
-- the service, store, API and RBAC; the deploy / remove job integration
-  including rollback.
-
-**Not tested** against a real domain controller, and worth checking the
-first time:
-
-- that AD accepts the gMSA `add` exactly as sent (attribute set, the
-  `userAccountControl` value, the security descriptor) with only
-  create-child delegation;
-- the dsacls lines and the PowerShell delegation script;
-- reading `allowedChildClassesEffective` and the KDS container with the
-  delegated account;
-- the `klist` purge making a freshly added host able to start the service
-  without a reboot.
-
-The quickest first test: create the profile, run `check`, `provision`,
-then on one member server run `Test-ADServiceAccount pwagent` (RSAT) after
-`POST .../hosts`, before deploying any agent.

@@ -38,6 +38,8 @@ export interface Server {
   last_scan_status: string;
   last_scan_error: string;
   reboot_required: boolean;
+  release_notice?: string;
+  release_target?: string;
   reboot_reasons: string[] | null;
   pending_updates: number;
   security_updates: number;
@@ -109,11 +111,14 @@ export type JobKind =
   | "discovery_scan"
   | (string & {}); // allow future kinds without breaking the build
 
-export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type JobStatus = "queued" | "running" | "succeeded" | "incomplete" | "failed" | "cancelled";
 
 export interface InstallParams {
   packages?: string[];
   security_only?: boolean;
+  /** Repeat install, reboot and scan until nothing is left (reboots as needed). */
+  until_caught_up?: boolean;
+  new_release?: boolean;
 }
 
 /** Live progress of a running job (model.JobProgress). */
@@ -498,6 +503,7 @@ export interface ServerRun {
   wave: number;
   snapshot_id: number | null;
   install_job_id: number | null;
+  catchup_job_id?: number | null;
   scan_job_id: number | null;
   reboot_job_id: number | null;
   rebooted: boolean;
@@ -515,11 +521,19 @@ export interface ServerRun {
   progress?: JobProgress;
 }
 
+/** Answer of POST /deployment-plans/{id}/undo-check. */
+export interface UndoCheck {
+  /** Servers that need a snapshot but whose updates could not be undone. */
+  problems: { server_id: number; reason: string; packages?: string[] }[];
+  /** Servers that could not be asked. */
+  unchecked: number[];
+}
+
 export interface Deployment {
   id: number;
   plan_id: number | null;
   plan: DeploymentPlan;
-  status: "pending" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
+  status: "pending" | "running" | "cancelling" | "succeeded" | "incomplete" | "failed" | "cancelled";
   started_by: string;
   schedule_id: number | null;
   waves: number[][] | null;

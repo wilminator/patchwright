@@ -1,0 +1,214 @@
+# Hyper-V lab: validate Patchwright end to end
+
+This lab lets anyone check that Patchwright works, on real Linux and Windows
+VMs in a controlled environment on one Windows machine. A build script creates
+the VMs and an Active Directory domain. A test suite then drives Patchwright
+against them with every transport: SSH, WinRM (NTLM, Kerberos, HTTPS), RPC
+over SMB and the agent. It covers patching, reboots, snapshots and deployments.
+
+The scripts are in [`test/lab/hyperv`](../../test/lab/hyperv). Run them from
+that folder in Windows PowerShell.
+
+## Requirements
+
+- Windows 10 or 11 Pro, Enterprise or Education, with Hyper-V enabled.
+- 16 GB RAM or more, and about 150 GB of free disk.
+- Docker Desktop.
+- WSL with Ubuntu, and in it `qemu-utils` and `cloud-image-utils`:
+
+  ```powershell
+  wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"
+  ```
+
+- Internet access. The build downloads the Windows evaluation ISOs (about
+  8 GB each) into `D:\ISOs`, or into the folder given with `-IsoDir`.
+
+## Build the lab
+
+Run this in an elevated PowerShell window:
+
+```powershell
+.\New-PatchwrightLab.ps1
+```
+
+It creates these VMs on a private network, 192.168.250.0/24 (this machine is
+192.168.250.1):
+
+| VM | Address | Role |
+|---|---|---|
+| pw-ubuntu | .11 | Ubuntu 24.04 |
+| pw-rocky | .12 | Rocky Linux 9 |
+| pw-dc | .20 | Windows Server 2025, domain controller of `pwlab.test` |
+| pw-win2025 | .21 | Windows Server 2025, domain member |
+| pw-win11 | .22 | Windows 11 Enterprise, workgroup |
+
+Optional VMs, added with `-VM`:
+
+| VM | Address | Role |
+|---|---|---|
+| pw-hv (`hv`) | .30 | nested Hyper-V host, for the Hyper-V snapshot tests |
+| pw-win2022 (`win2022`) | .23 | Windows Server 2022, workgroup |
+| pw-win2019 (`win2019`) | .24 | Windows Server 2019, workgroup |
+| pw-win2012r2 (`win2012r2`) | .25 | Windows Server 2012 R2, workgroup, WinRM and RPC only |
+
+For example, the full lab: `.\New-PatchwrightLab.ps1 -VM ubuntu,rocky,dc,winserver,win11,hv`.
+
+A build takes about an hour, mostly downloads. When it finishes, each VM has a
+`lab-baseline` checkpoint, and the lab password and SSH key are in
+`C:\PatchwrightLab`.
+
+**The elevated task.** The build registers an on-demand scheduled task,
+`PatchwrightLab-Elevated`. With it, the suite and `Invoke-LabElevated.ps1` can
+reset VMs without a UAC prompt. The task runs this checkout's lab scripts as
+administrator. Anyone who can edit them or write
+`C:\PatchwrightLab\unattended\request.txt` can therefore act as administrator
+without a prompt. Use it on a personal lab machine only. Skip it with
+`-NoElevatedRunner`, or remove it with `.\Register-LabRunner.ps1 -Unregister`.
+
+## Run everything with one command
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Start-LabTestSuite.ps1
+```
+
+This builds Patchwright from this checkout, starts it and runs the whole suite
+without asking anything else. It uses no AI and no CI service: every check
+compares what Patchwright did with a fixed expected result.
+
+If the window does not run as administrator, Windows shows one UAC prompt.
+Confirm it; the suite continues in a new window. Docker Desktop is started if it
+is not running, and the computer stays awake until the suite ends. Keep a laptop
+plugged in with its lid open.
+
+| Option | Effect |
+|---|---|
+| `-Stage health,setup,import,rpc` | runs only these stages |
+| `-Build` | first builds the lab VMs that are missing |
+| `-SkipStack` | tests the lab Patchwright that is already running |
+| `-IncludeWindowsUpdates` | also installs Windows updates (30 to 90 minutes per VM) |
+| `-NoScreenshots` | skips the web UI screenshots |
+| `-CheckOnly` | only says whether the suite could run |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | no check failed |
+| 1 | at least one check failed |
+| 2 | the suite could not run, for example because the UAC prompt was declined or another lab run is in progress |
+
+The log is `C:\PatchwrightLab\unattended\<time>-test.log`. The sections below
+describe each step on its own.
+
+## Start Patchwright for the lab
+
+```powershell
+.\Start-LabStack.ps1
+```
+
+This runs Patchwright from this checkout as a separate Docker Compose project,
+`patchwright-lab`, at http://localhost:18080. It does not touch any other
+Patchwright deployment on the machine.
+
+To look at the lab instance yourself, open http://localhost:18080 and sign in
+as **admin**. The password is in
+`deploy\secrets\patchwright_admin_password`; this copies it to the clipboard:
+
+```powershell
+Get-Content ..\..\..\deploy\secrets\patchwright_admin_password | Set-Clipboard
+```
+
+![The lab Patchwright sign-in page](../images/hyperv-lab/lab-sign-in.png)
+
+After a test run it shows the lab servers, the `lab-*` credentials and the
+`hyperv-lab` group. While a run is in progress, leave those alone: the tests
+use them, and each run removes its own leftovers when it starts.
+
+## Run the suite
+
+Run the whole suite:
+
+```powershell
+.\Invoke-LabTests.ps1
+```
+
+Run selected stages:
+
+```powershell
+.\Invoke-LabTests.ps1 -Stage health,setup,import,rpc
+```
+
+The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
+`winrm-ntlm`, `winrm-kerberos`, `winrm-https`, `rpc`, `agent`, `agent-removal`,
+`gmsa`, `windows-update-source`, `older-windows`, `ha-groups`,
+`win-install-progress`, `patching`, `os-snapshots`,
+`hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
+`reports` and `audit`. Most stages need `health`, `setup` and `import` first.
+The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
+
+`host-checks` runs Patchwright's built-in capture and validation scripts and the
+lab's own scripts in `test\lab\hyperv\host-checks\` against the same reboots of
+pw-ubuntu, pw-rocky, pw-win11 and pw-win2025. After a clean reboot every
+script must pass. After a reboot that loses a service (cron on Linux, Spooler on
+Windows), every script must fail and name that service.
+
+Options:
+
+- `-IncludeWindowsUpdates` also installs Windows updates (30 to 90 minutes per VM).
+- `-NoReset` keeps the VMs as they are between stages.
+- `-NoScreenshots` skips the web UI screenshots.
+
+## Run unattended and watch progress
+
+To run several steps one after another without staying at the computer, put
+one step per line in `C:\PatchwrightLab\queue.txt` (a `build ...` or `test ...`
+action, `download <file> <url>`, or `wait-file <path>`), then start the queue
+task:
+
+```powershell
+schtasks /run /tn PatchwrightLab-Queue
+```
+
+A status window opens and redraws every few seconds. It shows each step as
+`[x]` done, `[~]` running, `[ ]` waiting or `[!]` failed, with the milestones
+the running step has reached (VMs created, first-boot setup finished, each test
+stage with its pass/fail/skip counts).
+
+![Lab status window during a build](../images/hyperv-lab/status-window.png)
+
+Closing the window stops nothing. Only one status window opens at a time. To open it again, or to see more detail (`-Replace` closes the open one):
+
+```powershell
+.\Show-LabStatus.ps1 -Verbosity 2 -Replace
+```
+
+`-Verbosity 0` shows only the steps and failures; `1` (the default) adds the
+running step's milestones; `2` adds every check and the latest log lines.
+Run `Start-LabQueue.ps1` yourself with `-NoWindow` to run a queue without the window.
+
+## Read the results
+
+Each check prints one line: PASS, FAIL or SKIP, with a short detail. The run
+ends with a summary per stage. It also writes:
+
+- `C:\PatchwrightLab\test-results\<time>.json`, with every check and its detail;
+- `C:\PatchwrightLab\screenshots\<time>\`, with screenshots of the web UI.
+
+A SKIP explains itself: for example, a VM that is not built, or a feature that
+this Patchwright build does not have.
+
+## Reset and tear down
+
+Put VMs back to `lab-baseline`, which takes seconds:
+
+```powershell
+.\Reset-PatchwrightLab.ps1                  # all lab VMs
+.\Reset-PatchwrightLab.ps1 -Name pw-win2025
+```
+
+Delete VMs:
+
+```powershell
+.\Remove-PatchwrightLab.ps1 -Name pw-rocky  # one VM
+.\Remove-PatchwrightLab.ps1 -All            # VMs, network, elevated task
+```
+
+Stop the lab's Patchwright with `docker compose -p patchwright-lab down`.

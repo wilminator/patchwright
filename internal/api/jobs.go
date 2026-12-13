@@ -12,7 +12,7 @@ import (
 	"github.com/wilminator/patchwright/internal/store"
 )
 
-var jobStatuses = []model.JobStatus{model.JobQueued, model.JobRunning, model.JobSucceeded, model.JobFailed, model.JobCancelled}
+var jobStatuses = []model.JobStatus{model.JobQueued, model.JobRunning, model.JobSucceeded, model.JobIncomplete, model.JobFailed, model.JobCancelled}
 
 // listJobs handles GET /jobs. For group-scoped users the page is filtered
 // after loading, because store.JobFilter has no server-set filter yet; a

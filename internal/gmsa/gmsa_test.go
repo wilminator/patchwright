@@ -163,6 +163,17 @@ func TestCheck(t *testing.T) {
 			t.Fatalf("%+v", rep)
 		}
 	})
+	// What an ordinary account gets from a real DC: the key object without
+	// any attribute.
+	t.Run("kds key attributes hidden", func(t *testing.T) {
+		f := newFakeDir()
+		f.put("CN=key1,"+kdsContainer(testConfig), nil)
+		a := testAccount()
+		rep := Check(ctx, f, &a, now)
+		if !rep.OK || statuses(rep)["kds_root_key"] != CheckWarn {
+			t.Fatalf("%+v", rep)
+		}
+	})
 	t.Run("kds container unreadable", func(t *testing.T) {
 		f := newFakeDir()
 		delete(f.objs, strings.ToLower(kdsContainer(testConfig)))

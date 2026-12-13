@@ -22,6 +22,8 @@ type fakeJobs struct {
 	fail    map[string]bool          // "kind:server" -> job fails
 	block   map[string]chan struct{} // "kind:server" -> Wait blocks until closed
 	enqueue map[string]int
+	// incomplete: "kind:server" -> the job ends incomplete with this result.
+	incomplete map[string]string
 }
 
 func newFakeJobs() *fakeJobs {
@@ -62,6 +64,8 @@ func (f *fakeJobs) Wait(ctx context.Context, id int64) (model.Job, error) {
 	defer f.mu.Unlock()
 	if f.fail[key(j.Kind, j.ServerID)] {
 		j.Status, j.Error = model.JobFailed, "boom"
+	} else if res := f.incomplete[key(j.Kind, j.ServerID)]; res != "" {
+		j.Status, j.Error, j.Result = model.JobIncomplete, "1 updates installed, 1 did not install", []byte(res)
 	} else {
 		j.Status = model.JobSucceeded
 	}
@@ -282,6 +286,27 @@ func TestOrchestratorSuccess(t *testing.T) {
 		} else if seenReboot {
 			t.Fatalf("job %s after a reboot: %v", k, h.jobs.order)
 		}
+	}
+}
+
+// Server 1's install is incomplete: it is still rebooted and validated, and
+// the run ends incomplete. Server 2's package manager broke off: no reboot.
+func TestOrchestratorIncompleteInstall(t *testing.T) {
+	h := newHarness(2)
+	h.jobs.incomplete = map[string]string{key(model.JobInstall, 1): `{"install":{}}`}
+	d := h.startAndRun(t, h.plan(t, DeploymentPlan{}))
+	if d.Status != DeployIncomplete || d.Error != "on 1 of 2 servers some updates did not install" {
+		t.Fatalf("%s %q", d.Status, d.Error)
+	}
+	if s := d.Servers[0]; s.Stage != StageDone || !s.Rebooted || s.Error == "" {
+		t.Fatalf("server 1: %+v", s)
+	}
+
+	h = newHarness(2)
+	h.jobs.incomplete = map[string]string{key(model.JobInstall, 2): `{"install":{},"error":"dpkg broke"}`}
+	d = h.startAndRun(t, h.plan(t, DeploymentPlan{}))
+	if d.Status != DeployFailed || stages(d)[2] != StageFailed || h.jobs.count(model.JobReboot, 2) != 0 {
+		t.Fatalf("%s %v", d.Status, stages(d))
 	}
 }
 

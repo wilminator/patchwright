@@ -23,12 +23,12 @@ patch run worked, resume only re-adds the node.
 | Script | OS | What it checks or does |
 |---|---|---|
 | Linux - capture state before reboot | Linux | saves the active systemd services, failed units and listening TCP/UDP ports on the host |
-| Linux - validate against captured state | Linux | after the reboot every captured service is active, every captured port listens, and no new unit has failed; waits up to 5 minutes |
+| Linux - validate against captured state | Linux | after the reboot every captured service is active (except run-once tasks that this start did not need), every captured port listens, and no new unit has failed; waits up to 5 minutes |
 | Linux - validate expected services and ports | Linux | every service and port **you list** is active and listening; no capture needed |
 | Linux - drain (generic) / resume (generic) | Linux | marker file, load balancer command and service stop / start; a no-op until you fill in a setting |
 | Linux - drain (Pacemaker standby) / resume (Pacemaker unstandby) | Linux | `pcs` (or `crm`) standby, waits until the resources have moved |
 | Windows - capture state before reboot | Windows | saves the running Automatic services and listening TCP/UDP ports |
-| Windows - validate after reboot | Windows | every Automatic-start service is Running (waits up to 10 minutes for delayed-start ones); if state was captured, every earlier service and TCP port is back |
+| Windows - validate after reboot | Windows | every Automatic-start service is Running (waits up to 10 minutes for delayed-start ones; services that Windows starts on demand may have stopped without an error); if state was captured, every earlier service and TCP port is back |
 | Windows - validate expected services and ports | Windows | every service and port **you list** is running and listening; no capture needed |
 | Windows - drain (generic) / resume (generic) | Windows | marker file, PowerShell hook and service stop / start; a no-op until configured |
 | Windows - drain / resume (Failover Cluster node) | Windows | `Suspend-ClusterNode -Drain -Wait` and `Resume-ClusterNode -Failback Immediate` |

@@ -20,6 +20,7 @@ import (
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/snapshot/ossnap"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/connect"
@@ -188,8 +189,7 @@ func (w jobWaiter) Wait(ctx context.Context, id int64) (model.Job, error) {
 		if err != nil {
 			return j, err
 		}
-		switch j.Status {
-		case model.JobSucceeded, model.JobFailed, model.JobCancelled:
+		if j.Status.Finished() {
 			return j, nil
 		}
 		select {
@@ -201,7 +201,76 @@ func (w jobWaiter) Wait(ctx context.Context, id int64) (model.Job, error) {
 }
 
 // snapshotter adapts snapshot.Service to deploy.Snapshotter.
-type snapshotter struct{ svc *snapshot.Service }
+type snapshotter struct {
+	svc  *snapshot.Service
+	conn deploy.Connector
+}
+
+// CheckUndo implements deploy.UndoChecker. Hypervisor, cloud and disk-level
+// snapshots undo everything, so only a server whose method reinstalls old
+// package versions is asked whether they are still downloadable.
+func (s snapshotter) CheckUndo(ctx context.Context, serverID int64, p model.InstallParams) error {
+	if deploy.SnapshotAllFrom(ctx) {
+		ctx = snapshot.WithForce(ctx)
+	}
+	_, st, err := s.svc.TargetFor(ctx, serverID)
+	if errors.Is(err, snapshot.ErrDisabled) {
+		return nil // opted out by policy; Take says so on the server's row
+	}
+	if errors.Is(err, snapshot.ErrNoTarget) {
+		return fmt.Errorf("%w: %w", deploy.ErrSnapshotUnavailable, err)
+	}
+	if err != nil {
+		return err
+	}
+	_, cfg, err := s.svc.Provider(ctx, st.ProviderID)
+	if err != nil {
+		return err
+	}
+	if cfg.Kind != snapshot.KindOS {
+		return nil
+	}
+	vm, err := s.svc.LocateServer(ctx, serverID)
+	if errors.Is(err, snapshot.ErrUnsupported) {
+		return fmt.Errorf("%w: %w", deploy.ErrSnapshotUnavailable, err)
+	}
+	if err != nil {
+		return err
+	}
+	if !ossnap.NeedsOldVersions(ossnap.Method(vm.Extra["method"])) {
+		return nil
+	}
+	t, _, err := s.conn.Connect(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	defer t.Close()
+	info, err := detectOS(ctx, t)
+	if err != nil {
+		return err
+	}
+	name, err := osdriver.DriverFor(info)
+	if err != nil {
+		return err
+	}
+	d, ok := osdriver.Get(name)
+	if !ok {
+		return fmt.Errorf("driver %q is not available in this build", name)
+	}
+	ups, err := d.AvailableUpdates(ctx, t) // refreshes the package lists
+	if err != nil {
+		return err
+	}
+	ups = osdriver.Select(ups, p)
+	missing, err := ossnap.MissingVersions(ctx, t, name, ups)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		return &deploy.CannotUndoError{Packages: missing, Total: len(ups)}
+	}
+	return nil
+}
 
 // Take maps "nothing can snapshot this server" (no target and no OS-level
 // provider, or the OS-level provider found no method on the host) to

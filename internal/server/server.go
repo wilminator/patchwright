@@ -281,14 +281,16 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// Microsoft Update / Windows Update) are read by scan and install jobs.
 	wu := &winupdate.Store{DB: pool}
 	a.Runner, err = jobs.New(jobs.Config{
-		Pool:          pool,
-		Store:         st,
-		Sealer:        sealer,
-		Dial:          d.Dial,
-		Detect:        detectOS,
-		Workers:       workers,
-		Logger:        a.log.With("component", "jobs"),
-		WindowsUpdate: &winupdate.Service{Store: wu},
+		Pool:                 pool,
+		Store:                st,
+		Sealer:               sealer,
+		Dial:                 d.Dial,
+		Detect:               detectOS,
+		Workers:              workers,
+		RebootTimeout:        cfg.RebootTimeout,
+		RebootTimeoutWindows: cfg.RebootTimeoutWindows,
+		Logger:               a.log.With("component", "jobs"),
+		WindowsUpdate:        &winupdate.Service{Store: wu},
 	})
 	if err != nil {
 		return nil, err
@@ -383,7 +385,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Repo:      repo,
 		Locker:    repo,
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
-		Snapshots: snapshotter{a.snapshots},
+		Snapshots: snapshotter{svc: a.snapshots, conn: conn},
 		Inventory: st,
 		Validator: &deploy.Validator{Connector: conn, Scripts: repo},
 		Log:       a.log.With("component", "deploy"),

@@ -302,17 +302,8 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ an
 	if pw := proxyPassword(p.Proxy); pw != "" {
 		secrets = append(secrets, pw)
 	}
-	rw := newRedactWriter(jc.out, secrets...)
-	res, err := t.Run(ctx, transport.Command{
-		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
-		Timeout: m.cfg.InstallTimeout, Stdout: rw, Stderr: rw,
-	})
-	_ = rw.Close()
-	if err != nil {
-		return nil, fmt.Errorf("install script: %s", redact(err.Error(), secrets))
-	}
-	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("install script exited with code %d (see job output)", res.ExitCode)
+	if err := m.runScript(ctx, t, osName, script, jc.out, secrets); err != nil {
+		return nil, fmt.Errorf("install script: %w", err)
 	}
 
 	wait := m.cfg.DeployWait
@@ -552,17 +543,45 @@ func (m *Manager) cleanHost(ctx context.Context, a Agent, srv model.Server, p Re
 		script = agentcleanup.WindowsScript(co)
 	}
 	jc.logf("running the %s cleanup script over %s", osName, t.Kind())
-	res, err := t.Run(ctx, transport.Command{
-		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
-		Timeout: m.cfg.InstallTimeout, Stdout: jc.out, Stderr: jc.out,
-	})
-	if err != nil {
-		return "failed", err
-	}
-	if res.ExitCode != 0 {
-		return "failed", fmt.Errorf("cleanup script exited with code %d", res.ExitCode)
+	if err := m.runScript(ctx, t, osName, script, jc.out, nil); err != nil {
+		return "failed", fmt.Errorf("cleanup script: %w", err)
 	}
 	return string(t.Kind()), nil
+}
+
+// runScript runs an install or cleanup script and copies its output, without
+// the secrets, to the job log. PowerShell sends its errors as XML, which can
+// only be turned into text once it is complete, so on Windows they follow the
+// rest of the output.
+func (m *Manager) runScript(ctx context.Context, t transport.Transport, osName, script string, out io.Writer, secrets []string) error {
+	rw := newRedactWriter(out, secrets...)
+	defer rw.Close()
+	cmd := transport.Command{
+		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
+		Timeout: m.cfg.InstallTimeout, Stdout: rw, Stderr: rw,
+	}
+	if osName == "windows" {
+		cmd.Stderr = nil
+	}
+	res, err := t.Run(ctx, cmd)
+	reason := ""
+	if osName == "windows" {
+		if text := transport.ErrorText(res.Stderr); text != "" {
+			_, _ = io.WriteString(rw, "\n"+text+"\n")
+			// PowerShell wraps the message and adds where in the script it was thrown.
+			msg, _, _ := strings.Cut(text, "\nAt line:")
+			reason = redact(strings.Join(strings.Fields(msg), " "), secrets)
+		}
+	}
+	switch {
+	case err != nil:
+		return errors.New(redact(err.Error(), secrets))
+	case res.ExitCode != 0 && reason != "":
+		return fmt.Errorf("exited with code %d: %s", res.ExitCode, reason)
+	case res.ExitCode != 0:
+		return fmt.Errorf("exited with code %d (see job output)", res.ExitCode)
+	}
+	return nil
 }
 
 // finishRemoval is the central half of removal: revoke (cert serial

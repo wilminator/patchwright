@@ -28,14 +28,11 @@ real system yet. Reports from a real run, good or bad, are welcome.
 
 - Every OS driver, against fixtures in `internal/osdriver/testdata`
   ([supported-platforms.md](supported-platforms.md)).
-- Snapshot providers for VMware, Nutanix, AWS, Azure, Hyper-V, KVM/libvirt,
-  OS-level methods and TrueNAS, against fakes ([snapshots.md](snapshots.md)).
+- Snapshot providers for VMware, Nutanix, AWS, Azure, KVM/libvirt and
+  TrueNAS, and the OS-level LVM, ZFS and Btrfs methods, against fakes
+  ([snapshots.md](snapshots.md)).
 - The PowerShell setup scripts for a Windows Docker host
   ([windows-docker.md](deployment/windows-docker.md)).
-- Kerberos over RPC and WinRM against a real Active Directory domain
-  ([kerberos.md](deployment/kerberos.md)); NTLM over RPC is tested against
-  Samba in CI.
-- Creating and deleting gMSAs in a real domain ([gmsa.md](gmsa.md)).
 - Discovery on Windows ([discovery.md](discovery.md)): the PowerShell 4
   walk and inspection scripts only pass the PS 4 lint. The Linux scripts run
   against a real shell and file tree in the tests.

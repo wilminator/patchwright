@@ -43,6 +43,7 @@ const STATUS_TONE: Record<string, string> = {
   queued: "neutral",
   running: "info",
   succeeded: "ok",
+  incomplete: "warn",
   failed: "danger",
   cancelled: "warn",
   // Phase 2 deployment / stage states

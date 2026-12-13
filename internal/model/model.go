@@ -68,9 +68,13 @@ type Server struct {
 	RebootRequired     bool       `json:"reboot_required"`
 	RebootReasons      []string   `json:"reboot_reasons"`
 	PendingUpdates     int        `json:"pending_updates"`
-	SecurityUpdates    int        `json:"security_updates"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	// ReleaseNotice says what holds the server on an older release (see
+	// osdriver.CheckRelease); ReleaseTarget is the release it can move to.
+	ReleaseNotice   string    `json:"release_notice"`
+	ReleaseTarget   string    `json:"release_target"`
+	SecurityUpdates int       `json:"security_updates"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // ConnCredentialID is the credential to connect with: the server's own, or
@@ -155,15 +159,38 @@ const (
 	JobQueued    JobStatus = "queued"
 	JobRunning   JobStatus = "running"
 	JobSucceeded JobStatus = "succeeded"
-	JobFailed    JobStatus = "failed"
-	JobCancelled JobStatus = "cancelled"
+	// JobIncomplete: an install in which some updates went in and some did
+	// not. "succeeded" would hide the failures, "failed" the changes.
+	JobIncomplete JobStatus = "incomplete"
+	JobFailed     JobStatus = "failed"
+	JobCancelled  JobStatus = "cancelled"
 )
+
+// Finished reports whether s is a final state.
+func (s JobStatus) Finished() bool {
+	switch s {
+	case JobSucceeded, JobIncomplete, JobFailed, JobCancelled:
+		return true
+	}
+	return false
+}
 
 // InstallParams selects what an install job installs. Empty Packages and
 // SecurityOnly=false means "everything available".
 type InstallParams struct {
 	Packages     []string `json:"packages,omitempty"`
 	SecurityOnly bool     `json:"security_only,omitempty"`
+	// UntilCaughtUp repeats install, reboot and scan until nothing is left
+	// to install, so updates that only appear after another one are applied
+	// too. It stops when a round installs nothing or after MaxCatchUpRounds.
+	// The job reboots the server as needed, unless NoReboot.
+	UntilCaughtUp bool `json:"until_caught_up,omitempty"`
+	NoReboot      bool `json:"no_reboot,omitempty"`
+	// NewRelease moves the server to the newest release of its operating
+	// system first, where updates are gated by release (Amazon Linux 2023).
+	// It installs everything that release offers, so Packages and
+	// SecurityOnly are ignored.
+	NewRelease bool `json:"new_release,omitempty"`
 	// Files are package files from the patch cache to install (Linux). When
 	// Files is set and Packages is empty, only the files are installed.
 	Files []InstallFile `json:"files,omitempty"`
@@ -177,6 +204,9 @@ type InstallFile struct {
 	Version string `json:"version"`
 	Arch    string `json:"arch,omitempty"`
 }
+
+// MaxCatchUpRounds bounds InstallParams.UntilCaughtUp.
+const MaxCatchUpRounds = 5
 
 // Job phases reported in JobProgress.Phase.
 const (

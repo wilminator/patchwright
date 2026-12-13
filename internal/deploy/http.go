@@ -48,6 +48,8 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle("PATCH "+p+"/deployment-plans/{id}", admin(h.updatePlan))
 	mux.Handle("DELETE "+p+"/deployment-plans/{id}", admin(h.deletePlan))
 
+	mux.Handle("POST "+p+"/deployment-plans/{id}/undo-check", operator(h.undoCheck))
+
 	mux.Handle("GET "+p+"/deployments", viewer(h.listDeployments))
 	mux.Handle("POST "+p+"/deployments", operator(h.startDeployment))
 	mux.Handle("GET "+p+"/deployments/{id}", viewer(h.getDeployment))
@@ -336,6 +338,9 @@ func (h *Handler) addProgress(ctx context.Context, d *Deployment) {
 			job = s.InstallJobID
 		case StageReboot:
 			job = s.RebootJobID
+			if s.CatchUpJobID != nil {
+				job = s.CatchUpJobID
+			}
 		}
 		if job == nil {
 			continue
@@ -369,6 +374,9 @@ func (h *Handler) mayOperate(r *http.Request, serverIDs []int64) (bool, error) {
 func (h *Handler) startDeployment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		PlanID int64 `json:"plan_id"`
+		// AcceptNoSnapshot: servers to patch even if the updates cannot be
+		// undone there (see undoCheck).
+		AcceptNoSnapshot []int64 `json:"accept_no_snapshot"`
 	}
 	if err := decode(r, &body); err != nil {
 		h.fail(w, err)
@@ -396,15 +404,43 @@ func (h *Handler) startDeployment(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusForbidden, "forbidden", "operator role required on every target server")
 		return
 	}
-	d, err := h.Orch.Start(r.Context(), body.PlanID, actor(r), nil)
+	d, err := h.Orch.StartAccepting(r.Context(), body.PlanID, actor(r), nil, body.AcceptNoSnapshot)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	h.audit(r, "deployment.start", fmt.Sprintf("deployment:%d", d.ID), map[string]int64{"plan_id": body.PlanID})
+	h.audit(r, "deployment.start", fmt.Sprintf("deployment:%d", d.ID), map[string]any{"plan_id": body.PlanID, "accept_no_snapshot": body.AcceptNoSnapshot})
 	writeJSON(w, http.StatusAccepted, d)
 }
 
+// undoCheck answers, before a plan is started, on which servers its updates
+// could not be undone. It asks every server, so it can take a minute.
+func (h *Handler) undoCheck(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	plan, err := h.Repo.GetPlan(r.Context(), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	targets, err := h.Orch.ResolveTargets(r.Context(), plan)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if ok, err := h.mayOperate(r, targets); err != nil {
+		h.fail(w, err)
+		return
+	} else if !ok {
+		auth.WriteError(w, http.StatusForbidden, "forbidden", "operator role required on every target server")
+		return
+	}
+	problems, unchecked := h.Orch.UndoProblems(r.Context(), plan, targets)
+	writeJSON(w, http.StatusOK, map[string]any{"problems": problems, "unchecked": unchecked})
+}
 func (h *Handler) cancelDeployment(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

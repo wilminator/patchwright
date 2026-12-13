@@ -18,8 +18,8 @@ package osdriver
 //     only; the same checks apply).
 //  3. "subscription-manager identity": exit 1 = not registered.
 //  4. "subscription-manager status": "Overall Status" Current and Disabled
-//     (Simple Content Access, where entitlements are not tracked) are
-//     fine; Invalid (expired or no valid subscription) and Unknown fail.
+//     or, on newer releases, Registered (Simple Content Access, where
+//     entitlements are not tracked) are fine; Invalid (expired or no valid subscription) and Unknown fail.
 //     Insufficient (covered for only part of the system) still delivers
 //     content, so it passes with a note.
 //  5. "dnf repolist --enabled": the repositories must load. A failure means
@@ -99,7 +99,7 @@ func CheckRHELSubscription(ctx context.Context, t transport.Transport) (note str
 			switch st.Overall {
 			case "current":
 				notes = append(notes, "subscription current")
-			case "disabled":
+			case "disabled", "registered": // newer releases say "Registered"
 				notes = append(notes, "simple content access (entitlements not tracked)")
 			case "insufficient":
 				notes = append(notes, "subscription status Insufficient (content still available): "+st.Details)

@@ -365,7 +365,9 @@ func TestWindowsInstallPassesSource(t *testing.T) {
 		t.Errorf("params.json = %v", params)
 	}
 	worker := string(wt.Files[`C:\ProgramData\Patchwright\install-abc123\worker.ps1`])
-	if strings.Count(worker, "Set-PWServerSelection $") != 2 {
-		t.Error("worker must apply the source to both the searcher and the downloader")
+	// Only the searcher: IUpdateDownloader has no ServerSelection, and
+	// setting it failed every install with a chosen source.
+	if strings.Count(worker, "Set-PWServerSelection $") != 1 || !strings.Contains(worker, "Set-PWServerSelection $searcher $source") {
+		t.Error("worker must apply the source to the searcher and to nothing else")
 	}
 }

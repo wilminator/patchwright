@@ -325,6 +325,25 @@ function UpdatesTab({
 
   return (
     <QueryState query={updates}>
+      {server.release_notice && (
+        <div className="toolbar">
+          <span>
+            <Badge tone="warn">release</Badge> {server.release_notice}
+          </span>
+          {canInstall && server.release_target && (
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Move this server to ${server.release_target} and install all of that release's updates?`))
+                  onInstall({ new_release: true });
+              }}
+            >
+              Move to {server.release_target}
+            </button>
+          )}
+        </div>
+      )}
       {canInstall && (
         <div className="toolbar">
           <button
@@ -348,8 +367,18 @@ function UpdatesTab({
           >
             Security only
           </button>
+          <button
+            className="btn"
+            disabled={busy || rows.length === 0}
+            onClick={() => {
+              if (window.confirm("Install all updates and reboot this server as often as needed until none are left?"))
+                onInstall({ until_caught_up: true });
+            }}
+          >
+            Install until caught up (reboots)
+          </button>
           <span className="muted small">
-            Installing never reboots; use the Reboot button when ready.
+            The other install buttons never reboot; use the Reboot button when ready.
           </span>
         </div>
       )}

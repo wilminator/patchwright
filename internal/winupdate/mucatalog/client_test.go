@@ -106,15 +106,18 @@ downloadInformation[0].files[0].fileName = 'a.msu';`
 
 func TestMicrosoftDownloadHost(t *testing.T) {
 	for host, want := range map[string]bool{
-		"catalog.s.download.windowsupdate.com": true,
-		"download.windowsupdate.com":           true,
-		"windowsupdate.com":                    true,
-		"www.catalog.update.microsoft.com":     true,
-		"download.microsoft.com":               true,
-		"evilwindowsupdate.com":                false,
-		"windowsupdate.com.evil.example":       false,
-		"127.0.0.1":                            false,
-		"microsoft.com":                        false,
+		"catalog.s.download.windowsupdate.com":    true,
+		"download.windowsupdate.com":              true,
+		"windowsupdate.com":                       true,
+		"www.catalog.update.microsoft.com":        true,
+		"download.microsoft.com":                  true,
+		"catalog.sf.dl.delivery.mp.microsoft.com": true,
+		"delivery.mp.microsoft.com.evil.example":  false,
+		"evil.mp.microsoft.com":                   false,
+		"evilwindowsupdate.com":                   false,
+		"windowsupdate.com.evil.example":          false,
+		"127.0.0.1":                               false,
+		"microsoft.com":                           false,
 	} {
 		if got := MicrosoftDownloadHost(host); got != want {
 			t.Errorf("%s: %v", host, got)

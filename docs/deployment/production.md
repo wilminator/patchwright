@@ -175,6 +175,14 @@ Run migrations explicitly before starting a new version if you prefer
 controlled changes: `docker compose run --rm patchwright migrate`. `serve`
 also migrates on start.
 
+## Reboot timeout
+
+A reboot job waits for the server to come back with a new boot time: **15
+minutes for Linux, 60 for Windows**, which can spend most of an hour applying
+updates during a restart. To change it, set `PATCHWRIGHT_REBOOT_TIMEOUT`
+(Linux) and `PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS` on the workers, for example
+`90m`. Setting only the first applies it to both.
+
 ## Scaling workers
 
 - `PATCHWRIGHT_WORKERS` sets how many jobs one worker process runs at once

@@ -2,7 +2,7 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, winrmCheck } from "./fixtures.mjs";
+import { catalogSearch, undoCheck, winrmCheck } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
@@ -24,6 +24,7 @@ export const SHOTS = [
   },
   { name: "server-add", path: "/servers/new" },
   { name: "server-updates", path: `/servers/${SERVER["web-01"]}` },
+  { name: "server-release-notice", path: `/servers/${SERVER["amzn-01"]}`, height: 640 },
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
   { name: "server-jobs", path: `/servers/${SERVER["web-01"]}`, step: tab("Jobs") },
   { name: "server-reboot-dependencies", path: `/servers/${SERVER["app-01"]}`, step: tab("Reboot dependencies") },
@@ -52,9 +53,18 @@ export const SHOTS = [
     name: "job-progress", path: "/jobs", height: 760,
     step: then((p) => p.getByRole("row", { name: /dc-02.*running/ }).getByRole("link").first().click(), (p) => p.getByTestId("job-progress").waitFor()),
   },
+  {
+    name: "job-incomplete", path: "/jobs", height: 700,
+    step: then((p) => p.getByRole("row", { name: /file-01.*incomplete/ }).getByRole("link").first().click(), (p) => p.getByText("1 did not install").first().waitFor()),
+  },
   { name: "server-install-progress", path: `/servers/${SERVER["app-01"]}`, height: 560 },
   { name: "dependencies", path: "/dependencies" },
   { name: "deployments", path: "/deployments" },
+  {
+    name: "deployment-undo-step", path: "/deployments", height: 640,
+    step: then(mock("**/api/v1/deployment-plans/*/undo-check", () => undoCheck(SERVER["app-01"])), (p) => p.getByRole("button", { name: "Start", exact: true }).first().click(),
+      click("Start deployment"), (p) => p.getByText("These updates cannot be undone").waitFor()),
+  },
   {
     name: "deployment-progress", path: "/deployments", height: 800,
     step: then((p) => p.getByRole("row", { name: /Weekend security updates/ }).getByRole("link", { name: /^#\d+$/ }).first().click(), (p) => p.getByText("in this stage").first().waitFor()),
@@ -124,6 +134,7 @@ export const SHOTS = [
   },
   { name: "agents", path: "/agents" },
   { name: "agent-install-command", path: "/agents", step: click("Get install command") },
+  { name: "agent-remove", path: "/agents", step: click(/^Remove/) },
   { name: "snapshot-providers", path: "/snapshot-providers" },
   { name: "snapshot-provider-add", path: "/snapshot-providers", step: click(/Add/) },
   { name: "users", path: "/users" },

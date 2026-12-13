@@ -275,6 +275,20 @@ installing; `false` installs without a snapshot and sets the server's
 `snapshot_note`. Errors other than "nothing can snapshot this server"
 (an unreachable vCenter, a failed `lvcreate`) always fail the server.
 
+#### Can the updates be undone?
+
+`dnf_history` and `package_versions` revert by downloading the previous
+package versions again. Before a deployment installs anything on a server
+with such a method, it refreshes the package lists and looks up the installed
+version of every update it is about to apply. If one is no longer offered,
+the server counts as having no snapshot: `snapshot_required` decides, or the
+person who started the deployment, who is
+[asked first](deployments.md#deployments). A scheduled deployment has nobody to
+ask, so it fails that server before installing.
+
+Packages that an update pulls in as dependencies but that were not selected
+are not looked up. `kb_uninstall` on Windows is not checked.
+
 Reverts that restart the host wait until it answers with a **new boot id**
 (`/proc/sys/kernel/random/boot_id`, Windows `LastBootUpTime`), polling with
 backoff like the reboot job, up to `reboot_timeout_minutes`.
@@ -506,6 +520,10 @@ disks *are* reverted) so the deployment stops and a human looks.
 
 Patchwright in Docker under WSL2, the agent on the laptop as the Hyper-V
 host transport, and a test VM.
+
+For a ready-made lab that keeps the laptop itself out of Patchwright (a
+nested Hyper-V host VM, plus Linux, Windows and Active Directory VMs and an
+end-to-end test suite), see [Hyper-V lab](testing/hyperv-lab.md).
 
 1. **Hyper-V**: Windows 11 Pro/Enterprise/Education, elevated PowerShell:
    `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`,

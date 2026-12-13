@@ -41,6 +41,8 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY` | `90d` | gateway | Lifetime of agent client certificates, as days (`30d`) or a Go duration (`720h`); at least `1h`. Agents renew automatically when a third of the lifetime (at most 30 days) is left. |
 | `PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE` | `180d` | gateway | How long after its certificate **expired** an agent may still renew it by proving it holds the private key (machines switched off for months). `0` or `off` disables it: such agents must be re-enrolled. Revoked/removed agents are always refused. |
 | `PATCHWRIGHT_WORKERS` | (see `serve --help`) | worker | Jobs one worker process runs concurrently. |
+| `PATCHWRIGHT_REBOOT_TIMEOUT` | `15m` | worker | How long a reboot job waits for a Linux server to answer and list its updates again. |
+| `PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS` | `60m` | worker | The same for Windows, which can take long to apply updates during a reboot. |
 | `PATCHWRIGHT_ARTIFACT_DIR` | `/var/lib/patchwright/artifacts` | server, worker | Storage for uploaded packages ([third-party apps](../third-party-apps.md)). Mount a persistent volume; with several replicas it must be shared storage. |
 | `PATCHWRIGHT_PATCH_CACHE_MAX_MB` | `20480` | server, worker | Size limit of the [patch cache](../baselines.md#staging-and-the-patch-cache) (package files that baselines reference). It lives in `PATCHWRIGHT_ARTIFACT_DIR`; a file that would exceed the limit is not cached. |
 | `PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS` | `5` | server, worker | How many of each baseline's newest revisions keep their cached files; older revisions' files are removed when the cache is cleaned. |
@@ -54,7 +56,7 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_KMS` | | all | Enterprise key storage: `transit` (HashiCorp Vault / OpenBao), `awskms` or `azurekv`. When set, a KMS key wraps every data key and the master key file becomes optional. Provider settings (`PATCHWRIGHT_KMS_TRANSIT_*`, `PATCHWRIGHT_KMS_AWS_*`, `PATCHWRIGHT_KMS_AZURE_*`) are listed in [Keys and rotation](../maintenance/keys-and-rotation.md#settings). |
 | `PATCHWRIGHT_KMS_PREVIOUS` | | all | A second provider used only to unwrap, while moving between KMSs or back to a key file. |
 | `PATCHWRIGHT_LOG_LEVEL` | `info` | all | `debug`, `info`, `warn`, `error`. `debug` is verbose; do not leave it on. |
-| `PATCHWRIGHT_MICROSOFT_CATALOG_URL` | `https://www.catalog.update.microsoft.com` | server | Microsoft Update Catalog used to search for and import Windows updates as artifacts. Downloads also need outbound HTTPS to `*.download.windowsupdate.com`. See [Windows update source](../windows-update-source.md). |
+| `PATCHWRIGHT_MICROSOFT_CATALOG_URL` | `https://www.catalog.update.microsoft.com` | server | Microsoft Update Catalog used to search for and import Windows updates as artifacts. Downloads also need outbound HTTPS to `*.download.windowsupdate.com` and `*.dl.delivery.mp.microsoft.com`. See [Windows update source](../windows-update-source.md). |
 | `PATCHWRIGHT_NVD_API_KEY` | | server | Optional NVD API key (also as `_FILE`) for the [CVE feed](../discovery.md#cve-feed); raises NVD's limit from 5 to 50 requests per 30 seconds. |
 | `PATCHWRIGHT_NVD_URL` | `https://services.nvd.nist.gov/rest/json/cves/2.0` | server | NVD API 2.0 endpoint; point it at an internal mirror. |
 | `PATCHWRIGHT_KEV_URL` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | server | CISA Known Exploited Vulnerabilities catalog. |

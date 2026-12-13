@@ -27,6 +27,12 @@ FROM (VALUES
 ) AS v(name, fam, osid, ver, osname, drv, ago, st, err, rb, rbr, pend, sec)
 WHERE s.name = v.name;
 
+-- An Amazon Linux server that is current within its release, with a newer one
+-- available.
+UPDATE servers SET release_notice = 'Amazon Linux 2023.12.20261211 is available; updates in newer releases are not listed until the server moves to it',
+  release_target = '2023.12.20261211',
+  pending_updates = 0, security_updates = 0 WHERE name = 'amzn-01';
+
 -- Installed packages (a short, plausible list per family).
 INSERT INTO server_packages (server_id, name, version, arch, source)
 SELECT s.id, p.name, p.version, 'amd64', 'apt'
@@ -82,6 +88,15 @@ INSERT INTO jobs (kind, server_id, status, params, result, output, requested_by,
 SELECT 'reboot', s.id, 'succeeded', '{}'::jsonb, '{"downtime": "48s"}'::jsonb, 'server answered after 48s', 'pat.operator',
   now() - interval '2 days' + interval '2 minutes', now() - interval '2 days' + interval '2 minutes', now() - interval '2 days' + interval '3 minutes'
 FROM servers s WHERE s.name = 'web-01';
+
+-- An install on a Windows server in which one of three updates failed.
+INSERT INTO jobs (kind, server_id, status, params, result, error, output, requested_by, created_at, started_at, finished_at)
+SELECT 'install', s.id, 'incomplete', '{"security_only": true}'::jsonb,
+  '{"install": {"installed": [{"name": "Security Intelligence Update for Microsoft Defender Antivirus", "kb": "KB2267602"}, {"name": "2024-11 Cumulative Update for .NET Framework 4.8", "kb": "KB5045993"}], "failed": [{"name": "2024-11 Cumulative Update for Microsoft server operating system", "kb": "KB5048654"}]}}'::jsonb,
+  '2 updates installed, 1 did not install: 2024-11 Cumulative Update for Microsoft server operating system (KB5048654)',
+  E'Selected 3 update(s)\n[1/3] Security Intelligence Update for Microsoft Defender Antivirus (KB2267602): installed\n[2/3] 2024-11 Cumulative Update for .NET Framework 4.8 (KB5045993): installed\n[3/3] 2024-11 Cumulative Update for Microsoft server operating system (KB5048654): failed (0x800f0922)\nre-scanning', 'pat.operator',
+  now() - interval '1 day', now() - interval '1 day', now() - interval '1 day' + interval '14 minutes'
+FROM servers s WHERE s.name = 'file-01';
 
 -- Installs in progress, with the structured progress the job page, the
 -- server page and the deployment rows show: three servers: a RHEL-family one installing

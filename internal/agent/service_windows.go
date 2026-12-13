@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
 	"github.com/wilminator/patchwright/internal/agent/install"
@@ -119,10 +119,17 @@ func windowsRemove(o UninstallOptions, rec *install.Record) error {
 	return errors.Join(errs...)
 }
 
-// removeBinary deletes path, waiting up to 30 s for the stopped service's
-// process to exit and release its lock on the file. If it is still locked
-// (or it is our own image), deletion is scheduled for the next reboot.
+// removeBinary removes path, waiting up to 30 s for the stopped service's
+// process to exit and release its lock on the file.
+//
+// If it stays locked, or it is the program we are running from (someone ran
+// the installed binary's own `uninstall`), it is moved aside and deleted
+// later: see moveAside.
 func removeBinary(path string) {
+	if isOwnImage(path) {
+		deleteLater(moveAside(path))
+		return
+	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		err := os.Remove(path)
@@ -134,8 +141,38 @@ func removeBinary(path string) {
 		}
 		time.Sleep(time.Second)
 	}
-	p, _ := windows.UTF16PtrFromString(path)
-	_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+	deleteLater(moveAside(path))
+}
+
+// isOwnImage reports whether path is the executable of this process.
+func isOwnImage(path string) bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	a, err := os.Stat(exe)
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(path)
+	return err == nil && os.SameFile(a, b)
+}
+
+// moveAside renames a locked executable and returns its new path. Windows
+// does not let anyone delete a running .exe, but it does allow renaming it
+// within its volume. That frees the install path at once, and a deletion
+// that waits for the next reboot then cannot hit an agent that was
+// installed again in the meantime.
+func moveAside(path string) string {
+	name := "patchwright-uninstall-" + strconv.FormatInt(time.Now().UnixNano(), 36) + ".exe"
+	// The second choice is for a Temp directory on another volume.
+	for _, dir := range []string{filepath.Join(systemRoot(), "Temp"), filepath.Dir(path)} {
+		to := filepath.Join(dir, name)
+		if os.Rename(path, to) == nil {
+			return to
+		}
+	}
+	return path
 }
 
 // RunService runs fn under the Service Control Manager when the process was

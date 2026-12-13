@@ -101,7 +101,7 @@ type Details struct {
 // tampered page cannot make the server fetch an arbitrary URL.
 func MicrosoftDownloadHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	for _, suffix := range []string{".windowsupdate.com", ".download.microsoft.com", ".update.microsoft.com"} {
+	for _, suffix := range []string{".windowsupdate.com", ".delivery.mp.microsoft.com", ".download.microsoft.com", ".update.microsoft.com"} {
 		if host == strings.TrimPrefix(suffix, ".") || strings.HasSuffix(host, suffix) {
 			return true
 		}

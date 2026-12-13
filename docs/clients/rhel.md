@@ -285,6 +285,12 @@ install all updates there.
   a content view. With Satellite, Patchwright installs what the content
   view exposes; publish and promote it first.
 
+### A locked minor release (RHEL only)
+
+A server locked with `subscription-manager release --set` is offered only that
+minor release's updates. The server's **Updates** tab says so. To lift the
+lock, run `sudo subscription-manager release --unset` on the server.
+
 ### Subscription check (RHEL only)
 
 Before every scan and every install on a host whose `os-release` says

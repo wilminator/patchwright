@@ -231,7 +231,15 @@ func cmdRun(args []string) error {
 			logOut = f
 		}
 	}
-	if handled, err := agent.RunService(runFn); handled || err != nil {
+	// A service only reports an exit code, so write why it stopped to the log.
+	service := func(ctx context.Context) error {
+		err := runFn(ctx)
+		if err != nil {
+			slog.New(slog.NewTextHandler(logOut, nil)).Error("agent stopped", "err", err)
+		}
+		return err
+	}
+	if handled, err := agent.RunService(service); handled || err != nil {
 		return err
 	}
 	logOut = os.Stderr

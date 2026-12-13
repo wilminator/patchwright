@@ -31,6 +31,56 @@ type ScanSummary struct {
 type InstallJobResult struct {
 	Install osdriver.InstallResult `json:"install"`
 	After   *ScanSummary           `json:"after,omitempty"`
+	// Rounds and Remaining describe an until_caught_up install.
+	Rounds    int `json:"rounds,omitempty"`
+	Remaining int `json:"remaining,omitempty"`
+	// Error is set when the installer itself broke off, as opposed to
+	// running to its end with some updates failing. A deployment stops for
+	// that server then, even if some updates went in.
+	Error string `json:"error,omitempty"`
+}
+
+// incompleteError makes the runner record the job as "incomplete".
+type incompleteError struct{ msg string }
+
+func (e *incompleteError) Error() string { return e.msg }
+
+// installOutcome turns an install result into the job's error: nil when
+// everything went in, incompleteError when only a part did. err is the
+// installer's own error, if it broke off.
+func installOutcome(r osdriver.InstallResult, err error) error {
+	var failed []string
+	for _, u := range r.Failed {
+		// A requested update this server does not need is not a failure.
+		if u.Title == osdriver.NotOffered {
+			continue
+		}
+		name := u.Title
+		if name == "" {
+			name = u.Name
+		}
+		failed = append(failed, name)
+	}
+	if err == nil && len(failed) == 0 {
+		return nil
+	}
+	if err != nil && len(r.Installed) == 0 {
+		return fmt.Errorf("install: %w", err)
+	}
+	msg := fmt.Sprintf("%d updates installed, %d did not install", len(r.Installed), len(failed))
+	if len(failed) > 0 {
+		msg += ": " + strings.Join(failed[:min(3, len(failed))], "; ")
+		if len(failed) > 3 {
+			msg += "; ..."
+		}
+	}
+	if err != nil {
+		msg += "; the installer stopped: " + err.Error()
+	}
+	if len(r.Installed) == 0 {
+		return errors.New(msg)
+	}
+	return &incompleteError{msg}
 }
 
 // RebootJobResult is the result stored on a reboot job.
@@ -140,7 +190,12 @@ func fullScan(ctx context.Context, env *Env, serverID int64, t transport.Transpo
 	if err != nil {
 		return nil, fmt.Errorf("reboot check: %w", err)
 	}
+	rel := osdriver.CheckRelease(ctx, t, info)
+	if rel.Notice != "" {
+		env.Logf("release: %s", rel.Notice)
+	}
 	r := store.ScanResult{
+		ReleaseNotice: rel.Notice, ReleaseTarget: rel.Target,
 		OSFamily: info.Family, OSID: info.ID, OSVersion: info.Version, OSName: info.Name,
 		Timezone: osdriver.DetectTimezone(ctx, t, info.Family),
 		Driver:   d.Name(), Packages: pkgs, Updates: ups,
@@ -208,7 +263,12 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer raw.Close()
+	// raw is replaced when a round reboots the server.
+	defer func() {
+		if raw != nil {
+			raw.Close()
+		}
+	}()
 	t := env.Stream(raw)
 
 	info, d, err := pickDriver(ctx, env, raw)
@@ -216,52 +276,119 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 		return nil, err
 	}
 	if info.Family == "windows" {
-		ctx = windowsUpdateContext(ctx, env, srv.ID)
+		// The worker's log lines (what is downloading, what failed and why).
+		ctx = osdriver.WithWindowsProgress(windowsUpdateContext(ctx, env, srv.ID), env.Output)
 	}
 	if err := checkSubscription(ctx, env, info, raw); err != nil {
 		return nil, err
 	}
-	env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
+	release := ""
+	if p.NewRelease {
+		release = osdriver.CheckRelease(ctx, raw, info).Target
+		if release == "" {
+			env.Logf("no newer release to move to; installing the current one's updates")
+		} else {
+			env.Logf("moving to release %s and installing all of its updates", release)
+			p.Packages, p.SecurityOnly = nil, false
+		}
+	}
 	res := InstallJobResult{}
-	var installErr error
-	if len(p.Files) > 0 {
-		res.Install, installErr = installFromCache(env.WithProgress(ctx), env, raw, d, p.Files)
+	var installErr, serr error
+	for round := 1; ; round++ {
+		env.Logf("installing with %s (packages=%v security_only=%v)", d.Name(), p.Packages, p.SecurityOnly)
+		env.SetPhase(model.PhaseInstalling)
+		var got osdriver.InstallResult
+		var err error
+		if len(p.Files) > 0 && round == 1 {
+			// Cached package files (Linux) install once, in the first round.
+			got, err = installFromCache(env.WithProgress(ctx), env, raw, d, p.Files)
+		}
+		if len(p.Files) == 0 || len(p.Packages) > 0 {
+			r, ierr := d.Install(env.WithProgress(osdriver.WithReleasever(ctx, release)), t, p)
+			got.Installed = append(got.Installed, r.Installed...)
+			got.Failed = append(got.Failed, r.Failed...)
+			got.RebootRequired = got.RebootRequired || r.RebootRequired
+			got.Duration += r.Duration
+			err = errors.Join(err, ierr)
+		}
+		installErr = err
+		res.Install.Installed = append(res.Install.Installed, got.Installed...)
+		res.Install.Failed = got.Failed
+		res.Install.RebootRequired = got.RebootRequired
+		res.Rounds = round
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		// Re-scan even after a failed install: some packages may have changed.
+		env.Logf("re-scanning")
+		env.SetPhase(model.PhaseVerifying)
+		res.After, serr = fullScan(ctx, env, srv.ID, raw)
+		if !p.UntilCaughtUp || installErr != nil || serr != nil {
+			break
+		}
+		if res.After.RebootRequired {
+			if p.NoReboot {
+				env.Logf("a reboot is required before anything else can be installed, and this run does not reboot")
+				res.Remaining = pendingCount(res.After, p)
+				break
+			}
+			boot, t2, err := rebootAndScan(ctx, env, srv, info, d, raw)
+			raw = nil
+			if err != nil {
+				return res, err
+			}
+			raw, t = t2, env.Stream(t2)
+			res.After = boot.After
+		}
+		res.Remaining = pendingCount(res.After, p)
+		if res.Remaining == 0 {
+			env.Logf("caught up after %d round(s)", round)
+			break
+		}
+		if len(got.Installed) == 0 {
+			env.Logf("round %d installed nothing and %d updates are still pending; stopping", round, res.Remaining)
+			break
+		}
+		if round == model.MaxCatchUpRounds {
+			env.Logf("%d updates are still pending after %d rounds; stopping", res.Remaining, round)
+			break
+		}
+		env.Logf("%d updates still pending; starting round %d", res.Remaining, round+1)
 	}
-	if len(p.Files) == 0 || len(p.Packages) > 0 {
-		var r osdriver.InstallResult
-		r, err = d.Install(env.WithProgress(ctx), t, p)
-		res.Install.Installed = append(res.Install.Installed, r.Installed...)
-		res.Install.Failed = append(res.Install.Failed, r.Failed...)
-		res.Install.RebootRequired = res.Install.RebootRequired || r.RebootRequired
-		res.Install.Duration += r.Duration
-		installErr = errors.Join(installErr, err)
-	}
-	if ctx.Err() != nil {
-		return res, ctx.Err()
-	}
-	// Re-scan even after a failed install: some packages may have changed.
-	env.Logf("re-scanning")
-	env.SetPhase(model.PhaseVerifying)
-	after, serr := fullScan(ctx, env, srv.ID, raw)
-	res.After = after
 	if installErr != nil {
-		return res, fmt.Errorf("install: %w", installErr)
+		res.Error = installErr.Error()
+	}
+	if err := installOutcome(res.Install, installErr); err != nil {
+		return res, err
 	}
 	if serr != nil {
 		return res, fmt.Errorf("re-scan after install: %w", serr)
 	}
+	if res.Remaining > 0 {
+		return res, &incompleteError{fmt.Sprintf("%d updates installed, %d still pending after %d round(s)", len(res.Install.Installed), res.Remaining, res.Rounds)}
+	}
 	return res, nil
+}
+
+// pendingCount is how many updates the install would still apply.
+func pendingCount(s *ScanSummary, p model.InstallParams) int {
+	if p.SecurityOnly {
+		return s.SecurityUpdates
+	}
+	return s.Updates
 }
 
 // rebootHandler reboots, waits for the server to come back, proves it
 // really rebooted (boot time moved forward), then re-scans: Windows often
 // surfaces new updates and clears its reboot flags only after a restart.
+// A failed re-scan is retried on a new connection: a server that finishes
+// installing updates can drop connections, or restart again, shortly after
+// it first answers.
 //
 // Driver.Reboot is expected to return once the reboot is scheduled (e.g.
 // "shutdown -r +0" in the background), so an error from it is a real
 // failure such as a sudo denial, and fails the job immediately.
 func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
-	cfg := r.cfg
 	env.SetPhase(model.PhasePreparing)
 	srv, err := env.Store.GetServer(ctx, job.ServerID)
 	if err != nil {
@@ -276,10 +403,29 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 		t.Close()
 		return nil, err
 	}
+	res, t2, err := rebootAndScan(ctx, env, srv, info, d, t)
+	if t2 != nil {
+		t2.Close()
+	}
+	if err != nil {
+		if res.BootAfter.IsZero() {
+			return nil, err
+		}
+		return res, err
+	}
+	return res, nil
+}
+
+// rebootAndScan reboots over t (which it closes), waits for a newer boot
+// time, then scans until the server can list its updates again. On success
+// it returns the new connection, which the caller closes.
+func rebootAndScan(ctx context.Context, env *Env, srv model.Server, info osdriver.OSInfo, d osdriver.Driver, t transport.Transport) (RebootJobResult, transport.Transport, error) {
+	cfg := env.runner.cfg
+	var res RebootJobResult
 	before, err := bootTime(ctx, t, info.Family)
 	if err != nil {
 		t.Close()
-		return nil, fmt.Errorf("read boot time: %w", err)
+		return res, nil, fmt.Errorf("read boot time: %w", err)
 	}
 	env.Logf("last boot %s; rebooting", before.Format(time.RFC3339))
 	env.SetPhase(model.PhaseRebooting)
@@ -287,16 +433,21 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 	err = d.Reboot(ctx, env.Stream(t))
 	t.Close()
 	if err != nil {
-		return nil, fmt.Errorf("reboot: %w", err)
+		return res, nil, fmt.Errorf("reboot: %w", err)
 	}
 	env.SetPhase(model.PhaseWaitingBoot)
 
-	deadline := time.Now().Add(cfg.RebootTimeout)
+	limit := cfg.RebootTimeout
+	if info.Family == "windows" {
+		limit = cfg.RebootTimeoutWindows
+	}
+	deadline := time.Now().Add(limit)
 	wait := cfg.RebootInitialWait
 	backoff := cfg.RebootPollMin
+	scans, scanErr := 0, error(nil)
 	for attempt := 1; ; attempt++ {
 		if !sleepCtx(ctx, min(wait, time.Until(deadline))) {
-			return nil, ctx.Err()
+			return res, nil, ctx.Err()
 		}
 		after, t2, err := tryBootTime(ctx, env, srv, info.Family)
 		switch {
@@ -308,24 +459,55 @@ func (r *Runner) rebootHandler(ctx context.Context, job model.Job, env *Env) (an
 			env.Logf("attempt %d: still up from previous boot; waiting", attempt)
 			t2.Close()
 		default:
-			defer t2.Close()
 			env.Logf("back up; booted %s", after.Format(time.RFC3339))
 			env.SetPhase(model.PhaseVerifying)
-			res := RebootJobResult{BootBefore: before, BootAfter: after, Downtime: time.Since(issued).Round(time.Second).String()}
-			sum, serr := fullScan(ctx, env, srv.ID, t2)
-			res.After = sum
-			if serr != nil {
-				return res, fmt.Errorf("re-scan after reboot: %w", serr)
+			res.BootBefore, res.BootAfter = before, after
+			if scans == 0 {
+				res.Downtime = time.Since(issued).Round(time.Second).String()
+				// A slow boot must not use up the time for the re-scan.
+				if d := time.Now().Add(rebootScanGrace); limit > rebootScanGrace && d.After(deadline) {
+					deadline = d
+				}
+				backoff = cfg.RebootPollMin
 			}
-			return res, nil
+			scans++
+			res.After, scanErr = fullScan(ctx, env, srv.ID, t2)
+			if scanErr == nil {
+				return res, t2, nil
+			}
+			t2.Close()
+			var sub *osdriver.SubscriptionError
+			var wu *osdriver.WindowsUpdateError
+			isWU := errors.As(scanErr, &wu)
+			// Waiting does not fix a search that could not get updates.
+			if errors.As(scanErr, &sub) || (isWU && !wu.NotReady()) || ctx.Err() != nil {
+				return res, nil, fmt.Errorf("re-scan after reboot: %w", scanErr)
+			}
+			// An update service that is not ready yet is waited for until the
+			// reboot timeout; anything else (a dropped connection) gets a few
+			// scans. The reboot only counts once updates can be listed.
+			if !isWU && scans >= rebootScanTries {
+				return res, nil, fmt.Errorf("re-scan after reboot: %w", scanErr)
+			}
+			env.Logf("re-scan %d of %d failed, trying again: %v", scans, rebootScanTries, scanErr)
 		}
 		if !time.Now().Before(deadline) {
-			return nil, fmt.Errorf("server did not come back (with a new boot time) within %s", cfg.RebootTimeout)
+			if scanErr != nil {
+				return res, nil, fmt.Errorf("re-scan after reboot: %w", scanErr)
+			}
+			return res, nil, fmt.Errorf("server did not come back (with a new boot time) within %s", limit)
 		}
 		wait = backoff
 		backoff = min(backoff*2, cfg.RebootPollMax)
 	}
 }
+
+// After a reboot, the re-scan gets up to rebootScanTries tries, and at least
+// rebootScanGrace from the moment the server is back.
+const (
+	rebootScanTries = 5
+	rebootScanGrace = 5 * time.Minute
+)
 
 func tryBootTime(ctx context.Context, env *Env, srv model.Server, family string) (time.Time, transport.Transport, error) {
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -358,7 +540,7 @@ func bootTime(ctx context.Context, t transport.Transport, family string) (time.T
 			return time.Time{}, err
 		}
 		if res.ExitCode != 0 {
-			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+			return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, transport.ErrorText(res.Stderr))
 		}
 		return parseWindowsBoot(string(res.Stdout))
 	}
@@ -367,7 +549,7 @@ func bootTime(ctx context.Context, t transport.Transport, family string) (time.T
 		return time.Time{}, err
 	}
 	if res.ExitCode != 0 {
-		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		return time.Time{}, fmt.Errorf("exit %d: %s", res.ExitCode, transport.ErrorText(res.Stderr))
 	}
 	up, err := parseUptime(string(res.Stdout))
 	if err != nil {

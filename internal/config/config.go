@@ -71,6 +71,14 @@ type Config struct {
 
 	// PATCHWRIGHT_WORKERS, default 10: jobs one worker process runs at once.
 	Workers int `yaml:"workers"`
+	// PATCHWRIGHT_REBOOT_TIMEOUT / PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS: how
+	// long a reboot job waits for a server to come back, e.g. "90m". Empty
+	// means 15m for Linux and 60m for Windows; setting only the first one
+	// applies it to both.
+	RebootTimeoutRaw        string        `yaml:"reboot_timeout"`
+	RebootTimeoutWindowsRaw string        `yaml:"reboot_timeout_windows"`
+	RebootTimeout           time.Duration `yaml:"-"`
+	RebootTimeoutWindows    time.Duration `yaml:"-"`
 	// PATCHWRIGHT_ARTIFACT_DIR, default /var/lib/patchwright/artifacts.
 	ArtifactDir string `yaml:"artifact_dir"`
 	// PATCHWRIGHT_PATCH_CACHE_MAX_MB, default 20480: size limit of the patch
@@ -245,6 +253,8 @@ func LoadFrom(env Env) (*Config, error) {
 	l.str(&c.Gateway.AgentCertValidityRaw, "PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY", "")
 	l.str(&c.Gateway.ExpiredCertGraceRaw, "PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE", "")
 	l.int(&c.Workers, "PATCHWRIGHT_WORKERS")
+	l.str(&c.RebootTimeoutRaw, "PATCHWRIGHT_REBOOT_TIMEOUT", "")
+	l.str(&c.RebootTimeoutWindowsRaw, "PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS", "")
 	l.str(&c.ArtifactDir, "PATCHWRIGHT_ARTIFACT_DIR", "")
 	l.int(&c.PatchCacheMaxMB, "PATCHWRIGHT_PATCH_CACHE_MAX_MB")
 	l.int(&c.PatchCacheKeepRevisions, "PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS")
@@ -327,6 +337,9 @@ func LoadFrom(env Env) (*Config, error) {
 	}
 
 	if err := c.Gateway.parseDurations(); err != nil {
+		return nil, err
+	}
+	if err := c.parseRebootTimeouts(); err != nil {
 		return nil, err
 	}
 	c.applyDefaults()
@@ -589,4 +602,24 @@ func (l *loader) int(dst *int, name string) {
 		return
 	}
 	*dst = n
+}
+
+func (c *Config) parseRebootTimeouts() error {
+	for _, v := range []struct {
+		name, raw string
+		to        *time.Duration
+	}{
+		{"PATCHWRIGHT_REBOOT_TIMEOUT", c.RebootTimeoutRaw, &c.RebootTimeout},
+		{"PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS", c.RebootTimeoutWindowsRaw, &c.RebootTimeoutWindows},
+	} {
+		if strings.TrimSpace(v.raw) == "" {
+			continue
+		}
+		d, err := time.ParseDuration(strings.TrimSpace(v.raw))
+		if err != nil || d < time.Minute {
+			return fmt.Errorf("config: %s: want a duration of at least 1m like \"90m\", got %q", v.name, v.raw)
+		}
+		*v.to = d
+	}
+	return nil
 }

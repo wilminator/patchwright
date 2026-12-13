@@ -7,6 +7,10 @@ that account gets the extra rights patching needs.
 
 ## Install and uninstall
 
+The agent runs on 64-bit Linux (amd64, arm64) and on 64-bit Windows (amd64):
+Windows Server 2016, Windows 10 version 1607 or later. **Deploy agent** refuses
+older Windows versions; manage those servers without an agent.
+
 Run as root (Linux) or from an elevated prompt (Windows):
 
 ```sh
@@ -33,8 +37,8 @@ Options:
 | Flag | Values | Meaning |
 |---|---|---|
 | `--run-as` | `service` (default) | dedicated account |
-| | `root` (Linux) | the old behaviour: the service runs as root |
-| | `system` (Windows) | the old behaviour: LocalSystem |
+| | `root` (Linux) | the service runs as root |
+| | `system` (Windows) | the service runs as LocalSystem |
 | `--sudo-mode` | `full` (default), `restricted` | Linux: what the account may run through sudo |
 | `--gmsa` | `DOMAIN\name$` | Windows: run as a group managed service account |
 | `--server` | `host:port` | gateway address; repeat (or comma-separate) for fallbacks, primary first |
@@ -612,12 +616,12 @@ host as you deploy (`{"gmsa_id": 1}`) and take it out when you remove the
 agent, using a delegated AD integration account:
 [gmsa.md](gmsa.md).
 
-## Upgrading existing installs
+## Agents that run as root or SYSTEM
 
-Agents installed before this change have no `install.json` and keep running
-as root/SYSTEM. `install --force` (or redeploying from the server) moves them
-to the dedicated account. `run` without `install.json` decides at startup:
-it elevates with sudo if not root and does nothing extra if root.
+An agent without an `install.json` runs as root/SYSTEM. `install --force` (or
+redeploying from the server) moves it to the dedicated account. `run`
+without `install.json` decides at startup: it elevates with sudo if not root
+and does nothing extra if root.
 
 ## Central management (server side)
 
@@ -780,7 +784,9 @@ SSH/WinRM. A connected agent is never stale. Try it with
 sudo patchwright-agent uninstall [--purge] [--keep-account]
 ```
 
-(from an elevated prompt on Windows). This follows `install.json`. If
+(from an elevated prompt on Windows). Windows cannot delete a running exe, so
+there the binary first moves itself to `%SystemRoot%\Temp` and is deleted a few
+seconds after it exits. This follows `install.json`. If
 that file is missing or unreadable, it still removes the service, sudo
 rules, shims and binary, but **keeps** the account (it cannot tell whether
 the account was created by install) and tells you to run:

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -80,15 +81,18 @@ func winRun(ctx context.Context, t transport.Transport, name string, params any)
 		return nil, fmt.Errorf("windows %s: %w", name, err)
 	}
 	if _, ok := winExtractJSON(res.Stdout); !ok {
-		return nil, fmt.Errorf("windows %s: exit code %d, no result: %s", name, res.ExitCode, winSnippet(res.Stderr, res.Stdout))
+		return nil, fmt.Errorf("windows %s: exit code %d, no result: %s", name, res.ExitCode, winSnippet([]byte(transport.ErrorText(res.Stderr)), res.Stdout))
 	}
 	return res.Stdout, nil
 }
 
 // winSnippet returns the first useful bit of error output, trimmed for logs.
+// The position PowerShell adds ("At line:79 char:1 ...") is in a script the
+// reader never sees, so it is left out.
 func winSnippet(parts ...[]byte) string {
 	for _, p := range parts {
-		s := strings.TrimSpace(string(p))
+		s, _, _ := strings.Cut(string(p), "\nAt line:")
+		s = strings.TrimSpace(s)
 		if s == "" {
 			continue
 		}
@@ -132,11 +136,36 @@ func (d *windowsDriver) Inventory(ctx context.Context, t transport.Transport) ([
 	return inv.Packages, nil
 }
 
+// How often, and how far apart, a search is retried while the Windows Update
+// service is not ready.
+const winServiceTries = 4
+
+var winServiceRetryWait = 30 * time.Second
+
+// AvailableUpdates lists the updates. A service that is not ready yet (it
+// often is not just after a boot) is tried again a few times; a search that
+// could not get updates is an error at once.
 func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
+	for try := 1; ; try++ {
+		ups, err := d.searchUpdates(ctx, t)
+		var we *WindowsUpdateError
+		if try >= winServiceTries || !errors.As(err, &we) || !we.NotReady() {
+			return ups, err
+		}
+		fmt.Fprintf(winProgress(ctx), "%v; trying again in %s (%d of %d)\n", err, winServiceRetryWait, try, winServiceTries-1)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(winServiceRetryWait):
+		}
+	}
+}
+
+func (d *windowsDriver) searchUpdates(ctx context.Context, t transport.Transport) ([]model.Update, error) {
 	params := map[string]string{"source": winSourceParam(WindowsUpdateSourceFrom(ctx))}
 	out, err := winRun(ctx, t, "updates", params)
 	if err != nil {
-		return nil, err
+		return nil, winSearchError(ctx, t, err)
 	}
 	ups, err := ParseWindowsUpdates(out)
 	if !errors.Is(err, ErrMicrosoftUpdateNotRegistered) {
@@ -148,9 +177,27 @@ func (d *windowsDriver) AvailableUpdates(ctx context.Context, t transport.Transp
 		return nil, err
 	}
 	if out, err = winRun(ctx, t, "updates", params); err != nil {
-		return nil, err
+		return nil, winSearchError(ctx, t, err)
 	}
 	return ParseWindowsUpdates(out)
+}
+
+var winHResultRe = regexp.MustCompile(`0x[0-9A-Fa-f]{8}`)
+
+// winSearchError says why an update search that ran on the server failed:
+// the Windows Update service is not working, or it could not retrieve the
+// updates. An error from the connection itself is returned unchanged.
+func winSearchError(ctx context.Context, t transport.Transport, err error) error {
+	msg := err.Error()
+	if !strings.Contains(msg, "no result:") {
+		return err // the script never ran
+	}
+	res, serr := t.Run(ctx, transport.Command{Shell: transport.PowerShell, Script: "[Console]::Out.Write((Get-Service wuauserv).StartType)"})
+	if serr != nil {
+		return err
+	}
+	_, detail, _ := strings.Cut(msg, "no result: ")
+	return winUpdateFailure(winHResultRe.FindString(msg), strings.TrimSpace(string(res.Stdout)), detail)
 }
 
 // registerMicrosoftUpdate runs mu-register-worker.ps1 as SYSTEM.

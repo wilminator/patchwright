@@ -56,7 +56,7 @@ with 400.
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
 | GET | `/servers/{id}/updates` [viewer] | | `{"items": [Update]}` |
 | POST | `/servers/{id}/scan` [operator] | | `Job` 202 |
-| POST | `/servers/{id}/install` [operator] | `InstallParams` (optional; empty = install everything; `packages` and `security_only` are exclusive) | `Job` 202 |
+| POST | `/servers/{id}/install` [operator] | `InstallParams` (optional; empty = install everything; `packages` and `security_only` are exclusive; `until_caught_up` repeats with reboots until nothing is left, `no_reboot` stops it from rebooting; `new_release` moves an Amazon Linux 2023 server to `release_target` and installs everything there). A server's `release_notice` says what holds it on an older OS release and `release_target` the release it can move to, both `""` when none | `Job` 202 |
 | POST | `/servers/{id}/reboot` [operator] | | `Job` 202 |
 | POST | `/servers/scan` [operator] | `{"server_ids": [..]}` (empty = every server you may scan; any refused id fails the whole request before jobs are created) | `{"items": [Job]}` 202 |
 
@@ -84,6 +84,12 @@ A `Job` has `progress` once its handler reports something:
 `rebooting` or `waiting_for_boot`; `current` of `total` counts updates;
 `percent` (0-100, current step) is omitted when the OS reports none. Total
 time is `finished_at` (or now) minus `started_at`.
+
+`status` is `queued`, `running`, `succeeded`, `incomplete`, `failed` or
+`cancelled`. `incomplete` is an `install` in which some updates went in and some
+did not; `error` names the ones that did not, `result` lists both. An
+install in which nothing went in is `failed`. A requested update the server
+does not need counts as neither.
 
 For group-scoped users `/jobs` is filtered after paging, so a page may hold
 fewer than `limit` items; keep following `next_cursor` until it is empty.

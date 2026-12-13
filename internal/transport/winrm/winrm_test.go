@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 	"unicode/utf16"
 
@@ -20,30 +21,26 @@ import (
 )
 
 // fakeRemote simulates just enough of a Windows host to exercise the
-// command lines we generate: cmd.exe staging-file commands, and the
-// PowerShell finalize script (emulated in Go by parsing its literals).
+// command lines we generate: PowerShell commands, and Put's receiveScript
+// (emulated in Go by parsing its literals).
 type fakeRemote struct {
-	mu       sync.Mutex
-	files    map[string]*bytes.Buffer // %TEMP%\name -> content
-	written  map[string][]byte        // final destinations
-	lines    []string
-	corrupt  bool // flip a byte during decode to test verification
-	runFn    func(line string, stdout, stderr io.Writer) (int, error)
-	sessions int
+	mu      sync.Mutex
+	written map[string][]byte // final destinations
+	lines   []string
+	sends   [][]byte // input of the last runInput
+	corrupt bool     // flip a byte on the way to test verification
+	cut     bool     // lose the end line
+	runFn   func(line string, stdout, stderr io.Writer) (int, error)
 }
 
 func newFake() *fakeRemote {
-	return &fakeRemote{files: map[string]*bytes.Buffer{}, written: map[string][]byte{}}
+	return &fakeRemote{written: map[string][]byte{}}
 }
 
 var (
-	reCreate   = regexp.MustCompile(`^type nul >"%TEMP%\\([^"]+)"$`)
-	reAppend   = regexp.MustCompile(`^>>"%TEMP%\\([^"]+)" echo ([A-Za-z0-9+/=]+)$`)
-	reDelete   = regexp.MustCompile(`^del /f /q "(.+)"$`)
-	reEncoded  = regexp.MustCompile(`-EncodedCommand ([A-Za-z0-9+/=]+)$`)
-	reSrc      = regexp.MustCompile(`Join-Path \$env:TEMP '([^']+)'`)
-	reDst      = regexp.MustCompile(`(?m)^\$dst = '((?:[^']|'')*)'$`)
-	reExpected = regexp.MustCompile(`if \(\$got -ne '([0-9a-f]+)'\)`)
+	reDelete  = regexp.MustCompile(`^del /f /q "(.+)"$`)
+	reEncoded = regexp.MustCompile(`-EncodedCommand ([A-Za-z0-9+/=]+)$`)
+	reDst     = regexp.MustCompile(`(?m)^\$dst = '((?:[^']|'')*)'$`)
 )
 
 func decodePS(t testing.TB, b64 string) string {
@@ -68,50 +65,11 @@ func (f *fakeRemote) exec(line string, stdout, stderr io.Writer) (int, error) {
 	if f.runFn != nil {
 		return f.runFn(line, stdout, stderr)
 	}
-	if m := reCreate.FindStringSubmatch(line); m != nil {
-		f.files[m[1]] = &bytes.Buffer{}
-		return 0, nil
-	}
-	if m := reAppend.FindStringSubmatch(line); m != nil {
-		b, ok := f.files[m[1]]
-		if !ok {
-			return 1, nil
-		}
-		b.WriteString(m[2] + "\r\n")
-		return 0, nil
-	}
 	if m := reDelete.FindStringSubmatch(line); m != nil {
 		return 0, nil
 	}
 	if m := reEncoded.FindStringSubmatch(line); m != nil {
-		script := decodePS(&testing.T{}, m[1])
-		src := reSrc.FindStringSubmatch(script)
-		dst := reDst.FindStringSubmatch(script)
-		want := reExpected.FindStringSubmatch(script)
-		if src == nil || dst == nil || want == nil {
-			fmt.Fprintf(stdout, "ran: %s", script)
-			return 0, nil
-		}
-		staged, ok := f.files[src[1]]
-		if !ok {
-			fmt.Fprint(stderr, "no staging file")
-			return 1, nil
-		}
-		delete(f.files, src[1])
-		data, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(staged.String(), "\r\n", ""))
-		if err != nil {
-			return 1, nil
-		}
-		if f.corrupt && len(data) > 0 {
-			data[0] ^= 0xff
-		}
-		name := strings.ReplaceAll(dst[1], "''", "'")
-		f.written[name] = data
-		sum := sha256.Sum256(data)
-		if hex.EncodeToString(sum[:]) != want[1] {
-			fmt.Fprint(stderr, "SHA-256 mismatch after upload")
-			return 1, nil
-		}
+		fmt.Fprintf(stdout, "ran: %s", decodePS(&testing.T{}, m[1]))
 		return 0, nil
 	}
 	return 9009, nil // cmd.exe: command not found
@@ -121,27 +79,57 @@ func (f *fakeRemote) run(_ context.Context, line string, stdout, stderr io.Write
 	return f.exec(line, stdout, stderr)
 }
 
-func (f *fakeRemote) session() (session, error) {
+func (f *fakeRemote) runInput(_ context.Context, line string, next func() ([]byte, error), _, stderr io.Writer) (int, error) {
 	f.mu.Lock()
-	f.sessions++
-	f.mu.Unlock()
-	return fakeSession{f}, nil
+	defer f.mu.Unlock()
+	f.lines = append(f.lines, line)
+	f.sends = nil
+	var in bytes.Buffer
+	for {
+		b, err := next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return -1, err
+		}
+		f.sends = append(f.sends, append([]byte(nil), b...))
+		in.Write(b)
+	}
+	m := reEncoded.FindStringSubmatch(line)
+	if m == nil {
+		return 9009, nil
+	}
+	dst := reDst.FindStringSubmatch(decodePS(&testing.T{}, m[1]))
+	data := []byte{}
+	for _, l := range strings.Split(in.String(), "\r\n") {
+		if want, ok := strings.CutPrefix(l, "."); ok && !f.cut {
+			if f.corrupt {
+				data[0] ^= 0xff
+			}
+			sum := sha256.Sum256(data)
+			if hex.EncodeToString(sum[:]) != want {
+				fmt.Fprint(stderr, "SHA-256 mismatch after upload")
+				return 1, nil
+			}
+			f.written[strings.ReplaceAll(dst[1], "''", "'")] = data
+			return 0, nil
+		}
+		b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(l, "."))
+		if err == nil {
+			data = append(data, b...)
+		}
+	}
+	fmt.Fprint(stderr, "upload was cut off")
+	return 1, nil
 }
-
-type fakeSession struct{ f *fakeRemote }
-
-func (s fakeSession) run(_ context.Context, line string, stdout, stderr io.Writer) (int, error) {
-	return s.f.exec(line, stdout, stderr)
-}
-func (s fakeSession) close() error { return nil }
-
 func testClient(f *fakeRemote) *Client {
 	cfg, _ := withDefaults(Config{Address: "win1", Username: `CORP\patch`})
 	return &Client{cfg: cfg, r: f}
 }
 
 func TestPutRoundTrip(t *testing.T) {
-	for _, size := range []int{0, 1, chunkBytes - 1, chunkBytes, 3*chunkBytes + 17} {
+	for _, size := range []int{0, 1, inputBytes - 1, inputBytes, 3*inputBytes + 17} {
 		f := newFake()
 		c := testClient(f)
 		data := make([]byte, size)
@@ -155,11 +143,15 @@ func TestPutRoundTrip(t *testing.T) {
 		if !bytes.Equal(f.written[dst], data) {
 			t.Fatalf("size %d: content mismatch", size)
 		}
-		if len(f.files) != 0 {
-			t.Errorf("size %d: staging file left behind", size)
+		if len(f.lines) != 1 {
+			t.Errorf("size %d: %d commands, want 1", size, len(f.lines))
 		}
-		if f.sessions != 1 {
-			t.Errorf("size %d: %d shells, want 1", size, f.sessions)
+		// Base64 again inside a SOAP message, with room for its headers,
+		// must stay under Windows' 500 KB limit.
+		for _, s := range f.sends {
+			if n := base64.StdEncoding.EncodedLen(len(s)); n > 450_000 {
+				t.Errorf("size %d: a request of %d characters", size, n)
+			}
 		}
 		for _, l := range f.lines {
 			if len(l) > transport.MaxCommandLine {
@@ -178,16 +170,35 @@ func TestPutVerifiesHash(t *testing.T) {
 	}
 }
 
-func TestAppendChunkCommandLength(t *testing.T) {
-	line := appendChunkCommand(tempName(".b64"), make([]byte, chunkBytes))
-	if len(line) > transport.MaxCommandLine-200 {
-		t.Fatalf("chunk line is %d chars; leave headroom under %d", len(line), transport.MaxCommandLine)
-	}
-	if chunkBytes%3 != 0 {
-		t.Fatal("chunkBytes must be a multiple of 3")
+func TestPutCutOff(t *testing.T) {
+	f := newFake()
+	f.cut = true
+	err := testClient(f).Put(context.Background(), `C:\x.bin`, strings.NewReader("hello"), 0)
+	if err == nil || !strings.Contains(err.Error(), "cut off") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
+func TestPutSourceError(t *testing.T) {
+	broken := errors.New("disk gone")
+	f := newFake()
+	err := testClient(f).Put(context.Background(), `C:\x.bin`, iotest.ErrReader(broken), 0)
+	if !errors.Is(err, broken) {
+		t.Fatalf("err = %v", err)
+	}
+	// The stopped script leaves its partial file, so Put removes it.
+	if last := f.lines[len(f.lines)-1]; !regexp.MustCompile(`^del /f /q "C:\\x\.bin\.patchwright-\w+\.part"$`).MatchString(last) {
+		t.Errorf("partial file not removed; last command %q", last)
+	}
+}
+
+// A path of Windows' classic maximum length must still fit the command line.
+func TestPutLongPath(t *testing.T) {
+	dst := `C:\` + strings.Repeat("a", 257)
+	if err := testClient(newFake()).Put(context.Background(), dst, strings.NewReader("hello"), 0); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestPsQuote(t *testing.T) {
 	if got, want := psQuote(`it's`), `'it''s'`; got != want {
 		t.Errorf("got %s want %s", got, want)

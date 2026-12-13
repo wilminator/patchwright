@@ -201,6 +201,7 @@ type fakeDriver struct {
 	mu          sync.Mutex
 	installed   []model.InstallParams
 	installErr  error
+	installRes  *osdriver.InstallResult // instead of the default result
 	rebootCalls int
 }
 
@@ -227,6 +228,9 @@ func (d *fakeDriver) Install(ctx context.Context, t transport.Transport, p model
 	d.mu.Unlock()
 	if _, err := t.Run(ctx, transport.Command{Script: "apt-get install -y curl", Sudo: true}); err != nil {
 		return osdriver.InstallResult{}, err
+	}
+	if d.installRes != nil {
+		return *d.installRes, d.installErr
 	}
 	return osdriver.InstallResult{Installed: []model.Update{{Name: "curl"}}, RebootRequired: true}, d.installErr
 }
