@@ -74,7 +74,7 @@ export default function BaselinesPage() {
                     <div className="muted">{b.description}</div>
                   </td>
                   <td>{KIND_LABEL[b.kind]}</td>
-                  <td>{b.os_family || "any"}</td>
+                  <td>{b.os_family || "any"}{b.os_release ? <div className="muted">{b.os_release}</div> : null}</td>
                   <td>
                     {b.latest_rev}
                     {b.pending_revs > 0 && <> <Badge tone="warn">{b.pending_revs} waiting for approval</Badge></>}
@@ -102,10 +102,12 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [description, setDescription] = useState("");
   const [os, setOs] = useState("");
   const [kind, setKind] = useState("standard");
+  const [release, setRelease] = useState("");
+  const [native, setNative] = useState(false);
   const [text, setText] = useState("");
   const create = useMutation({
     mutationFn: () =>
-      api.post<Baseline>("/baselines", { name, description, os_family: os, kind, entries: parseEntries(text) }),
+      api.post<Baseline>("/baselines", { name, description, os_family: os, os_release: release, native_enforce: kind === "deny" && native, kind, entries: parseEntries(text) }),
     onSuccess: (b) => {
       qc.invalidateQueries({ queryKey: ["baselines"] });
       onCreated(b.id);
@@ -138,6 +140,17 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
             <option value="windows">Windows only</option>
           </select>
         </label>
+        <label>
+          Releases (optional)
+          <input value={release} onChange={(e) => setRelease(e.target.value)} placeholder="ubuntu 24.04, rhel 9*, *Server 2019*" />
+          <span className="hint">Limits the baseline to servers running these releases. Leave empty for every release.</span>
+        </label>
+        {kind === "deny" && (
+          <label className="check">
+            <input type="checkbox" checked={native} onChange={(e) => setNative(e.target.checked)} />
+            Also block these versions in the servers' package managers
+          </label>
+        )}
         <DraftPanel
           onDraft={(d) => {
             setText(entriesText(d.entries));
@@ -164,7 +177,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-type DetailTab = "entries" | "revisions" | "assigned" | "findings" | "staging" | "publishing";
+type DetailTab = "entries" | "revisions" | "assigned" | "scope" | "findings" | "staging" | "publishing";
 
 function BaselineDialog({ id, onClose, admin }: { id: number; onClose: () => void; admin: boolean }) {
   const qc = useQueryClient();
@@ -220,6 +233,7 @@ function DialogBody({
           { id: "entries", label: "Versions" },
           { id: "revisions", label: `Revisions (${revs.length})` },
           { id: "assigned", label: `Assigned to (${baseline.assigned})` },
+          { id: "scope", label: "Scope and enforcement" },
           { id: "findings", label: "Needs attention" },
           ...(baseline.kind === "standard"
             ? [
@@ -232,6 +246,7 @@ function DialogBody({
       <div className="tab-panel">
         {tab === "entries" && <EntriesTab id={baseline.id} kind={baseline.kind} newest={revs.find((r) => r.approved) ?? revs[0]} admin={admin} />}
         {tab === "revisions" && <RevisionsTab baselineId={baseline.id} revs={revs} admin={admin} />}
+        {tab === "scope" && <ScopeTab baseline={baseline} admin={admin} />}
         {tab === "publishing" && <PublishingTab baseline={baseline} revs={revs} admin={admin} />}
         {tab === "findings" && <FindingsTab id={baseline.id} />}
         {tab === "staging" && <StagingTab baseline={baseline} admin={admin} />}
@@ -500,6 +515,53 @@ function RevisionsTab({ baselineId, revs, admin }: { baselineId: number; revs: B
     </table>
     <ErrorBox error={decide.error} />
     </>
+  );
+}
+
+function ScopeTab({ baseline, admin }: { baseline: Baseline; admin: boolean }) {
+  const qc = useQueryClient();
+  const [release, setRelease] = useState(baseline.os_release);
+  const [native, setNative] = useState(baseline.native_enforce);
+  const save = useMutation({
+    mutationFn: () => api.patch(`/baselines/${baseline.id}`, { os_release: release, native_enforce: baseline.kind === "deny" ? native : false }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["baselines"] });
+      qc.invalidateQueries({ queryKey: ["native-locks"] });
+    },
+  });
+  return (
+    <div className="form">
+      <label>
+        Releases
+        <input value={release} onChange={(e) => setRelease(e.target.value)} disabled={!admin} placeholder="ubuntu 24.04, rhel 9*, *Server 2019*" />
+        <span className="hint">
+          Comma-separated patterns, matched against the OS id and version (<code>ubuntu 24.04</code>) and against the OS name
+          (<code>*Server 2019*</code>). Servers on other releases are shown as "not applicable". Empty means every release.
+        </span>
+      </label>
+      {baseline.kind === "deny" ? (
+        <label className="check">
+          <input type="checkbox" checked={native} disabled={!admin} onChange={(e) => setNative(e.target.checked)} />
+          Also block these versions in the servers' package managers
+        </label>
+      ) : (
+        <p className="muted">Only a do-not-install baseline can be enforced in the servers' package managers.</p>
+      )}
+      {baseline.kind === "deny" && (
+        <span className="hint">
+          Version patterns such as <code>1.24.*</code> become an apt pin, a dnf version lock exclusion or a hidden Windows update. Ranges cannot be written
+          there and stay enforced by Patchwright only. Each server's page lists the locks that were set.
+        </span>
+      )}
+      {admin && (
+        <div className="row-right">
+          <button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>
+            Save scope and enforcement
+          </button>
+        </div>
+      )}
+      <ErrorBox error={save.error} />
+    </div>
   );
 }
 

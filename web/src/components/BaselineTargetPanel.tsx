@@ -9,10 +9,11 @@ import type {
   BaselineAlert,
   BaselineAssignment,
   BaselineHold,
+  NativeLocks,
   EffectiveBaselines,
   List,
 } from "../api/types";
-import { Badge, ConfirmButton, ErrorBox, QueryState } from "./ui";
+import { Badge, ConfirmButton, ErrorBox, QueryState, fmtTime } from "./ui";
 
 export const ACTION_TONE: Record<string, string> = {
   install: "info",
@@ -78,11 +79,11 @@ export default function BaselineTargetPanel({
     mutationFn: (id: number) => api.del(`/baseline-assignments/${id}`),
     onSuccess: refresh,
   });
-  const [hold, setHold] = useState({ name: "", version_glob: "", reason: "" });
+  const [hold, setHold] = useState({ name: "", version_glob: "", reason: "", native: false });
   const addHold = useMutation({
     mutationFn: () => api.post(`${base}/holds`, hold),
     onSuccess: () => {
-      setHold({ name: "", version_glob: "", reason: "" });
+      setHold({ name: "", version_glob: "", reason: "", native: false });
       refresh();
     },
   });
@@ -161,6 +162,7 @@ export default function BaselineTargetPanel({
                 <th>Package</th>
                 <th>Versions</th>
                 <th>Reason</th>
+                <th>Package manager</th>
                 <th />
               </tr>
             </thead>
@@ -170,6 +172,7 @@ export default function BaselineTargetPanel({
                   <td>{h.name}</td>
                   <td>{h.version_glob || "all"}</td>
                   <td>{h.reason}</td>
+                  <td>{h.native ? "locked there too" : <span className="muted">Patchwright only</span>}</td>
                   <td>
                     {canEdit && (
                       <button className="btn" onClick={() => delHold.mutate(h.id)}>
@@ -187,12 +190,17 @@ export default function BaselineTargetPanel({
             <input placeholder="package or KB" value={hold.name} onChange={(e) => setHold({ ...hold, name: e.target.value })} aria-label="Package to hold" />
             <input placeholder="versions, e.g. 1.24.*" value={hold.version_glob} onChange={(e) => setHold({ ...hold, version_glob: e.target.value })} aria-label="Version pattern" />
             <input placeholder="reason" value={hold.reason} onChange={(e) => setHold({ ...hold, reason: e.target.value })} aria-label="Reason" />
+            <label className="check">
+              <input type="checkbox" checked={hold.native} onChange={(e) => setHold({ ...hold, native: e.target.checked })} />
+              Also lock it in the package manager
+            </label>
             <button className="btn" disabled={!hold.name.trim() || addHold.isPending} onClick={() => addHold.mutate()}>
               Hold package
             </button>
           </div>
         )}
         <ErrorBox error={addHold.error ?? delHold.error} />
+        {serverId !== undefined && <NativeLocksSection serverId={serverId} canEdit={canEdit} />}
 
         {eff && (
           <>
@@ -250,5 +258,74 @@ export function DecisionTable({ decisions }: { decisions: import("../api/types")
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** What Patchwright has set in a server's own package manager, with a sync button. */
+function NativeLocksSection({ serverId, canEdit }: { serverId: number; canEdit: boolean }) {
+  const qc = useQueryClient();
+  const locks = useQuery({ queryKey: ["native-locks", serverId], queryFn: () => api.get<NativeLocks>(`/servers/${serverId}/native-locks`) });
+  const sync = useMutation({
+    mutationFn: () => api.post(`/servers/${serverId}/native-locks/sync`, {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["native-locks", serverId] }),
+  });
+  const d = locks.data;
+  const pending = d ? d.plan.set.length + d.plan.clear.length : 0;
+  return (
+    <>
+      <h3>Locks in the package manager</h3>
+      <div className="muted">
+        Holds marked "also lock it in the package manager" and do-not-install baselines that enforce natively are set in the server's own package
+        manager, so updates started outside Patchwright respect them too. Patchwright removes only the locks it set.
+      </div>
+      <QueryState query={locks}>
+        {d && (
+          <>
+            {d.applied.length === 0 ? (
+              <div className="muted">Patchwright has not set any lock on this server.</div>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Lock</th>
+                    <th>Package</th>
+                    <th>Versions</th>
+                    <th>Set</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.applied.map((l) => (
+                    <tr key={`${l.kind}/${l.name}/${l.arch ?? ""}/${l.version ?? ""}`}>
+                      <td>{l.kind === "hold" ? "Hold" : "Block"}</td>
+                      <td>{l.name}</td>
+                      <td>{l.version || "installed version"}</td>
+                      <td>{fmtTime(l.applied_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {pending > 0 && (
+              <div className="muted">
+                {d.plan.set.length} lock(s) to set and {d.plan.clear.length} to remove.
+              </div>
+            )}
+            {d.plan.unsupported.map((u) => (
+              <div key={u} className="muted">
+                Not enforced natively: {u}
+              </div>
+            ))}
+            {canEdit && (
+              <div className="row-right">
+                <button className="btn" disabled={sync.isPending || pending === 0} onClick={() => sync.mutate()}>
+                  Sync locks now
+                </button>
+              </div>
+            )}
+            <ErrorBox error={sync.error} />
+          </>
+        )}
+      </QueryState>
+    </>
   );
 }

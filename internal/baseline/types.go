@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/store"
 )
 
@@ -43,6 +44,13 @@ type Baseline struct {
 	Description string `json:"description"`
 	Kind        Kind   `json:"kind"`
 	OSFamily    string `json:"os_family"` // "", linux or windows
+	// OSRelease limits the baseline to releases: comma-separated patterns
+	// matched against "<os id> <os version>" and the OS name, for example
+	// "ubuntu 24.04, rhel 9*" or "*Server 2019*". Empty means any release.
+	OSRelease string `json:"os_release"`
+	// NativeEnforce also keeps the versions of a do-not-install baseline out
+	// with the host's own package manager (a pin, a version lock, a hidden KB).
+	NativeEnforce bool `json:"native_enforce"`
 	// CacheMode is "repo_first" (use the repositories, fall back to the patch
 	// cache for versions they no longer offer) or "cache_only".
 	CacheMode string `json:"cache_mode"`
@@ -87,14 +95,16 @@ type Assignment struct {
 
 // Hold keeps a package out of plans for a group or a server.
 type Hold struct {
-	ID          int64     `json:"id"`
-	GroupID     *int64    `json:"group_id"`
-	ServerID    *int64    `json:"server_id"`
-	Name        string    `json:"name"`
-	VersionGlob string    `json:"version_glob"`
-	Reason      string    `json:"reason"`
-	CreatedBy   string    `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          int64  `json:"id"`
+	GroupID     *int64 `json:"group_id"`
+	ServerID    *int64 `json:"server_id"`
+	Name        string `json:"name"`
+	VersionGlob string `json:"version_glob"`
+	Reason      string `json:"reason"`
+	// Native also sets the host's own lock for the installed version.
+	Native    bool      `json:"native"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Matches reports whether the hold covers package name at version v.
@@ -216,4 +226,50 @@ func ValidateEntries(kind Kind, es []Entry) error {
 		seen[k] = true
 	}
 	return nil
+}
+
+// ValidateOSRelease checks release patterns.
+func ValidateOSRelease(s string) error {
+	for _, p := range releasePatterns(s) {
+		if _, err := path.Match(strings.ToLower(p), ""); err != nil {
+			return fmt.Errorf("release pattern %q: %v", p, err)
+		}
+	}
+	return nil
+}
+
+// ReleaseMatches reports whether a server runs a release the baseline
+// covers. A server whose OS is not known yet is covered.
+func (b Baseline) ReleaseMatches(osID, osVersion, osName string) bool {
+	pats := releasePatterns(b.OSRelease)
+	if len(pats) == 0 || osID == "" && osVersion == "" && osName == "" {
+		return true
+	}
+	hay := []string{strings.ToLower(strings.TrimSpace(osID + " " + osVersion)), strings.ToLower(osName)}
+	for _, p := range pats {
+		for _, h := range hay {
+			if ok, _ := path.Match(p, h); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func releasePatterns(s string) []string {
+	var out []string
+	for _, p := range strings.Split(strings.ToLower(s), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// AppliesTo reports whether the baseline covers the server's OS family and release.
+func (b Baseline) AppliesTo(srv model.Server) bool {
+	if b.OSFamily != "" && srv.OSFamily != "" && b.OSFamily != srv.OSFamily {
+		return false
+	}
+	return b.ReleaseMatches(srv.OSID, srv.OSVersion, srv.OSName)
 }

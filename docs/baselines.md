@@ -274,9 +274,57 @@ matches it. A plan that would install everything available installs the list
 of available updates minus the held ones. A hold overrides a baseline: the
 package is reported as *held*, behind its baseline, and skipped.
 
-Holds are enforced by Patchwright's plans. They do not set the operating
-system's own lock (`apt-mark hold`, `dnf versionlock`), so a person running the
-package manager by hand can still change a held package.
+Holds are enforced by Patchwright's plans. To keep the package manager
+itself from changing a held package, tick **Also lock it in the package
+manager** when you add the hold: see
+[Lock versions in the package manager](#lock-versions-in-the-package-manager).
+
+## Lock versions in the package manager
+
+Patchwright's plans respect holds and do-not-install baselines, but a person
+running `apt`, `dnf` or Windows Update by hand does not go through Patchwright.
+Two switches, both off until you turn them on, set the server's own lock too:
+
+- **Also lock it in the package manager** on a hold keeps the installed
+  version of each matching package where it is.
+- **Also block these versions in the servers' package managers** on a
+  do-not-install baseline keeps its versions from being installed at all.
+
+| Host | A hold | A do-not-install entry |
+|------|--------|------------------------|
+| apt (Debian, Ubuntu) | `apt-mark hold` | A preferences file `/etc/apt/preferences.d/patchwright-<package>-<id>.pref` that pins the version to priority -1. Patterns such as `1.24.*` work. |
+| dnf (RHEL, Rocky, Oracle, Amazon Linux 2023, Fedora) | `dnf versionlock add` (the versionlock plugin is installed when it is missing) | `dnf versionlock exclude package-version`. Patterns work. |
+| yum (CentOS 7, Amazon Linux 2) | `yum versionlock add` | Not available; the entry is listed as not enforced natively. |
+| zypper (SUSE) | `zypper addlock` | `zypper addlock package=version` for one exact version; patterns are not available. |
+| Windows | The update is hidden (KB numbers only) | The update is hidden (KB numbers only). |
+
+Version ranges such as `>=3.0,<3.1` cannot be written into any of these, so
+those entries stay enforced by Patchwright's plans only. Patchwright records
+every lock it sets and removes only those: locks you set yourself are never
+touched. Locks are set and removed automatically when you add or release a
+hold, assign or unassign a baseline, save a new revision, or change the
+switch. A change in a group's members is picked up the next time you choose
+**Sync locks now**.
+
+Open a server's **Baselines and holds** tab to see the locks Patchwright has
+set, what the next sync would change, and the entries that cannot be enforced
+natively. **Sync locks now** applies the differences as a *lock* job, which
+shows in the Jobs list; a lock the host refuses fails the job and names the
+package.
+
+![Native locks on a server](images/server-baselines.png)
+
+## Limit a baseline to releases
+
+Open a baseline's **Scope and enforcement** tab (or fill in **Releases** when
+you create it) to limit it to certain OS releases. Enter comma-separated
+patterns; each is matched against the server's OS id and version
+(`ubuntu 24.04`, `rhel 9*`) and against its OS name (`*Server 2019*`). A
+server on another release is listed as *not applicable* for that baseline, and
+the baseline is not applied, staged or enforced there. Leave the box empty to
+cover every release. A server that has not been scanned yet is covered.
+
+![A baseline's scope and enforcement](images/baseline-scope.png)
 
 ## Remove a baseline
 

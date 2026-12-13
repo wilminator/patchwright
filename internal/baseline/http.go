@@ -60,18 +60,23 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("DELETE "+p+"/holds/{id}", admin(a.deleteHold))
 	mux.Handle("GET "+p+"/deployments/{id}/baselines", view(a.deploymentRuns))
 	mux.Handle("POST "+p+"/baselines/{id}/stage", admin(a.stage))
+	mux.Handle("GET "+p+"/servers/{id}/native-locks", view(a.nativeLocks))
+	mux.Handle("POST "+p+"/servers/{id}/native-locks/sync", admin(a.nativeSync))
 	mux.Handle("GET "+p+"/baselines/{id}/staging", view(a.staging))
 	mux.Handle("GET "+p+"/patch-cache", view(a.cacheStats))
 	mux.Handle("POST "+p+"/patch-cache/gc", admin(a.cacheGC))
 }
 
 type createReq struct {
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Kind        Kind    `json:"kind"`
-	OSFamily    string  `json:"os_family"`
-	CacheMode   string  `json:"cache_mode"`
-	Entries     []Entry `json:"entries"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Kind        Kind   `json:"kind"`
+	OSFamily    string `json:"os_family"`
+	OSRelease   string `json:"os_release"`
+	// NativeEnforce also sets a do-not-install baseline in the hosts' package managers.
+	NativeEnforce bool    `json:"native_enforce"`
+	CacheMode     string  `json:"cache_mode"`
+	Entries       []Entry `json:"entries"`
 }
 
 func checkMeta(name string, kind Kind, osFamily string) error {
@@ -132,8 +137,17 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		badReq(w, err)
 		return
 	}
+	if err := ValidateOSRelease(in.OSRelease); err != nil {
+		badReq(w, err)
+		return
+	}
+	if in.NativeEnforce && in.Kind != KindDeny {
+		badReq(w, errors.New("only a do-not-install baseline can be enforced natively"))
+		return
+	}
 	b, err := a.Svc.Store.CreateBaseline(r.Context(), Baseline{Name: strings.TrimSpace(in.Name),
-		Description: in.Description, Kind: in.Kind, OSFamily: in.OSFamily, CacheMode: in.CacheMode}, in.Entries, actor(r))
+		Description: in.Description, Kind: in.Kind, OSFamily: in.OSFamily, OSRelease: strings.TrimSpace(in.OSRelease),
+		NativeEnforce: in.NativeEnforce, CacheMode: in.CacheMode}, in.Entries, actor(r))
 	if err != nil {
 		storeError(w, err)
 		return
@@ -262,7 +276,9 @@ type patchReq struct {
 	CacheMode   *string `json:"cache_mode"`
 	// AutoPublish sets where new revisions come from (null source group
 	// turns it off) and whether they wait for approval.
-	AutoPublish *struct {
+	OSRelease     *string `json:"os_release"`
+	NativeEnforce *bool   `json:"native_enforce"`
+	AutoPublish   *struct {
 		SourceGroupID   *int64 `json:"source_group_id"`
 		RequireApproval bool   `json:"require_approval"`
 	} `json:"auto_publish"`
@@ -298,6 +314,28 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		storeError(w, err)
 		return
+	}
+	if in.OSRelease != nil || in.NativeEnforce != nil {
+		rel, nat := b.OSRelease, b.NativeEnforce
+		if in.OSRelease != nil {
+			rel = strings.TrimSpace(*in.OSRelease)
+		}
+		if in.NativeEnforce != nil {
+			nat = *in.NativeEnforce
+		}
+		if err := ValidateOSRelease(rel); err != nil {
+			badReq(w, err)
+			return
+		}
+		if nat && b.Kind != KindDeny {
+			badReq(w, errors.New("only a do-not-install baseline can be enforced natively"))
+			return
+		}
+		if out, err = a.Svc.Store.SetScope(r.Context(), b.ID, rel, nat); err != nil {
+			storeError(w, err)
+			return
+		}
+		a.syncNative(r, a.Svc.ServersOfBaseline(r.Context(), b.ID))
 	}
 	if in.AutoPublish != nil {
 		ap := in.AutoPublish
@@ -394,6 +432,9 @@ func (a *API) addRevision(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit(r, "baseline.revision", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"rev": rev.Rev, "entries": len(rev.Entries)})
 	a.autoStage(r, b.ID)
+	if b.Kind == KindDeny && b.NativeEnforce {
+		a.syncNative(r, a.Svc.ServersOfBaseline(r.Context(), b.ID))
+	}
 	writeJSON(w, http.StatusCreated, rev)
 }
 
@@ -436,6 +477,9 @@ func (a *API) putAssignment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out, err := a.Svc.Store.PutAssignment(r.Context(), Assignment{BaselineID: b.ID, GroupID: in.GroupID, ServerID: in.ServerID, PinnedRev: in.PinnedRev})
+	if err == nil && b.Kind == KindDeny && b.NativeEnforce {
+		a.syncNative(r, a.Svc.ServersOfBaseline(r.Context(), b.ID))
+	}
 	if err != nil {
 		storeError(w, err)
 		return
@@ -449,9 +493,15 @@ func (a *API) deleteAssignment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	asg, _ := a.Svc.Store.GetAssignment(r.Context(), id)
 	if err := a.Svc.Store.DeleteAssignment(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
+	}
+	if asg.ServerID != nil {
+		a.syncNative(r, []int64{*asg.ServerID})
+	} else if asg.GroupID != nil {
+		a.syncNative(r, a.Svc.ServersOfHold(r.Context(), Hold{GroupID: asg.GroupID}))
 	}
 	a.audit(r, "baseline.unassign", "assignment:"+strconv.FormatInt(id, 10), nil)
 	w.WriteHeader(http.StatusNoContent)
@@ -523,6 +573,8 @@ type holdReq struct {
 	Name        string `json:"name"`
 	VersionGlob string `json:"version_glob"`
 	Reason      string `json:"reason"`
+	// Native also sets the host's own lock for the installed version.
+	Native bool `json:"native"`
 }
 
 func (a *API) listHolds(w http.ResponseWriter, r *http.Request, group bool) {
@@ -561,7 +613,7 @@ func (a *API) addHold(w http.ResponseWriter, r *http.Request, group bool) {
 		badReq(w, errors.New("name is required"))
 		return
 	}
-	h := Hold{Name: in.Name, VersionGlob: strings.TrimSpace(in.VersionGlob), Reason: in.Reason, CreatedBy: actor(r)}
+	h := Hold{Name: in.Name, VersionGlob: strings.TrimSpace(in.VersionGlob), Reason: in.Reason, Native: in.Native, CreatedBy: actor(r)}
 	if group {
 		h.GroupID = &id
 	} else {
@@ -571,6 +623,9 @@ func (a *API) addHold(w http.ResponseWriter, r *http.Request, group bool) {
 	if err != nil {
 		storeError(w, err)
 		return
+	}
+	if out.Native {
+		a.syncNative(r, a.Svc.ServersOfHold(r.Context(), out))
 	}
 	a.audit(r, "baseline.hold.create", "hold:"+strconv.FormatInt(out.ID, 10), out)
 	writeJSON(w, http.StatusCreated, out)
@@ -584,9 +639,13 @@ func (a *API) deleteHold(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	hold, _ := a.Svc.Store.GetHold(r.Context(), id)
 	if err := a.Svc.Store.DeleteHold(r.Context(), id); err != nil {
 		storeError(w, err)
 		return
+	}
+	if hold.Native {
+		a.syncNative(r, a.Svc.ServersOfHold(r.Context(), hold))
 	}
 	a.audit(r, "baseline.hold.delete", "hold:"+strconv.FormatInt(id, 10), nil)
 	w.WriteHeader(http.StatusNoContent)
@@ -807,4 +866,50 @@ func (a *API) rejectRevision(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit(r, "baseline.reject", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"rev": rev})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// syncNative brings the servers' own package managers in line, in the
+// background of the request that changed something. A failure is logged;
+// "Sync now" retries it.
+func (a *API) syncNative(r *http.Request, ids []int64) {
+	if a.Svc.Enqueue == nil || len(ids) == 0 {
+		return
+	}
+	if _, err := a.Svc.SyncNative(context.WithoutCancel(r.Context()), ids, "baseline:"+actor(r)); err != nil {
+		slog.Warn("baseline native lock sync", "err", err)
+	}
+}
+
+// nativeLocks shows what Patchwright has set in a server's package manager
+// and what a sync would change.
+func (a *API) nativeLocks(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	have, err := a.Svc.Store.ListNativeLocks(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	plan, err := a.Svc.PlanNative(r.Context(), id)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"applied": have, "plan": plan})
+}
+
+func (a *API) nativeSync(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	q, err := a.Svc.SyncNative(r.Context(), []int64{id}, "baseline:"+actor(r))
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.native_sync", "server:"+strconv.FormatInt(id, 10), map[string]any{"queued": len(q)})
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": q})
 }

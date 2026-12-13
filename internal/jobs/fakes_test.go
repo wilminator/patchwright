@@ -195,6 +195,9 @@ type fakeDriver struct {
 	stageFiles  []osdriver.StagedFile
 	stageFail   []osdriver.StageFail
 	filesPassed []string
+	lockFail    []osdriver.LockFail
+	lockSet     []osdriver.LockItem
+	lockCleared []osdriver.LockItem
 	mu          sync.Mutex
 	installed   []model.InstallParams
 	installErr  error
@@ -261,4 +264,18 @@ func (d *fakeDriver) InstallFiles(_ context.Context, _ transport.Transport, file
 	d.filesPassed = append(d.filesPassed, files...)
 	d.mu.Unlock()
 	return nil
+}
+
+func (d *fakeDriver) ApplyLocks(_ context.Context, _ transport.Transport, items []osdriver.LockItem) (osdriver.LockResult, error) {
+	d.mu.Lock()
+	d.lockSet = append(d.lockSet, items...)
+	d.mu.Unlock()
+	return osdriver.LockResult{Failed: d.lockFail}, nil
+}
+
+func (d *fakeDriver) RemoveLocks(_ context.Context, _ transport.Transport, items []osdriver.LockItem) (osdriver.LockResult, error) {
+	d.mu.Lock()
+	d.lockCleared = append(d.lockCleared, items...)
+	d.mu.Unlock()
+	return osdriver.LockResult{}, nil
 }
