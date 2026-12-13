@@ -316,7 +316,7 @@ package.
 
 ## Limit a baseline to releases
 
-Open a baseline's **Scope and enforcement** tab (or fill in **Releases** when
+Open a baseline's **Scope** tab (or fill in **Releases** when
 you create it) to limit it to certain OS releases. Enter comma-separated
 patterns; each is matched against the server's OS id and version
 (`ubuntu 24.04`, `rhel 9*`) and against its OS name (`*Server 2019*`). A
@@ -325,6 +325,37 @@ the baseline is not applied, staged or enforced there. Leave the box empty to
 cover every release. A server that has not been scanned yet is covered.
 
 ![A baseline's scope and enforcement](images/baseline-scope.png)
+
+## Pin an Amazon Linux 2023 release
+
+Amazon Linux 2023 servers see only the updates of the release they are on;
+newer packages appear only after the server moves to a newer release. To hold
+a fleet on a chosen release, add one line to a standard baseline:
+
+```
+@release 2023.6.20241010
+```
+
+When a plan applies the baseline, a server on Amazon Linux 2023 that can move
+to a newer release is moved to exactly the pinned one and installs everything
+that release offers; the baseline's package lines are not checked beforehand,
+and the scan afterwards shows where the versions ended up. Servers on other
+systems are shown a notice and left alone, and a server with no newer release
+available is left as it is. Moves go forward only. The pin is blocked, before
+anything changes, when:
+
+- it is newer than the newest release the server can move to,
+- another baseline that reaches the server pins a different release, or
+- the server has a hold or a do-not-install list, because installing a whole
+  release would ignore them.
+
+A pin shows as a *release* line in the server's effective view and in a
+deployment's baseline record. A revision that pins a release is not staged.
+Pin Amazon Linux releases only here; the *Move to the newest OS release*
+option of a plan (see [Deployments](deployments.md)) moves to the newest
+instead.
+
+![A baseline that pins a release](images/baseline-release-pin.png)
 
 ## Remove a baseline
 

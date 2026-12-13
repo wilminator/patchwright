@@ -56,7 +56,7 @@ with 400.
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
 | GET | `/servers/{id}/updates` [viewer] | | `{"items": [Update]}` |
 | POST | `/servers/{id}/scan` [operator] | | `Job` 202 |
-| POST | `/servers/{id}/install` [operator] | `InstallParams` (optional; empty = install everything; `packages` and `security_only` are exclusive; `until_caught_up` repeats with reboots until nothing is left, `no_reboot` stops it from rebooting; `new_release` moves an Amazon Linux 2023 server to `release_target` and installs everything there). A server's `release_notice` says what holds it on an older OS release and `release_target` the release it can move to, both `""` when none | `Job` 202 |
+| POST | `/servers/{id}/install` [operator] | `InstallParams` (optional; empty = install everything; `packages` and `security_only` are exclusive; `until_caught_up` repeats with reboots until nothing is left, `no_reboot` stops it from rebooting; `new_release` moves an Amazon Linux 2023 server to `release_target` and installs everything there; `release` moves it to exactly that releasever instead, as a baseline's `@release` pin does). A server's `release_notice` says what holds it on an older OS release and `release_target` the release it can move to, both `""` when none | `Job` 202 |
 | POST | `/servers/{id}/reboot` [operator] | | `Job` 202 |
 | GET | `/servers/{id}/reboot-callback` [viewer] | | `{"mode": "default"\|"on"\|"off", "effective", "available"}`; see [reboot-callback.md](reboot-callback.md) |
 | PUT | `/servers/{id}/reboot-callback` [admin] | `{"mode": "default"\|"on"\|"off"}`; audited `server.reboot_callback` | the same document |

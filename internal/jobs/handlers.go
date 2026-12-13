@@ -288,7 +288,11 @@ func installHandler(ctx context.Context, job model.Job, env *Env) (any, error) {
 		return nil, err
 	}
 	release := ""
-	if p.NewRelease {
+	if p.Release != "" {
+		release = p.Release
+		env.Logf("moving to release %s and installing all of its updates", release)
+		p.Packages, p.SecurityOnly = nil, false
+	} else if p.NewRelease {
 		release = osdriver.CheckRelease(ctx, raw, info).Target
 		if release == "" {
 			env.Logf("no newer release to move to; installing the current one's updates")
