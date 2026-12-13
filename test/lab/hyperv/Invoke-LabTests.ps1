@@ -2394,7 +2394,7 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
             $pick = @($updates | Select-Object -First 2)
             $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
             $null = Test-Step "$vm`: standard baseline from two pending updates" {
-                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = 'cache_only'; entries = $entries }
+                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = $(if ($x.Family -eq 'linux') { 'cache_only' } else { 'repo_first' }); entries = $entries }
                 $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
                 "baseline $($script:bl.id)"
             }
