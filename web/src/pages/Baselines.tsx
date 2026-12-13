@@ -14,7 +14,7 @@ import { entriesText, parseEntries } from "../lib/baselineEntries";
 import { ACTION_TONE, useAlerts, useBaselines } from "../components/BaselineTargetPanel";
 
 const ENTRY_HELP: Record<string, string> = {
-  standard: "One entry per line: package (or KB number), exact version, and optionally the architecture.",
+  standard: "One entry per line: package (or KB number), exact version, and optionally the architecture. A line like @release 2023.6.20241010 pins an Amazon Linux 2023 release.",
   minimum: "One entry per line: package (or KB number), the lowest acceptable version, and optionally the architecture.",
   deny: "One entry per line: package (or KB number), the versions to keep out (1.24.* or >=1.2,<1.5; * means every version), and optionally the architecture.",
 };
@@ -233,7 +233,7 @@ function DialogBody({
           { id: "entries", label: "Versions" },
           { id: "revisions", label: `Revisions (${revs.length})` },
           { id: "assigned", label: `Assigned to (${baseline.assigned})` },
-          { id: "scope", label: "Scope and enforcement" },
+          { id: "scope", label: "Scope" },
           { id: "findings", label: "Needs attention" },
           ...(baseline.kind === "standard"
             ? [

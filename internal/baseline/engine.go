@@ -65,6 +65,9 @@ type Source struct {
 	// NativeEnforce: a do-not-install baseline that is also set in the
 	// host's package manager.
 	NativeEnforce bool `json:"-"`
+	// Release is the release pin of the revision ("" when it has none); the
+	// pin is taken out of Entries so package evaluation never sees it.
+	Release string `json:"release,omitempty"`
 	// Cached lists the patch cache files of this revision.
 	Cached []CacheFile `json:"-"`
 }

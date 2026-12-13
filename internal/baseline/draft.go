@@ -315,7 +315,7 @@ func (s *Service) screen(ctx context.Context, srvs []model.Server, req DraftRequ
 			return err
 		}
 		for _, e := range r.Entries {
-			if !nameWanted(req.Names, e.Name) {
+			if e.Name == ReleaseEntry || !nameWanted(req.Names, e.Name) {
 				continue
 			}
 			k := key(e.Name, e.Arch)

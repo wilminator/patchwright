@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,6 +28,13 @@ const (
 
 // Valid reports whether k is a known kind.
 func (k Kind) Valid() bool { return k == KindStandard || k == KindMinimum || k == KindDeny }
+
+// ReleaseEntry is the reserved entry name of a release pin: a standard
+// baseline line "@release 2023.6.20241010" holds servers on that Amazon
+// Linux 2023 release rather than on a package.
+const ReleaseEntry = "@release"
+
+var releaseVer = regexp.MustCompile(`^\d{4}\.\d+\.\d{8}(\.\d+)?$`)
 
 // Entry is one rule of a revision. Name is a package name (Linux) or a KB
 // number such as KB5034441 (Windows). Arch "" matches any architecture.
@@ -204,6 +212,20 @@ func ValidateEntries(kind Kind, es []Entry) error {
 		}
 		if e.Version == "" {
 			return fmt.Errorf("entry %d (%s): version is required", i+1, e.Name)
+		}
+		if strings.EqualFold(e.Name, ReleaseEntry) {
+			e.Name = ReleaseEntry
+			if kind != KindStandard {
+				return fmt.Errorf("entry %d: a release pin belongs in a standard baseline", i+1)
+			}
+			if !releaseVer.MatchString(e.Version) || e.Arch != "" {
+				return fmt.Errorf("entry %d: a release pin is an Amazon Linux 2023 release such as 2023.6.20241010", i+1)
+			}
+			if seen[ReleaseEntry] {
+				return fmt.Errorf("entry %d: a baseline pins one release", i+1)
+			}
+			seen[ReleaseEntry] = true
+			continue
 		}
 		switch kind {
 		case KindDeny:

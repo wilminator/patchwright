@@ -78,7 +78,14 @@ func (s *Service) resolve(ctx context.Context, srv model.Server, pins map[int64]
 		if a.GroupID != nil {
 			via = fmt.Sprintf("group:%d", *a.GroupID)
 		}
-		src := Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, Entries: r.Entries, CacheMode: b.CacheMode, NativeEnforce: b.NativeEnforce}
+		src := Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, CacheMode: b.CacheMode, NativeEnforce: b.NativeEnforce}
+		for _, e := range r.Entries {
+			if e.Name == ReleaseEntry {
+				src.Release = e.Version
+			} else {
+				src.Entries = append(src.Entries, e)
+			}
+		}
 		if b.Kind == KindStandard {
 			if src.Cached, err = s.Store.CacheForRevision(ctx, b.ID, r.Rev); err != nil {
 				return nil, err
@@ -159,6 +166,9 @@ func (s *Service) Effective(ctx context.Context, serverID int64) (Effective, err
 		return Effective{}, err
 	}
 	eff := Effective{Baselines: as, Holds: holds, Decisions: Evaluate(sources(as), pk, ups, holds)}
+	if _, _, rd := releaseDecision(as, srv); rd != nil {
+		eff.Decisions = append([]Decision{*rd}, eff.Decisions...)
+	}
 	if eff.Baselines == nil {
 		eff.Baselines = []Applied{}
 	}
@@ -205,6 +215,30 @@ func (s *Service) Prepare(ctx context.Context, deploymentID, serverID int64, p m
 	pk, err := s.Servers.ListPackages(ctx, serverID, "")
 	if err != nil {
 		return p, "", false, err
+	}
+	if pin, move, rd := releaseDecision(as, srv); rd != nil {
+		if move && (len(holds) > 0 || len(denies) > 0) {
+			rd.Action, rd.Reason = ActionBlocked, "holds and do-not-install entries cannot be applied while moving to a release; release them first"
+		}
+		rec := RunRecord{DeploymentID: deploymentID, ServerID: serverID, Revisions: map[string]int{}, Decisions: []Decision{*rd}}
+		if !move {
+			rec.Decisions = append(rec.Decisions, Evaluate(sources(as), pk, ups, holds)...)
+		}
+		for _, a := range as {
+			rec.Revisions[a.Name] = a.Rev
+		}
+		if deploymentID > 0 {
+			if err := s.Store.SaveRun(ctx, rec); err != nil {
+				return p, "", false, err
+			}
+		}
+		if rd.Action == ActionBlocked {
+			return p, "", false, fmt.Errorf("baseline preflight failed, nothing was changed: release %s: %s", rd.Want, rd.Reason)
+		}
+		if move {
+			p.Release, p.Packages, p.SecurityOnly, p.Files = pin, nil, false, nil
+			return p, fmt.Sprintf("moving to release %s and installing all of its updates; package versions are checked by the scan afterwards", pin), false, nil
+		}
 	}
 	ds := Evaluate(sources(as), pk, ups, holds)
 	rec := RunRecord{DeploymentID: deploymentID, ServerID: serverID, Revisions: map[string]int{}, Decisions: ds}
@@ -333,6 +367,12 @@ func (s *Service) Stage(ctx context.Context, baselineID int64, only []int64, req
 	if err != nil {
 		return res, err
 	}
+	for _, e := range rev.Entries {
+		if e.Name == ReleaseEntry {
+			res.Skipped = append(res.Skipped, "this revision pins a release: its packages come with the release and are not staged")
+			return res, nil
+		}
+	}
 	targets, err := s.followers(ctx, baselineID)
 	if err != nil {
 		return res, err
@@ -358,6 +398,9 @@ func (s *Service) Stage(ctx context.Context, baselineID int64, only []int64, req
 		}
 		var items []osdriver.StageItem
 		for _, e := range rev.Entries {
+			if e.Name == ReleaseEntry {
+				continue
+			}
 			if inst, ok := findInstalled(pk, e); ok && inst.Version == e.Version {
 				continue
 			}

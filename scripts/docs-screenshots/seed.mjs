@@ -153,6 +153,11 @@ const deny = await call("POST", "/baselines", {
   entries: [{ name: "curl", version: "8.5.0-2ubuntu10.4" }],
 });
 await call("PUT", `/baselines/${deny.id}/assignments`, { group_id: gWeb.id });
+// A baseline that holds Amazon Linux 2023 servers on one release.
+await call("POST", "/baselines", {
+  name: "al2023-release", description: "Amazon Linux 2023 stays on the October release", os_family: "linux", os_release: "amzn 2023", kind: "standard",
+  entries: [{ name: "@release", version: "2023.6.20241010" }],
+});
 // A baseline that publishes from the Web tier group after successful deployments, with approval on.
 const canary = await call("POST", "/baselines", {
   name: "web-canary", description: "Whatever last worked on the Web tier", os_family: "linux", kind: "standard",

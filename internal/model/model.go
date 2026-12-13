@@ -191,6 +191,10 @@ type InstallParams struct {
 	// It installs everything that release offers, so Packages and
 	// SecurityOnly are ignored.
 	NewRelease bool `json:"new_release,omitempty"`
+	// Release moves the server to exactly this release (an Amazon Linux 2023
+	// releasever such as 2023.6.20241010) and installs everything it offers.
+	// A version baseline's release pin sets it; it wins over NewRelease.
+	Release string `json:"release,omitempty"`
 	// Files are package files from the patch cache to install (Linux). When
 	// Files is set and Packages is empty, only the files are installed.
 	Files []InstallFile `json:"files,omitempty"`
