@@ -23,6 +23,7 @@ page is the quick reference.
 | `Invoke-LabTests.ps1` | the end-to-end suite |
 | `PatchwrightLab.psm1` | PowerShell commands for Patchwright's API (used by the suite, handy by hand) |
 | `compose.lab.yaml`, `krb5.conf` | the lab overlay for `deploy/compose.yaml` |
+| `Install-LabPrerequisites.ps1` | run once first: Windows features, the lab's WSL distribution and packages, a requirements check |
 | `linux-image.sh` | runs in WSL: cloud image -> VHDX, cloud-init seed ISO |
 | `guest/` | first-boot script for the Windows VMs |
 
@@ -39,11 +40,15 @@ page is the quick reference.
 
 Downloads go to `D:\ISOs`; everything else to `C:\PatchwrightLab`.
 
+## Requirements
+
+Windows Pro, Enterprise or Education with Hyper-V, WSL 2, Docker Desktop, the OpenSSH Client, 16 GB RAM and about 150 GB of disk. The full list is in [docs/testing/hyperv-lab.md](../../../docs/testing/hyperv-lab.md#requirements).
+
 ## Run it
 
 ```powershell
-# once, in WSL (asks for your WSL password):
-wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"   # another distro: wsl -d <name> -- ..., then -WslDistro <name>
+# once: Windows features, WSL 2, the lab's own distribution and its packages, then a requirements check
+powershell -ExecutionPolicy Bypass -File .\Install-LabPrerequisites.ps1
 
 # elevated Windows PowerShell, from this folder:
 powershell -ExecutionPolicy Bypass -File .\New-PatchwrightLab.ps1                 # ubuntu, rocky, dc, winserver

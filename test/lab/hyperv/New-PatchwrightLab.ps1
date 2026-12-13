@@ -69,7 +69,8 @@ param(
     [string]$WindowsServer2019IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195167&clcid=0x409&culture=en-us&country=US',
     [string]$WindowsServer2012R2IsoUrl = 'https://go.microsoft.com/fwlink/p/?LinkID=2195443&clcid=0x409&culture=en-us&country=US',
     [string]$Windows11IsoUrl = 'https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us',
-    # WSL distro that does the Linux image work; empty = your default distro.
+    # WSL distro that does the Linux image work; empty = "patchwright-lab" if
+    # Install-LabPrerequisites.ps1 made it, else your default distro.
     [string]$WslDistro = '',
     [int]$WaitMinutes = 30,
     # Adds you to the local "Hyper-V Administrators" group, so Reset-PatchwrightLab.ps1
@@ -88,6 +89,10 @@ $SwitchName = 'PatchwrightLab'
 $NatName = 'PatchwrightLabNAT'
 $LabSubnet = "$SubnetPrefix.0/24"
 $HostIP = "$SubnetPrefix.1"
+if (-not $WslDistro) {
+    $env:WSL_UTF8 = '1'   # otherwise wsl.exe lists names in UTF-16
+    if (@(wsl.exe --list --quiet) -contains 'patchwright-lab') { $WslDistro = 'patchwright-lab' }
+}
 
 $Defs = [ordered]@{
     ubuntu    = @{ Name = 'pw-ubuntu';  Kind = 'linux';   Distro = 'ubuntu'; Octet = 11; Cpu = 2; Start = 2GB; Min = 1GB; Max = 2GB; Disk = 20GB; Os = 'Ubuntu 24.04 LTS' }
@@ -105,7 +110,7 @@ $Defs = [ordered]@{
     fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
     fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
     leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
-    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8'; Bios = $true }
+    ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8'; Bios = $true; ImageTag = '-hv' }
     ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
     ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
     al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
@@ -293,9 +298,10 @@ function Initialize-Wsl {
     $script:WslScript = '/tmp/pw-linux-image.sh'
 }
 
-function Invoke-LinuxHelper([string[]]$helperArgs, [string]$stdin) {
+function Invoke-LinuxHelper([string[]]$helperArgs, [string]$stdin, [switch]$AsRoot) {
     Initialize-Wsl
-    $wa = Get-WslArgs
+    $wa = @(Get-WslArgs)
+    if ($AsRoot) { $wa += @('-u', 'root') }
     if ($stdin) { $stdin | & wsl.exe @wa -e bash $script:WslScript @helperArgs }
     else { & wsl.exe @wa -e bash $script:WslScript @helperArgs }
     if ($LASTEXITCODE -ne 0) { throw "linux-image.sh $($helperArgs[0]) failed (exit $LASTEXITCODE)." }
@@ -306,8 +312,8 @@ function Invoke-LinuxHelper([string[]]$helperArgs, [string]$stdin) {
 # ---------------------------------------------------------------------------
 function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
     $vmPath = Join-Path $LabRoot 'vms'
-    # CentOS 7 and Amazon Linux 2 cloud images are BIOS only, and Oracle Linux 8's
-    # KVM image has no Hyper-V disk driver in its initramfs: Generation 1 VMs.
+    # CentOS 7 and Amazon Linux 2 cloud images are BIOS only, and Oracle Linux 8
+    # runs as Generation 1 too (linux-image.sh adds its Hyper-V drivers).
     $generation = if ($d.Bios) { 1 } else { 2 }
     $v = New-VM -Name $d.Name -Generation $generation -MemoryStartupBytes $d.Start -VHDPath $vhd -SwitchName $SwitchName -Path $vmPath
     # Checkpoints: Production (application-consistent, what Patchwright's
@@ -350,11 +356,13 @@ function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
 function New-LinuxVM($d) {
     $ip = "$SubnetPrefix.$($d.Octet)"
     $images = Join-Path $LabRoot 'images'
-    $base = Join-Path $images "$($d.Distro).vhdx"
+    # ImageTag: a new name when the image is built differently, so an older one is not reused.
+    $base = Join-Path $images "$($d.Distro)$($d.ImageTag).vhdx"
     if (-not (Test-Path $base)) {
         Write-Note "Preparing the $($d.Os) base disk in WSL (download + convert, once)..."
         New-Item -ItemType Directory -Force -Path $images, (Join-Path $IsoDir 'cloud-images') | Out-Null
-        Invoke-LinuxHelper @('image', $d.Distro, (ConvertTo-WslPath (Join-Path $IsoDir 'cloud-images')), (ConvertTo-WslPath $base))
+        # Oracle Linux 8's image is mounted to add drivers, which needs root.
+        Invoke-LinuxHelper @('image', $d.Distro, (ConvertTo-WslPath (Join-Path $IsoDir 'cloud-images')), (ConvertTo-WslPath $base)) -AsRoot:($d.Distro -eq 'ol8')
     }
     $dir = Join-Path (Join-Path $LabRoot 'vms') $d.Name
     $seedDir = Join-Path $dir 'seed'

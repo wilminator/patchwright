@@ -11,17 +11,41 @@ that folder in Windows PowerShell.
 
 ## Requirements
 
-- Windows 10 or 11 Pro, Enterprise or Education, with Hyper-V enabled.
-- 16 GB RAM or more, and about 150 GB of free disk.
-- Docker Desktop.
-- WSL with Ubuntu, and in it `qemu-utils` and `cloud-image-utils`:
+The lab runs only on a Windows computer with Hyper-V, and it needs **WSL 2**:
+the Linux disk images are prepared inside WSL.
 
-  ```powershell
-  wsl -- sh -c "sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils"
-  ```
+| Requirement | Used for | Who installs it |
+|---|---|---|
+| Windows 10 or 11 Pro, Enterprise or Education | Hyper-V runs the VMs | you |
+| An administrator account | Hyper-V, the lab network, the elevated task | you |
+| Hyper-V turned on | the VMs | `Install-LabPrerequisites.ps1` |
+| 16 GB RAM or more, about 150 GB free disk | VMs and disk images | you |
+| Internet access | cloud images, Windows ISOs, packages | you |
+| OpenSSH Client (`ssh`, `ssh-keygen`) | reaching the Linux VMs | `Install-LabPrerequisites.ps1` |
+| Docker Desktop | runs the Patchwright being tested | you |
+| WSL 2 with a Linux distribution | preparing the Linux disk images | `Install-LabPrerequisites.ps1` |
+| In that distribution: `qemu-utils`, `cloud-image-utils`, `lvm2`, `openssl`, `curl` | converting images, cloud-init disks, adding the Oracle Linux 8 drivers | `Install-LabPrerequisites.ps1` |
 
-- Internet access. The build downloads the Windows evaluation ISOs (about
-  8 GB each) into `D:\ISOs`, or into the folder given with `-IsoDir`.
+### Prepare the computer
+
+Run this once, before the build and the tests, from `test\lab\hyperv`, in a
+normal PowerShell window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-LabPrerequisites.ps1
+```
+
+It turns on WSL, Hyper-V and the OpenSSH Client if they are missing, with one
+administrator (UAC) prompt; if it asks for a restart, restart and run it
+again. It then adds a separate distribution named `patchwright-lab` (Ubuntu 24.04) with the packages
+above, and says which other requirements are still missing. Your own WSL
+distributions stay as they are. The distribution has no user account and runs
+as root, so no `sudo` password is asked. The build uses it automatically; without it, the build uses your
+default distribution, or the one given with `-WslDistro`. To remove it:
+`wsl --unregister patchwright-lab`.
+
+The build downloads the Windows evaluation ISOs (about 8 GB each) into
+`D:\ISOs`, or into the folder given with `-IsoDir`.
 
 ## Build the lab
 
@@ -50,6 +74,10 @@ Optional VMs, added with `-VM`:
 | pw-win2022 (`win2022`) | .23 | Windows Server 2022, workgroup |
 | pw-win2019 (`win2019`) | .24 | Windows Server 2019, workgroup |
 | pw-win2012r2 (`win2012r2`) | .25 | Windows Server 2012 R2, workgroup, WinRM and RPC only |
+
+More Linux distributions, one VM each, are also available with `-VM`: Debian, Ubuntu 22.04, AlmaLinux, Rocky Linux 8, CentOS 7 and Stream 9, Fedora, openSUSE Leap, Oracle Linux 8 to 10, Amazon Linux and RHEL (RHEL images need a Red Hat sign-in, so download them yourself).
+
+Oracle Linux 8's cloud image has no Hyper-V disk or network driver. While preparing it, the build adds Oracle's `kernel-uek-modules` package to the image as the WSL root user, which needs no password. It also repairs the image's `cloud-init` (23.4-7.0.4 calls a function it does not have, so network setup fails).
 
 For example, the full lab: `.\New-PatchwrightLab.ps1 -VM ubuntu,rocky,dc,winserver,win11,hv`.
 
