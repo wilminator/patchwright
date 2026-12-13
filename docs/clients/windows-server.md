@@ -293,8 +293,9 @@ and leave `port` at 0 (445).
 
 ## Agent deployment
 
-Requires **Server 2016 or later**, 64-bit (the agent is built with a Go
-version that does not run on 2012 R2).
+Requires **Server 2016 or later**, 64-bit. On older versions, Patchwright
+stops the deployment with an error and installs nothing. Manage those
+servers without an agent.
 
 ### Central: Deploy agent
 
@@ -504,7 +505,7 @@ leftover `PatchwrightRPC-*` services (command above).
 
 ## Gotchas
 
-- **2012 R2 is EOL** and cannot run the agent. It still scans and
+- **2012 R2 is EOL**, and the agent is not supported on it. It still scans and
   installs agentless, but receives nothing new.
 - **Domain controllers**: patch them one at a time. Use reboot
   dependencies or a deployment's `max_parallel: 1` so not all DCs reboot
