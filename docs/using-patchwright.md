@@ -141,6 +141,11 @@ The other tabs:
 
 - **Snapshots**: the snapshot target and snapshots of this server
   ([Snapshots](snapshots.md)).
+- **Reboot callback**: whether reboots of this server use the one-time
+  "I'm back" script ([Reboot callback](reboot-callback.md)).
+
+  ![The reboot callback choice of one server](images/server-reboot-callback.png)
+
 - **WinRM HTTPS** (Windows servers): [check and set up WinRM over HTTPS](clients/winrm-https.md).
 
 ### Jobs
@@ -280,5 +285,9 @@ health timeout, the snapshot choice, whether a snapshot is required, the
 reboot mode and security-updates-only. Everyone can read them; administrators
 change them and press **Save settings**. Plans that already exist are not
 changed.
+
+The **Reboot callback** box turns the one-time "I'm back" script on for all
+servers ([Reboot callback](reboot-callback.md)). It is off until an
+administrator ticks it.
 
 ![Settings](images/settings.png)

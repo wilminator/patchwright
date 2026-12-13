@@ -28,6 +28,7 @@ import (
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/baseline"
+	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/deploy"
@@ -280,7 +281,17 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// Windows update source settings (device config, or bypass WSUS for
 	// Microsoft Update / Windows Update) are read by scan and install jobs.
 	wu := &winupdate.Store{DB: pool}
+	// Opt-in "server is back" callback for reboots (docs/reboot-callback.md).
+	// The script pins the generated self-signed certificate (same as the
+	// agent install scripts); an admin-supplied or installed certificate is
+	// trusted by the OS.
+	cbSvc := &callback.Service{DB: pool, PublicURL: cfg.PublicURL, Pin: func() callback.Pin {
+		p := webPin(cfg)
+		return callback.Pin{SPKI: p.SPKI, CertSHA256: p.CertSHA256}
+	}}
 	a.Runner, err = jobs.New(jobs.Config{
+		Callbacks:            cbSvc,
+		AgentBoot:            agents.BootReport,
 		Pool:                 pool,
 		Store:                st,
 		Sealer:               sealer,
@@ -429,6 +440,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Feed: &discovery.Feed{NVDURL: cfg.NVDURL, KEVURL: cfg.KEVURL, APIKey: cfg.NVDAPIKey, Log: io.Discard}}, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
 		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
+	cbSvc.Routes(mux)
+	(&callback.API{S: cbSvc, Audit: st.Audit}).Routes(mux)
 	(&settings.API{Store: &settings.Store{DB: pool}, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)

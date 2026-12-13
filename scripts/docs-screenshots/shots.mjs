@@ -36,6 +36,11 @@ export const SHOTS = [
     step: then(mock("**/api/v1/servers/*/winrm-https*", () => winrmCheck(SERVER["dc-01"], "10.20.5.51")), tab("WinRM HTTPS"), click("Run check"),
       (p) => p.getByText("ran over winrm").waitFor()),
   },
+  {
+    name: "server-reboot-callback", path: `/servers/${SERVER["dc-01"]}`, height: 640,
+    step: then(mock("**/api/v1/servers/*/reboot-callback", { mode: "on", effective: true, available: true }), tab("Reboot callback"),
+      (p) => p.getByLabel("Reboot callback for this server").waitFor()),
+  },
   { name: "credentials", path: "/credentials" },
   { name: "credential-add", path: "/credentials", step: click("Add credential") },
   { name: "groups-list", path: "/groups" },

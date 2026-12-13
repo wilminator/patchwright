@@ -22,11 +22,15 @@ export default function SettingsPage() {
   const qc = useQueryClient();
   const settings = useSettings();
   const [d, setD] = useState<PlanDefaults | null>(null);
+  const [cb, setCb] = useState(false);
   useEffect(() => {
-    if (settings.data) setD(settings.data.plan_defaults);
+    if (settings.data) {
+      setD(settings.data.plan_defaults);
+      setCb(settings.data.reboot_callback?.enabled ?? false);
+    }
   }, [settings.data]);
   const save = useMutation({
-    mutationFn: (v: PlanDefaults) => api.put<Settings>("/settings", { plan_defaults: v }),
+    mutationFn: (v: PlanDefaults) => api.put<Settings>("/settings", { plan_defaults: v, reboot_callback: { enabled: cb } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
   });
   const edit = can("admin");
@@ -92,6 +96,17 @@ export default function SettingsPage() {
                 <input type="checkbox" checked={d.security_only} onChange={(e) => set("security_only", e.target.checked)} />
                 Security updates only
               </label>
+            </fieldset>
+            <fieldset disabled={!edit}>
+              <legend>Reboot callback</legend>
+              <label className="check">
+                <input type="checkbox" checked={cb} onChange={(e) => setCb(e.target.checked)} />
+                Use the reboot callback on all servers
+              </label>
+              <span className="hint">
+                Off by default. When on, a reboot job leaves a one-time script on the server that reports back after the restart and then removes
+                itself, so agentless servers need no polling. A server can override this on its Reboot callback tab.
+              </span>
             </fieldset>
             <ErrorBox error={save.error} />
             {edit ? (

@@ -50,7 +50,7 @@ with 400.
 | GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
 | POST | `/servers/{id}/winrm-https/configure` [admin] | `{"thumbprint","create_self_signed","open_firewall","firewall_remote_address","harden_auth","install_renewal_task","remove_renewal_task","what_if","port"}`; audited `server.winrm_https.configure` unless `what_if` | WinRM HTTPS result |
 | GET | `/winrm-https/script` [viewer] | | `winrm-https.ps1` |
-| GET | `/settings` [viewer] | | `{"plan_defaults": {"max_parallel","max_failures","health_check_timeout_sec","snapshot_mode","snapshot_required","reboot","security_only"}}`; built-in defaults until saved |
+| GET | `/settings` [viewer] | | `{"plan_defaults": {"max_parallel","max_failures","health_check_timeout_sec","snapshot_mode","snapshot_required","reboot","security_only"}, "reboot_callback": {"enabled"}}`; built-in defaults until saved (the reboot callback is off) |
 | PUT | `/settings` [admin] | the same document; audited `settings.update` | the saved document |
 | DELETE | `/servers/{id}` [admin] | | 204 |
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
@@ -58,6 +58,9 @@ with 400.
 | POST | `/servers/{id}/scan` [operator] | | `Job` 202 |
 | POST | `/servers/{id}/install` [operator] | `InstallParams` (optional; empty = install everything; `packages` and `security_only` are exclusive; `until_caught_up` repeats with reboots until nothing is left, `no_reboot` stops it from rebooting; `new_release` moves an Amazon Linux 2023 server to `release_target` and installs everything there). A server's `release_notice` says what holds it on an older OS release and `release_target` the release it can move to, both `""` when none | `Job` 202 |
 | POST | `/servers/{id}/reboot` [operator] | | `Job` 202 |
+| GET | `/servers/{id}/reboot-callback` [viewer] | | `{"mode": "default"\|"on"\|"off", "effective", "available"}`; see [reboot-callback.md](reboot-callback.md) |
+| PUT | `/servers/{id}/reboot-callback` [admin] | `{"mode": "default"\|"on"\|"off"}`; audited `server.reboot_callback` | the same document |
+| POST | `/callbacks/reboot/{token}` [no login: the one-time token is the credential] | `{"boot_time", "reboot_needed"}`, sent by the callback script | 204; 403 for an unknown, used or expired token |
 | POST | `/servers/scan` [operator] | `{"server_ids": [..]}` (empty = every server you may scan; any refused id fails the whole request before jobs are created) | `{"items": [Job]}` 202 |
 
 Install and reboot are separate on purpose (update/reboot decoupling).
