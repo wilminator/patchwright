@@ -258,6 +258,9 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ an
 	}
 	defer t.Close()
 	osName := detectOS(ctx, t, srv)
+	if srv.SupportNotice != "" {
+		jc.logf("warning: %s", srv.SupportNotice)
+	}
 
 	if p.GMSAID != 0 {
 		enr, gerr := m.enrollGMSA(ctx, p, osName, srv, job.RequestedBy, jc)

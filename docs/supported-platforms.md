@@ -23,6 +23,31 @@ the vendor's lifecycle page.
   fixes, usually only to subscribers. *EOL* = no updates at all; we still
   detect and scan the OS, but there will be nothing new to install.
 
+## Supported and "might work"
+
+Patchwright is developed and tested against the versions in the tables
+below while their vendor supports them (paid extended programs count). Any
+other version is managed too when it has the tools our patching process
+uses (apt, yum, dnf, zypper, or the Windows Update Agent), but it might
+work, with no guarantee: for example Ubuntu interim releases, older Fedora,
+Amazon Linux 1, Windows Server 2012 R2, or a distribution that is only
+recognised through `ID_LIKE`. Such a server shows an **unsupported**
+badge in the server list and a warning on its page, and every scan and
+agent deployment writes the same warning in its job log. The agent installs
+on old Windows the same way, with a warning.
+
+![Server list with an unsupported badge on Windows Server 2012 R2](images/servers-unsupported.png)
+
+![Server page with the unsupported warning under the OS](images/server-unsupported.png)
+
+Not managed at all: image-based systems (below), which our patching process
+cannot change, and Linux without `/etc/os-release` (for example RHEL and
+CentOS 6), which detection needs.
+
+The list lives in `internal/osdriver/support.go` (`SupportFor`), with the
+date each version's support ends, so a version turns "might work" on its
+own when its vendor support ends.
+
 ## Linux
 
 | OS | Versions | Driver | Security metadata | Reboot detection | Tested | Support status (Dec 2026) |
@@ -34,7 +59,7 @@ the vendor's lifecycle page.
 | Rocky Linux | 8, 9, 10 | dnf | Yes: RLSA advisories with severity. | as RHEL | fixtures | Standard. |
 | AlmaLinux | 8, 9, 10 | dnf | Yes: ALSA advisories with severity. | as RHEL | fixtures | Standard. |
 | CentOS | 7, Stream 9, Stream 10 | yum (7), dnf (Stream) | CentOS 7: **no** (mirrors publish no updateinfo). Stream: partial; Stream often has no security advisories, treat as "all updates". | as RHEL | fixtures | 7 EOL (June 2024). Stream 9 until mid-2027, Stream 10 until ~2030. |
-| Amazon Linux | 2, 2023 | yum (2), dnf (2023) | Yes: ALAS advisories with severity. | as RHEL | fixtures | 2023 standard. **2 reached EOL on 2026-06-30.** Amazon Linux 1 (2018.03) is refused. |
+| Amazon Linux | 2, 2023 | yum (2), dnf (2023) | Yes: ALAS advisories with severity. | as RHEL | fixtures | 2023 standard. **2 reached EOL on 2026-06-30.** Amazon Linux 1 (2018.03) uses yum; it is EOL, so it gets the unsupported warning. |
 | Fedora | 44, 45 (the two maintained releases) | dnf (dnf5) | Yes: FEDORA advisories; severity often "None". | dnf5 `needs-restarting` (dnf5-plugins), else kernel comparison | fixtures (dnf5) | **Fedora has no LTS.** Each release gets ~13 months; only the newest two get updates (43 went EOL 2026-12-02). Older ones still map to dnf but get no fixes. |
 | SLES | 12 SP5, 15 SP6/SP7, 16.0 | zypper | Yes: SUSE patches, category and severity. | `zypper needs-rebooting` (exit 102), else `/run/reboot-needed` | fixtures | 15 SP7 and 16 standard. 15 SP6 and 12 SP5 LTSS (paid). |
 | SLED | 15 SPx | zypper | as SLES | as SLES | detection only | as SLES. |

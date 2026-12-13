@@ -11,7 +11,7 @@ agent. Driver: `windows` (Windows Update Agent API through PowerShell).
 | Windows Server 2022 | 20348 | extended support until 2031-10-14 | yes |
 | Windows Server 2019 | 17763 | extended support until 2029-01-09 | yes |
 | Windows Server 2016 | 14393 | extended support until **2027-01-12** | yes |
-| Windows Server 2012 R2 | 9600 | **EOL** (ESU ended 2026-10-13) | **no**: agentless only |
+| Windows Server 2012 R2 | 9600 | **EOL** (ESU ended 2026-10-13) | might work (warning) |
 
 Server Core and Desktop Experience both work. Domain controllers work
 (with differences for the agent, below). Full details:
@@ -510,8 +510,21 @@ leftover `PatchwrightRPC-*` services (command above).
 
 ## Gotchas
 
-- **2012 R2 is EOL**, and the agent is not supported on it. It still scans and
-  installs agentless, but receives nothing new.
+- **2012 R2 is EOL.** Patchwright is developed and tested against supported
+  versions; on 2012 R2 it might work, with no guarantee. The server page and
+  every scan log say so. **Deploy agent** installs the agent there too, with a
+  warning: the agent's Go version does not support Windows before Server 2016.
+- **2012 R2 and other hosts with .NET Framework 4.5.x: TLS.** PowerShell on
+  these hosts fails every second HTTPS connection to Patchwright with "Could
+  not create SSL/TLS secure channel" (resumed TLS sessions fail there). This
+  affects what the host itself sends to Patchwright, such as the reboot
+  callback and pasted install commands; retries hide it, but each failed try
+  costs time. Import
+  [`scripts/windows-2012r2/patchwright-tls-2012r2.reg`](../../scripts/windows-2012r2/patchwright-tls-2012r2.reg)
+  as an administrator (`reg import patchwright-tls-2012r2.reg`) and restart the
+  server. It turns off TLS session reuse for the host's outgoing connections.
+  Your own scripts on such hosts must also ask for TLS 1.2 first:
+  `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`.
 - **Domain controllers**: patch them one at a time. Use reboot
   dependencies or a deployment's `max_parallel: 1` so not all DCs reboot
   together. The agent runs as LocalSystem there unless you use a gMSA.

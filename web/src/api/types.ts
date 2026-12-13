@@ -40,6 +40,8 @@ export interface Server {
   reboot_required: boolean;
   release_notice?: string;
   release_target?: string;
+  /** Set when the OS is not one Patchwright is developed against: it might work. */
+  support_notice?: string;
   reboot_reasons: string[] | null;
   pending_updates: number;
   security_updates: number;
