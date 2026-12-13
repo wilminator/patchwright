@@ -27,6 +27,12 @@ FROM (VALUES
 ) AS v(name, fam, osid, ver, osname, drv, ago, st, err, rb, rbr, pend, sec)
 WHERE s.name = v.name;
 
+-- An Amazon Linux server that is current within its release, with a newer one
+-- available.
+UPDATE servers SET release_notice = 'Amazon Linux 2023.12.20261211 is available; updates in newer releases are not listed until the server moves to it',
+  release_target = '2023.12.20261211',
+  pending_updates = 0, security_updates = 0 WHERE name = 'amzn-01';
+
 -- Installed packages (a short, plausible list per family).
 INSERT INTO server_packages (server_id, name, version, arch, source)
 SELECT s.id, p.name, p.version, 'amd64', 'apt'

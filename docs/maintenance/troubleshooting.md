@@ -186,6 +186,21 @@ Work from the machine outward.
 When the agent is down, jobs fall back to SSH/WinRM if they are still in
 the server's transport list (`["agent", "ssh"]`).
 
+## The Windows agent service stops and its log cannot be opened
+
+`PatchwrightAgent` stops right after starting, and even an administrator gets
+access denied on `C:\ProgramData\Patchwright\agent\agent.log`: the files in
+that folder have lost their permissions. Give them the folder's permissions
+again and start the service, from an elevated prompt:
+
+```powershell
+icacls C:\ProgramData\Patchwright\agent\* /reset /C
+Start-Service PatchwrightAgent
+```
+
+When the agent stops for any other reason, the last `agent stopped` line in
+`agent.log` says why.
+
 ## Other frequent problems
 
 | Symptom | Cause | Fix |
@@ -195,6 +210,9 @@ the server's transport list (`["agent", "ssh"]`).
 | `vault: decryption failed (wrong key or tampered data)` | Wrong master key (restored DB with another key, or `setup.sh --force`) | Put the right key back; if lost, re-enter credentials |
 | `image-based (transactional / ostree) systems are not supported yet` | SLE Micro, MicroOS, Fedora CoreOS/Silverblue etc. | Not supported; see [supported-platforms.md](../supported-platforms.md#image-based-systems) |
 | Security-only install changes nothing | The OS publishes no security metadata (CentOS 7, often CentOS Stream) | Install all updates instead |
+| No updates on a server that should have some | It is locked to an older OS release | Look for the release notice on the **Updates** tab ([details](../using-patchwright.md#servers-held-on-an-older-release)) |
+| `the Windows Update service is not working on this server` | The service is disabled, stopped or broken | Start or enable the Windows Update service (`wuauserv`), then scan again |
+| `Windows Update could not retrieve updates` | The search itself failed: WSUS or Microsoft Update unreachable, or a damaged update store | Look up the result code in the error; check the [update source](../windows-update-source.md) |
 | Updates "missing" on Windows 10/11 | Windows Update for Business deferrals, Intune, WSUS approvals | Patchwright installs what WUA offers; check policy |
 | apt: `Could not get lock /var/lib/dpkg/lock-frontend` | unattended-upgrades or a user is running apt | Patchwright waits up to 30 min for the lock; retry later, or schedule unattended-upgrades away from your window |
 | Scan OK, reboot job times out | Machine did not come back within the plan's health check timeout | Check the console; increase `health_check_timeout_sec` for slow hosts |

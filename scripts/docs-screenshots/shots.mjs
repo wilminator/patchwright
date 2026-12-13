@@ -24,6 +24,7 @@ export const SHOTS = [
   },
   { name: "server-add", path: "/servers/new" },
   { name: "server-updates", path: `/servers/${SERVER["web-01"]}` },
+  { name: "server-release-notice", path: `/servers/${SERVER["amzn-01"]}`, height: 640 },
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
   { name: "server-jobs", path: `/servers/${SERVER["web-01"]}`, step: tab("Jobs") },
   { name: "server-reboot-dependencies", path: `/servers/${SERVER["app-01"]}`, step: tab("Reboot dependencies") },

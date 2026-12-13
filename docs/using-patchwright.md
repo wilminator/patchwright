@@ -72,6 +72,12 @@ On the **Updates** tab:
 
 1. Tick the updates you want and click **Install selected**, or click
    **Install all**, or **Security only** to install just the security fixes.
+   These three never reboot the server.
+   To apply everything, including updates that only appear after others are
+   installed, click **Install until caught up (reboots)** and confirm. It
+   installs, reboots when the server asks for it, scans, and repeats until
+   nothing is left (at most 5 rounds). It stops early if a round installs
+   nothing, and the job ends `incomplete` if updates remain.
 2. Follow the job: the server page shows a banner while a job runs, and the
    **Jobs** tab lists it with its progress. Each job keeps its full output.
 
@@ -85,10 +91,31 @@ On the **Updates** tab:
 3. When the server shows **reboot required**, click **Reboot...** at a time
    that suits you. Install and reboot are separate on purpose.
 4. Patchwright scans again after an install and after a reboot, so the page
-   shows the new state without another click.
+   shows the new state without another click. A reboot counts as finished
+   when the server answers **and** its updates can be listed again, within 15
+   minutes on Linux and 60 on Windows
+   ([settings](deployment/configuration.md)).
 
 Only one install or reboot runs on a server at a time; a second request is
 refused until the first finishes.
+
+### Servers held on an older release
+
+Some servers are offered only the updates of one release of their operating
+system, so an empty update list does not mean they are current. The
+**Updates** tab says so when a scan finds:
+
+| Server | What holds it | What Patchwright offers |
+|---|---|---|
+| Amazon Linux 2023 | the server is locked to one repository version | a **Move to** button for the newest release |
+| RHEL | `subscription-manager release --set` | the notice; change the lock on the server |
+| Windows | the target release version policy | the notice; change the policy |
+
+![An Amazon Linux server with a newer release available](images/server-release-notice.png)
+
+To move an Amazon Linux 2023 server, click **Move to** *version* and confirm.
+Patchwright installs all updates of that release, and the server stays locked
+to it. Nothing moves a server to a new release unless you choose it.
 
 The other tabs:
 
@@ -143,6 +170,15 @@ Progress works the same whether the server is reached over SSH, WinRM, RPC
 or the agent.
 
 ### Windows servers
+
+A scan that cannot list updates fails with one of two errors:
+
+- **the Windows Update service is not working on this server**: Windows is not
+  ready. Patchwright tries 4 times, 30 seconds apart (not when the service is
+  disabled). Check the service on the server.
+- **Windows Update could not retrieve updates**: the service works but the
+  search failed. The error carries the Windows result code, and it is not
+  retried. See [troubleshooting](maintenance/troubleshooting.md).
 
 A Windows server has a **Windows update source** card: whether it asks its
 own WSUS or Microsoft Update. See

@@ -39,6 +39,8 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_GATEWAY_AGENT_CERT_VALIDITY` | `90d` | gateway | Lifetime of agent client certificates, as days (`30d`) or a Go duration (`720h`); at least `1h`. Agents renew automatically when a third of the lifetime (at most 30 days) is left. |
 | `PATCHWRIGHT_GATEWAY_EXPIRED_CERT_GRACE` | `180d` | gateway | How long after its certificate **expired** an agent may still renew it by proving it holds the private key (machines switched off for months). `0` or `off` disables it: such agents must be re-enrolled. Revoked/removed agents are always refused. |
 | `PATCHWRIGHT_WORKERS` | (see `serve --help`) | worker | Jobs one worker process runs concurrently. |
+| `PATCHWRIGHT_REBOOT_TIMEOUT` | `15m` | worker | How long a reboot job waits for a Linux server to answer and list its updates again. |
+| `PATCHWRIGHT_REBOOT_TIMEOUT_WINDOWS` | `60m` | worker | The same for Windows, which can take long to apply updates during a reboot. |
 | `PATCHWRIGHT_ARTIFACT_DIR` | `/var/lib/patchwright/artifacts` | server, worker | Storage for uploaded packages ([third-party apps](../third-party-apps.md)). Mount a persistent volume; with several replicas it must be shared storage. |
 | `PATCHWRIGHT_AGENT_DOWNLOAD_DIR` | (bundled in the image) | server, gateway | Directory with `patchwright-agent-linux-amd64`, `patchwright-agent-linux-arm64`, `patchwright-agent-windows-amd64.exe`, each with a `.sha256` file. Served at `/agent/v1/download/{os}/{arch}`. |
 | `PATCHWRIGHT_OIDC_ISSUER` | | server | OIDC issuer URL. SSO is disabled when empty. See [SSO](sso-oidc.md). |
