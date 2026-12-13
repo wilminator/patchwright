@@ -54,10 +54,11 @@ convert_image() {
 # Oracle Linux 8's KVM image ships only the kernel-uek-core package, which has
 # no Hyper-V disk (hv_storvsc) or network (hv_netvsc) driver: on Hyper-V the
 # VM stops in the initramfs, waiting for its root disk. Install the matching
-# kernel-uek-modules package into the image and rebuild the initramfs. This
-# mounts the image, so it runs as root (New-PatchwrightLab.ps1 uses
-# "wsl -u root", which needs no password). A subshell, for the cleanup trap.
-add_hyperv_modules() (
+# kernel-uek-modules package into the image and rebuild the initramfs; also
+# repair its cloud-init (below). This mounts the image, so it runs as root
+# (New-PatchwrightLab.ps1 uses "wsl -u root", which needs no password). A
+# subshell, for the cleanup trap.
+prepare_ol8_image() (
   src=$1 out=$2
   command -v vgchange >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lvm2; }
   work=$(mktemp -d -p /var/tmp) root=$work/root loop='' vg=''
@@ -68,7 +69,7 @@ add_hyperv_modules() (
     rm -rf --one-file-system "$work"
   }
   trap cleanup EXIT
-  echo "Adding the Hyper-V drivers to the image ..."
+  echo "Adding the Hyper-V drivers to the image and fixing its cloud-init ..."
   qemu-img convert -f qcow2 -O raw "$src" "$work/disk.raw"
   loop=$(losetup -Pf --show "$work/disk.raw")
   pv='' boot=''
@@ -109,9 +110,17 @@ add_hyperv_modules() (
     # Not grep -q: it stops reading early, and pipefail then fails the line.
     chroot "$root" lsinitrd "$initrd" | grep "/$drv\.ko" || die "$drv is not in the new initramfs"
   done
-  # Without SELinux in WSL the new files have no label, and OL8 enforces.
-  chroot "$root" setfiles -F /etc/selinux/targeted/contexts/files/file_contexts \
-    "/usr/lib/modules/$kver" "$initrd" /var/lib/rpm
+  # Oracle's cloud-init 23.4-7.0.4 calls util.load_text_file, which it does
+  # not have: network setup fails and "cloud-init status" stays at "error".
+  ci=$(echo "$root"/usr/lib/python3*/site-packages/cloudinit)
+  if ! grep -q '^def load_text_file' "$ci/util.py"; then
+    { grep -rl --include='*.py' 'util\.load_text_file(' "$ci" || true; } |
+      xargs -r sed -i 's/util\.load_text_file(/util.load_file(/g'
+  fi
+  # Without SELinux in WSL every file written above has no label, and OL8
+  # enforces: relabel the whole image (package triggers touch files too).
+  chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /run -e /tmp -e /boot/efi \
+    /etc/selinux/targeted/contexts/files/file_contexts / /boot
   umount -R "$root"
   vgchange -an "$vg" >/dev/null; vg=
   losetup -d "$loop"; loop=
@@ -163,7 +172,7 @@ cmd_image() {
       [[ -n $base ]] || die "put $file into $dl"
       curl -fL --progress-bar "$base/$file" -o "$dl/$file.part" && mv -f "$dl/$file.part" "$dl/$file"
     fi
-    if [[ $distro == ol8 ]]; then add_hyperv_modules "$dl/$file" "$out"
+    if [[ $distro == ol8 ]]; then prepare_ol8_image "$dl/$file" "$out"
     else convert_image "$dl/$file" "$out"; fi
     return
   fi

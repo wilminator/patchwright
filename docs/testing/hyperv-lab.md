@@ -75,7 +75,7 @@ Optional VMs, added with `-VM`:
 
 More Linux distributions, one VM each, are also available with `-VM`: Debian, Ubuntu 22.04, AlmaLinux, Rocky Linux 8, CentOS 7 and Stream 9, Fedora, openSUSE Leap, Oracle Linux 8 to 10, Amazon Linux and RHEL (RHEL images need a Red Hat sign-in, so download them yourself).
 
-Oracle Linux 8's cloud image has no Hyper-V disk or network driver. While preparing it, the build adds Oracle's `kernel-uek-modules` package to the image as the WSL root user, which needs no password.
+Oracle Linux 8's cloud image has no Hyper-V disk or network driver. While preparing it, the build adds Oracle's `kernel-uek-modules` package to the image as the WSL root user, which needs no password. It also repairs the image's `cloud-init` (23.4-7.0.4 calls a function it does not have, so network setup fails).
 
 For example, the full lab: `.\New-PatchwrightLab.ps1 -VM ubuntu,rocky,dc,winserver,win11,hv`.
 
