@@ -5,6 +5,8 @@ TLS everywhere, an external Postgres you back up and monitor, roles split
 across containers so each can scale and fail independently, and a
 firewall that only opens what is needed.
 
+For a single server, use the [step-by-step install](production-install.md).
+
 Read the lab page first; everything there (secrets, `.env`, subcommands)
 still applies.
 
