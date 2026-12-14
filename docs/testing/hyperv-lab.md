@@ -75,7 +75,7 @@ Optional VMs, added with `-VM`:
 | pw-win2019 (`win2019`) | .24 | Windows Server 2019, workgroup |
 | pw-win2012r2 (`win2012r2`) | .25 | Windows Server 2012 R2, workgroup, WinRM and RPC only |
 
-More Linux distributions, one VM each, are also available with `-VM`: Debian, Ubuntu 22.04, AlmaLinux, Rocky Linux 8, CentOS 7 and Stream 9 and 10, Fedora, openSUSE Leap 15.6 (end of life, for the warning) and 16.0, Oracle Linux 8 to 10, Amazon Linux and RHEL (RHEL images need a Red Hat sign-in, so download them yourself).
+More Linux distributions, one VM each, are also available with `-VM`: Debian, Ubuntu 22.04, AlmaLinux 8, 9 and 10, Rocky Linux 8, CentOS 7 and Stream 9 and 10, Fedora, openSUSE Leap 15.6 (end of life, for the warning) and 16.0, Oracle Linux 8 to 10, Amazon Linux and RHEL (RHEL images need a Red Hat sign-in, so download them yourself).
 
 Oracle Linux 8's cloud image has no Hyper-V disk or network driver. While preparing it, the build adds Oracle's `kernel-uek-modules` package to the image as the WSL root user, which needs no password. It also repairs the image's `cloud-init` (23.4-7.0.4 calls a function it does not have, so network setup fails).
 

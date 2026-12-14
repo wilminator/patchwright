@@ -9,7 +9,7 @@ How to prepare Red Hat Enterprise Linux and its rebuilds for Patchwright, patch 
 | RHEL | 8, 9, 10 | standard / maintenance | RHSA with severity |
 | RHEL | 7 | ELS add-on only | RHSA |
 | Rocky Linux | 8, 9, 10 | standard | RLSA with severity |
-| AlmaLinux | 8, 9, 10 | standard | ALSA with severity |
+| AlmaLinux | 8 (to May 2029), 9 (to May 2032), 10 (to May 2035) | standard | ALSA with severity |
 | Oracle Linux | 8, 9, 10 | Premier | ELSA with severity |
 | Oracle Linux | 7 | Extended Support (paid) | ELSA |
 | CentOS Stream | 9, 10 | 9 until May 2027, 10 until May 2030 | partial: often none |
@@ -319,6 +319,7 @@ works and lists at least one repository.
 - Oracle Linux: `yum.oracle.com` (free) or ULN. Ksplice, if used, patches
   the running kernel; reboots may still be reported by `needs-restarting`.
 - Rocky / Alma: their public mirrors or your local mirror.
+- AlmaLinux needs no registration. Its default repositories (`baseos`, `appstream`, `extras`, `crb` once enabled) come from `mirrors.almalinux.org`; updates are identified by their ALSA advisory.
 - CentOS 7: only `vault.centos.org`, which receives nothing new.
 
 **Version locks** (`dnf versionlock`) and `exclude=` lines in

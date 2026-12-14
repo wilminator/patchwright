@@ -2187,6 +2187,7 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-ubuntu2204'; Octet = 44; Id = 'ubuntu'; Driver = 'apt' }
         @{ Vm = 'pw-alma8'; Octet = 45; Id = 'almalinux'; Driver = 'dnf' }
         @{ Vm = 'pw-alma9'; Octet = 46; Id = 'almalinux'; Driver = 'dnf' }
+        @{ Vm = 'pw-alma10'; Octet = 63; Id = 'almalinux'; Driver = 'dnf' }
         @{ Vm = 'pw-rocky8'; Octet = 47; Id = 'rocky'; Driver = 'dnf' }
         @{ Vm = 'pw-centos7'; Octet = 48; Id = 'centos'; Driver = 'yum' }
         @{ Vm = 'pw-stream9'; Octet = 49; Id = 'centos'; Driver = 'dnf' }
@@ -2194,7 +2195,7 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-fedora44'; Octet = 50; Id = 'fedora'; Driver = 'dnf' }
         @{ Vm = 'pw-fedora45'; Octet = 51; Id = 'fedora'; Driver = 'dnf' }
         @{ Vm = 'pw-leap156'; Octet = 52; Id = 'opensuse-leap'; Driver = 'zypper' }
-        @{ Vm = 'pw-leap160'; Octet = 63; Id = 'opensuse-leap'; Driver = 'zypper' }
+        @{ Vm = 'pw-leap160'; Octet = 62; Id = 'opensuse-leap'; Driver = 'zypper' }
         @{ Vm = 'pw-ol8'; Octet = 53; Id = 'ol'; Driver = 'dnf' }
         @{ Vm = 'pw-ol9'; Octet = 54; Id = 'ol'; Driver = 'dnf' }
         @{ Vm = 'pw-ol10'; Octet = 55; Id = 'ol'; Driver = 'dnf' }
