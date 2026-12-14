@@ -50,6 +50,7 @@ $LabStageClaims = @{
     'catch-up'              = 'ubuntu win2019'
     'baselines'             = 'ubuntu win2019'
     'reboot-callback'       = 'ubuntu win2012r2'
+    'agent-update'          = '*'               # swaps the agent binaries the lab container serves
     'sso'                   = 'stack'           # its own containers; checks the lab's stay untouched
     'second-dc'             = '*'
     'wsus'                  = 'wsus win2022'

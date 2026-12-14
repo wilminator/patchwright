@@ -54,6 +54,10 @@
     ad-import         Active Directory import over LDAPS from pw-dc
     linux-distros     the scale profile's other Linux distros, if built: scan, patch,
                       reboot; RHEL subscription check
+    agent-update      one-click agent update on pw-ubuntu, pw-rocky and pw-win2025: the swap
+                      under systemd / the Windows service manager, refused pushes, and the
+                      rollback from a build that never reconnects and one that exits at once,
+                      checked on the host (stages\05-agent-update.ps1)
     reports           every report, JSON and CSV
     audit             audit log and user-activity report
 
@@ -91,7 +95,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -113,7 +117,7 @@ Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 # Without 'enterprise', which runs only when named.
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'

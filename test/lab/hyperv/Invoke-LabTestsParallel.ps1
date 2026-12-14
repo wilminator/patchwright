@@ -29,7 +29,9 @@ $laneB = 'older-windows', 'linux-distros'
 $alone = 'second-dc', 'wsus'
 # windows-update-source uses pw-win2022, which older-windows (lane B) and wsus
 # (its own lane) reset too.
-$last = 'windows-update-source', 'release-lock','catch-up', 'baselines', 'reboot-callback', 'enterprise', 'reports', 'audit'
+# agent-update serves test builds of the agent from the lab container: no other
+# lane may deploy an agent meanwhile.
+$last = 'windows-update-source', 'release-lock','catch-up', 'baselines', 'reboot-callback', 'agent-update', 'enterprise', 'reports', 'audit'
 $dir = Join-Path $LabRoot 'unattended'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

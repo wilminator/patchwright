@@ -170,6 +170,7 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `hypervisor-kit`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
+`agent-update`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
 
@@ -187,6 +188,30 @@ lab's own scripts in `test\lab\hyperv\host-checks\` against the same reboots of
 pw-ubuntu, pw-rocky, pw-win11 and pw-win2025. After a clean reboot every
 script must pass. After a reboot that loses a service (cron on Linux, Spooler on
 Windows), every script must fail and name that service.
+
+`agent-update` tests the [one-click agent update](../agent.md#updating-agents)
+on pw-ubuntu and pw-rocky (systemd) and pw-win2025 (Windows service). It builds
+three more agents from a copy of your checkout with a `golang:1.24` container;
+the checkout is mounted read-only and the product has no test hooks:
+
+| Version | Build | Expected |
+|---|---|---|
+| `v99.0.1` | unchanged | updated: new process, new binary, old one kept as `.old` |
+| `v99.0.2` | `run` never dials the gateway | rolled back after the 5 minute confirmation timeout |
+| `v99.0.3` | `run` exits at once | rolled back (at once on Windows, after the timeout under systemd) |
+
+The new binary performs the swap (`apply-update`), which none of the edits
+touch. The stage also checks that a push is refused for a wrong `.sha256` and
+for a binary that is not the announced version. Every result is checked in the
+API and on the host.
+
+Each build is copied into `/opt/patchwright/agents` of the lab's own
+patchwright container. The originals are saved in
+`C:\PatchwrightLab\agent-update\original` and put back when the stage ends. If
+a run is killed, the next run of the stage puts them back first; recreating the
+container does too. Until then, every agent install from the lab gets a test
+build, so this stage runs alone. It takes about 20 minutes plus the VM reset
+(an estimate).
 
 Options:
 

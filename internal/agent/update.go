@@ -337,21 +337,26 @@ func ApplyUpdate(h UpdateHost, o ApplyOptions) (agentproto.UpdateReport, error) 
 	backup := o.Installed + ".old"
 	confirmed := filepath.Join(updateDir(o.ConfigDir), confirmedFile)
 
+	// Every outcome is written BEFORE the service is started again: the old
+	// agent reads result.json when it connects, and it can connect before
+	// this process runs another line. A report written afterwards would miss
+	// that Hello, and the server would only hear of it at the next reconnect.
 	o.logf("stopping the service")
 	if err := h.StopService(); err != nil {
 		// Nothing was changed; the old agent may even still be running.
+		r := report(agentproto.UpdateFailed, "could not stop the service: "+err.Error())
 		_ = h.StartService()
-		return report(agentproto.UpdateFailed, "could not stop the service: "+err.Error()), nil
+		return r, nil
 	}
 	o.logf("replacing %s (old binary kept as %s)", o.Installed, backup)
 	if err := h.Swap(o.Staged, o.Installed, backup); err != nil {
 		// Swap undoes its own partial work; bring the old agent back.
-		restartErr := h.StartService()
 		msg := "could not replace the binary: " + err.Error()
-		if restartErr != nil {
-			return report(agentproto.UpdateFailed, msg), fmt.Errorf("%s; and the service did not start again: %w", msg, restartErr)
+		r := report(agentproto.UpdateFailed, msg)
+		if restartErr := h.StartService(); restartErr != nil {
+			return r, fmt.Errorf("%s; and the service did not start again: %w", msg, restartErr)
 		}
-		return report(agentproto.UpdateFailed, msg), nil
+		return r, nil
 	}
 	o.logf("starting the service on version %s", pend.Target)
 	startErr := h.StartService()
@@ -379,11 +384,12 @@ func ApplyUpdate(h UpdateHost, o ApplyOptions) (agentproto.UpdateReport, error) 
 		report(agentproto.UpdateFailed, why+"; rollback failed: "+err.Error())
 		return agentproto.UpdateReport{}, fmt.Errorf("%s, and putting %s back failed: %w (restore it by hand, then start the service)", why, backup, err)
 	}
+	r := report(agentproto.UpdateRolledBack, why)
 	if err := h.StartService(); err != nil {
 		report(agentproto.UpdateFailed, why+"; the old agent did not start: "+err.Error())
 		return agentproto.UpdateReport{}, fmt.Errorf("%s; the old binary is back but the service did not start: %w", why, err)
 	}
-	return report(agentproto.UpdateRolledBack, why), nil
+	return r, nil
 }
 
 // swapFiles is the shared Swap: installed -> backup, staged copied to
