@@ -17,6 +17,7 @@ package agentmgmt
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/pki"
 	"github.com/wilminator/patchwright/internal/store"
@@ -82,6 +84,20 @@ type Agent struct {
 	// the live gateway). Empty when offline or for agents too old to
 	// report it.
 	AgentServers []string `json:"agent_servers,omitempty"`
+
+	// Self-update (see update.go). The first group is stored; the second
+	// is worked out for the API by Manager.decorate.
+	Features          []string                 `json:"-"`
+	UpdateReport      *agentproto.UpdateReport `json:"-"`
+	UpdateTarget      string                   `json:"-"`
+	UpdateFrom        string                   `json:"-"`
+	UpdateRequestedAt *time.Time               `json:"-"`
+	UpdateRequestedBy string                   `json:"-"`
+	LatestVersion     string                   `json:"latest_version,omitempty"`
+	Outdated          bool                     `json:"outdated"`
+	UpdateSupported   *bool                    `json:"update_supported,omitempty"` // nil = unknown (offline, never reported)
+	Update            *UpdateInfo              `json:"update,omitempty"`
+	UpdateUnavailable string                   `json:"update_unavailable,omitempty"`
 }
 
 // PG is the Postgres agent store. It implements gateway.EnrollmentStore
@@ -161,25 +177,33 @@ func (p *PG) SaveAgent(ctx context.Context, a gateway.AgentRecord) error {
 	if !a.BootTime.IsZero() {
 		bootPtr = &a.BootTime
 	}
+	var reportJSON []byte
+	if a.Update != nil {
+		reportJSON, _ = json.Marshal(a.Update)
+	}
 	enrolled := a.EnrolledAt
 	if enrolled.IsZero() {
 		enrolled = time.Now()
 	}
 	_, err := p.DB.Exec(ctx, `INSERT INTO agents (id, server_id, hostname, os, arch, version, cert_serial,
-			cert_not_after, enrolled_at, last_seen_at, revoked_at, status, boot_time, reboot_needed)
+			cert_not_after, enrolled_at, last_seen_at, revoked_at, status, boot_time, reboot_needed,
+			features, update_report)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $11 THEN now() END,
-			CASE WHEN $11 THEN 'revoked' ELSE 'active' END, $12, $13)
+			CASE WHEN $11 THEN 'revoked' ELSE 'active' END, $12, $13, $14, $15)
 		ON CONFLICT (id) DO UPDATE SET
 			server_id = COALESCE(EXCLUDED.server_id, agents.server_id),
 			hostname = EXCLUDED.hostname, os = EXCLUDED.os, arch = EXCLUDED.arch,
 			version = EXCLUDED.version, cert_serial = EXCLUDED.cert_serial,
 			cert_not_after = EXCLUDED.cert_not_after,
+			features = EXCLUDED.features,
+			update_report = COALESCE(EXCLUDED.update_report, agents.update_report),
 			boot_time = COALESCE(EXCLUDED.boot_time, agents.boot_time),
 			reboot_needed = CASE WHEN EXCLUDED.boot_time IS NULL THEN agents.reboot_needed ELSE EXCLUDED.reboot_needed END,
 			last_seen_at = GREATEST(agents.last_seen_at, EXCLUDED.last_seen_at),
 			revoked_at = CASE WHEN $11 THEN COALESCE(agents.revoked_at, now()) ELSE agents.revoked_at END,
 			status = CASE WHEN $11 AND agents.status = 'active' THEN 'revoked' ELSE agents.status END`,
-		a.ID, a.ServerID, a.Hostname, a.OS, a.Arch, a.Version, a.CertSerial, notAfter, enrolled, seen, a.Revoked, bootPtr, a.RebootNeeded)
+		a.ID, a.ServerID, a.Hostname, a.OS, a.Arch, a.Version, a.CertSerial, notAfter, enrolled, seen, a.Revoked, bootPtr, a.RebootNeeded,
+		a.Features, reportJSON)
 	return mapErr(err)
 }
 
@@ -191,7 +215,7 @@ func (p *PG) GetAgent(ctx context.Context, id string) (gateway.AgentRecord, erro
 	if err != nil {
 		return gateway.AgentRecord{}, err
 	}
-	r := gateway.AgentRecord{ID: a.ID, ServerID: a.ServerID, Hostname: a.Hostname, OS: a.OS, Arch: a.Arch,
+	r := gateway.AgentRecord{Features: a.Features, Update: a.UpdateReport, ID: a.ID, ServerID: a.ServerID, Hostname: a.Hostname, OS: a.OS, Arch: a.Arch,
 		Version: a.Version, CertSerial: a.CertSerial, EnrolledAt: a.EnrolledAt, Revoked: a.RevokedAt != nil,
 		Servers: a.GatewayServers}
 	if a.CertNotAfter != nil {
@@ -210,6 +234,15 @@ func (p *PG) IsCertRevoked(ctx context.Context, serialHex string) (bool, error) 
 	return ok, err
 }
 
+// RecordUpdateRequest remembers that an update of the agent to target was
+// started by actor now. The UI reads it to show "updating" until the agent
+// reports the new version or a failure.
+func (p *PG) RecordUpdateRequest(ctx context.Context, id, from, target, actor string, at time.Time) error {
+	_, err := p.DB.Exec(ctx, `UPDATE agents SET update_target = $2, update_from = $3, update_requested_by = $4,
+		update_requested_at = $5 WHERE id = $1`, id, target, from, actor, at)
+	return err
+}
+
 // TouchAgent implements gateway.SeenRecorder.
 func (p *PG) TouchAgent(ctx context.Context, id string, at time.Time) error {
 	_, err := p.DB.Exec(ctx, `UPDATE agents SET last_seen_at = GREATEST(last_seen_at, $2) WHERE id = $1`, id, at)
@@ -219,12 +252,23 @@ func (p *PG) TouchAgent(ctx context.Context, id string, at time.Time) error {
 // ---- registry ----
 
 const agentCols = `id, server_id, hostname, os, arch, version, cert_serial, cert_not_after,
-	enrolled_at, last_seen_at, revoked_at, removed_at, status, gateway_servers`
+	enrolled_at, last_seen_at, revoked_at, removed_at, status, gateway_servers,
+	features, update_report, update_target, update_from, update_requested_at, update_requested_by`
 
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
+	var report []byte
+	var target, from, by *string
 	err := row.Scan(&a.ID, &a.ServerID, &a.Hostname, &a.OS, &a.Arch, &a.Version, &a.CertSerial, &a.CertNotAfter,
-		&a.EnrolledAt, &a.LastSeenAt, &a.RevokedAt, &a.RemovedAt, &a.Status, &a.GatewayServers)
+		&a.EnrolledAt, &a.LastSeenAt, &a.RevokedAt, &a.RemovedAt, &a.Status, &a.GatewayServers,
+		&a.Features, &report, &target, &from, &a.UpdateRequestedAt, &by)
+	a.UpdateTarget, a.UpdateFrom, a.UpdateRequestedBy = deref(target), deref(from), deref(by)
+	if err == nil && len(report) > 0 {
+		var r agentproto.UpdateReport
+		if json.Unmarshal(report, &r) == nil {
+			a.UpdateReport = &r
+		}
+	}
 	return a, mapErr(err)
 }
 
@@ -436,4 +480,11 @@ func prefixed(prefix, cols string) string {
 		parts[i] = prefix + strings.TrimSpace(c)
 	}
 	return strings.Join(parts, ", ")
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

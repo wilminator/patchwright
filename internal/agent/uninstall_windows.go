@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// spawnUninstaller runs a *copy* of the agent executable, detached, as the
+// spawnDetached runs a *copy* of the agent executable, detached, as the
 // uninstaller.
 //
 // Why a copy: Windows locks a running .exe, so the installed binary can be
@@ -31,7 +31,7 @@ import (
 //
 // The service account is a local administrator, so no extra elevation is
 // needed; elev is unused on Windows.
-func spawnUninstaller(exe string, args []string, _ Elevation) error {
+func spawnDetached(exe string, args []string, _ Elevation, _ string) error {
 	tmpDir := filepath.Join(systemRoot(), "Temp")
 	copyPath := filepath.Join(tmpDir, "patchwright-uninstall-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".exe")
 	if err := copyFile(exe, copyPath); err != nil {

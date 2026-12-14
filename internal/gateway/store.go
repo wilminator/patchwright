@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/wilminator/patchwright/internal/agentproto"
 )
 
 // ErrTokenInvalid is returned for an enrollment token that does not exist,
@@ -52,6 +54,10 @@ type AgentRecord struct {
 	// BootTime and RebootNeeded are from the agent's latest Hello.
 	BootTime     time.Time
 	RebootNeeded *bool
+	// Features and Update are from the agent's latest Hello (see
+	// agentproto.Hello).
+	Features []string
+	Update   *agentproto.UpdateReport
 }
 
 // EnrollmentStore is the persistence the gateway needs. The production

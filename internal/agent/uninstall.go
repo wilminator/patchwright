@@ -59,7 +59,7 @@ func ScheduleSelfUninstall(configDir string, elev Elevation, req UninstallReques
 	if req.KeepAccount {
 		args = append(args, "--keep-account")
 	}
-	return spawnUninstaller(exe, args, elev)
+	return spawnDetached(exe, args, elev, "patchwright-agent-uninstall")
 }
 
 // errNeedsRoot is returned when the agent has no way to become root.

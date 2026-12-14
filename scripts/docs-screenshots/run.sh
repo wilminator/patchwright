@@ -58,6 +58,11 @@ else
   psql "$DOCS_DATABASE_URL" -q -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public'
   bin=${PATCHWRIGHT_BIN:-$root/bin/patchwright}
   mkdir -p "$work/artifacts" "$work/agents"
+  # Stand-ins for the agent binaries the image ships, so the Agents page
+  # knows the latest version ("dev", like the image's VERSION).
+  for n in patchwright-agent-linux-amd64 patchwright-agent-windows-amd64.exe; do
+    echo stand-in > "$work/agents/$n"; echo dev > "$work/agents/$n.version"
+  done
   PATCHWRIGHT_DATABASE_URL=$DOCS_DATABASE_URL PATCHWRIGHT_MASTER_KEY=$("$bin" gen-key) \
   PATCHWRIGHT_COOKIE_KEY=$("$bin" gen-key) PATCHWRIGHT_ADMIN_PASSWORD=$admin_pw \
   PATCHWRIGHT_LISTEN=127.0.0.1:$port PATCHWRIGHT_GATEWAY_LISTEN=127.0.0.1:$((port+1)) \

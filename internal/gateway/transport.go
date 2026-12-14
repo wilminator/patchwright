@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -72,6 +73,58 @@ func (g *Gateway) Uninstall(ctx context.Context, agentID string, o UninstallOpti
 	if _, err := readAck(st); err != nil {
 		return ctxErr(ctx, fmt.Errorf("gateway: uninstall on %s: %w", agentID, err))
 	}
+	return nil
+}
+
+// UpdateOptions describe the agent binary UpdateAgent pushes.
+type UpdateOptions struct {
+	Version string    // as `patchwright-agent version` prints it
+	SHA256  string    // lowercase hex
+	Size    int64     // exact number of bytes Binary yields
+	Binary  io.Reader // the new executable
+}
+
+// ErrUpdateUnsupported means the agent is too old to know the update op.
+var ErrUpdateUnsupported = errors.New("agent does not support self-update")
+
+// updateAckTimeout bounds how long we wait for the agent's answer after the
+// last byte: it hashes and smoke-tests the binary and starts the updater.
+const updateAckTimeout = 2 * time.Minute
+
+// UpdateAgent pushes a new agent executable to a connected agent (op
+// update). It returns once the agent has verified the bytes (SHA-256 and a
+// run of `version`) and scheduled the swap; the swap and the restart on the
+// new binary happen a few seconds later, after which the agent reconnects
+// with its new version, or, if it cannot, rolls back. An error means the
+// agent did NOT start an update and keeps running as before.
+func (g *Gateway) UpdateAgent(ctx context.Context, agentID string, o UpdateOptions) error {
+	if o.Size <= 0 || o.Size > agentproto.MaxUpdateSize {
+		return fmt.Errorf("gateway: update size %d out of range", o.Size)
+	}
+	st, stop, err := g.openStream(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	h := agentproto.Header{Op: agentproto.OpUpdate, Version: o.Version, SHA256: o.SHA256, Size: o.Size}
+	if err := agentproto.WriteJSON(st, h); err != nil {
+		return ctxErr(ctx, err)
+	}
+	_, copyErr := io.CopyN(st, o.Binary, o.Size)
+	if t, ok := any(st).(interface{ SetReadDeadline(time.Time) error }); ok {
+		_ = t.SetReadDeadline(time.Now().Add(updateAckTimeout))
+	}
+	_, ackErr := readAck(st)
+	if ackErr != nil {
+		if strings.HasPrefix(ackErr.Error(), "unknown op") {
+			return ErrUpdateUnsupported
+		}
+		return ctxErr(ctx, fmt.Errorf("gateway: update %s: %w", agentID, ackErr))
+	}
+	if copyErr != nil {
+		return ctxErr(ctx, copyErr)
+	}
+	g.log.Info("agent update started", "agent", agentID, "version", o.Version)
 	return nil
 }
 

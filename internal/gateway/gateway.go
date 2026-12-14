@@ -99,9 +99,14 @@ type AgentInfo struct {
 	RemoteAddr string `json:"remote_addr"`
 	// Servers is the agent's list of gateway addresses as last reported
 	// or successfully set. nil for agents too old to report it.
-	Servers     []string  `json:"servers,omitempty"`
-	ConnectedAt time.Time `json:"connected_at"`
-	LastSeen    time.Time `json:"last_seen"`
+	Servers []string `json:"servers,omitempty"`
+	// Features are the optional ops the agent handles (agentproto
+	// FeatureUpdate); LastUpdate is its last self-update outcome. Both are
+	// empty for agents that predate them.
+	Features    []string                 `json:"features,omitempty"`
+	LastUpdate  *agentproto.UpdateReport `json:"last_update,omitempty"`
+	ConnectedAt time.Time                `json:"connected_at"`
+	LastSeen    time.Time                `json:"last_seen"`
 }
 
 // ErrNotConnected is returned when an agent has no live tunnel.
@@ -276,6 +281,7 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 		ID: agentID, Hostname: hello.Hostname, OS: hello.OS, Arch: hello.Arch,
 		Version: hello.Version, RemoteAddr: c.RemoteAddr().String(),
 		ConnectedAt: now, LastSeen: now, Servers: hello.Servers,
+		Features: hello.Features, LastUpdate: hello.Update,
 	}}
 
 	// A new session for the same agent replaces the old one. The usual cause
@@ -291,6 +297,7 @@ func (g *Gateway) serveTunnel(ctx context.Context, c *tls.Conn) {
 
 	rec.Hostname, rec.OS, rec.Arch, rec.Version, rec.LastSeenAt = hello.Hostname, hello.OS, hello.Arch, hello.Version, now
 	rec.BootTime, rec.RebootNeeded = hello.BootTime, hello.RebootNeeded
+	rec.Features, rec.Update = hello.Features, hello.Update
 	if err := g.cfg.Store.SaveAgent(ctx, rec); err != nil {
 		g.log.Warn("save agent", "agent", agentID, "err", err)
 	}

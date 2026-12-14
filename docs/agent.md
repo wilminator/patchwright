@@ -629,8 +629,8 @@ and does nothing extra if root.
 
 **Administration > Agents** lists every agent with its status, version and last
 contact. **Get install command** creates an enrollment token and shows the
-command to run on the machine; **Addresses...**, **Remove...** and **Revoke**
-act on one agent.
+command to run on the machine; **Addresses...**, **Update...**, **Remove...**
+and **Revoke** act on one agent ([Updating agents](#updating-agents)).
 
 ![The agent list](images/agents.png)
 
@@ -667,6 +667,7 @@ revoked it runs in another process.
 | `GET /agents/install-command?os=linux\|windows` (`&allow_localhost=true`, `&proxy=`) | operator | the manual install one-liner with a `<ENROLLMENT_TOKEN>` placeholder |
 | `POST /servers/{id}/deploy-agent` | operator on the server | queues `deploy_agent` |
 | `POST /agents/{id}/remove` `{mode, purge, keep_account}` | operator on the agent's server | queues `remove_agent` |
+| `POST /agents/{id}/update`, `POST /agents/update` | operator | push the current agent binary ([Updating agents](#updating-agents)) |
 | `POST /agents/{id}/revoke` | admin | revoke now, touch nothing else |
 | `POST /agents/cleanup-stale` `{older_than_days, dry_run}` | admin | revoke agents not seen for N days |
 | `GET /agents/gateway-addresses` | viewer | `{servers, source: stored\|config, defaults, loopback}` |
@@ -725,6 +726,106 @@ There is one `--server` per configured gateway address.
 The token goes in an environment variable so it does not appear in
 `ps`. Bind the token to a server (`server_id`) so the new agent is linked
 to it automatically. Otherwise an admin links it later.
+
+## Updating agents
+
+Updating is always an operator's decision: Patchwright shows which agents are
+outdated and updates the ones you choose; it never updates an agent by itself.
+The agent keeps its identity, so nothing is re-enrolled and the server's
+transports do not change.
+
+**Administration > Agents** marks an agent whose version is older than the agent
+binary this server carries with an **outdated** badge that names the latest
+version. Three ways to update, all through the same dialog:
+
+- **Update...** on a row updates that agent.
+- Tick several rows and use **Update N selected...**.
+- **Update agents...** with no ticks offers every outdated agent, or only the
+  outdated agents on the servers of one group.
+
+![Outdated agents and their Update buttons](images/agents.png)
+
+The dialog lists each agent, its version now and the version it becomes, and
+sends nothing until you press **Update ... now**. Agents that cannot update
+right now (offline, or too old to know how) are listed with the reason and
+left out.
+
+![The Update agents dialog](images/agent-update.png)
+
+After the push, the dialog shows one line per agent (started, skipped or
+failed). A started agent restarts within a few seconds; its row says
+**updating to ...** until it reconnects on the new version, then **updated
+from ...** for a day.
+
+![The result of an update](images/agent-update-result.png)
+
+### What the agent does
+
+1. The server sends the agent binary through the agent's own tunnel. The
+   agent downloads nothing, so a host that can only reach the gateway can
+   still update.
+2. The agent checks that the byte count and the SHA-256 match what the server
+   announced, then runs the new binary with `version` to prove it starts on
+   this machine and is the announced version for this OS and architecture. A
+   binary that fails any check is deleted and the update is refused; the old
+   agent keeps running.
+3. The agent starts a detached helper (the new binary, as
+   `patchwright-agent apply-update`, as root or in a separate process on
+   Windows). The helper stops the service, keeps the old binary next to the
+   installed one as `patchwright-agent.old`, puts the new binary in place and
+   starts the service.
+4. The new agent confirms by reconnecting to the gateway. If it has not
+   reconnected within 5 minutes, or the service does not start, the helper
+   stops the service, puts `patchwright-agent.old` back, starts it and records
+   `rolled_back`. The old agent reports that in its next connection and the row
+   shows **update to ... rolled back** with the reason as a tooltip.
+
+The helper writes its log and result to `update/apply.log` and
+`update/result.json` in the config directory.
+
+If the helper itself cannot put the old binary back, it leaves the files
+alone and says so in `apply.log`: copy `patchwright-agent.old` over the
+installed binary and start the service.
+
+### Which agents can update
+
+| Agent | Update from the UI |
+|---|---|
+| Installed as a service, any run-as mode except Linux restricted sudo | yes |
+| Linux with `--sudo-mode=restricted` | no: sudo does not allow replacing its own binary; redeploy instead |
+| Started by hand (`run`, `--no-service`) | no: there is no installed service to restart |
+| Older than self-update (it does not report the `update` feature) | no: **Redeploy agent** on the server's page, or `install --force` on the host |
+
+An outdated row that cannot be updated shows the reason on its disabled
+**Update...** button. Offline agents are updated after they reconnect.
+
+### Which version counts as latest
+
+The server pushes the binary from its agent download directory
+(`PATCHWRIGHT_AGENT_DOWNLOAD_DIR`, the same files `GET
+/agent/v1/download/{os}/{arch}` serves). Each binary has a `.sha256` file (the
+server refuses to push a file that does not match it) and a `.version` file.
+Without a `.version` file the server's own version is used. Versions of the
+form `v1.2.3` compare numerically and an agent newer than the server's binary
+is not outdated; any other text, such as `dev`, counts as outdated when it
+differs. To roll the fleet to a new agent, put the new files in that
+directory (new images do this) and update from the Agents page.
+
+### API
+
+| Endpoint | Role | What it does |
+|---|---|---|
+| `POST /agents/{id}/update` | operator on the agent's server | update one agent; answers with its result |
+| `POST /agents/update` `{agent_ids?, group_id?}` | operator | update the listed agents and/or the agents on servers in the group; with neither, every outdated agent. Agents you may not operate are skipped |
+
+Both answer `results` with one entry per agent (`agent_id`, `hostname`,
+`status` of `started`, `skipped` or `failed`, `message`, `from`, `to`) and,
+for the bulk call, the counts `started`, `skipped` and `failed`. Agents that
+are already current are listed only when asked for by id. `GET /agents`
+adds `latest_version`, `outdated`, `update_supported`, `update_unavailable`
+and `update` (`status` `updating`, `updated`, `rolled_back` or `failed`,
+`target`, `from`, `message`) to every agent. Each push is in the audit log
+as `agent.update`. The gateway must run in the process that serves the API.
 
 ## Removing the agent
 

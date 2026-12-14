@@ -211,6 +211,26 @@ type fakeGW struct {
 	setServers   map[string][]string
 	setErr       map[string]error
 	invalidated  int
+	// info overrides what Agents reports for a connected agent.
+	info       map[string]gateway.AgentInfo
+	updates    []gateway.UpdateOptions
+	updatedIDs []string
+	updateErr  error
+}
+
+func (f *fakeGW) UpdateAgent(_ context.Context, id string, o gateway.UpdateOptions) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	b, _ := io.ReadAll(o.Binary)
+	if int64(len(b)) != o.Size {
+		return errors.New("short body")
+	}
+	f.updates = append(f.updates, o)
+	f.updatedIDs = append(f.updatedIDs, id)
+	return nil
 }
 
 func (f *fakeGW) SetServers(_ context.Context, id string, servers []string) error {
@@ -234,6 +254,11 @@ func (f *fakeGW) InvalidateServers() {
 func (f *fakeGW) Agents() []gateway.AgentInfo {
 	var out []gateway.AgentInfo
 	for _, id := range f.connected {
+		if i, ok := f.info[id]; ok {
+			i.ID, i.RemoteAddr = id, "10.0.0.1:1"
+			out = append(out, i)
+			continue
+		}
 		out = append(out, gateway.AgentInfo{ID: id, RemoteAddr: "10.0.0.1:1"})
 	}
 	return out

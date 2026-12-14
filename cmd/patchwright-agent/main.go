@@ -78,6 +78,7 @@ commands:
   uninstall  stop and remove the service, account and rights (per install.json)
   cleanup    remove leftovers of a broken or record-less install (default names)
   version    print the version
+  apply-update  (internal) swap in a staged update and roll back if it fails
 `)
 }
 
@@ -95,6 +96,8 @@ func run(args []string) error {
 		return cmdUninstall("uninstall", args[1:])
 	case "cleanup":
 		return cmdUninstall("cleanup", args[1:])
+	case "apply-update":
+		return cmdApplyUpdate(args[1:])
 	case "version", "-version", "--version":
 		fmt.Printf("patchwright-agent %s %s/%s\n", version.Version, runtime.GOOS, runtime.GOARCH)
 		return nil
@@ -195,6 +198,34 @@ func cmdUninstall(name string, args []string) error {
 	return nil
 }
 
+// cmdApplyUpdate is what the detached updater runs (agent.ScheduleUpdate).
+// It is started by the agent, not by people; its log goes to stderr, which
+// the transient systemd unit sends to the journal, and to
+// <config-dir>/update/apply.log.
+func cmdApplyUpdate(args []string) error {
+	fs := flag.NewFlagSet("apply-update", flag.ExitOnError)
+	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
+	delay := fs.Duration("delay", 0, "wait this long first, so the agent's reply reaches the server")
+	confirm := fs.Duration("confirm-timeout", agent.DefaultUpdateConfirmTimeout, "roll back if the new agent has not reconnected within this time")
+	selfDelete := fs.Bool("self-delete", false, "delete this executable afterwards (Windows updater copy)")
+	_ = fs.Parse(args)
+	if *delay > 0 {
+		time.Sleep(*delay)
+	}
+	if *selfDelete {
+		defer agent.ScheduleOwnDeletion()
+	}
+	var logw io.Writer = os.Stderr
+	if f, err := os.OpenFile(filepath.Join(*dir, "update", "apply.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		defer f.Close()
+		logw = io.MultiWriter(os.Stderr, f)
+	}
+	logf := func(format string, a ...any) {
+		fmt.Fprintf(logw, time.Now().Format(time.RFC3339)+" apply-update: "+format+"\n", a...)
+	}
+	return agent.RunApplyUpdate(*dir, *confirm, logf)
+}
+
 func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	dir := fs.String("config-dir", agent.DefaultDir(), "agent identity directory")
@@ -220,7 +251,10 @@ func cmdRun(args []string) error {
 		onUninstall := func(req agent.UninstallRequest) error {
 			return agent.ScheduleSelfUninstall(*dir, elev, req)
 		}
-		return (&agent.Agent{Config: cfg, Log: log, Elevation: elev, OnUninstall: onUninstall}).Run(ctx)
+		onUpdate := func(req agent.UpdateRequest, r io.Reader) error {
+			return agent.SelfUpdate(*dir, elev, req, r)
+		}
+		return (&agent.Agent{Config: cfg, Log: log, Elevation: elev, OnUninstall: onUninstall, OnUpdate: onUpdate}).Run(ctx)
 	}
 
 	if runtime.GOOS == "windows" {

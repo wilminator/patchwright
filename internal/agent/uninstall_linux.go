@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// spawnUninstaller starts exe with args as root, detached from the service.
+// spawnDetached starts exe with args as root, detached from the service.
 //
 // Preferred: `systemd-run --collect`, which runs the command as its own
 // transient unit. When `systemctl disable --now patchwright-agent` later
@@ -25,7 +25,7 @@ import (
 // survives because the unit uses KillMode=process. That child runs for
 // several seconds, so we do not wait for it; a quick `sudo -n true` first
 // turns a sudo refusal into an error instead of a silent no-op.
-func spawnUninstaller(exe string, args []string, elev Elevation) error {
+func spawnDetached(exe string, args []string, elev Elevation, unitPrefix string) error {
 	var prefix []string
 	switch elev.effectiveMode() {
 	case ElevateNone: // already root
@@ -35,7 +35,7 @@ func spawnUninstaller(exe string, args []string, elev Elevation) error {
 		return errNeedsRoot
 	}
 	if p, err := exec.LookPath("systemd-run"); err == nil {
-		unit := "patchwright-agent-uninstall-" + strconv.FormatInt(time.Now().Unix(), 10)
+		unit := unitPrefix + "-" + strconv.FormatInt(time.Now().Unix(), 10)
 		argv := append(append(prefix, p, "--quiet", "--collect", "--unit="+unit, exe), args...)
 		if out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput(); err != nil {
 			return fmt.Errorf("start uninstaller: %v: %s", err, out)

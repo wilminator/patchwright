@@ -379,6 +379,42 @@ export interface Agent {
   remote_addr?: string;
   /** The list the connected agent reports having (absent for old agents). */
   agent_servers?: string[];
+  /** Version of the agent binary this server would push; absent when it has none for this OS. */
+  latest_version?: string;
+  /** The agent runs an older version than latest_version. */
+  outdated: boolean;
+  /** Whether the agent can update itself; absent when it is not active. */
+  update_supported?: boolean;
+  /** Why an outdated agent cannot be updated right now (offline, too old). */
+  update_unavailable?: string;
+  /** The last update an operator started, and how it went. */
+  update?: AgentUpdateInfo;
+}
+
+export interface AgentUpdateInfo {
+  status: "updating" | "updated" | "rolled_back" | "failed";
+  from?: string;
+  target: string;
+  message?: string;
+  requested_at?: string;
+  requested_by?: string;
+}
+
+/** One agent's outcome in POST /agents/update and POST /agents/{id}/update. */
+export interface AgentUpdateResult {
+  agent_id: string;
+  hostname: string;
+  status: "started" | "skipped" | "failed";
+  message?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface AgentUpdateResponse {
+  results: AgentUpdateResult[];
+  started: number;
+  skipped: number;
+  failed: number;
 }
 
 /** GET /agents/gateway-addresses */

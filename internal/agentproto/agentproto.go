@@ -25,6 +25,13 @@
 //     its new list of gateway addresses and replies with one exit frame
 //     (code 0) or an error frame. The current tunnel stays up; the new list
 //     is used from the next reconnect on.
+//     - op "update": the gateway sends Header.Size raw bytes (a new agent
+//     executable). The agent checks them against Header.SHA256, smoke-tests
+//     the new binary, schedules a detached swap-and-restart and replies with
+//     one exit frame (code 0) BEFORE the swap starts, or an error frame. The
+//     service then restarts on the new binary; if the new agent does not
+//     reconnect in time the swap is rolled back (docs/agent.md,
+//     "Updating agents").
 //
 // "One request per stream" means there is no request ID bookkeeping: closing
 // the stream is how either side says "I'm done" or "cancel", and a slow
@@ -71,7 +78,32 @@ const (
 	// it with an "unknown op" error frame; they also do not report their
 	// list in Hello, which is how the gateway knows not to try.
 	OpSetServers Op = "set_servers"
+	// OpUpdate pushes a new agent executable (see the package comment).
+	// Agents that can handle it list FeatureUpdate in their Hello; older
+	// ones answer "unknown op" and must be redeployed instead.
+	OpUpdate Op = "update"
 )
+
+// FeatureUpdate is the Hello.Features entry of an agent that understands
+// OpUpdate.
+const FeatureUpdate = "update"
+
+// UpdateStatus values of an UpdateReport.
+const (
+	UpdateApplied    = "applied"     // the new binary is running and reconnected
+	UpdateRolledBack = "rolled_back" // the new binary did not reconnect; the old one is back
+	UpdateFailed     = "failed"      // the swap itself failed; the old binary kept running
+)
+
+// UpdateReport is the outcome of the agent's last self-update attempt, kept
+// on disk by the updater and repeated in every Hello until the next attempt
+// begins. Target is the version that was being installed.
+type UpdateReport struct {
+	Target  string    `json:"target"`
+	Status  string    `json:"status"`
+	Message string    `json:"message,omitempty"`
+	At      time.Time `json:"at"`
+}
 
 // Shell values mirror transport.Shell; they are repeated here as strings so
 // the agent binary does not have to import server-side packages.
@@ -99,6 +131,11 @@ type Hello struct {
 	// a reboot job see the host come back the moment the agent reconnects.
 	BootTime     time.Time `json:"boot_time,omitempty"`
 	RebootNeeded *bool     `json:"reboot_needed,omitempty"`
+	// Features lists optional ops this agent handles (FeatureUpdate).
+	// Agents that predate a feature do not list it.
+	Features []string `json:"features,omitempty"`
+	// Update is the result of the agent's last self-update, if any.
+	Update *UpdateReport `json:"update,omitempty"`
 }
 
 // Header opens every stream.
@@ -123,7 +160,16 @@ type Header struct {
 	KeepAccount bool `json:"keep_account,omitempty"`
 	// Servers (set_servers) is the new list of gateway addresses.
 	Servers []string `json:"servers,omitempty"`
+	// Version and SHA256 (update) name the binary that follows (Size bytes):
+	// its version as `patchwright-agent version` prints it, and its
+	// lowercase hex SHA-256.
+	Version string `json:"version,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 }
+
+// MaxUpdateSize bounds the binary an update may carry. Agents are a few
+// megabytes; the cap keeps a bad request from filling the disk.
+const MaxUpdateSize = 256 << 20
 
 // MaxServers bounds a gateway address list. A handful of fallbacks is
 // plenty; the cap keeps a typo (or a hostile peer) from making the agent
