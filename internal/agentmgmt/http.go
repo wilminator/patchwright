@@ -221,6 +221,14 @@ func (a *API) deployAgent(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if err := api.DecodeJSON(w, r, &params); err != nil && !isEmptyBody(err) {
 		return err
 	}
+	// Where the host downloads the agent from, which gateway it obeys and
+	// what it must trust decide who gets root on it. An operator may deploy
+	// the agent, but only with the server's own settings: otherwise they
+	// could install any program as root, or hand the host to their own
+	// gateway.
+	if !p.Has(model.RoleAdmin) && params.redirects() {
+		return api.Forbidden("choosing the download URL, gateway addresses, CA fingerprint, checksums or proxy requires the global admin role")
+	}
 	// Check the addresses now, so the operator gets a 400 with the reason
 	// instead of a job that fails a minute later.
 	gw, err := params.servers(r.Context(), a.M)
@@ -234,6 +242,13 @@ func (a *API) deployAgent(w http.ResponseWriter, r *http.Request, p auth.Princip
 		return err
 	}
 	return a.enqueue(w, r, p, model.JobDeployAgent, id, params)
+}
+
+// redirects reports whether the parameters replace where the agent comes
+// from or whom it talks to.
+func (p DeployParams) redirects() bool {
+	return len(p.GatewayServers) > 0 || p.GatewayURL != "" || p.DownloadURL != "" ||
+		p.CAFingerprint != "" || len(p.SHA256) > 0 || p.Proxy != ""
 }
 
 type removeRequest struct {
