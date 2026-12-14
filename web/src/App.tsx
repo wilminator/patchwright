@@ -23,6 +23,8 @@ import DeploymentsPage from "./pages/Deployments";
 import DeploymentDetailPage from "./pages/DeploymentDetail";
 import SettingsPage from "./pages/Settings";
 import ServiceAccountsPage from "./pages/ServiceAccounts";
+import DevicePage from "./pages/Device";
+import MySessionsPage from "./pages/MySessions";
 import SchedulesPage from "./pages/Schedules";
 import ValidationScriptsPage from "./pages/ValidationScripts";
 import SnapshotProvidersPage from "./pages/SnapshotProviders";
@@ -72,6 +74,8 @@ export default function App() {
         <Route path="deployments/:id" element={<DeploymentDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="service-accounts" element={<ServiceAccountsPage />} />
+        <Route path="device" element={<DevicePage />} />
+        <Route path="my-sessions" element={<MySessionsPage />} />
         <Route path="baselines" element={<BaselinesPage />} />
         <Route path="schedules" element={<SchedulesPage />} />
         <Route path="validation-scripts" element={<ValidationScriptsPage />} />

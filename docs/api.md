@@ -36,6 +36,14 @@ with 400.
 | POST | `/auth/logout` [any] | | 204 |
 | GET | `/auth/me` [any] | | `User` |
 | GET | `/auth/providers` [none] | | `{"local": true, "oidc": {"enabled": true, "name": "Okta"}}` |
+| POST | `/auth/device/code` [none] | `{"client_name"}` | `{device_code, user_code, verification_uri, interval, expires_in}` |
+| POST | `/auth/device/token` [none] | `{"device_code"}` | `{access_token, refresh_token, expires_in}` or error `authorization_pending` / `slow_down` / `access_denied` / `expired_token` |
+| GET | `/auth/device/{user_code}` [browser login] | | `{client_name, expires_at}` |
+| POST | `/auth/device/approve` [browser login] | `{"user_code","approve"}` | `{client_name, approved}` |
+| POST | `/auth/token/refresh` [none] | `{"refresh_token"}` | new token pair |
+| POST | `/auth/token/revoke` [none] | `{"refresh_token"}` | 204 |
+| GET | `/auth/sessions` [browser login] | | `CliSession[]` |
+| DELETE | `/auth/sessions/{id}` [browser login] | | 204 |
 | GET | `/auth/oidc/login` [none] | `?return_to=/path` | 302 to IdP |
 | GET | `/auth/oidc/callback` [none] | IdP params | 302 to `return_to`, sets cookie |
 

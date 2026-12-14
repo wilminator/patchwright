@@ -36,6 +36,13 @@ const (
 type Config struct {
 	// SessionTTL is how long a login lasts. Default 12h.
 	SessionTTL time.Duration
+	// PublicURL is the address people reach Patchwright at; command-line
+	// logins send people there. If empty it is taken from the request.
+	PublicURL string
+	// AccessTTL, RefreshTTL and AbsoluteTTL are the lifetimes of command-line
+	// login tokens: 15 minutes, 30 days (slides with each refresh) and 90
+	// days (never extended) by default.
+	AccessTTL, RefreshTTL, AbsoluteTTL time.Duration
 	// CookieSecure sets the Secure flag on cookies; turn on whenever
 	// Patchwright is served over HTTPS (it should be, outside a lab).
 	CookieSecure bool
@@ -72,10 +79,13 @@ type OIDCConfig struct {
 
 // Service implements login, sessions and the user admin API.
 type Service struct {
-	store     store.Store
-	cfg       Config
-	limiter   *loginLimiter
-	cookieKey cipher.AEAD
+	store   store.Store
+	cfg     Config
+	limiter *loginLimiter
+	// deviceLimiter counts requests for command-line login codes per address;
+	// deviceLimiter2 counts wrong codes typed by one signed-in user.
+	deviceLimiter, deviceLimiter2 *loginLimiter
+	cookieKey                     cipher.AEAD
 	// providers are the external identity providers, keyed by their
 	// Name(), which is also the URL segment and the user Source.
 	providers map[string]Provider
@@ -109,9 +119,10 @@ func New(st store.Store, cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		store:     st,
-		cfg:       cfg,
-		limiter:   newLoginLimiter(5, 15*time.Minute),
+		store:         st,
+		cfg:           cfg,
+		limiter:       newLoginLimiter(5, 15*time.Minute),
+		deviceLimiter: newLoginLimiter(20, 10*time.Minute), deviceLimiter2: newLoginLimiter(10, 10*time.Minute),
 		cookieKey: aead,
 		providers: map[string]Provider{},
 		now:       time.Now,

@@ -192,6 +192,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 
 	// 3. Authentication, and the first admin account on an empty database.
 	a.Auth, err = auth.New(st, auth.Config{
+		PublicURL:              cfg.PublicURL,
 		CookieSecure:           cfg.CookieSecure(),
 		CookieKey:              cfg.CookieKey,
 		BootstrapAdminPassword: cfg.AdminPassword,
@@ -645,6 +646,9 @@ func (a *App) sessionCleanup(ctx context.Context) {
 	for {
 		if err := a.Store.DeleteExpiredSessions(ctx); err != nil && ctx.Err() == nil {
 			a.log.Warn("delete expired sessions", "err", err)
+		}
+		if err := a.Store.DeleteExpiredLogins(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("delete expired command-line logins", "err", err)
 		}
 		if a.purgeBundles != nil {
 			a.purgeBundles(ctx)

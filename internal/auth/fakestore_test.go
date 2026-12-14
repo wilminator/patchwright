@@ -24,6 +24,7 @@ type fakeStore struct {
 	groups   []model.Group
 	audits   []model.AuditEntry
 	keys     map[string]model.APIKey
+	cliState *cliFake
 }
 
 func newFakeStore() *fakeStore {

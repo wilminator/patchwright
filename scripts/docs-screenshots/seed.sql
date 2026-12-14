@@ -286,3 +286,10 @@ INSERT INTO baseline_native_locks (server_id, kind, name, arch, version)
 SELECT s.id, v.kind, v.name, '', v.version FROM servers s,
   (VALUES ('hold', 'nginx', ''), ('deny', 'curl', '8.5.0-2ubuntu10.4')) AS v(kind, name, version)
 WHERE s.name = 'web-01';
+
+-- Command-line sessions of the admin, for the My sessions page.
+INSERT INTO cli_sessions (user_id, client_name, access_hash, access_expires_at, refresh_hash, created_at, last_used_at, refresh_expires_at, absolute_expires_at)
+SELECT u.id, v.client, 'seed-access-' || v.client, now() + interval '10 minutes', 'seed-refresh-' || v.client,
+       now() - v.age, now() - interval '5 minutes', now() + interval '28 days', now() + interval '80 days'
+FROM users u, (VALUES ('pwctl on build-laptop', interval '10 days'), ('pwctl on ops-jump-host', interval '2 days')) AS v(client, age)
+WHERE u.username = 'admin';

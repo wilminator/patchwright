@@ -510,3 +510,29 @@ type APIKey struct {
 	LastUsedAt       *time.Time `json:"last_used_at"`
 	Key              string     `json:"key,omitempty"` // only in the create response
 }
+
+// CLISession is one command-line login of a user (pwctl and similar tools).
+// It is what the "My sessions" page lists and revokes.
+type CLISession struct {
+	ID                int64      `json:"id"`
+	UserID            int64      `json:"-"`
+	ClientName        string     `json:"client_name"`
+	CreatedAt         time.Time  `json:"created_at"`
+	LastUsedAt        *time.Time `json:"last_used_at"`
+	AccessExpiresAt   time.Time  `json:"-"`
+	RefreshExpiresAt  time.Time  `json:"expires_at"` // when it ends unless refreshed again
+	AbsoluteExpiresAt time.Time  `json:"ends_at"`    // the latest it can last
+}
+
+// DeviceCode is a pending command-line login awaiting approval in the browser.
+type DeviceCode struct {
+	ID         int64
+	DeviceHash string
+	UserCode   string
+	ClientName string
+	Status     string // pending | approved | denied
+	UserID     *int64
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastPollAt *time.Time
+}

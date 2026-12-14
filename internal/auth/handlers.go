@@ -28,6 +28,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+p+"/auth/"+name+"/callback", s.handleSSOCallback(prov))
 	}
 
+	s.deviceRoutes(mux, p)
+
 	admin := func(h http.HandlerFunc) http.Handler { return Require(model.RoleAdmin, h) }
 	mux.Handle("GET "+p+"/users", admin(s.handleListUsers))
 	mux.Handle("POST "+p+"/users", admin(s.handleCreateUser))

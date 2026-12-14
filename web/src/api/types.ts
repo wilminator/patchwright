@@ -925,3 +925,15 @@ export interface PatchCacheStats {
   max_bytes?: number;
   keep_revisions?: number;
 }
+
+/** A command-line login of the signed-in user (pwctl and similar tools). */
+export interface CliSession {
+  id: number;
+  client_name: string;
+  created_at: string;
+  last_used_at: string | null;
+  /** Ends here unless the tool refreshes it again. */
+  expires_at: string;
+  /** The latest it can last. */
+  ends_at: string;
+}

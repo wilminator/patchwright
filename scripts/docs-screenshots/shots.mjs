@@ -75,6 +75,8 @@ export const SHOTS = [
     name: "service-account-keys", path: "/service-accounts", height: 1500,
     step: then((p) => p.getByRole("row", { name: /lab-test-runner/ }).getByRole("button", { name: "Keys" }).click(), (p) => p.getByText("nightly run").first().waitFor()),
   },
+  { name: "my-sessions", path: "/my-sessions", height: 460 },
+  { name: "device-approve", path: "/device", height: 460 },
   { name: "server-install-progress", path: `/servers/${SERVER["app-01"]}`, height: 560 },
   { name: "dependencies", path: "/dependencies" },
   { name: "deployments", path: "/deployments" },
