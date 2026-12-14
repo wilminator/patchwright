@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/wilminator/patchwright/internal/model"
@@ -106,8 +107,13 @@ func (p *PG) ListJobs(ctx context.Context, f JobFilter) ([]model.Job, string, er
 	if f.ServerID != nil {
 		where = append(where, "server_id = "+arg(*f.ServerID))
 	}
-	if f.Status != "" {
+	if len(f.Statuses) > 0 {
+		where = append(where, "status = ANY("+arg(f.Statuses)+")")
+	} else if f.Status != "" {
 		where = append(where, "status = "+arg(f.Status))
+	}
+	if f.FinishedAfter != nil {
+		where = append(where, "finished_at > "+arg(*f.FinishedAfter))
 	}
 	q := `SELECT ` + jobListCols + ` FROM jobs`
 	if len(where) > 0 {
@@ -217,4 +223,35 @@ func (p *PG) jobMissingOrConflict(ctx context.Context, id int64) error {
 		return mapErr(err)
 	}
 	return fmt.Errorf("%w: job %d is %s", ErrConflict, id, status)
+}
+
+// SaveJobDiagnostics stores (or replaces) what was captured when a job failed.
+func (p *PG) SaveJobDiagnostics(ctx context.Context, jobID int64, data []byte) error {
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO job_diagnostics (job_id, data) VALUES ($1, $2)
+		ON CONFLICT (job_id) DO UPDATE SET data = EXCLUDED.data, collected_at = now()`, jobID, data)
+	return mapErr(err)
+}
+
+// GetJobDiagnostics returns what SaveJobDiagnostics stored, or ErrNotFound.
+func (p *PG) GetJobDiagnostics(ctx context.Context, jobID int64) ([]byte, time.Time, error) {
+	var (
+		data []byte
+		at   time.Time
+	)
+	err := p.pool.QueryRow(ctx, `SELECT data, collected_at FROM job_diagnostics WHERE job_id = $1`, jobID).Scan(&data, &at)
+	return data, at, mapErr(err)
+}
+
+// DeleteJobDiagnosticsBefore drops captures of jobs that finished before t
+// and returns how many it removed. Expired API tokens go with them.
+func (p *PG) DeleteJobDiagnosticsBefore(ctx context.Context, t time.Time) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `
+		DELETE FROM job_diagnostics d USING jobs j
+		WHERE j.id = d.job_id AND j.finished_at < $1`, t)
+	if err != nil {
+		return 0, err
+	}
+	_, _ = p.pool.Exec(ctx, `DELETE FROM api_tokens WHERE expires_at < now() - interval '30 days'`)
+	return tag.RowsAffected(), nil
 }

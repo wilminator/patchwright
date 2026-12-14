@@ -4,7 +4,9 @@ Base path: `/api/v1`. JSON in and out. Types are the JSON forms of the
 structs in [`internal/model`](../internal/model/model.go).
 
 Auth: a session cookie (`pw_session`, HttpOnly, Secure when TLS, SameSite=Lax)
-from login. State-changing
+from login, or for external programs an API token in `Authorization: Bearer
+pwt_...` ([API tokens](#error-bundles-and-api-tokens): read-only, limited to
+the scopes it was made with). State-changing
 requests with a cookie must send header `X-Requested-With: patchwright`
 (cheap CSRF protection; browsers can't add it cross-site without CORS).
 
@@ -50,7 +52,7 @@ with 400.
 | GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
 | POST | `/servers/{id}/winrm-https/configure` [admin] | `{"thumbprint","create_self_signed","open_firewall","firewall_remote_address","harden_auth","install_renewal_task","remove_renewal_task","what_if","port"}`; audited `server.winrm_https.configure` unless `what_if` | WinRM HTTPS result |
 | GET | `/winrm-https/script` [viewer] | | `winrm-https.ps1` |
-| GET | `/settings` [viewer] | | `{"plan_defaults": {"max_parallel","max_failures","health_check_timeout_sec","snapshot_mode","snapshot_required","reboot","security_only"}, "reboot_callback": {"enabled"}}`; built-in defaults until saved (the reboot callback is off) |
+| GET | `/settings` [viewer] | | `{"error_bundles": {"enabled", "retention_days"}, "plan_defaults": {"max_parallel","max_failures","health_check_timeout_sec","snapshot_mode","snapshot_required","reboot","security_only"}, "reboot_callback": {"enabled"}}`; built-in defaults until saved (the reboot callback is off) |
 | PUT | `/settings` [admin] | the same document; audited `settings.update` | the saved document |
 | DELETE | `/servers/{id}` [admin] | | 204 |
 | GET | `/servers/{id}/packages` [viewer] | `?q=` | `{"items": [Package]}` |
@@ -99,6 +101,21 @@ fewer than `limit` items; keep following `next_cursor` until it is empty.
 Job results: scan -> `{"os","driver","packages","updates","security_updates","reboot_required","reboot_reasons"}`;
 install -> `{"install": InstallResult, "after": <scan result>}`;
 reboot -> `{"boot_before","boot_after","downtime","after": <scan result>}`.
+
+## Error bundles and API tokens
+A bundle is a zip for one failed or incomplete job ([error-bundles.md](error-bundles.md)).
+| Method | Path | Body / query | Response |
+|---|---|---|---|
+| GET | `/error-bundles` [operator] | `?since=<RFC 3339>&server_id=&limit=50&cursor=` | `{"items": [{"job_id","kind","status","server_id","server_name","error","finished_at","expires_at","download_url"}], "next_cursor"}`, newest first; only jobs finished within the retention setting; group-scoped operators see their servers' jobs |
+| GET | `/error-bundles/{job_id}` [operator on the server] | `?refresh=true` reads the server's logs again first | `application/zip`; 409 for a job that is not failed or incomplete; 410 after the retention period; audited `job.bundle_download` |
+| GET | `/api-tokens` [operator] | | `{"items": [{"id","name","last_chars","scopes","created_at","expires_at","last_used_at"}]}`: your own tokens |
+| POST | `/api-tokens` [operator, login only] | `{"name", "scopes": ["bundles:read"], "expiry_days": 90}` | the token with its `token` secret, shown only here; 201; audited `api_token.create` |
+| DELETE | `/api-tokens/{id}` [login only] | | 204; revokes one of your tokens |
+
+A token acts as the user who made it, so RBAC applies unchanged. Scope
+`bundles:read` allows GET on `/error-bundles` and `/error-bundles/{id}` and
+nothing else (403 elsewhere); an expired or revoked token gets 401. Tokens
+cannot make or revoke tokens.
 
 ## Credentials (secrets are write-only)
 | Method | Path | Body | Response |

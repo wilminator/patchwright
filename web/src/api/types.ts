@@ -459,6 +459,19 @@ export interface PlanDefaults {
 export interface Settings {
   plan_defaults: PlanDefaults;
   reboot_callback: { enabled: boolean };
+  error_bundles: { enabled: boolean; retention_days: number };
+}
+
+export interface ApiToken {
+  id: number;
+  name: string;
+  last_chars: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  /** Only in the response that creates the token. */
+  token?: string;
 }
 
 export type RebootCallbackMode = "default" | "on" | "off";

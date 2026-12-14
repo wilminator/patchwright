@@ -217,8 +217,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(SessionCookie)
 		if err != nil || c.Value == "" {
-			// TODO(api-tokens): accept "Authorization: Bearer <token>"
-			// once the store has an API token table (docs/api.md "later").
+			if s.serveBearer(w, r, next) {
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

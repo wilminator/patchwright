@@ -123,6 +123,8 @@ type Options struct {
 
 // App is one assembled Patchwright process.
 type App struct {
+	purgeBundles func(ctx context.Context)
+
 	webCert *pki.FileCertificate // UI/API certificate (server role)
 	cfg     *config.Config
 	opts    Options
@@ -289,7 +291,24 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		p := webPin(cfg)
 		return callback.Pin{SPKI: p.SPKI, CertSHA256: p.CertSHA256}
 	}}
+	appSettings := &settings.Store{DB: pool}
+	a.purgeBundles = func(ctx context.Context) {
+		cur, err := appSettings.Get(ctx)
+		if err != nil || cur.ErrorBundles.RetentionDays <= 0 {
+			return
+		}
+		cut := time.Now().Add(-time.Duration(cur.ErrorBundles.RetentionDays) * 24 * time.Hour)
+		if n, err := st.DeleteJobDiagnosticsBefore(ctx, cut); err != nil && ctx.Err() == nil {
+			a.log.Warn("purge expired error bundles", "err", err)
+		} else if n > 0 {
+			a.log.Info("purged expired error bundle captures", "count", n)
+		}
+	}
 	a.Runner, err = jobs.New(jobs.Config{
+		CaptureEnabled: func(ctx context.Context) bool {
+			cur, err := appSettings.Get(ctx)
+			return err != nil || cur.ErrorBundles.Enabled
+		},
 		Callbacks:            cbSvc,
 		AgentBoot:            agents.BootReport,
 		Pool:                 pool,
@@ -434,7 +453,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 			}
 		}}).routes(mux)
 	}
-	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api")}).Routes(mux)
+	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api"),
+		BundleRetentionDays: func(ctx context.Context) int {
+			cur, err := appSettings.Get(ctx)
+			if err != nil {
+				return 0
+			}
+			return cur.ErrorBundles.RetentionDays
+		}}).Routes(mux)
 	(&catalog.API{Store: cat, Latest: latest, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	(&discovery.API{Store: disc, CVE: &discovery.CVEService{Store: disc,
 		Feed: &discovery.Feed{NVDURL: cfg.NVDURL, KEVURL: cfg.KEVURL, APIKey: cfg.NVDAPIKey, Log: io.Discard}}, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
@@ -442,7 +468,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	cbSvc.Routes(mux)
 	(&callback.API{S: cbSvc, Audit: st.Audit}).Routes(mux)
-	(&settings.API{Store: &settings.Store{DB: pool}, Audit: st.Audit}).Routes(mux)
+	(&settings.API{Store: appSettings, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
@@ -619,6 +645,9 @@ func (a *App) sessionCleanup(ctx context.Context) {
 	for {
 		if err := a.Store.DeleteExpiredSessions(ctx); err != nil && ctx.Err() == nil {
 			a.log.Warn("delete expired sessions", "err", err)
+		}
+		if a.purgeBundles != nil {
+			a.purgeBundles(ctx)
 		}
 		select {
 		case <-ctx.Done():

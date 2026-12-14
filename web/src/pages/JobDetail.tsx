@@ -52,6 +52,21 @@ export default function JobDetailPage() {
               </>
             }
           >
+            {(j.status === "failed" || j.status === "incomplete") && canOn("operator", server?.group_ids) && (
+              <>
+                <a className="btn" href={`/api/v1/error-bundles/${j.id}`} download>
+                  Download error bundle
+                </a>
+                <a
+                  className="btn"
+                  href={`/api/v1/error-bundles/${j.id}?refresh=true`}
+                  download
+                  title="Reads the server's event logs again before building the bundle"
+                >
+                  Download with fresh server logs
+                </a>
+              </>
+            )}
             {ACTIVE.has(j.status) && canOn("operator", server?.group_ids) && (
               <button className="btn" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
                 Cancel job

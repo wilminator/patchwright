@@ -34,6 +34,7 @@ for their OS under **Managing clients**. Day to day, see
 | [Monitoring, health and logs](maintenance/monitoring-and-logs.md) | Health checks, what to alert on, where every log lives |
 | [Database maintenance](maintenance/database.md) | Growth, retention of jobs / audit / package history, vacuum |
 | [SSH host keys](maintenance/ssh-host-keys.md) | Pinning, what happens when a key rotates, verifying and accepting the new key, planned rotation, audit trail |
+| [Error bundles](error-bundles.md) | Post-mortem data for failed jobs: what is in a bundle, downloading from the UI, API tokens, the `patchwright-forensics` tool, retention |
 | [Troubleshooting](maintenance/troubleshooting.md) | Host key mismatch, WinRM auth, `sudo -n`, WUA access denied, agent not connecting |
 
 ## Managing clients (one guide per OS)

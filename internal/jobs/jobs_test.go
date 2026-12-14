@@ -38,7 +38,7 @@ func newHarness(t *testing.T, mod func(*Config)) *harness {
 
 	cfg := Config{
 		Store: h.st, Sealer: xorSealer{}, Detect: ubuntuDetect,
-		OutputFlush: 10 * time.Millisecond,
+		OutputFlush: 10 * time.Millisecond, DisableDiagnostics: true,
 		Dial: func(_ context.Context, _ model.Server, _ *model.Credential, s model.Secret, onKey func(string, string) error) (transport.Transport, error) {
 			h.mu.Lock()
 			h.dialed = append(h.dialed, s)

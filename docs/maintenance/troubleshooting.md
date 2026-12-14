@@ -5,6 +5,10 @@ exact error and the last lines the package manager printed. When a
 server lists several transports, the error lists every attempt, e.g.
 `connect web1: ssh: ...: connection refused` / `winrm: ...: 401`.
 
+For anything the output does not explain, download the job's **error
+bundle** (button on the job page): it adds the server's own event log and
+version details. See [Error bundles](../error-bundles.md).
+
 ## SSH host key mismatch
 
 ```
