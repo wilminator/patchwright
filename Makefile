@@ -1,5 +1,8 @@
 VERSION ?= dev
-LDFLAGS := -s -w -X github.com/wilminator/patchwright/internal/version.Version=$(VERSION)
+# CHANNEL is "production" only for builds the release workflow makes on main
+# or a release tag; it decides which update signatures an agent trusts.
+CHANNEL ?= dev
+LDFLAGS := -s -w -X github.com/wilminator/patchwright/internal/version.Version=$(VERSION) -X github.com/wilminator/patchwright/internal/version.Channel=$(CHANNEL)
 IMAGE ?= ghcr.io/wilminator/patchwright
 # Go must not download a different toolchain behind our back.
 export GOTOOLCHAIN := local

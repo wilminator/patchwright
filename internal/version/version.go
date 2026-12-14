@@ -11,6 +11,20 @@ import (
 //	go build -ldflags "-X github.com/wilminator/patchwright/internal/version.Version=v0.1.0"
 var Version = "dev"
 
+// Channel says how a binary was built: "production" for what the release
+// workflow builds on a push to main or a v* tag, "dev" for everything else
+// (branch builds, pull requests, local `make`). It decides which signatures
+// an agent trusts for its updates (docs/agent.md, "Signed updates").
+//
+//	-X github.com/wilminator/patchwright/internal/version.Channel=production
+var Channel = "dev"
+
+// ChannelProduction is the Channel of official builds.
+const ChannelProduction = "production"
+
+// IsProduction reports whether this binary is an official build.
+func IsProduction() bool { return Channel == ChannelProduction }
+
 // Compare orders two release versions of the form v1.2.3 (an optional
 // leading "v", an optional "-prerelease" suffix that sorts before the
 // release, "+build" ignored). It returns -1, 0 or +1, and false when either

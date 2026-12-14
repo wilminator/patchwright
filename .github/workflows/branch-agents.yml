@@ -1,0 +1,51 @@
+# branch-agents.yml - signed agent binaries from a branch, for testing.
+#
+# On every push to a branch other than main this builds the agents as a DEV
+# build (version.Channel=dev), signs them with Sigstore keyless signing (the
+# same step as image.yml; nothing is stored) and attaches them to the run as
+# an artifact, with their .sigstore.json bundles.
+#
+# Dev agents accept updates signed by this workflow on any branch, and by the
+# release workflow. Production agents (built on main or a release tag) trust
+# only the release workflow, so a branch build can never update them. See
+# docs/agent.md, "Signed updates".
+name: branch-agents
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+  id-token: write   # Sigstore keyless signing
+
+concurrency:
+  group: branch-agents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: sigstore/cosign-installer@v3
+      - name: Build and sign the agents
+        run: |
+          make agents VERSION="${GITHUB_SHA::7}" CHANNEL=dev
+          for f in bin/agents/patchwright-agent-*; do
+            case "$f" in *.sha256|*.version) continue;; esac
+            cosign sign-blob --yes --new-bundle-format --bundle "$f.sigstore.json" "$f"
+            # Check the way a dev agent will: offline, pinned identity.
+            go run -ldflags "-X github.com/wilminator/patchwright/internal/version.Channel=dev" ./cmd/patchwright-agent verify-update "$f" "$f.sigstore.json"
+          done
+          ls -l bin/agents
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agents-${{ github.sha }}
+          path: bin/agents/
+          retention-days: 14
+          if-no-files-found: error

@@ -811,8 +811,25 @@ run:
 - To check a binary by hand:
   `patchwright-agent verify-update <binary> <binary>.sigstore.json`.
 
-Pull-request builds and local builds (`make agents`) are not signed. To use
-them with your own agents:
+Every binary knows its **build channel**. A push to `main` or a `v*` tag makes
+a **production** build; everything else (branches, pull requests, local
+`make`) is a **dev** build. The channel decides which signatures an agent
+trusts:
+
+| Agent built as | Trusts updates signed by |
+|---|---|
+| production | the release workflow on `main` or a `v*` tag, and nothing else |
+| dev | the release workflow, and the `branch-agents` workflow on any branch |
+
+So a branch build can be tested on dev agents, but can never update a
+production agent. The `branch-agents` workflow runs on every push to a branch
+other than `main`: it builds and signs the agents as dev builds and attaches
+them, with their `.sigstore.json` bundles, to the workflow run as the artifact
+`agents-<commit>`. Download it from the run's page on GitHub, put the files in
+the server's agent download directory, and dev agents will accept them.
+
+Pull-request image builds and local builds (`make agents`) are not signed. To
+use them with your own agents:
 
 1. Set `PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS=true` on the server so it pushes
    binaries without a bundle. Agents deployed from the server, and the
