@@ -785,7 +785,10 @@ from ...** for a day.
    agent keeps running.
 3. The agent starts a detached helper (the new binary, as
    `patchwright-agent apply-update`, as root or in a separate process on
-   Windows). The helper stops the service, keeps the old binary next to the
+   Windows). On Linux the helper runs from a temporary root-owned copy,
+   `/usr/local/bin/patchwright-agent.update`, which it deletes when done:
+   SELinux would not let a binary started from the config directory replace
+   the installed one. SELinux stays enforcing. The helper stops the service, keeps the old binary next to the
    installed one as `patchwright-agent.old`, puts the new binary in place and
    starts the service.
 4. The new agent confirms by reconnecting to the gateway. If it has not
@@ -796,6 +799,11 @@ from ...** for a day.
 
 The helper writes its log and result to `update/apply.log` and
 `update/result.json` in the config directory.
+
+Linux agents older than this copy step cannot update themselves where
+SELinux is enforcing (RHEL, Rocky, Fedora and the like): the row shows
+**failed** with `move the old binary aside: ... permission denied`, and the
+old agent keeps running. **Redeploy agent** once; later updates work.
 
 If the helper itself cannot put the old binary back, it leaves the files
 alone and says so in `apply.log`: copy `patchwright-agent.old` over the

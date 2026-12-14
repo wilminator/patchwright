@@ -31,7 +31,9 @@ import (
 //     and leaves it in <config-dir>/update/. It writes pending.json.
 //  2. ScheduleUpdate starts the NEW binary as `apply-update` in a detached,
 //     elevated process (the same trick as self-uninstall: the process that
-//     swaps the binary must outlive the service it stops).
+//     swaps the binary must outlive the service it stops). On Linux it runs
+//     from a root-owned copy next to the installed binary, not from the
+//     config directory (prepareUpdater says why).
 //  3. ApplyUpdate (in that process): stop the service, keep the old binary
 //     as <binary>.old, put the new one in place, start the service, then
 //     wait for the new agent to confirm. Confirmation is the agent
@@ -223,7 +225,15 @@ func checkVersionLine(out, wantVersion, goos, goarch string) error {
 func ScheduleUpdate(configDir, staged string, elev Elevation, timeout time.Duration) error {
 	args := []string{"apply-update", "--config-dir", configDir, "--delay", SelfUninstallDelay.String(),
 		"--confirm-timeout", timeout.String()}
-	return spawnDetached(staged, args, elev, "patchwright-agent-update")
+	exe, discard, err := prepareUpdater(staged, InstalledBinary, elev)
+	if err != nil {
+		return err
+	}
+	if err := spawnDetached(exe, args, elev, "patchwright-agent-update"); err != nil {
+		discard()
+		return err
+	}
+	return nil
 }
 
 // ReadUpdateReport returns the last update outcome recorded in configDir,
@@ -491,6 +501,7 @@ func runsFromInstalledBinary() bool {
 // detached updater). It is separate from ApplyUpdate so the command can
 // supply the real host and paths.
 func RunApplyUpdate(configDir string, confirmTimeout time.Duration, logf func(string, ...any)) error {
+	defer removeUpdater(InstalledBinary)
 	r, err := ApplyUpdate(NewUpdateHost(), ApplyOptions{
 		ConfigDir:      configDir,
 		Staged:         filepath.Join(updateDir(configDir), stagedName()),
