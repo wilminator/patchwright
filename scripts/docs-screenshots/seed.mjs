@@ -114,6 +114,12 @@ const script = await call("POST", "/validation-scripts", {
   name: "nginx answers", os_family: "linux", shell: "posix", timeout_sec: 60,
   script: "#!/bin/sh\ncurl -fsS http://localhost/healthz >/dev/null\n",
 });
+// Settings of a built-in script: the Databases cluster's health check, and
+// web-01's own services.
+const expected = (await call("GET", "/validation-scripts")).items.find((x) => x.builtin_key === "linux-validate-expected-state");
+await call("PATCH", `/groups/${gDb.id}`, { validation_script_id: expected.id });
+await call("PUT", `/script-settings/group/${gDb.id}/${expected.id}`, { params: { SERVICES: "postgresql sshd", TCP_PORTS: "22 5432" } });
+await call("PUT", `/script-settings/server/${id["web-01"]}/${expected.id}`, { params: { SERVICES: "nginx sshd", TCP_PORTS: "22 443" } });
 const plan = await call("POST", "/deployment-plans", {
   name: "Weekend security updates", target_group_ids: [], target_server_ids: ["web-01", "web-02", "app-01", "db-01", "db-02"].map((n) => id[n]),
   snapshot: false, snapshot_required: false, install: { security_only: true }, reboot: "if_required",

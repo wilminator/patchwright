@@ -4,7 +4,11 @@
 # listening. Nothing needs to be captured before the reboot. The script
 # waits up to WAIT seconds, then names exactly what is missing.
 #
-# Copy this script (Validation scripts > Copy) and fill in the lists.
+# Fill in the lists in the plan, group or server settings form (the @param lines below).
+# @param SERVICES services "Services that must be active" default="sshd"
+# @param TCP_PORTS ports "TCP ports that must be listening" default="22"
+# @param UDP_PORTS ports "UDP ports that must be listening"
+# @param WAIT number "Seconds to wait for everything to come up" default="300"
 SERVICES="sshd"                # services that MUST be active, space separated (".service" optional), e.g. "sshd nginx"
 TCP_PORTS="22"                 # TCP ports that MUST be listening, e.g. "22 443"
 UDP_PORTS=""                   # UDP ports that MUST be listening, e.g. "123"

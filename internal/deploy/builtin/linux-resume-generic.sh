@@ -7,6 +7,9 @@
 #   1. start START_SERVICES in the order given
 #   2. run LB_HOOK (e.g. a curl call that re-enables this node)
 #   3. remove MAINT_FILE
+# @param START_SERVICES services "Services to start, in order"
+# @param LB_HOOK text "Load balancer command (a non-zero exit fails the resume)"
+# @param MAINT_FILE text "Marker file to remove (the one the drain created)"
 START_SERVICES=""     # e.g. "php-fpm nginx" (services that are not enabled at boot)
 LB_HOOK=""            # a shell command; a non-zero exit fails the resume
 MAINT_FILE=""         # the same path the drain script created

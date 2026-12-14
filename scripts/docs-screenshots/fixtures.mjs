@@ -52,3 +52,24 @@ export function catalogSearch() {
     ],
   };
 }
+
+export function hostState() {
+  return {
+    services: [
+      { name: "cron", description: "Regular background program processing daemon" },
+      { name: "nginx", description: "A high performance web server and a reverse proxy server" },
+      { name: "postgresql", description: "PostgreSQL RDBMS" },
+      { name: "rsyslog", description: "System Logging Service" },
+      { name: "sshd", description: "OpenBSD Secure Shell server" },
+    ],
+    tcp_ports: [22, 80, 443, 5432],
+    udp_ports: [123],
+  };
+}
+
+export function scriptTestFailed() {
+  return {
+    ran: true, passed: false, error: "exit code 1",
+    output: "settings in effect:\n  SERVICES = \"nginx sshd\"\n  TCP_PORTS = \"22 443 8443\"\nservice nginx.service is not active\ntcp port 8443 is not listening\n",
+  };
+}

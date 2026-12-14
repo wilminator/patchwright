@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,18 @@ type Handler struct {
 	JobProgress func(ctx context.Context, jobID int64) (*model.JobProgress, error)
 	Now         func() time.Time
 	Log         *slog.Logger
+	// Params keeps the settings values of groups and servers; Tester runs a
+	// script once or lists what a host runs. Both optional (nil: the
+	// endpoints answer 501). *PG and *Validator.
+	Params ParamStore
+	Tester ScriptTester
+}
+
+// ScriptTester is the part of *Validator the settings endpoints use.
+type ScriptTester interface {
+	ScriptSettings(ctx context.Context, serverID int64, s ValidationScript, given map[string]string) (map[string]string, string, error)
+	RunHook(ctx context.Context, serverID int64, ref ValidationRef) (string, error)
+	HostState(ctx context.Context, serverID int64) (HostState, error)
 }
 
 // Routes registers every endpoint on mux. The session middleware must have
@@ -67,6 +80,10 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle("PUT "+p+"/validation-scripts/{id}", admin(h.updateScript))
 	mux.Handle("DELETE "+p+"/validation-scripts/{id}", admin(h.deleteScript))
 	mux.Handle("POST "+p+"/validation-scripts/{id}/copy", admin(h.copyScript))
+	mux.Handle("POST "+p+"/validation-scripts/{id}/test", operator(h.testScript))
+	mux.Handle("POST "+p+"/servers/{id}/host-state", operator(h.hostState))
+	mux.Handle("GET "+p+"/script-settings/{scope}/{id}", viewer(h.listSettings))
+	mux.Handle("PUT "+p+"/script-settings/{scope}/{id}/{script}", admin(h.putSettings))
 }
 
 // --- helpers ---
@@ -215,9 +232,17 @@ func (h *Handler) checkPlan(r *http.Request, p *DeploymentPlan) error {
 			return badRequest(fmt.Sprintf("unknown check %q", c.Kind))
 		}
 	}
-	for _, v := range append(append([]ValidationRef{}, p.Captures...), p.Validations...) {
-		if _, err := h.Repo.GetScript(r.Context(), v.ScriptID, v.Version); err != nil {
-			return badRequest(fmt.Sprintf("validation script %d version %d not found", v.ScriptID, v.Version))
+	for _, refs := range [][]ValidationRef{p.Captures, p.Validations} {
+		for i, v := range refs {
+			s, err := h.Repo.GetScript(r.Context(), v.ScriptID, v.Version)
+			if err != nil {
+				return badRequest(fmt.Sprintf("validation script %d version %d not found", v.ScriptID, v.Version))
+			}
+			if len(v.Params) > 0 {
+				if refs[i].Params, err = CheckParams(ParseParams(s.Script), v.Params); err != nil {
+					return badRequest(fmt.Sprintf("script %q: %v", s.Name, err))
+				}
+			}
 		}
 	}
 	if h.Orch != nil && h.Inventory != nil {
@@ -810,4 +835,181 @@ func (h *Handler) deleteScript(w http.ResponseWriter, r *http.Request) {
 	}
 	h.audit(r, "validation_script.delete", fmt.Sprintf("validation_script:%d", id), nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- script settings ---
+
+func (h *Handler) scopeID(r *http.Request) (string, int64, error) {
+	scope := r.PathValue("scope")
+	if scope != "group" && scope != "server" {
+		return "", 0, badRequest("scope must be group or server")
+	}
+	id, err := pathID(r)
+	return scope, id, err
+}
+
+// listSettings returns the values set on a group or server, per script.
+func (h *Handler) listSettings(w http.ResponseWriter, r *http.Request) {
+	scope, id, err := h.scopeID(r)
+	if err != nil || h.Params == nil {
+		if err == nil {
+			err = badRequest("script settings are not available")
+		}
+		h.fail(w, err)
+		return
+	}
+	m, err := h.Params.ListScriptParams(r.Context(), scope, id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	type row struct {
+		ScriptID int64             `json:"script_id"`
+		Params   map[string]string `json:"params"`
+	}
+	out := []row{}
+	for sid, p := range m {
+		out = append(out, row{sid, p})
+	}
+	slices.SortFunc(out, func(a, b row) int { return int(a.ScriptID - b.ScriptID) })
+	writeJSON(w, http.StatusOK, items(out))
+}
+
+// putSettings replaces the values of one script on a group or server. An
+// empty object removes them.
+func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
+	scope, id, err := h.scopeID(r)
+	if err == nil && h.Params == nil {
+		err = badRequest("script settings are not available")
+	}
+	sid, perr := strconv.ParseInt(r.PathValue("script"), 10, 64)
+	if err == nil && (perr != nil || sid <= 0) {
+		err = badRequest("invalid script id")
+	}
+	var in struct {
+		Params map[string]string `json:"params"`
+	}
+	if err == nil {
+		err = decode(r, &in)
+	}
+	var s ValidationScript
+	if err == nil {
+		s, err = h.Repo.GetScript(r.Context(), sid, 0)
+	}
+	if err == nil {
+		in.Params, err = CheckParams(ParseParams(s.Script), in.Params)
+		if err != nil {
+			err = badRequest(err.Error())
+		}
+	}
+	if err == nil {
+		err = h.Params.SetScriptParams(r.Context(), scope, id, sid, in.Params)
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.audit(r, "script_settings.set", fmt.Sprintf("%s:%d", scope, id), map[string]any{"script_id": sid, "params": in.Params})
+	writeJSON(w, http.StatusOK, map[string]any{"script_id": sid, "params": in.Params})
+}
+
+func (h *Handler) forbidServer(w http.ResponseWriter, r *http.Request, serverID int64) bool {
+	ok, err := h.mayOperate(r, []int64{serverID})
+	if err != nil {
+		h.fail(w, err)
+		return true
+	}
+	if !ok {
+		auth.WriteError(w, http.StatusForbidden, "forbidden", "operator role required on this server")
+		return true
+	}
+	return false
+}
+
+// testScript runs a script once on a server with the given settings, so an
+// admin can see whether the host passes right now. A drain or resume script
+// changes the host, so it is never run here: the answer lists the values
+// that would be used.
+func (h *Handler) testScript(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	var in struct {
+		ServerID int64             `json:"server_id"`
+		Version  int               `json:"version"`
+		Params   map[string]string `json:"params"`
+	}
+	if err == nil {
+		err = decode(r, &in)
+	}
+	if err == nil && h.Tester == nil {
+		err = badRequest("testing is not available")
+	}
+	if err == nil && in.ServerID <= 0 {
+		err = badRequest("server_id is required")
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if h.forbidServer(w, r, in.ServerID) {
+		return
+	}
+	s, err := h.Repo.GetScript(r.Context(), id, in.Version)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if in.Params, err = CheckParams(ParseParams(s.Script), in.Params); err != nil {
+		h.fail(w, badRequest(err.Error()))
+		return
+	}
+	srv, err := h.Inventory.GetServer(r.Context(), in.ServerID)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if s.OSFamily != "" && srv.OSFamily != "" && s.OSFamily != srv.OSFamily {
+		h.fail(w, badRequest(fmt.Sprintf("the script is for %s, the server runs %s", s.OSFamily, srv.OSFamily)))
+		return
+	}
+	res := map[string]any{"ran": false, "passed": false, "output": ""}
+	if s.Role == RoleDrain || s.Role == RoleResume {
+		values, _, err := h.Tester.ScriptSettings(r.Context(), in.ServerID, s, in.Params)
+		if err != nil {
+			h.fail(w, badRequest(err.Error()))
+			return
+		}
+		res["output"] = SettingsReport(values) + "A " + s.Role + " script changes the server, so it was not run. These values would be used."
+		res["passed"] = true
+	} else {
+		out, err := h.Tester.RunHook(r.Context(), in.ServerID, ValidationRef{ScriptID: s.ID, Version: s.Version, Params: in.Params})
+		res["ran"], res["output"], res["passed"] = true, out, err == nil
+		if err != nil {
+			res["error"] = err.Error()
+		}
+	}
+	h.audit(r, "validation_script.test", fmt.Sprintf("validation_script:%d", id), map[string]any{"server_id": in.ServerID, "passed": res["passed"]})
+	writeJSON(w, http.StatusOK, res)
+}
+
+// hostState lists the services and ports a server is running now, to fill
+// a settings form. It changes nothing on the host.
+func (h *Handler) hostState(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err == nil && h.Tester == nil {
+		err = badRequest("discovery is not available")
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if h.forbidServer(w, r, id) {
+		return
+	}
+	hs, err := h.Tester.HostState(r.Context(), id)
+	if err != nil {
+		auth.WriteError(w, http.StatusBadGateway, "host_unreachable", err.Error())
+		return
+	}
+	h.audit(r, "server.host_state", fmt.Sprintf("server:%d", id), nil)
+	writeJSON(w, http.StatusOK, hs)
 }

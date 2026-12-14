@@ -7,7 +7,8 @@
 // clear what editing or deleting it affects.
 
 import BaselineTargetPanel from "../components/BaselineTargetPanel";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ScriptSettings, type ParamDef } from "../components/ScriptSettings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
@@ -275,6 +276,7 @@ interface Script {
   role: string;
   os_family: string;
   builtin: boolean;
+  params?: ParamDef[];
 }
 
 function GroupDialog({
@@ -292,6 +294,17 @@ function GroupDialog({
     queryFn: async () =>
       (await api.get<List<Script>>("/validation-scripts")).items ?? [],
   });
+  // The group's values for its scripts' settings, by script id.
+  const [settings, setSettings] = useState<Record<number, Record<string, string>>>({});
+  const saved = useQuery({
+    queryKey: ["script-settings", "group", group?.id],
+    enabled: !!group,
+    queryFn: async () =>
+      (await api.get<List<{ script_id: number; params: Record<string, string> }>>(`/script-settings/group/${group!.id}`)).items ?? [],
+  });
+  useEffect(() => {
+    if (saved.data) setSettings(Object.fromEntries(saved.data.map((r) => [r.script_id, r.params ?? {}])));
+  }, [saved.data]);
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
   const [members, setMembers] = useState<Set<number>>(
@@ -350,11 +363,25 @@ function GroupDialog({
         validation_script_id: validation,
         resume_script_id: resume,
       };
-      return group
-        ? api.patch(`/groups/${group.id}`, body)
-        : api.post("/groups", body);
+      return (group
+        ? api.patch<Group>(`/groups/${group.id}`, body)
+        : api.post<Group>("/groups", body)
+      ).then(async (g) => {
+        // Settings of the scripts this group uses are saved with the group.
+        const id = g?.id ?? group?.id;
+        if (ha && id) {
+          for (const sid of new Set([drain, validation, resume])) {
+            const sc = (scripts.data ?? []).find((x) => x.id === sid);
+            if (sid && sc && (sc.params ?? []).length > 0) {
+              await api.put(`/script-settings/group/${id}/${sid}`, { params: settings[sid] ?? {} });
+            }
+          }
+        }
+        return g;
+      });
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["script-settings"] });
       qc.invalidateQueries({ queryKey: ["groups"] });
       qc.invalidateQueries({ queryKey: ["servers"] });
       onClose();
@@ -386,6 +413,22 @@ function GroupDialog({
         ))}
     </select>
   );
+
+  const settingsFor = (id: number | null) => {
+    const sc = (scripts.data ?? []).find((x) => x.id === id);
+    if (!sc || (sc.params ?? []).length === 0) return null;
+    return (
+      <details className="script-settings-box">
+        <summary>Settings: {sc.name.replace(/^Built-in: /, "")}</summary>
+        <ScriptSettings
+          script={sc}
+          values={settings[sc.id] ?? {}}
+          onChange={(v) => setSettings((m) => ({ ...m, [sc.id]: v }))}
+          serverId={[...members][0]}
+        />
+      </details>
+    );
+  };
 
   return (
     <Modal
@@ -530,6 +573,7 @@ function GroupDialog({
                     <b>1. Drain</b> (optional script, before the reboot): move
                     roles away, enter standby.
                     {scriptSelect(drain, setDrain, "Drain script", "drain")}
+                    {settingsFor(drain)}
                   </li>
                   <li>
                     <b>2. Reboot</b> the node (the deployment does this).
@@ -560,6 +604,7 @@ function GroupDialog({
                       "Cluster validation script",
                       "validation",
                     )}
+                    {settingsFor(validation)}
                     <span className="hint">
                       Must pass before the node counts as online. Use it to ask
                       the cluster itself, for example &ldquo;node is Up and
@@ -570,6 +615,7 @@ function GroupDialog({
                     <b>5. Resume</b> (optional script, after validation): rejoin
                     the cluster.
                     {scriptSelect(resume, setResume, "Resume script", "resume")}
+                    {settingsFor(resume)}
                   </li>
                 </ol>
                 <span className="hint">

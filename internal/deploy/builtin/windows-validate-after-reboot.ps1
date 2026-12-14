@@ -6,7 +6,10 @@
 # that was listening then, to be back. A service that Windows starts on
 # demand (it has start triggers) and that ended without an error is fine.
 #
-# Settings: copy this script (Validation scripts > Copy) to change them.
+# Settings: set them in the plan, group or server (the form is built from the @param lines below).
+# @param WaitSeconds number "Seconds to wait for delayed-start services" default="600"
+# @param IgnorePorts ports "Extra TCP ports to ignore"
+# @param IgnorePortsFrom number "Dynamic ports at or above this are not compared" default="49152"
 $WaitSeconds = 600
 # Automatic services that stop on their own or start on demand (trigger-start).
 $IgnoreServices = '^(gupdate|gupdatem|edgeupdate|edgeupdatem|sppsvc|RemoteRegistry|TrustedInstaller|MapsBroker|clr_optimization.*|CDPUserSvc.*|WbioSrvc|tiledatamodelsvc|ShellHWDetection|wuauserv|BITS|DoSvc|SysmonLog)$'

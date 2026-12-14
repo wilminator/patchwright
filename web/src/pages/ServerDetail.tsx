@@ -24,6 +24,7 @@ import JobsTable from "../components/JobsTable";
 import { ActiveJobBanner } from "../components/JobProgress";
 import { DeployAgentDialog } from "./Agents";
 import ServerCallbackTab from "./ServerCallback";
+import ServerScriptSettingsTab from "./ServerScriptSettings";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
@@ -50,6 +51,7 @@ type Tab =
   | "snapshots"
   | "baselines"
   | "callback"
+  | "settings"
   | "winrm";
 
 export default function ServerDetailPage() {
@@ -270,6 +272,7 @@ export default function ServerDetailPage() {
               { id: "snapshots", label: "Snapshots" },
               { id: "baselines", label: "Baselines and holds" },
               { id: "callback", label: "Reboot callback" },
+              { id: "settings", label: "Script settings" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
                 ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
@@ -303,6 +306,7 @@ export default function ServerDetailPage() {
             {tab === "snapshots" && <ServerSnapshotsTab server={s} />}
             {tab === "baselines" && <BaselineTargetPanel serverId={id} canEdit={canOn("admin", s.group_ids)} />}
             {tab === "callback" && <ServerCallbackTab server={s} />}
+            {tab === "settings" && <ServerScriptSettingsTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
           </div>
         </>

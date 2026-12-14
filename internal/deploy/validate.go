@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,9 @@ type Validator struct {
 	Scripts   interface {
 		GetScript(ctx context.Context, id int64, version int) (ValidationScript, error)
 	}
+	// Overrides, when set, supplies a server's own values for a script's
+	// settings (they win over the plan's and the group's).
+	Overrides ParamStore
 	// Dial defaults to a net.Dialer; tests replace it.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// HTTP defaults to a client with a 30s timeout.
@@ -111,7 +115,7 @@ func (v *Validator) Validate(ctx context.Context, serverID int64, plan Deploymen
 			record(fmt.Sprintf("script %d v%d", ref.ScriptID, ref.Version), "", err)
 			continue
 		}
-		o, err := v.runScript(ctx, serverID, s)
+		o, err := v.runScript(ctx, serverID, s, ref.Params)
 		record(fmt.Sprintf("script %q v%d", s.Name, s.Version), o, err)
 	}
 	text := out.String()
@@ -269,14 +273,57 @@ func (v *Validator) RunHook(ctx context.Context, serverID int64, ref ValidationR
 	if err != nil {
 		return "", err
 	}
-	out, err := v.runScript(ctx, serverID, s)
+	out, err := v.runScript(ctx, serverID, s, ref.Params)
 	if len(out) > maxOutput {
 		out = out[:maxOutput] + "\n[truncated]\n"
 	}
 	return out, err
 }
 
-func (v *Validator) runScript(ctx context.Context, serverID int64, s ValidationScript) (string, error) {
+// ScriptSettings works out the values a run of s on this server uses: the
+// values given with the use (plan or group), then the server's own. It
+// returns them checked, and the script text with them written in.
+func (v *Validator) ScriptSettings(ctx context.Context, serverID int64, s ValidationScript, given map[string]string) (values map[string]string, script string, err error) {
+	defs := ParseParams(s.Script)
+	if len(defs) == 0 {
+		return nil, s.Script, nil
+	}
+	var own map[string]string
+	if v.Overrides != nil {
+		if own, err = v.Overrides.GetScriptParams(ctx, "server", serverID, s.ID); err != nil {
+			return nil, "", err
+		}
+	}
+	values, err = CheckParams(defs, MergeParams(given, own))
+	if err != nil {
+		return nil, "", fmt.Errorf("settings of script %q: %w", s.Name, err)
+	}
+	return values, ApplyParams(s.Script, s.Shell, defs, values), nil
+}
+
+// SettingsReport is one line per value in effect, for job output.
+func SettingsReport(values map[string]string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(values))
+	for n := range values {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString("settings in effect:\n")
+	for _, n := range names {
+		fmt.Fprintf(&b, "  %s = %q\n", n, values[n])
+	}
+	return b.String()
+}
+
+func (v *Validator) runScript(ctx context.Context, serverID int64, s ValidationScript, given map[string]string) (string, error) {
+	values, script, err := v.ScriptSettings(ctx, serverID, s, given)
+	if err != nil {
+		return "", err
+	}
 	timeout := time.Duration(s.TimeoutSec) * time.Second
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
@@ -287,7 +334,8 @@ func (v *Validator) runScript(ctx context.Context, serverID int64, s ValidationS
 	if s.Shell == ShellPowerShell {
 		shell = transport.PowerShell
 	}
-	return v.run(ctx, serverID, timeout, func(string) (transport.Shell, string, error) {
-		return shell, s.Script, nil
+	out, err := v.run(ctx, serverID, timeout, func(string) (transport.Shell, string, error) {
+		return shell, script, nil
 	})
+	return SettingsReport(values) + out, err
 }

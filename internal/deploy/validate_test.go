@@ -107,3 +107,31 @@ func TestHealthCheckTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A plan's values and the server's own values are written into the script;
+// the server's win, and the output names what was used.
+func TestValidatorWritesSettingsIntoScript(t *testing.T) {
+	ctx := context.Background()
+	ft := fake.New(transport.SSH).On("echo hi", fake.Response{Stdout: "hi\n"})
+	repo := NewMemRepo()
+	src := "# @param SERVICES services \"S\"\n# @param WAIT number \"W\"\nSERVICES=\"sshd\"\nWAIT=300\necho hi\n"
+	s, _ := repo.CreateScript(ctx, ValidationScript{Name: "app", Shell: ShellPOSIX, Script: src, TimeoutSec: 5})
+	own := &memParams{m: map[string]map[string]string{"server1/" + itoa(s.ID): {"SERVICES": "nginx"}}}
+	v := &Validator{Connector: &fakeConnector{t: ft, srv: model.Server{ID: 1, OSFamily: "linux"}}, Scripts: repo, Overrides: own}
+	out, err := v.RunHook(ctx, 1, ValidationRef{ScriptID: s.ID, Params: map[string]string{"SERVICES": "sshd cron", "WAIT": "30"}})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	sent := ft.Commands[len(ft.Commands)-1].Script
+	if !strings.Contains(sent, "SERVICES='nginx'\nWAIT=30\n") || strings.Contains(sent, "cron") {
+		t.Fatalf("script sent:\n%s", sent)
+	}
+	if !strings.Contains(out, `SERVICES = "nginx"`) {
+		t.Fatalf("output lacks the settings:\n%s", out)
+	}
+	// A value that fails its type stops the run before anything is sent.
+	n := len(ft.Commands)
+	if _, err := v.RunHook(ctx, 1, ValidationRef{ScriptID: s.ID, Params: map[string]string{"WAIT": "x"}}); err == nil || len(ft.Commands) != n {
+		t.Fatalf("bad value ran: %v", err)
+	}
+}

@@ -314,3 +314,8 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .modal .table th {
   white-space: nowrap;
 }
+
+.script-settings-box { margin: 0.4rem 0; padding: 0.3rem 0.6rem; border: 1px solid var(--border, #ccd); border-radius: 4px; }
+.script-settings-box summary { cursor: pointer; font-weight: 500; }
+.script-settings { display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.5rem; }
+.pick-list { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; padding: 0.3rem 0.5rem; border: 1px solid var(--border, #ccd); border-radius: 4px; }

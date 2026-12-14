@@ -21,6 +21,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
@@ -89,6 +90,9 @@ func (m RebootMode) Valid() bool {
 type ValidationRef struct {
 	ScriptID int64 `json:"script_id"`
 	Version  int   `json:"version"` // 0 = latest
+	// Params are the script's settings for this use (see params.go); a
+	// server's own values for the script win over them at run time.
+	Params map[string]string `json:"params,omitempty"`
 }
 
 // CheckKind names a built-in validation check that needs no script.
@@ -320,6 +324,8 @@ type ValidationScript struct {
 	// read-only; copy one to change it.
 	BuiltinKey string `json:"builtin_key,omitempty"`
 	Builtin    bool   `json:"builtin"`
+	// Params are the settings the script declares (computed from Script).
+	Params []ParamDef `json:"params"`
 	// Versions is filled only on GET /validation-scripts/{id}: every
 	// version newest first.
 	Versions []ValidationScript `json:"versions,omitempty"`
@@ -345,4 +351,14 @@ type Schedule struct {
 	LastDeploymentID *int64     `json:"last_deployment_id"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// MarshalJSON adds the settings the script declares, computed from its text.
+func (s ValidationScript) MarshalJSON() ([]byte, error) {
+	type plain ValidationScript
+	s.Params = ParseParams(s.Script)
+	if s.Params == nil {
+		s.Params = []ParamDef{}
+	}
+	return json.Marshal(plain(s))
 }

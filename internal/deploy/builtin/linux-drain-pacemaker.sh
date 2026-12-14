@@ -2,6 +2,7 @@
 # Patchwright built-in: Linux - drain (Pacemaker standby)
 # Puts this node in standby so Pacemaker moves its resources away, and
 # waits until none are left running here. Uses pcs, or crm as a fallback.
+# @param WAIT number "Seconds to wait for the resources to move" default="300"
 WAIT=300              # seconds to wait for the resources to move
 
 SUDO=""

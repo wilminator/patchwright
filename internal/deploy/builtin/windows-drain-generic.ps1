@@ -1,12 +1,15 @@
 # Patchwright built-in: Windows - drain (generic)
 # Takes this host out of service before its reboot. Does nothing until you
 # fill in a setting, so the unchanged built-in is a harmless no-op.
-# Copy this script (Validation scripts > Copy) and edit the settings.
+# Set the values in the HA group dialog (the @param lines below declare the form).
 # Steps, in order, each only when set:
 #   1. create $MaintFile (a marker other tools can look at)
 #   2. run $Hook (PowerShell text, e.g. a call that disables this node
 #      in the load balancer)
 #   3. stop $StopServices in the order given
+# @param StopServices services "Services to stop, in order"
+# @param Hook text "PowerShell to run (a terminating error fails the drain)"
+# @param MaintFile text "Marker file to create"
 $StopServices = @()     # e.g. @('W3SVC', 'WAS')
 $Hook = ''              # PowerShell text; a terminating error fails the drain
 $MaintFile = ''         # e.g. 'C:\ProgramData\Patchwright\maintenance'

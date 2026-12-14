@@ -175,3 +175,41 @@ func TestPGLocker(t *testing.T) {
 	}
 	u2()
 }
+
+func TestPGScriptParams(t *testing.T) {
+	g := newTestPG(t)
+	ctx := context.Background()
+	s, err := g.CreateScript(ctx, ValidationScript{Name: "p", Shell: ShellPOSIX, Script: "true", TimeoutSec: 5, CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := g.GetScriptParams(ctx, "server", 7, s.ID); err != nil || m != nil {
+		t.Fatalf("empty: %v %v", m, err)
+	}
+	if err := g.SetScriptParams(ctx, "server", 7, s.ID, map[string]string{"A": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetScriptParams(ctx, "server", 7, s.ID, map[string]string{"A": "2", "B": ""}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := g.GetScriptParams(ctx, "server", 7, s.ID)
+	if err != nil || m["A"] != "2" || len(m) != 2 {
+		t.Fatalf("got %v %v", m, err)
+	}
+	all, err := g.ListScriptParams(ctx, "server", 7)
+	if err != nil || len(all[s.ID]) != 2 {
+		t.Fatalf("list %v %v", all, err)
+	}
+	if g.SetScriptParams(ctx, "group", 7, s.ID, nil) != nil {
+		t.Fatal("clear")
+	}
+	if m, _ := g.GetScriptParams(ctx, "server", 7, s.ID); m == nil {
+		t.Fatal("server values removed by group clear")
+	}
+	if err := g.SetScriptParams(ctx, "server", 7, s.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := g.GetScriptParams(ctx, "server", 7, s.ID); m != nil {
+		t.Fatal("not cleared")
+	}
+}

@@ -2,13 +2,16 @@
 # Patchwright built-in: Linux - drain (generic)
 # Takes this host out of service before its reboot. Does nothing until you
 # fill in a setting, so the unchanged built-in is a harmless no-op.
-# Copy this script (Validation scripts > Copy) and edit the settings.
+# Set the values in the HA group dialog (the @param lines below declare the form).
 # Steps, in order, each only when set:
 #   1. create MAINT_FILE (a marker other tools, e.g. a load balancer
 #      health endpoint, can look at)
 #   2. run LB_HOOK (e.g. a curl call that disables this node in the load
 #      balancer: curl -fsS -X POST https://lb.example/api/nodes/web1/drain)
 #   3. stop STOP_SERVICES in the order given
+# @param STOP_SERVICES services "Services to stop, in order"
+# @param LB_HOOK text "Load balancer command (a non-zero exit fails the drain)"
+# @param MAINT_FILE text "Marker file to create"
 STOP_SERVICES=""      # e.g. "nginx php-fpm"
 LB_HOOK=""            # a shell command; a non-zero exit fails the drain
 MAINT_FILE=""         # e.g. /var/lib/patchwright/maintenance

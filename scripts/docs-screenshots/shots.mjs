@@ -2,7 +2,7 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, undoCheck, winrmCheck } from "./fixtures.mjs";
+import { catalogSearch, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
@@ -48,6 +48,9 @@ export const SHOTS = [
   { name: "server-packages", path: `/servers/${SERVER["web-01"]}`, step: tab("Packages") },
   { name: "server-jobs", path: `/servers/${SERVER["web-01"]}`, step: tab("Jobs") },
   { name: "server-reboot-dependencies", path: `/servers/${SERVER["app-01"]}`, step: tab("Reboot dependencies") },
+  { name: "server-script-settings", path: `/servers/${SERVER["web-01"]}`, height: 1100,
+    step: then(tab("Script settings"), (p) => p.getByLabel("Script to set values for").selectOption({ label: "Linux - validate expected services and ports (validation)" }),
+      (p) => p.getByLabel("Services that must be active").waitFor()) },
   { name: "server-snapshots", path: `/servers/${SERVER["web-01"]}`, step: tab("Snapshots") },
   { name: "server-host-key-changed", path: `/servers/${SERVER["db-02"]}` },
   { name: "server-windows", path: `/servers/${SERVER["dc-01"]}`, height: 960 },
@@ -70,6 +73,10 @@ export const SHOTS = [
   {
     name: "group-ha-minimum", path: "/groups", height: 1300,
     step: then(editGroup("Databases"), (p) => p.getByLabel("Redundancy mode").selectOption("minimum")),
+  },
+  {
+    name: "group-script-settings", path: "/groups", height: 1500,
+    step: then(editGroup("Databases"), (p) => p.getByText(/^Settings: Linux - validate expected/).click()),
   },
   { name: "group-delete", path: "/groups", step: (p) => p.getByRole("row", { name: /Lab/ }).getByRole("button", { name: "Delete" }).click() },
   { name: "graph-groups", path: "/dependencies", step: tab("Groups") },
@@ -111,6 +118,26 @@ export const SHOTS = [
     name: "deployment-plan-new", path: "/deployments", height: 1900,
     step: then(click(/New plan/), (p) => p.getByRole("listbox").nth(1).selectOption([{ label: "web-01" }, { label: "web-02" }]),
       (p) => p.getByText("Maintenance windows for the selected servers").waitFor()),
+  },
+  {
+    name: "deployment-script-settings", path: "/deployments", height: 2300,
+    step: then(mock("**/api/v1/servers/*/host-state", hostState), click(/New plan/),
+      (p) => p.getByLabel(/Linux - validate expected services and ports/).check(),
+      (p) => p.getByText(/^Settings: Linux - validate expected/).click(),
+      (p) => p.getByLabel("Services that must be active").fill("nginx sshd"),
+      (p) => p.getByLabel("Host to ask or test on").selectOption({ label: "web-01" }),
+      (p) => p.getByRole("button", { name: "Pick from host" }).first().click(),
+      (p) => p.getByText("A high performance web server").waitFor()),
+  },
+  {
+    name: "deployment-script-test", path: "/deployments", height: 2300,
+    step: then(mock("**/api/v1/validation-scripts/*/test", scriptTestFailed), click(/New plan/),
+      (p) => p.getByLabel(/Linux - validate expected services and ports/).check(),
+      (p) => p.getByText(/^Settings: Linux - validate expected/).click(),
+      (p) => p.getByLabel("Services that must be active").fill("nginx sshd"),
+      (p) => p.getByLabel("TCP ports that must be listening").fill("22 443 8443"),
+      (p) => p.getByLabel("Host to ask or test on").selectOption({ label: "web-01" }),
+      click("Test on host"), (p) => p.getByText(/Failed: exit code 1/).waitFor()),
   },
   {
     name: "deployment-baselines", path: "/deployments", height: 1100,

@@ -6,6 +6,9 @@
 #   1. start $StartServices in the order given
 #   2. run $Hook (e.g. a call that re-enables this node in the load balancer)
 #   3. remove $MaintFile
+# @param StartServices services "Services to start, in order"
+# @param Hook text "PowerShell to run (a terminating error fails the resume)"
+# @param MaintFile text "Marker file to remove (the one the drain created)"
 $StartServices = @()    # e.g. @('WAS', 'W3SVC') (services that are not Automatic)
 $Hook = ''              # PowerShell text; a terminating error fails the resume
 $MaintFile = ''         # the same path the drain script created
