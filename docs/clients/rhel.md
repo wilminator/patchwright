@@ -12,7 +12,7 @@ How to prepare Red Hat Enterprise Linux and its rebuilds for Patchwright, patch 
 | AlmaLinux | 8 (to May 2029), 9 (to May 2032), 10 (to May 2035) | standard | ALSA with severity |
 | Oracle Linux | 8, 9, 10 | Premier | ELSA with severity |
 | Oracle Linux | 7 | Extended Support (paid) | ELSA |
-| CentOS Stream | 9, 10 | until mid-2027 / ~2030 | partial: often none |
+| CentOS Stream | 9, 10 | 9 until May 2027, 10 until May 2030 | partial: often none |
 | CentOS Linux | 7 | **EOL** (June 2024) | **none** |
 
 Full details, including security metadata per release: [supported-platforms.md](../supported-platforms.md).

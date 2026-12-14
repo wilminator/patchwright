@@ -76,8 +76,8 @@ var linuxSupport = []supportEntry{
 	{versionIs([]string{"almalinux"}, "8", "8."), day("2029-05-31")},
 	{versionIs([]string{"almalinux"}, "9", "9."), day("2032-05-31")},
 	{versionIs([]string{"almalinux"}, "10", "10."), day("2035-05-31")},
-	{versionIs([]string{"centos"}, "9"), day("2027-05-31")}, // Stream 9
-	{versionIs([]string{"centos"}, "10"), time.Time{}},      // Stream 10
+	{versionIs([]string{"centos"}, "9"), day("2027-05-31")},  // Stream 9
+	{versionIs([]string{"centos"}, "10"), day("2030-05-31")}, // Stream 10
 	{versionIs([]string{"amzn"}, "2023"), time.Time{}},
 	{versionIs([]string{"fedora"}, "44", "45"), time.Time{}},             // the two maintained releases
 	{versionIs([]string{"sles", "sles_sap"}, "12.5"), day("2027-10-31")}, // LTSS
@@ -87,6 +87,10 @@ var linuxSupport = []supportEntry{
 	{func(i OSInfo) bool { return i.ID == "opensuse-tumbleweed" || i.ID == "opensuse-slowroll" }, time.Time{}},
 	// Past their end: listed so the warning can say when support ended.
 	{versionIs([]string{"centos"}, "7"), day("2024-06-30")},
+	// CentOS 8 used the same os-release ID for the Linux rebuild (ended
+	// 2021-12-31) and Stream (ended 2024-05-31); only the name tells them apart.
+	{func(i OSInfo) bool { return versionIs([]string{"centos"}, "8")(i) && isCentOSStream(i) }, day("2024-05-31")},
+	{versionIs([]string{"centos"}, "8"), day("2021-12-31")},
 	{versionIs([]string{"amzn"}, "2"), day("2026-06-30")},
 	{versionIs([]string{"amzn"}, "2018.03"), day("2023-12-31")}, // Amazon Linux 1
 	{versionIs([]string{"opensuse-leap"}, "15.6"), day("2026-04-30")},
@@ -115,6 +119,9 @@ var windowsSupport = []struct {
 	{26100, false, nil, day("2026-10-13")},          // Windows 11 24H2 Home/Pro
 	{26200, false, nil, time.Time{}},                // Windows 11 25H2
 }
+
+// isCentOSStream tells CentOS Stream from the old CentOS Linux rebuild.
+func isCentOSStream(i OSInfo) bool { return strings.Contains(i.Name, "Stream") }
 
 func isLTSC(name string) bool {
 	return strings.Contains(name, "LTSC") || strings.Contains(name, "LTSB")

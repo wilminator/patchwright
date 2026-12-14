@@ -150,6 +150,7 @@ cmd_image() {
     rocky8)     base=https://dl.rockylinux.org/pub/rocky/8/images/x86_64; file=Rocky-8-GenericCloud-Base.latest.x86_64.qcow2 ;;
     centos7)    base=https://cloud.centos.org/centos/7/images; file=CentOS-7-x86_64-GenericCloud.qcow2 ;;
     stream9)    base=https://cloud.centos.org/centos/9-stream/x86_64/images; file=CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2 ;;
+    stream10)   base=https://cloud.centos.org/centos/10-stream/x86_64/images; file=CentOS-Stream-GenericCloud-10-latest.x86_64.qcow2 ;;
     fedora44)   base=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images; file=Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2 ;;
     fedora45)   base=https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images; file=Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2 ;;
     leap156)    base=https://download.opensuse.org/distribution/leap/15.6/appliances; file=openSUSE-Leap-15.6-Minimal-VM.x86_64-Cloud.qcow2 ;;
