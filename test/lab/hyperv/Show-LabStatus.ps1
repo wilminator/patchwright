@@ -96,8 +96,9 @@ do {
     Clear-Host
     Write-Host "Patchwright lab status   $(Get-Date -Format 'HH:mm:ss')   (verbosity $Verbosity; close this window any time, the run goes on)" -ForegroundColor White
     Write-Host ''
-    if ($startIdx -lt 0) { Write-Host 'No queue has run yet.' }
-    else {
+    # A finished queue is only history: show this section while one runs.
+    $finished = $startIdx -ge 0 -and @($q[$startIdx..($q.Count - 1)] -match ' queue done$').Count -gt 0
+    if ($startIdx -ge 0 -and -not $finished) {
         $steps = @(($q[$startIdx] -replace '^.* queue start: ', '') -split ' \| ')
         $body = @($q[($startIdx + 1)..($q.Count - 1)] | Where-Object { $_ })
         $done = $body -match ' queue done$'
@@ -142,7 +143,6 @@ do {
                 }
             }
         }
-        if ($done) { Write-Host ''; Write-Host 'Queue finished.' -ForegroundColor Green }
     }
     # Jobs added to the scheduler directly (Invoke-LabElevated.ps1 -NoWait)
     # are in no queue: list every running and waiting job here too.
@@ -156,7 +156,7 @@ do {
         if (-not $r) { continue }
         Write-Mark '[~]' "$($r.Action) $($r.Items -join ',')" 2
         # The queue section above already shows these while a queue runs.
-        if ($Verbosity -ge 1 -and ($startIdx -lt 0 -or $done)) { Show-ActionMilestones $r.Log $true }
+        if ($Verbosity -ge 1 -and ($startIdx -lt 0 -or $finished)) { Show-ActionMilestones $r.Log $true }
     }
     foreach ($f in $waiting) { Write-Mark '[ ]' (((Read-Shared $f.FullName) -join ' ').Trim()) 2 }
     Write-Host ''
