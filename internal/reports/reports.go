@@ -96,6 +96,7 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle(p+"/user-activity", admin(h.userActivity))
 	mux.Handle(p+"/user-activity/summary", admin(h.userActivitySummary))
 	mux.Handle(p+"/compliance", viewer(h.compliance))
+	mux.Handle(p+"/misconfigurations", viewer(h.misconfiguration))
 }
 
 // handlerFunc returns its error so every report reports errors the same

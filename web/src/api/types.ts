@@ -868,7 +868,7 @@ export interface BaselineDecision {
   offered?: string;
   baseline: string;
   from?: "repo" | "cache";
-  action: "install" | "ok" | "held" | "newer" | "blocked" | "denied";
+  action: "install" | "ok" | "held" | "newer" | "blocked" | "denied" | "mismatch";
   reason?: string;
   notice?: string;
   alert?: boolean;

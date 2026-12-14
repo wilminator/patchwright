@@ -68,6 +68,18 @@ const JOB_SEGMENTS: Segment[] = [
   { key: "queued", label: "Queued", color: "var(--muted)" },
 ];
 
+const MISCONFIG_KINDS: [string, string][] = [
+  ["baseline_not_applicable", "Baseline outside server's OS scope"],
+  ["baseline_entries_foreign", "Baseline versions built for another release"],
+  ["baseline_applies_to_nobody", "Baseline fits none of its servers"],
+  ["baseline_unscoped", "Baseline without a release scope"],
+  ["baseline_no_revision", "Baseline without an approved revision"],
+  ["baseline_pin_unapproved", "Pin to an unapproved revision"],
+  ["ha_redundancy", "HA cluster that cannot reboot a node"],
+  ["server_no_credential", "Server without a credential"],
+];
+const MISCONFIG_LABEL = Object.fromEntries(MISCONFIG_KINDS);
+
 const last30 = () => ({ since: dateDaysAgo(30) });
 
 // ---- Reports ----
@@ -392,6 +404,32 @@ export const REPORTS: ReportDef[] = [
         ]}
       />
     ),
+  },
+  {
+    key: "misconfigurations",
+    title: "Misconfigurations",
+    description:
+      "Settings that cannot work or do nothing: a baseline that does not fit the servers that follow it, a server with no credential, an HA cluster that can never reboot a node, a pin to a revision that is not approved.",
+    path: "/reports/misconfigurations",
+    filters: [
+      { kind: "group" },
+      { kind: "select", param: "severity", label: "Severity", options: [{ value: "error", label: "Cannot work" }, { value: "warning", label: "Probably not intended" }] },
+      { kind: "select", param: "kind", label: "Problem", options: MISCONFIG_KINDS.map(([value, label]) => ({ value, label })) },
+    ],
+    defaultSort: { key: "severity" },
+    columns: [
+      { key: "severity", label: "Severity", render: (r) => (r.severity === "error" ? <Badge tone="danger">cannot work</Badge> : <Badge tone="warn">check</Badge>), sortValue: (r) => (r.severity === "error" ? 0 : 1) },
+      { key: "kind", label: "Problem", render: (r) => MISCONFIG_LABEL[str(r.kind)] ?? str(r.kind) },
+      { key: "server_name", label: "Server", render: (r) => (r.server_id ? <Link to={`/servers/${num(r.server_id)}`}>{str(r.server_name)}</Link> : <span className="muted">—</span>) },
+      { key: "group_name", label: "Group", render: (r) => (r.group_id ? <Link to={`/groups`}>{str(r.group_name)}</Link> : <span className="muted">—</span>) },
+      { key: "baseline_name", label: "Baseline", render: (r) => (r.baseline_id ? <Link to="/baselines">{str(r.baseline_name)}</Link> : <span className="muted">—</span>) },
+      { key: "message", label: "What is wrong", render: (r) => <>{str(r.message)} <div className="muted small">{str(r.fix)}</div></> },
+    ],
+    tiles: (rows) => [
+      { label: "Problems", value: rows.length },
+      { label: "Cannot work", value: count(rows, (r) => r.severity === "error"), tone: count(rows, (r) => r.severity === "error") ? "danger" : undefined },
+      { label: "Check", value: count(rows, (r) => r.severity !== "error") },
+    ],
   },
   {
     key: "user-activity",

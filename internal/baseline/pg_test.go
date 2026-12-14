@@ -192,6 +192,27 @@ func TestPGService(t *testing.T) {
 			t.Fatalf("alert for the wrong baseline: %+v", a)
 		}
 	}
+	// A baseline for another OS family that a linux server follows: warned
+	// about at assignment time and alerted on afterwards.
+	wb, err := st.CreateBaseline(ctx, Baseline{Name: "win-only", Kind: KindStandard, OSFamily: "windows"}, []Entry{{Name: "KB1", Version: "1"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid = int64(1)
+	if w := svc.AssignWarnings(ctx, wb, nil, &sid); len(w) != 1 || !strings.Contains(w[0], "not applied") {
+		t.Fatalf("assign warnings: %v", w)
+	}
+	wa, err := st.PutAssignment(ctx, Assignment{BaselineID: wb.ID, ServerID: &sid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mis, _ := svc.Alerts(ctx, wb.ID)
+	if len(mis) != 1 || mis[0].Decision.Action != ActionMismatch || mis[0].ServerID != 1 {
+		t.Fatalf("mismatch alert: %+v", mis)
+	}
+	if err := st.DeleteAssignment(ctx, wa.ID); err != nil {
+		t.Fatal(err)
+	}
 	// Prepare without applying baselines still leaves a denied update out.
 	fs.ups[1] = []model.Update{{Name: "curl", CurrentVersion: "8.4", NewVersion: "8.5.1", Arch: "amd64"}, {Name: "bash", CurrentVersion: "1", NewVersion: "2"}}
 	if err := st.DeleteHold(ctx, 1); err != nil {

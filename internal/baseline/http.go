@@ -485,7 +485,14 @@ func (a *API) putAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, "baseline.assign", "baseline:"+strconv.FormatInt(b.ID, 10), in)
-	writeJSON(w, http.StatusOK, out)
+	warns := a.Svc.AssignWarnings(r.Context(), b, in.GroupID, in.ServerID)
+	if warns == nil {
+		warns = []string{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Assignment
+		Warnings []string `json:"warnings"`
+	}{out, warns})
 }
 
 func (a *API) deleteAssignment(w http.ResponseWriter, r *http.Request) {

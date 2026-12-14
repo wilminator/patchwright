@@ -111,6 +111,18 @@ Assignments can be made from either side, and both show the same list.
 
 ![A baseline's assignments](images/baseline-assigned.png)
 
+### Warnings when you assign
+
+Patchwright saves the assignment and then warns when the baseline does not fit
+what it was assigned to: the server runs another OS family or release than the
+baseline's scope, the baseline has no release scope but its versions are built
+for another release (a `.el9` or `ubuntu…24.04` version on a server running
+something else), or the baseline has no approved revision yet. For a group the
+warning counts the members that do not fit and names the first few. The
+warning stays on the page until you dismiss it.
+
+![The warning after assigning a baseline that fits none of a group's servers](images/baseline-assign-warning.png)
+
 The server's tab also shows **what applies to this server**: every
 baseline's revision, and for each package what the baseline wants, what is
 installed, what the repositories offer, and the result.
@@ -191,7 +203,9 @@ Windows updates are staged but not cached.
 The Baselines page shows, per baseline, how many servers need attention. A
 finding is any of: a denied version installed, a floor that cannot be met (the
 repositories offer nothing at or above it, or only a denied version), a hold
-that a minimum lifted, or an entry that blocks a plan. Open the baseline's
+that a minimum lifted, an entry that blocks a plan, or a server that follows
+the baseline although it does not fit it (*mismatch*: wrong OS family, outside
+the release scope, or versions built for another release). Open the baseline's
 **Needs attention** tab for the list.
 
 ![The findings of a do-not-install baseline](images/baseline-findings.png)

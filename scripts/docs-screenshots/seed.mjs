@@ -159,6 +159,19 @@ await call("POST", "/baselines", {
   name: "al2023-release", description: "Amazon Linux 2023 stays on the October release", os_family: "linux", os_release: "amzn 2023", kind: "standard",
   entries: [{ name: "@release", version: "2023.6.20241010" }],
 });
+// Two baselines that do not fit what follows them, for the misconfiguration
+// report: one scoped to a release no web server runs, and one without a
+// release scope whose versions are built for RHEL 9.
+const ub26 = await call("POST", "/baselines", {
+  name: "ubuntu-26-test", description: "Test servers run Ubuntu 26.04", os_family: "linux", os_release: "ubuntu 26.04", kind: "standard",
+  entries: [{ name: "openssl", version: "3.4.0-1ubuntu1" }],
+});
+await call("PUT", `/baselines/${ub26.id}/assignments`, { group_id: gWeb.id });
+const el9 = await call("POST", "/baselines", {
+  name: "openssl-el9", description: "OpenSSL for the RHEL 9 servers", os_family: "linux", kind: "standard",
+  entries: [{ name: "openssl", version: "3.0.7-27.el9" }],
+});
+await call("PUT", `/baselines/${el9.id}/assignments`, { server_id: id["web-02"] });
 // A baseline that publishes from the Web tier group after successful deployments, with approval on.
 const canary = await call("POST", "/baselines", {
   name: "web-canary", description: "Whatever last worked on the Web tier", os_family: "linux", kind: "standard",
