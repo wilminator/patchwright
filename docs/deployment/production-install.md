@@ -60,8 +60,10 @@ It does four things and starts nothing:
 1. Runs `scripts/setup.sh`, which creates `deploy/secrets/` (master key,
    cookie key, admin password, database password) and `deploy/.env`.
 2. Copies your certificate and key into `deploy/secrets/`.
-3. Writes `deploy/compose.production.yaml`: the TLS mounts and log
-   rotation, layered over `deploy/compose.yaml`.
+3. Writes `deploy/compose.production.yaml` (the TLS mounts and log
+   rotation, layered over `deploy/compose.yaml`) and sets `COMPOSE_FILE` in
+   `deploy/.env`, so every `docker compose` command run in `deploy/` uses
+   both files.
 4. Prints the next commands.
 
 It refuses to run over an existing setup. Run it with `--help` for all
@@ -98,8 +100,9 @@ On Ubuntu with ufw, for example: `sudo ufw allow 8444/tcp && sudo ufw allow 8443
 ## 6. Start it
 
 ```sh
-docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml up -d
-docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml ps
+cd deploy
+docker compose up -d
+docker compose ps
 ```
 
 Both services should become `healthy` within a minute. On first start
@@ -130,5 +133,5 @@ check from [Monitoring](../maintenance/monitoring-and-logs.md).
 ## Upgrading
 
 Back up, change `PATCHWRIGHT_IMAGE_TAG` in `deploy/.env`, then run
-`docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml pull`
-and `up -d` ([Upgrading](upgrading.md)).
+`docker compose pull`
+and `docker compose up -d` from `deploy/` ([Upgrading](upgrading.md)).
