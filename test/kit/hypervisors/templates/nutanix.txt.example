@@ -1,0 +1,23 @@
+# Patchwright hypervisor test kit: Nutanix AHV (Prism Central v4 API)
+# Copy to nutanix.txt in your settings folder (outside any repository) and fill in.
+# KEY=value lines; lines starting with # are ignored; no quotes; a value
+# cannot start or end with a space. Restrict the file to your own account:
+# it holds a password.
+#
+# The kit takes and deletes a snapshot of ONE VM. Use a disposable one.
+VM_NAME=CHANGE_ME
+# Optional exact id, needed when two VMs share the name. Nutanix: the VM extId.
+#VM_ID=
+# REVERT=yes also rolls that VM back to the snapshot: everything written to
+# it since is lost and it restarts.
+REVERT=no
+
+# Prism Central host; port 9440 unless given.
+ENDPOINT=prismcentral.example.com
+USERNAME=CHANGE_ME
+PASSWORD=CHANGE_ME
+INSECURE=no
+# yes = application-consistent recovery point (needs Nutanix Guest Tools).
+QUIESCE=no
+# Only if this computer reaches Prism Central under another address.
+#CHECK_ENDPOINT=

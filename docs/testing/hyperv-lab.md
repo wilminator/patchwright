@@ -168,10 +168,19 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `winrm-ntlm`, `winrm-kerberos`, `winrm-https`, `rpc`, `agent`, `agent-removal`,
 `gmsa`, `windows-update-source`, `older-windows`, `ha-groups`,
 `win-install-progress`, `patching`, `os-snapshots`,
-`hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
+`hyperv-snapshots`, `hypervisor-kit`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
+
+`hyperv-snapshots` runs the
+[hypervisor test kit](../../test/kit/hypervisors/README.md) against the nested
+host pw-hv with settings the stage makes itself, including a revert that is
+checked on the VM's disk, then tests the Hyper-V import source.
+`hypervisor-kit` runs the same kit against your own hypervisors and clouds:
+put `vmware.txt`, `nutanix.txt`, `aws.txt` and so on (templates in
+`test\kit\hypervisors\templates\`) in `C:\PatchwrightLab\hypervisors\`.
+Without any file the stage is skipped.
 
 `host-checks` runs Patchwright's built-in capture and validation scripts and the
 lab's own scripts in `test\lab\hyperv\host-checks\` against the same reboots of

@@ -40,7 +40,11 @@
                       pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
     os-snapshots      os provider: capabilities, snapshot, change, revert, delete
-    hyperv-snapshots  hyperv provider on the nested host pw-hv: import, snapshot, revert
+    hyperv-snapshots  the hypervisor test kit (test\kit\hypervisors) on the nested host pw-hv:
+                      snapshot, revert checked on the VM's disk, delete, asked on the host
+                      too; then the Hyper-V import source and its snapshot target
+    hypervisor-kit    the same kit against your own hypervisors and clouds, one settings file
+                      each in <LabRoot>\hypervisors (skipped without any)
     host-checks       built-in capture/validate scripts and the lab's own, side by side, through real reboots
     deployments       validation scripts (versioned), reboot ordering, a plan
                       that succeeds, one that fails validation and reverts, schedules
@@ -87,7 +91,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -109,7 +113,7 @@ Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 # Without 'enterprise', which runs only when named.
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
@@ -1954,84 +1958,8 @@ Invoke-Stage 'os-snapshots' 'os provider: snapshots taken by the OS itself' {
 }
 
 # ===========================================================================
-Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
-    if (-not (Get-PwServer -Name 'pw-hv')) { Add-Result SKIP 'Hyper-V provider' 'pw-hv is not in the lab (build with -VM ...,hv)'; return }
-    $hv = Get-ServerId 'pw-hv'
-    $null = Set-PwServer $hv @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
-    $null = Start-PwScan $hv | Wait-PwJob -TimeoutSec 1200
-    # What an earlier run left: the guest (with its snapshot target), then the
-    # import source and the provider.
-    $old = Get-PwServer -Name 'pw-nested'
-    if ($old) {
-        foreach ($s in @((Invoke-PwApi GET "/servers/$($old.id)/snapshots").items) | Where-Object { $_.status -eq 'ready' -or $_.status -eq 'reverted' }) {
-            try { $null = Remove-PwSnapshot $s.id -TimeoutSec 600 } catch { Write-Warning "snapshot $($s.id): $($_.Exception.Message)" }
-        }
-        Remove-PwServer -Id $old.id
-    }
-    Remove-LabLeftovers /import-sources 'lab-hyperv'
-    Remove-LabLeftovers /snapshot-providers 'lab-hyperv'
-    Update-ServerMap
-    $prov = $null
-    if (-not (Test-Step 'provider lab-hyperv (host_server_id = pw-hv) passes Test' {
-        $script:prov = Invoke-PwApi POST /snapshot-providers @{ name = 'lab-hyperv'; kind = 'hyperv'; retention_hours = 24
-            settings = @{ host_server_id = $hv; skip_heartbeat = $true } }
-        $t = Invoke-PwApi POST "/snapshot-providers/$($script:prov.id)/test"
-        Assert-True $t.ok $t.error; $true
-    })) { return }
-    $src = $null
-    $null = Test-Step 'import source lab-hyperv lists pw-nested and links its snapshot target' {
-        $script:src = Invoke-PwApi POST /import-sources @{ name = 'lab-hyperv'; kind = 'hyperv'; provider_id = $script:prov.id; settings = @{ include_powered_off = $true } }
-        $run = Invoke-PwApi POST "/import-sources/$($script:src.id)/preview"
-        $c = @($run.items | Where-Object { $_.name -eq 'pw-nested' })
-        Assert-True ($c.Count -eq 1) ('candidates: ' + (($run.items | ForEach-Object { $_.name }) -join ', '))
-        $applied = Invoke-PwApi POST "/import-sources/$($script:src.id)/apply" @{ run_id = $run.id; candidates = @($c[0].key); options = @{ snapshot_targets = $true; tags = @('lab') } }
-        Assert-True ($applied.status -eq 'ok' -and -not @($applied.items | Where-Object { $_.status -in 'conflict', 'invalid', 'error' })) "apply status $($applied.status)"
-        $true
-    }
-    Update-ServerMap
-    $nid = Get-ServerId 'pw-nested'
-    $null = Test-Step 'pw-nested: snapshot target points at lab-hyperv and locates the VM' {
-        $t = Invoke-PwApi GET "/servers/$nid/snapshot-target"
-        Assert-True ($t.provider_id -eq $script:prov.id) "provider $($t.provider_id)"
-        $ref = Invoke-PwApi POST "/servers/$nid/snapshot-target/locate"
-        "vm $($ref.name) $($ref.id)"
-    }
-    # A file on the VM's disk is changed after the snapshot, and the revert
-    # must bring the old text back. The VM has no OS, so it is turned off and
-    # its disk mounted on pw-hv to reach the file. PowerShell Direct into
-    # pw-hv, then Hyper-V cmdlets there. (Hyper-V keeps a VM's Notes out of a
-    # revert, so they prove nothing.)
-    $hvCred = New-Object System.Management.Automation.PSCredential('pw-hv\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
-    # Writes $text to the disk if given; returns what the file says.
-    $mark = { param([string]$text) Invoke-Command -VMName pw-hv -Credential $hvCred -ArgumentList $text -ScriptBlock {
-        param([string]$text)
-        $ErrorActionPreference = 'Stop'
-        if ((Get-VM -Name pw-nested).State -ne 'Off') { Stop-VM -Name pw-nested -TurnOff -Force }
-        $vhd = (Get-VMHardDiskDrive -VMName pw-nested)[0].Path
-        $disk = Mount-VHD -Path $vhd -Passthru | Get-Disk
-        try {
-            if ($disk.PartitionStyle -eq 'RAW') { $null = $disk | Initialize-Disk -PartitionStyle MBR -PassThru | New-Partition -UseMaximumSize | Format-Volume -FileSystem NTFS -Confirm:$false }
-            $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1
-            if (-not ([string]$part.DriveLetter).Trim([char]0, ' ')) { $part | Add-PartitionAccessPath -AssignDriveLetter; $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1 }
-            $file = "$($part.DriveLetter):\mark.txt"
-            if ($text) { [IO.File]::WriteAllText($file, $text) }
-            [IO.File]::ReadAllText($file)
-        } finally { Dismount-VHD -Path $vhd; Start-VM -Name pw-nested }
-    } }
-    $canDirect = $true
-    try { $null = & $mark 'before snapshot' } catch { $canDirect = $false; $noDirect = $_.Exception.Message }
-    $snap = $null
-    if (Test-Step 'pw-nested: Hyper-V checkpoint taken' { $script:snap = New-PwSnapshot $nid -Label 'lab hyperv'; "checkpoint $($script:snap.ref.name)" }) {
-        if ($canDirect) { $null = & $mark 'after snapshot' }
-        $null = Test-Step 'pw-nested: revert restores the VM as it was at the snapshot' {
-            $null = Restore-PwSnapshot $script:snap.id
-            if (-not $canDirect) { return "reverted (VM contents not checked: $noDirect)" }
-            $n = & $mark
-            Assert-True ($n -eq 'before snapshot') "the file on its disk says '$n'"; "file on its disk back to '$n'"
-        }
-        $null = Test-Step 'pw-nested: checkpoint deleted' { $null = Remove-PwSnapshot $script:snap.id; $true }
-    }
-}
+# 'hyperv-snapshots' and 'hypervisor-kit' (the hypervisor test kit).
+. (Join-Path $PSScriptRoot 'kit-stages.ps1')
 
 # ===========================================================================
 Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own host checks, side by side, through real reboots' {

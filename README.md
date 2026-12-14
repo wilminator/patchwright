@@ -8,6 +8,11 @@ through a small optional agent that dials out. It also handles update
 groups, scheduling, reboot dependencies, validation scripts, and
 VMware / Nutanix / AWS / Azure / Hyper-V / KVM snapshots with automatic revert.
 
+**VMware, Nutanix, AWS and Azure snapshot support is tested only against
+simulators and mocks, not against real environments.** Check it against yours
+with a disposable VM and the
+[hypervisor test kit](test/kit/hypervisors/README.md) before relying on it.
+
 Start with [docs/README.md](docs/README.md): deployment, using the web UI,
 and one guide per operating system.
 

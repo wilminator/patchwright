@@ -1,0 +1,33 @@
+# Patchwright hypervisor test kit: Microsoft Hyper-V
+# Copy to hyperv.txt in your settings folder (outside any repository) and fill in.
+# KEY=value lines; lines starting with # are ignored; no quotes; a value
+# cannot start or end with a space. Restrict the file to your own account:
+# it holds a password.
+#
+# The kit takes and deletes a snapshot of ONE VM. Use a disposable one.
+VM_NAME=CHANGE_ME
+# Optional exact id, needed when two VMs share the name. Hyper-V: (Get-VM name).Id.
+#VM_ID=
+# REVERT=yes also rolls that VM back to the snapshot: everything written to
+# it since is lost and it restarts.
+REVERT=no
+
+# Way 1 (preferred): the name of a server in Patchwright that IS the Hyper-V
+# host; its own credential or agent is used.
+HOST_SERVER=CHANGE_ME
+# Way 2: direct WinRM (remove HOST_SERVER). HTTPS on 5986 unless USE_HTTP=yes.
+#ADDRESS=hv01.example.com
+#PORT=
+#USE_HTTP=no
+#INSECURE=no
+#USERNAME=HV01\svc-patchwright
+#PASSWORD=
+# "", standard or production.
+#CHECKPOINT_TYPE=
+# yes for a VM without an operating system or integration services.
+#SKIP_HEARTBEAT=no
+# Optional, for the direct check over PowerShell remoting from this computer
+# (way 2 uses ADDRESS, USERNAME and PASSWORD when these are unset).
+#CHECK_ADDRESS=
+#CHECK_USERNAME=
+#CHECK_PASSWORD=

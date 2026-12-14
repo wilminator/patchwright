@@ -38,6 +38,7 @@ $LabStageClaims = @{
     'patching'              = 'ubuntu rocky win2025'
     'os-snapshots'          = 'ubuntu rocky win2025'
     'hyperv-snapshots'      = 'hv'
+    'hypervisor-kit'        = 'hv'              # makes the same pwkit-* objects
     'host-checks'           = 'ubuntu rocky win2025 win11'
     'deployments'           = 'ubuntu rocky win2025'
     'artifacts'             = 'ubuntu win2025'
