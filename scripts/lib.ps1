@@ -93,6 +93,13 @@ function Get-PwComposeArgs {
     $a.Add('compose')
     $a.Add('-f')
     $a.Add((Join-Path $script:DeployDir 'compose.yaml'))
+    # A production install (install-production.ps1) adds TLS mounts and log
+    # rotation here; leaving it out would silently drop them on restart.
+    $prod = Join-Path $script:DeployDir 'compose.production.yaml'
+    if (Test-Path -LiteralPath $prod -PathType Leaf) {
+        $a.Add('-f')
+        $a.Add($prod)
+    }
     if ($env:PW_COMPOSE_FILES) {
         foreach ($f in ($env:PW_COMPOSE_FILES -split '\s+')) {
             if ($f) {
