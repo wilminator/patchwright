@@ -2268,6 +2268,15 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-rhel9'; Octet = 59; Id = 'rhel'; Driver = 'dnf' }
         @{ Vm = 'pw-rhel10'; Octet = 60; Id = 'rhel'; Driver = 'dnf' }
     )
+    # To retest only some of them, put their names (al2027,debian12) in this
+    # file; it is used once.
+    $only = Join-Path $LabRoot 'distros-only.txt'
+    if (Test-Path $only) {
+        $want = @((Get-Content $only -Raw) -split '[,\s]+' | Where-Object { $_ })
+        Remove-Item $only
+        $distros = @($distros | Where-Object { $want -contains ($_.Vm -replace '^pw-', '') })
+        Write-Host "  .... only $($want -join ', ') (distros-only.txt)"
+    }
     if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
     $tested = 0
     foreach ($d in $distros) {
