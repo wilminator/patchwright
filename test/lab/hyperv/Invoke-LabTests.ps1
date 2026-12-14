@@ -2190,6 +2190,7 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-rocky8'; Octet = 47; Id = 'rocky'; Driver = 'dnf' }
         @{ Vm = 'pw-centos7'; Octet = 48; Id = 'centos'; Driver = 'yum' }
         @{ Vm = 'pw-stream9'; Octet = 49; Id = 'centos'; Driver = 'dnf' }
+        @{ Vm = 'pw-stream10'; Octet = 61; Id = 'centos'; Driver = 'dnf' }
         @{ Vm = 'pw-fedora44'; Octet = 50; Id = 'fedora'; Driver = 'dnf' }
         @{ Vm = 'pw-fedora45'; Octet = 51; Id = 'fedora'; Driver = 'dnf' }
         @{ Vm = 'pw-leap156'; Octet = 52; Id = 'opensuse-leap'; Driver = 'zypper' }

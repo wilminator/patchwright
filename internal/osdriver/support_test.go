@@ -1,6 +1,7 @@
 package osdriver
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,10 @@ func TestSupportFor(t *testing.T) {
 		{OSInfo{Family: "linux", ID: "rhel", Version: "7.9"}, true, ""},
 		{OSInfo{Family: "linux", ID: "rhel", Version: "6.10", Name: "Red Hat Enterprise Linux 6.10"}, false, "not one of"},
 		{OSInfo{Family: "linux", ID: "centos", Version: "7", Name: "CentOS Linux 7"}, false, "support ended 2024-06-30"},
-		{OSInfo{Family: "linux", ID: "centos", Version: "9"}, true, ""},
+		{OSInfo{Family: "linux", ID: "centos", Version: "9", Name: "CentOS Stream 9"}, true, ""},
+		{OSInfo{Family: "linux", ID: "centos", Version: "10", Name: "CentOS Stream 10 (Coughlan)"}, true, ""},
+		{OSInfo{Family: "linux", ID: "centos", Version: "8", Name: "CentOS Stream 8"}, false, "support ended 2024-05-31"},
+		{OSInfo{Family: "linux", ID: "centos", Version: "8", Name: "CentOS Linux 8"}, false, "support ended 2021-12-31"},
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2", Name: "Amazon Linux 2"}, false, "support ended 2026-06-30"},
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2018.03"}, false, "support ended 2023-12-31"},
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2023"}, true, ""},
@@ -70,5 +74,29 @@ func TestSupportForEndDate(t *testing.T) {
 	}
 	if SupportFor(ws2016, day("2027-01-13")).Supported {
 		t.Error("Server 2016 should be unsupported the day after")
+	}
+}
+
+// The CentOS Stream fixtures are real os-release files: Stream 9 and 10 are
+// supported, and the legacy CentOS 7 fixture is not.
+func TestSupportForCentOSFixtures(t *testing.T) {
+	now := day("2026-12-13")
+	for file, want := range map[string]bool{
+		"centos-stream-9.os-release":  true,
+		"centos-stream-10.os-release": true,
+		"centos-7.os-release":         false,
+	} {
+		raw, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := ParseOSRelease(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		info.Family = "linux"
+		if got := SupportFor(info, now).Supported; got != want {
+			t.Errorf("%s: supported = %v, want %v", file, got, want)
+		}
 	}
 }
