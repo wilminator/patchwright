@@ -1,9 +1,13 @@
 # image.yml - build the Patchwright server container image.
 #
-#   pull request -> build linux/amd64, save it as a workflow artifact
+#   pull request -> (into staging or main) build linux/amd64, save it as a workflow artifact
 #                   ("patchwright-image") for e2e.yml to test. Nothing is
 #                   pushed, so PRs (even from forks) cannot publish images.
-#   push to main -> build linux/amd64 and push to GHCR as :main and :sha-xxxxxxx
+#   push to staging -> (a merged feature PR) build linux/amd64 and push to
+#                   GHCR as :staging and :sha-xxxxxxx. NOT signed: this is
+#                   a non-production build for testing.
+#   push to main -> (a release merge) build linux/amd64 and push :main and
+#                   :sha-xxxxxxx, with signed agents (production trust)
 #   tag v1.2.3   -> build linux/amd64 + linux/arm64 and push :1.2.3, :1.2,
 #                   :1 and :sha-xxxxxxx
 #
@@ -13,9 +17,9 @@ name: image
 
 on:
   pull_request:
-    branches: [main]
+    branches: [staging, main]
   push:
-    branches: [main]
+    branches: [staging, main]
     tags: ['v*']
   workflow_dispatch:
 
