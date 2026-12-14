@@ -7,6 +7,7 @@ node_modules/
 # Deployment state created by scripts/setup.sh: never commit these.
 deploy/secrets/
 deploy/.env
+deploy/compose.production.yaml
 # e2e test scratch space (generated SSH keys, logs)
 test/e2e/.work/
 # Output of scripts/backup.sh (database dumps)
