@@ -91,6 +91,9 @@ function Initialize-WsusStageServer {
     $restart = Invoke-WsusStageVm 'pw-wsus' 2400 {
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
+        # WSUS does not pull in request logging, and the stage reads the log to
+        # see that the client downloaded from here.
+        if (-not (Get-WindowsFeature Web-Http-Logging).Installed) { $null = Install-WindowsFeature Web-Http-Logging }
         if ((Get-WindowsFeature UpdateServices).Installed -and (Get-WindowsFeature UpdateServices-WidDB).Installed) { return 'No' }
         $r = Install-WindowsFeature -Name UpdateServices -IncludeManagementTools
         if (-not $r.Success) { throw "Install-WindowsFeature UpdateServices failed ($($r.ExitCode))" }
