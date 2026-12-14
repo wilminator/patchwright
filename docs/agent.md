@@ -459,8 +459,8 @@ agent runs `sudo -n -- /bin/sh -c <wrapper> sh <script>`:
   the script started. Otherwise a cancelled `apt-get` could keep the dpkg lock.
 
 File uploads (`Put`) always run as `patchwright`, like an SSH upload by a
-non-root user. The server stages files in `/tmp/patchwright` and installs
-them with a `Sudo` command.
+non-root user. The server stages files in a new `/tmp/patchwright-<random>`
+directory and installs them with a `Sudo` command.
 
 ### `--sudo-mode=full` (default)
 
@@ -692,6 +692,11 @@ Empty values use the server's configured defaults (the current gateway
 address list) and the stored CA. `gateway_url` (one address) is still
 accepted. A loopback gateway address is refused with HTTP 400 unless
 `allow_localhost` is set ([Localhost addresses](#localhost-addresses)).
+
+`gateway_servers`, `gateway_url`, `download_url`, `ca_fingerprint`, `sha256`
+and `proxy` need the **global admin** role (HTTP 403 otherwise): they decide
+what runs as root on the host and whom it obeys.
+
 The job:
 
 1. connects over **SSH or WinRM only**: `agent` is skipped in the

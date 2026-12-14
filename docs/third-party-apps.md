@@ -183,7 +183,7 @@ PowerShell waits for them and sees their exit code. Exit codes 3010 and 1641
 `{"artifact_id", "name", "version"}`. The artifact's OS must match the
 server's. The job:
 
-1. creates a staging directory: `/tmp/patchwright/<hash>` (mode 700) or
+1. creates a staging directory: a new `/tmp/patchwright-<random>` (mode 700) or
    `C:\ProgramData\Patchwright\artifacts\<hash>`,
 2. copies the file (keeping its original name),
 3. verifies the SHA-256 **on the server** (`sha256sum` / `Get-FileHash`), and
