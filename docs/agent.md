@@ -459,8 +459,8 @@ agent runs `sudo -n -- /bin/sh -c <wrapper> sh <script>`:
   the script started. Otherwise a cancelled `apt-get` could keep the dpkg lock.
 
 File uploads (`Put`) always run as `patchwright`, like an SSH upload by a
-non-root user. The server stages files in `/tmp/patchwright` and installs
-them with a `Sudo` command.
+non-root user. The server stages files in a new `/tmp/patchwright-<random>`
+directory and installs them with a `Sudo` command.
 
 ### `--sudo-mode=full` (default)
 
@@ -692,6 +692,11 @@ Empty values use the server's configured defaults (the current gateway
 address list) and the stored CA. `gateway_url` (one address) is still
 accepted. A loopback gateway address is refused with HTTP 400 unless
 `allow_localhost` is set ([Localhost addresses](#localhost-addresses)).
+
+`gateway_servers`, `gateway_url`, `download_url`, `ca_fingerprint`, `sha256`
+and `proxy` need the **global admin** role (HTTP 403 otherwise): they decide
+what runs as root on the host and whom it obeys.
+
 The job:
 
 1. connects over **SSH or WinRM only**: `agent` is skipped in the
@@ -811,8 +816,25 @@ run:
 - To check a binary by hand:
   `patchwright-agent verify-update <binary> <binary>.sigstore.json`.
 
-Pull-request builds and local builds (`make agents`) are not signed. To use
-them with your own agents:
+Every binary knows its **build channel**. A push to `main` or a `v*` tag makes
+a **production** build; everything else (branches, pull requests, local
+`make`) is a **dev** build. The channel decides which signatures an agent
+trusts:
+
+| Agent built as | Trusts updates signed by |
+|---|---|
+| production | the release workflow on `main` or a `v*` tag, and nothing else |
+| dev | the release workflow, and the `branch-agents` workflow on any branch |
+
+So a branch build can be tested on dev agents, but can never update a
+production agent. The `branch-agents` workflow runs on every push to a branch
+other than `main`: it builds and signs the agents as dev builds and attaches
+them, with their `.sigstore.json` bundles, to the workflow run as the artifact
+`agents-<commit>`. Download it from the run's page on GitHub, put the files in
+the server's agent download directory, and dev agents will accept them.
+
+Pull-request image builds and local builds (`make agents`) are not signed. To
+use them with your own agents:
 
 1. Set `PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS=true` on the server so it pushes
    binaries without a bundle. Agents deployed from the server, and the

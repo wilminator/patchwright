@@ -58,6 +58,22 @@ func TestHTTP(t *testing.T) {
 	if len(queued) != 1 || queued[0].Kind != model.JobDeployAgent || !strings.Contains(string(queued[0].Params), "restricted") {
 		t.Fatalf("queued %+v", queued)
 	}
+	// An operator may not choose where the agent comes from or reports to.
+	for _, body := range []string{
+		`{"download_url":"https://evil.example"}`,
+		`{"gateway_url":"evil.example:8443"}`,
+		`{"gateway_servers":["evil.example:8443"]}`,
+		`{"ca_fingerprint":"SHA256:00"}`,
+		`{"sha256":{"linux/amd64":"00"}}`,
+		`{"proxy":"http://evil.example:3128"}`,
+	} {
+		if w := do(op, "POST", "/api/v1/servers/"+itoa(srv.ID)+"/deploy-agent", body); w.Code != http.StatusForbidden {
+			t.Fatalf("operator redirected the deploy with %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if len(queued) != 1 {
+		t.Fatalf("a refused deploy was queued: %+v", queued)
+	}
 
 	rec := enroll(t, pg, tr.Token, time.Now())
 	if w := do(op, "GET", "/api/v1/agents", ""); w.Code != 200 || !strings.Contains(w.Body.String(), rec.ID) {

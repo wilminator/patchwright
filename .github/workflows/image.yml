@@ -1,9 +1,13 @@
 # image.yml - build the Patchwright server container image.
 #
-#   pull request -> build linux/amd64, save it as a workflow artifact
+#   pull request -> (into staging or main) build linux/amd64, save it as a workflow artifact
 #                   ("patchwright-image") for e2e.yml to test. Nothing is
 #                   pushed, so PRs (even from forks) cannot publish images.
-#   push to main -> build linux/amd64 and push to GHCR as :main and :sha-xxxxxxx
+#   push to staging -> (a merged feature PR) build linux/amd64 and push to
+#                   GHCR as :staging and :sha-xxxxxxx. NOT signed: this is
+#                   a non-production build for testing.
+#   push to main -> (a release merge) build linux/amd64 and push :main and
+#                   :sha-xxxxxxx, with signed agents (production trust)
 #   tag v1.2.3   -> build linux/amd64 + linux/arm64 and push :1.2.3, :1.2,
 #                   :1 and :sha-xxxxxxx
 #
@@ -13,9 +17,9 @@ name: image
 
 on:
   pull_request:
-    branches: [main]
+    branches: [staging, main]
   push:
-    branches: [main]
+    branches: [staging, main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -61,6 +65,13 @@ jobs:
           else
             echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
+          # A push to main or a release tag makes a PRODUCTION build: its
+          # agents trust only production signatures. Everything else is dev.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/tags/v* ) ]]; then
+            echo "channel=production" >> "$GITHUB_OUTPUT"
+          else
+            echo "channel=dev" >> "$GITHUB_OUTPUT"
+          fi
 
       # Sign the agent binaries (main and release tags only; pull requests
       # build unsigned images). "Keyless" Sigstore signing: GitHub gives this
@@ -85,14 +96,15 @@ jobs:
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
         run: |
-          make agents VERSION="$VERSION"
+          make agents VERSION="$VERSION" CHANNEL="$CHANNEL"
           mkdir signed-agents
           for f in bin/agents/patchwright-agent-*; do
             case "$f" in *.sha256|*.version) continue;; esac
             cosign sign-blob --yes --new-bundle-format --bundle "$f.sigstore.json" "$f"
             # Check the way an agent will: offline, pinned identity.
-            go run ./cmd/patchwright-agent verify-update "$f" "$f.sigstore.json"
+            go run -ldflags "-X github.com/wilminator/patchwright/internal/version.Channel=production" ./cmd/patchwright-agent verify-update "$f" "$f.sigstore.json"
           done
           cp bin/agents/patchwright-agent-* signed-agents/
           ls -l signed-agents
@@ -120,7 +132,9 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
-          build-args: VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            CHANNEL=${{ steps.version.outputs.channel }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=docker,dest=${{ runner.temp }}/patchwright-image.tar
@@ -143,7 +157,9 @@ jobs:
         with:
           context: .
           platforms: ${{ startsWith(github.ref, 'refs/tags/v') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          build-args: VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            CHANNEL=${{ steps.version.outputs.channel }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           push: true

@@ -31,6 +31,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/verify"
+	"github.com/wilminator/patchwright/internal/version"
 )
 
 //go:embed trusted_root.json
@@ -42,9 +43,21 @@ var (
 	// Issuer is the OIDC issuer GitHub Actions uses for workflow identities.
 	Issuer = "https://token.actions.githubusercontent.com"
 	// SANRegex must match the whole certificate subject: the workflow file
-	// and the ref it ran on. Signing runs only on main and release tags.
+	// and the ref it ran on. A PRODUCTION build trusts only what the release
+	// workflow signed on main or a release tag.
 	SANRegex = `^https://github\.com/wilminator/patchwright/\.github/workflows/image\.yml@refs/(heads/main|tags/v[0-9][^/]*)$`
+	// DevSANRegex is what a non-production build trusts: also the branch
+	// build workflow, on any branch. A production build ignores it.
+	DevSANRegex = `^https://github\.com/wilminator/patchwright/\.github/workflows/(image|branch-agents)\.yml@refs/(heads|tags)/.+$`
 )
+
+// identityRegex is the signer this binary trusts, by its build channel.
+func identityRegex() string {
+	if version.IsProduction() {
+		return SANRegex
+	}
+	return DevSANRegex
+}
 
 // MaxBundleSize bounds a bundle. Real ones are about 6 KB.
 const MaxBundleSize = 256 << 10
@@ -59,7 +72,7 @@ func Verify(bundleJSON []byte, artifact io.Reader) error {
 	if err != nil {
 		return fmt.Errorf("the built-in Sigstore root is unreadable: %w", err)
 	}
-	return verifyWith(tm, Issuer, SANRegex, bundleJSON, artifact)
+	return verifyWith(tm, Issuer, identityRegex(), bundleJSON, artifact)
 }
 
 // VerifyFile is Verify for a binary on disk.

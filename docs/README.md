@@ -18,12 +18,14 @@ for their OS under **Managing clients**. Day to day, see
 | [Lab deployment](deployment/lab.md) | One host, Docker Compose, all roles in one container. Start here. |
 | [Windows host (Docker Desktop, PowerShell)](deployment/windows-docker.md) | The lab setup on Windows 10/11 with Docker Desktop (WSL2): `setup.ps1` and the other PowerShell scripts, firewall, LAN access, scheduled backups, why not Windows Server |
 | [Automatic certificate renewal](deployment/certificates.md) | CA tools (certbot, win-acme, vendor agents) keeping the web UI certificate current without restarts |
+| [Production install, step by step](deployment/production-install.md) | One server, Docker Compose, your certificate, pinned version |
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Using the API (service accounts)](api-access.md) | Service accounts and scoped API keys for scripts, calling the REST API with curl |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
 | [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
 | [Hyper-V lab and end-to-end tests](testing/hyperv-lab.md) | Real VMs on a Windows laptop (Linux, Windows, AD, nested Hyper-V) and a suite that tests every transport and feature |
+| [Contributing and releases](contributing.md) | Branches (`staging`, `main`), how changes land, how a release is cut |
 | [Upgrading](deployment/upgrading.md) | Moving to a new release, migrations, rollback |
 
 ## Maintaining Patchwright

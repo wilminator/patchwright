@@ -2,6 +2,7 @@ package artifacts
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -26,9 +27,9 @@ type DeployParams struct {
 }
 
 // Remote staging directories. Linux uses /tmp because every user can write
-// there without sudo; the per-artifact subdirectory is created 0700.
-// Windows uses ProgramData, which survives reboots and is not tied to the
-// connecting user's profile.
+// there without sudo; each deployment gets its own directory,
+// /tmp/patchwright-<random>, created 0700. Windows uses ProgramData, which
+// survives reboots and is not tied to the connecting user's profile.
 const (
 	LinuxStageDir   = "/tmp/patchwright"
 	WindowsStageDir = `C:\ProgramData\Patchwright\artifacts`
@@ -147,39 +148,41 @@ func (d *Deployer) RunDeploy(ctx context.Context, t transport.Transport, srv mod
 	return nil
 }
 
-// linuxStageScript creates the staging directory under /tmp and refuses to
-// use it when someone else got there first. /tmp is writable by every local
-// user, so another user could create /tmp/patchwright ahead of time (or make
-// it a symlink) and then swap the installer after its checksum was verified
-// but before the root-level install command runs. Each level must be a real
-// directory, owned by the login user, closed to everyone else.
+// linuxStageScript creates the staging directory under /tmp, mode 700.
+//
+// /tmp is writable by every local user, and whoever controls the staging
+// directory can swap the installer after its checksum was verified but before
+// the root-level install command runs. So the name is unpredictable (see
+// RemotePath) and mkdir runs without -p: it fails if anything, a symlink
+// included, is already there. The directory is therefore new and ours, and
+// /tmp's sticky bit keeps other users from renaming or removing it.
+//
+// There is deliberately no shared parent such as /tmp/patchwright: it would
+// stay owned by whoever deployed first (another local user, or a different
+// login account or the agent) and block everybody else.
 func linuxStageScript(dir string) string {
-	parent := path.Dir(dir)
-	q, qp := shQuote(dir), shQuote(parent)
-	return "set -e\n" +
-		"mkdir -p -m 700 " + qp + "\n" +
-		"mkdir -p -m 700 " + q + "\n" +
-		"for d in " + qp + " " + q + "; do\n" +
-		"  if [ -L \"$d\" ] || [ ! -d \"$d\" ] || [ ! -O \"$d\" ]; then echo \"refusing to stage in $d: not a directory owned by this user\" >&2; exit 1; fi\n" +
-		"  chmod 700 \"$d\"\n" +
-		"done\n"
+	return "mkdir -m 700 " + shQuote(dir) + "\n"
 }
 
 // RemotePath returns the staging directory and file path for a on its OS.
-// The directory includes part of the hash so two versions never collide,
-// and the original file name is kept because some installers (setup.exe
+// The original file name is kept because some installers (setup.exe
 // bundles) behave differently when renamed.
+//
+// On Windows the directory is named after the hash, so two versions never
+// collide. On Linux it is random, so every call returns a new one.
 func RemotePath(a model.Artifact) (dir, file string) {
-	sub := a.SHA256
-	if len(sub) > 16 {
-		sub = sub[:16]
-	}
 	name := SafeFileName(a.FileName)
 	if a.OSFamily == "windows" {
+		sub := a.SHA256
+		if len(sub) > 16 {
+			sub = sub[:16]
+		}
 		dir = WindowsStageDir + `\` + sub
 		return dir, dir + `\` + name
 	}
-	dir = path.Join(LinuxStageDir, sub)
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // never fails (it aborts the program instead)
+	dir = LinuxStageDir + "-" + hex.EncodeToString(b[:])
 	return dir, path.Join(dir, name)
 }
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sigstore/sigstore-go/pkg/testing/ca"
+	"github.com/wilminator/patchwright/internal/version"
 )
 
 const (
@@ -84,5 +85,32 @@ func TestEmbeddedRootLoads(t *testing.T) {
 	err := Verify([]byte(`{}`), bytes.NewReader(nil))
 	if err == nil || bytes.Contains([]byte(err.Error()), []byte("built-in Sigstore root")) {
 		t.Fatalf("embedded root failed to load: %v", err)
+	}
+}
+
+func TestChannelDecidesWhoIsTrusted(t *testing.T) {
+	defer func(c string) { version.Channel = c }(version.Channel)
+	branch := "https://github.com/wilminator/patchwright/.github/workflows/branch-agents.yml@refs/heads/feat/x"
+	mainBuild := goodSAN
+	other := "https://github.com/evil/patchwright/.github/workflows/branch-agents.yml@refs/heads/x"
+	cases := []struct {
+		channel, san string
+		ok           bool
+	}{
+		{version.ChannelProduction, mainBuild, true},
+		{version.ChannelProduction, branch, false}, // production agents ignore branch builds
+		{"dev", mainBuild, true},                   // a dev agent may move to a production build
+		{"dev", branch, true},
+		{"dev", other, false},
+	}
+	vs, _ := ca.NewVirtualSigstore()
+	art := []byte("agent")
+	for _, c := range cases {
+		version.Channel = c.channel
+		e, _ := vs.Sign(c.san, testIssuer, art)
+		err := verifyEntity(vs, testIssuer, identityRegex(), e, bytes.NewReader(art), false)
+		if (err == nil) != c.ok {
+			t.Errorf("%s agent, signer %s: err=%v want ok=%v", c.channel, c.san, err, c.ok)
+		}
 	}
 }

@@ -4,6 +4,13 @@ Patchwright is distributed as the container image
 `ghcr.io/wilminator/patchwright:<tag>`. Upgrading means: back up, change the
 tag, pull, restart. Database migrations run automatically.
 
+## Which tag to run
+
+Tags `latest`-style builds come from two branches. `:main` and the
+version tags (`1.4.2`) are releases, with signed agents: use these for
+production. `:staging` is the newest merged work, not yet released and
+with unsigned agents: use it only in a test environment.
+
 ## Before you start
 
 1. **Read the release notes** for every version between yours and the

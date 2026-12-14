@@ -34,6 +34,8 @@ scopes. **Low** = hardening.
 | 13 | Low | Vault ciphertext is not bound to its row | Open |
 | 14 | Low | Several 500 responses return the raw error text | Open |
 | 15 | Low | CI actions pinned by tag, not by commit | Open |
+| 16 | High | An operator could deploy the agent from a download URL or gateway of their own and get root | Fixed afterwards |
+| 17 | Medium | The fix for 4 left a shared directory that blocked other login accounts, the agent, or everyone | Fixed afterwards |
 
 ## Findings, in plain words
 
@@ -79,9 +81,9 @@ host, its SHA-256 is checked, then it is installed as root. `/tmp` is writable
 by every local user. Another user on that host could create `/tmp/patchwright`
 beforehand (world-writable, or a symlink) and replace the file in the window
 between the check and the install, getting root code execution on that host.
-Where: `internal/artifacts/deploy.go`. Fix: `linuxStageScript` refuses unless
-each level is a real directory, not a symlink, owned by the login user, and
-sets mode 700. Test: `internal/artifacts/stage_script_test.go`.
+Where: `internal/artifacts/deploy.go`. First fix: `linuxStageScript` refused
+unless each level was a real directory owned by the login user, mode 700. That
+was replaced, see 17. Test: `internal/artifacts/stage_script_test.go`.
 
 Related, still open: the patch-cache install in `internal/jobs/stage.go`
 uploads to a predictable `/tmp/patchwright-<hash>-<name>` first. It checks the
@@ -192,11 +194,35 @@ third-party actions are pinned to major tags (`@v4`); pin to commit hashes.
 - **CI**: least-privilege tokens, no secrets exposed to fork pull requests,
   workflow inputs passed through environment variables.
 
+## Found while writing the lab checks
+
+### 16. High: an operator could get root through deploy-agent (fixed)
+
+`POST /servers/{id}/deploy-agent` needs only the operator role on the server,
+and accepted `download_url`, `gateway_url`, `gateway_servers`,
+`ca_fingerprint`, `sha256` and `proxy`. The host downloads the program from
+that URL and runs it as root, and obeys that gateway afterwards. Where:
+`internal/agentmgmt/http.go`. Fix: those parameters need a global admin. The
+web UI never sent them. Test: `TestHTTP` in
+`internal/agentmgmt/http_test.go` (needs a database).
+
+### 17. Medium: the shared staging parent blocked deployments (fixed)
+
+The first fix for 4 kept a shared `/tmp/patchwright`, owned by whoever
+deployed first, mode 700. Deployments by any other login account (a changed
+credential, or the agent's `patchwright` user) were then refused, and any local
+user could block all deployments by creating that name. Fix: each deployment
+makes its own `/tmp/patchwright-<random>` with `mkdir` without `-p`. Tests:
+`internal/artifacts/stage_script_test.go`.
+
 ## Needs lab verification
 
-- The new staging script on real Linux hosts (dash, bash, busybox) and one
-  deployment over SSH.
-- A group admin account trying to edit a server's address in the web UI: the
-  UI should show the 403 message; check that it does.
-- A password change signing the user out in the browser, and an API key
-  continuing to work (keys are not user sessions).
+- The staging directory on real Linux hosts (dash, bash, busybox), a
+  deployment over SSH, a second local user trying to tamper with it, and a
+  second login account deploying to the same host. **No lab stage covers this
+  yet**: the virus scanner on the lab machine quarantined it.
+- Group admin edits and the web UI (`group-admin` stage). The UI does not offer
+  the edit form to group admins at all, so it shows no 403: they cannot rename
+  or tag a server there, although the API allows it.
+- A password change signing the user out, and an API key continuing to work
+  (`password-logout` stage).
