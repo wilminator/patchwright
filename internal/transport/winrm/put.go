@@ -123,14 +123,8 @@ exit 0
 `
 }
 
-// psQuote makes s a PowerShell single-quoted string literal. Inside single
-// quotes PowerShell expands nothing; a quote is escaped by doubling it.
-// PowerShell also treats the typographic quotes U+2018/U+2019 as single
-// quotes, so those are doubled too.
-func psQuote(s string) string {
-	r := strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’")
-	return "'" + r.Replace(s) + "'"
-}
+// psQuote makes s a PowerShell single-quoted string literal.
+func psQuote(s string) string { return transport.QuotePowerShell(s) }
 
 // tempName returns a random file name with the given extension. Random
 // names keep concurrent jobs on the same server from colliding.

@@ -33,6 +33,8 @@ package deploy
 import (
 	"fmt"
 	"strings"
+
+	"github.com/wilminator/patchwright/internal/transport"
 )
 
 // TokenEnv is the environment variable `patchwright-agent install` reads
@@ -259,10 +261,5 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// psQuote wraps s in PowerShell single quotes, where the only escape is
-// doubling the quote. PowerShell also treats the "smart" quotes U+2018/2019
-// as quote characters, so those are doubled too.
-func psQuote(s string) string {
-	r := strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019")
-	return "'" + r.Replace(s) + "'"
-}
+// psQuote wraps s in PowerShell single quotes.
+func psQuote(s string) string { return transport.QuotePowerShell(s) }

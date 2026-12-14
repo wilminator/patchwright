@@ -65,3 +65,18 @@ func TestPowerShellFileHelpers(t *testing.T) {
 		t.Fatal("prelude missing")
 	}
 }
+
+func TestQuotePowerShell(t *testing.T) {
+	for in, want := range map[string]string{
+		"":             "''",
+		"a b $x `n":    "'a b $x `n'",
+		"it's":         "'it''s'",
+		"\u2018\u2019": "'\u2018\u2018\u2019\u2019'",
+		"\u201a\u201b": "'\u201a\u201a\u201b\u201b'",
+		`say "hi"`:     `'say "hi"'`,
+	} {
+		if got := QuotePowerShell(in); got != want {
+			t.Errorf("QuotePowerShell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

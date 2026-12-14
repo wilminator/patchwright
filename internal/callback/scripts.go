@@ -1,6 +1,10 @@
 package callback
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/wilminator/patchwright/internal/transport"
+)
 
 type scriptParams struct {
 	URL string // full report URL including the token
@@ -9,7 +13,7 @@ type scriptParams struct {
 }
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+func psq(s string) string { return transport.QuotePowerShell(s) }
 
 // linuxBody is what the one-shot service runs after the reboot. It waits for
 // the package managers to finish and for systemd to settle, reports, then

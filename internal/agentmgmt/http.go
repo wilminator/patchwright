@@ -18,6 +18,7 @@ import (
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/store"
+	"github.com/wilminator/patchwright/internal/transport"
 )
 
 // MaxTokenTTL caps enrollment token lifetime. A token is a key to join the
@@ -635,4 +636,4 @@ func (m *Manager) InstallCommand(ctx context.Context, osName, token string, o In
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+func psQuote(s string) string { return transport.QuotePowerShell(s) }

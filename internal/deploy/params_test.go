@@ -125,3 +125,17 @@ func TestParseHostState(t *testing.T) {
 		t.Fatalf("%+v", hs)
 	}
 }
+
+// PowerShell reads the typographic quotes as single quotes, so they must not
+// be able to end the string a text value is written in.
+func TestApplyParamsPowerShellTypographicQuotes(t *testing.T) {
+	script := "# @param X text \"X\"\n$X = ''\n"
+	for _, q := range []string{"'", "\u2018", "\u2019", "\u201a", "\u201b"} {
+		v := "a" + q + "; New-Item pwned; #"
+		out := ApplyParams(script, ShellPowerShell, ParseParams(script), map[string]string{"X": v})
+		want := "$X = 'a" + q + q + "; New-Item pwned; #'\n"
+		if !strings.Contains(out, want) {
+			t.Errorf("%U: out = %q", []rune(q)[0], out)
+		}
+	}
+}

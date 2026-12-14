@@ -229,9 +229,8 @@ func runOK(ctx context.Context, t transport.Transport, cmd transport.Command, wh
 // reopen quote.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// psQuote quotes s as a PowerShell single-quoted literal, where a doubled
-// single quote stands for one quote.
-func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+// psQuote quotes s as a PowerShell single-quoted literal.
+func psQuote(s string) string { return transport.QuotePowerShell(s) }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._+-]+`)
 

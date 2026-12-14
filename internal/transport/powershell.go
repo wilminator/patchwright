@@ -2,6 +2,7 @@ package transport
 
 import (
 	"encoding/base64"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -91,3 +92,14 @@ func PreparePowerShell(script string) string {
 func PowerShellFileBytes(script string) []byte {
 	return append([]byte{0xEF, 0xBB, 0xBF}, script...)
 }
+
+// psQuotes doubles every character that PowerShell reads as a single quote:
+// the ASCII one and the typographic ones U+2018, U+2019, U+201A and U+201B.
+// Any of them ends a single-quoted string unless another one follows.
+var psQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019",
+	"\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+// QuotePowerShell returns s as a PowerShell single-quoted string literal.
+// Nothing inside it is expanded, so s arrives exactly and never runs as code.
+// Use it for every value written into a PowerShell script.
+func QuotePowerShell(s string) string { return "'" + psQuotes.Replace(s) + "'" }

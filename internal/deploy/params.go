@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/wilminator/patchwright/internal/transport"
 )
 
 // Script settings ("params").
@@ -138,7 +140,7 @@ func CheckParams(defs []ParamDef, values map[string]string) (map[string]string, 
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+func psQuote(s string) string { return transport.QuotePowerShell(s) }
 
 func assignment(shell ScriptShell, d ParamDef, v string) string {
 	if shell == ShellPowerShell {
