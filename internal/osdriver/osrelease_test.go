@@ -50,6 +50,7 @@ func TestParseOSReleaseFixtures(t *testing.T) {
 		// Amazon Linux.
 		{file: "amzn-2.os-release", id: "amzn", version: "2", driver: "yum"},
 		{file: "amzn-2023.os-release", id: "amzn", version: "2023", driver: "dnf"},
+		{file: "amzn-2027.os-release", id: "amzn", version: "2027", driver: "dnf"},
 		{file: "amzn-2018.03.os-release", id: "amzn", version: "2018.03", driver: "yum"}, // Amazon Linux 1: out of support, still yum
 
 		// Fedora: dnf (dnf5 since 41); image-based editions refused.

@@ -26,7 +26,7 @@ type ReleaseStatus struct {
 	// nothing does.
 	Notice string
 	// Target is the newest release the server can be moved to from here
-	// (Amazon Linux 2023 only); "" when there is none.
+	// (Amazon Linux 2023 and 2027); "" when there is none.
 	Target string
 }
 
@@ -54,6 +54,13 @@ func releaseverArg(ctx context.Context) string {
 	return ""
 }
 
+// HasReleaseLock reports whether an OS locks each instance to a repository
+// version that "dnf check-release-update" lists and "dnf upgrade
+// --releasever=" moves: Amazon Linux 2023 and 2027 (deterministic upgrades).
+func HasReleaseLock(id, version string) bool {
+	return id == "amzn" && (strings.HasPrefix(version, "2023") || strings.HasPrefix(version, "2027"))
+}
+
 const windowsReleaseScript = `$k = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -ErrorAction SilentlyContinue
 if ($k.TargetReleaseVersion -eq 1) { "$($k.ProductVersion) $($k.TargetReleaseVersionInfo)".Trim() }`
 
@@ -69,7 +76,7 @@ func CheckRelease(ctx context.Context, t transport.Transport, info OSInfo) Relea
 		if v := strings.TrimSpace(string(res.Stdout)); v != "" {
 			return ReleaseStatus{Notice: fmt.Sprintf("held at %s by the Windows target release policy; newer feature releases are not offered", v)}
 		}
-	case info.ID == "amzn" && strings.HasPrefix(info.Version, "2023"):
+	case HasReleaseLock(info.ID, info.Version):
 		res, err := linuxRun(ctx, t, "dnf check-release-update 2>&1", true, 0, 100)
 		if err != nil {
 			return ReleaseStatus{Notice: "could not check for a newer Amazon Linux release, so the update list may be incomplete"}

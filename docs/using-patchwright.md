@@ -110,13 +110,13 @@ system, so an empty update list does not mean they are current. The
 
 | Server | What holds it | What Patchwright offers |
 |---|---|---|
-| Amazon Linux 2023 | the server is locked to one repository version | a **Move to** button for the newest release |
+| Amazon Linux 2023, 2027 | the server is locked to one repository version | a **Move to** button for the newest release |
 | RHEL | `subscription-manager release --set` | the notice; change the lock on the server |
 | Windows | the target release version policy | the notice; change the policy |
 
 ![An Amazon Linux server with a newer release available](images/server-release-notice.png)
 
-To move an Amazon Linux 2023 server, click **Move to** *version* and confirm.
+To move an Amazon Linux 2023 or 2027 server, click **Move to** *version* and confirm.
 Patchwright installs all updates of that release, and the server stays locked
 to it. Nothing moves a server to a new release unless you choose it.
 

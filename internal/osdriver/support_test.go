@@ -31,6 +31,7 @@ func TestSupportFor(t *testing.T) {
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2", Name: "Amazon Linux 2"}, false, "support ended 2026-06-30"},
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2018.03"}, false, "support ended 2023-12-31"},
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2023"}, true, ""},
+		{OSInfo{Family: "linux", ID: "amzn", Version: "2027", Name: "Amazon Linux 2027.0.20261204"}, false, "preview release"},
 		{OSInfo{Family: "linux", ID: "fedora", Version: "43"}, false, "not one of"},
 		{OSInfo{Family: "linux", ID: "sles", Version: "15.7"}, true, ""},
 		{OSInfo{Family: "linux", ID: "opensuse-leap", Version: "16.0", Name: "openSUSE Leap 16.0"}, true, ""},

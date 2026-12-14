@@ -7,7 +7,7 @@
 #   2. admin can log in with the password from the Docker secret
 #   3. an ssh_key credential can be created
 #   4. both targets can be added and scanned; the scan jobs succeed
-#   5. OS detection: ubuntu/apt, almalinux/dnf and opensuse-leap/zypper
+#   5. OS detection: ubuntu/apt, almalinux/dnf, amzn 2027/dnf and opensuse-leap/zypper
 #   6. packages and updates endpoints return data
 #   7. /api/v1/reports/software lists the targets' software
 # Reboots are not tested: containers cannot reboot.
@@ -101,6 +101,7 @@ declare -A SERVER_ID JOB_ID
 declare -A TARGETS=(
   [e2e-ubuntu]="target-ubuntu ubuntu apt"
   [e2e-alma]="target-alma almalinux dnf"
+  [e2e-al2027]="target-al2027 amzn dnf"
   [e2e-leap]="target-leap opensuse-leap zypper"
 )
 
@@ -130,6 +131,11 @@ for name in "${!TARGETS[@]}"; do
   [[ "$(jq -r .driver <<<"$srv")" == "$want_driver" ]] || fail "$name: driver $(jq -r .driver <<<"$srv"), want $want_driver"
   [[ "$(jq -r .last_scan_status <<<"$srv")" == ok ]] || fail "$name: last_scan_status not ok"
   pass "$name: $(jq -r '.os_name + " " + .os_version' <<<"$srv"), driver $want_driver"
+
+  if [[ "$want_os" == amzn ]]; then
+    jq -e '.support_notice | test("preview")' <<<"$srv" >/dev/null || fail "$name: no preview notice (support_notice: $(jq -r .support_notice <<<"$srv"))"
+    pass "$name: preview notice shown"
+  fi
 
   npkg="$(api GET "/servers/$id/packages" | jq '.items | length')"
   ((npkg > 50)) || fail "$name: only $npkg packages reported"

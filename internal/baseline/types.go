@@ -219,7 +219,7 @@ func ValidateEntries(kind Kind, es []Entry) error {
 				return fmt.Errorf("entry %d: a release pin belongs in a standard baseline", i+1)
 			}
 			if !releaseVer.MatchString(e.Version) || e.Arch != "" {
-				return fmt.Errorf("entry %d: a release pin is an Amazon Linux 2023 release such as 2023.6.20241010", i+1)
+				return fmt.Errorf("entry %d: a release pin is an Amazon Linux 2023 or 2027 release such as 2023.6.20241010", i+1)
 			}
 			if seen[ReleaseEntry] {
 				return fmt.Errorf("entry %d: a baseline pins one release", i+1)

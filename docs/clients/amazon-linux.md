@@ -1,11 +1,12 @@
 # Amazon Linux
 
-How to prepare Amazon Linux instances for Patchwright, patch them, and remove the agent. Driver: `dnf` (2023), `yum` (2).
+How to prepare Amazon Linux instances for Patchwright, patch them, and remove the agent. Driver: `dnf` (2023, 2027), `yum` (2).
 
 ## Supported versions
 
 | Release | Status (Dec 2026) | Security metadata |
 |---|---|---|
+| Amazon Linux 2027 | **public preview** (evaluation only; "might work" warning) | ALAS with severity |
 | Amazon Linux 2023 | standard | ALAS with severity |
 | Amazon Linux 2 | **EOL 2026-06-30** | ALAS |
 | Amazon Linux 1 (2018.03) | refused | |
@@ -258,7 +259,7 @@ this OS:
 | Reboot needed? | 2023: `dnf -q needs-restarting -r`; 2: `needs-restarting -r`; else running kernel vs newest installed |
 | Reboot | `systemctl reboot` (2 s delay, falls back to `shutdown -r now`) (sudo) |
 
-**Release versions (Amazon Linux 2023).** AL2023 locks each instance to
+**Release versions (Amazon Linux 2023 and 2027).** Both lock each instance to
 the repository *version* it was launched with (deterministic upgrades).
 `dnf upgrade`, and therefore Patchwright, installs only updates **within
 that version**. Every scan runs `dnf check-release-update`; when a newer
@@ -275,6 +276,8 @@ Patchwright moves an instance to a new release version only when you choose
 it.
 If you prefer always-latest, set `releasever=latest` in
 `/etc/dnf/vars/releasever` (understand the trade-off first).
+
+Amazon Linux 2027 uses dnf5 (`dnf` is a link to it); the same command lines apply. Preview releases are for evaluation: the server shows an unsupported-style warning that says so.
 
 **Security only** uses ALAS advisories with severity.
 

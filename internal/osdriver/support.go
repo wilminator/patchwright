@@ -27,6 +27,10 @@ type Support struct {
 type supportEntry struct {
 	match func(OSInfo) bool
 	end   time.Time
+	// preview marks a release its vendor has published for evaluation
+	// only; it is "might work" until the vendor declares it generally
+	// available (then drop the flag).
+	preview bool
 }
 
 func day(s string) time.Time {
@@ -60,40 +64,43 @@ func versionIs(ids []string, versions ...string) func(OSInfo) bool {
 }
 
 var linuxSupport = []supportEntry{
-	{versionIs([]string{"ubuntu"}, "18.04"), day("2028-05-31")}, // ESM (Ubuntu Pro)
-	{versionIs([]string{"ubuntu"}, "20.04"), day("2030-04-30")}, // ESM
-	{versionIs([]string{"ubuntu"}, "22.04"), day("2032-04-30")},
-	{versionIs([]string{"ubuntu"}, "24.04"), day("2034-04-30")},
-	{versionIs([]string{"ubuntu"}, "26.04"), day("2036-04-30")},
-	{versionIs([]string{"debian"}, "11", "11."), day("2031-06-30")}, // Freexian ELTS
-	{versionIs([]string{"debian"}, "12", "12."), day("2028-06-30")},
-	{versionIs([]string{"debian"}, "13", "13."), time.Time{}},
-	{versionIs([]string{"rhel"}, "7."), day("2028-06-30")}, // ELS add-on
-	{versionIs([]string{"rhel"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
-	{versionIs([]string{"ol"}, "7."), day("2028-06-30")}, // Extended Support
-	{versionIs([]string{"ol"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
-	{versionIs([]string{"rocky"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
-	{versionIs([]string{"almalinux"}, "8", "8."), day("2029-05-31")},
-	{versionIs([]string{"almalinux"}, "9", "9."), day("2032-05-31")},
-	{versionIs([]string{"almalinux"}, "10", "10."), day("2035-05-31")},
-	{versionIs([]string{"centos"}, "9"), day("2027-05-31")},  // Stream 9
-	{versionIs([]string{"centos"}, "10"), day("2030-05-31")}, // Stream 10
-	{versionIs([]string{"amzn"}, "2023"), time.Time{}},
-	{versionIs([]string{"fedora"}, "44", "45"), time.Time{}},             // the two maintained releases
-	{versionIs([]string{"sles", "sles_sap"}, "12.5"), day("2027-10-31")}, // LTSS
-	{versionIs([]string{"sles", "sles_sap", "sled"}, "15.6", "15.7"), time.Time{}},
-	{versionIs([]string{"sles", "sles_sap"}, "16.", "16"), time.Time{}},
-	{versionIs([]string{"opensuse-leap"}, "16.0"), day("2027-10-31")}, // 24 months from 2025-10-01
-	{func(i OSInfo) bool { return i.ID == "opensuse-tumbleweed" || i.ID == "opensuse-slowroll" }, time.Time{}},
+	{versionIs([]string{"ubuntu"}, "18.04"), day("2028-05-31"), false}, // ESM (Ubuntu Pro)
+	{versionIs([]string{"ubuntu"}, "20.04"), day("2030-04-30"), false}, // ESM
+	{versionIs([]string{"ubuntu"}, "22.04"), day("2032-04-30"), false},
+	{versionIs([]string{"ubuntu"}, "24.04"), day("2034-04-30"), false},
+	{versionIs([]string{"ubuntu"}, "26.04"), day("2036-04-30"), false},
+	{versionIs([]string{"debian"}, "11", "11."), day("2031-06-30"), false}, // Freexian ELTS
+	{versionIs([]string{"debian"}, "12", "12."), day("2028-06-30"), false},
+	{versionIs([]string{"debian"}, "13", "13."), time.Time{}, false},
+	{versionIs([]string{"rhel"}, "7."), day("2028-06-30"), false}, // ELS add-on
+	{versionIs([]string{"rhel"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}, false},
+	{versionIs([]string{"ol"}, "7."), day("2028-06-30"), false}, // Extended Support
+	{versionIs([]string{"ol"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}, false},
+	{versionIs([]string{"rocky"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}, false},
+	{versionIs([]string{"almalinux"}, "8", "8."), day("2029-05-31"), false},
+	{versionIs([]string{"almalinux"}, "9", "9."), day("2032-05-31"), false},
+	{versionIs([]string{"almalinux"}, "10", "10."), day("2035-05-31"), false},
+	{versionIs([]string{"centos"}, "9"), day("2027-05-31"), false},  // Stream 9
+	{versionIs([]string{"centos"}, "10"), day("2030-05-31"), false}, // Stream 10
+	{versionIs([]string{"amzn"}, "2023"), time.Time{}, false},
+	// Amazon Linux 2027: public preview (evaluation only, dnf5); AWS will
+	// support it until 2032 once it is generally available.
+	{versionIs([]string{"amzn"}, "2027"), day("2032-12-31"), true},
+	{versionIs([]string{"fedora"}, "44", "45"), time.Time{}, false},             // the two maintained releases
+	{versionIs([]string{"sles", "sles_sap"}, "12.5"), day("2027-10-31"), false}, // LTSS
+	{versionIs([]string{"sles", "sles_sap", "sled"}, "15.6", "15.7"), time.Time{}, false},
+	{versionIs([]string{"sles", "sles_sap"}, "16.", "16"), time.Time{}, false},
+	{versionIs([]string{"opensuse-leap"}, "16.0"), day("2027-10-31"), false}, // 24 months from 2025-10-01
+	{func(i OSInfo) bool { return i.ID == "opensuse-tumbleweed" || i.ID == "opensuse-slowroll" }, time.Time{}, false},
 	// Past their end: listed so the warning can say when support ended.
-	{versionIs([]string{"centos"}, "7"), day("2024-06-30")},
+	{versionIs([]string{"centos"}, "7"), day("2024-06-30"), false},
 	// CentOS 8 used the same os-release ID for the Linux rebuild (ended
 	// 2021-12-31) and Stream (ended 2024-05-31); only the name tells them apart.
-	{func(i OSInfo) bool { return versionIs([]string{"centos"}, "8")(i) && isCentOSStream(i) }, day("2024-05-31")},
-	{versionIs([]string{"centos"}, "8"), day("2021-12-31")},
-	{versionIs([]string{"amzn"}, "2"), day("2026-06-30")},
-	{versionIs([]string{"amzn"}, "2018.03"), day("2023-12-31")}, // Amazon Linux 1
-	{versionIs([]string{"opensuse-leap"}, "15.6"), day("2026-04-30")},
+	{func(i OSInfo) bool { return versionIs([]string{"centos"}, "8")(i) && isCentOSStream(i) }, day("2024-05-31"), false},
+	{versionIs([]string{"centos"}, "8"), day("2021-12-31"), false},
+	{versionIs([]string{"amzn"}, "2"), day("2026-06-30"), false},
+	{versionIs([]string{"amzn"}, "2018.03"), day("2023-12-31"), false}, // Amazon Linux 1
+	{versionIs([]string{"opensuse-leap"}, "15.6"), day("2026-04-30"), false},
 }
 
 // windowsSupport keys on the build number, whether the host is a server and
@@ -138,7 +145,7 @@ func SupportFor(info OSInfo, now time.Time) Support {
 		name = strings.TrimSpace(info.ID + " " + info.Version)
 	}
 	var end time.Time
-	known := false
+	known, preview := false, false
 	if info.Family == "windows" {
 		parts := strings.Split(info.Version, ".")
 		build, _ := strconv.Atoi(parts[len(parts)-1])
@@ -152,12 +159,14 @@ func SupportFor(info OSInfo, now time.Time) Support {
 	} else {
 		for _, e := range linuxSupport {
 			if e.match(info) {
-				known, end = true, e.end
+				known, end, preview = true, e.end, e.preview
 				break
 			}
 		}
 	}
 	switch {
+	case known && preview:
+		return Support{Notice: fmt.Sprintf("%s is a preview release: its vendor offers it for evaluation only, not for production. Patchwright treats it as \"might work\" until it is generally available.", name)}
 	case !known:
 		return Support{Notice: fmt.Sprintf("%s is not one of the operating systems Patchwright is developed and tested against. It might work, with no guarantee.", name)}
 	case !end.IsZero() && !now.Before(end.AddDate(0, 0, 1)):
