@@ -4,9 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
-	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -83,34 +81,5 @@ func TestBundleDownload(t *testing.T) {
 	}
 	if len(f.st.audits) == 0 || f.st.audits[len(f.st.audits)-1].Action != "job.bundle_download" {
 		t.Fatalf("audits %+v", f.st.audits)
-	}
-}
-
-func TestAPITokenLifecycle(t *testing.T) {
-	f := newFixture()
-	owner := webOp
-	owner.UserID = 5
-	var created model.APIToken
-	if code := f.do(t, &owner, "POST", "/api/v1/api-tokens", map[string]any{"name": "lab"}, &created); code != 201 {
-		t.Fatalf("create %d", code)
-	}
-	if !strings.HasPrefix(created.Token, "pwt_") || len(created.Scopes) != 1 || created.LastChars == "" {
-		t.Fatalf("token %+v", created)
-	}
-	if code := f.do(t, &owner, "POST", "/api/v1/api-tokens", map[string]any{"name": "x", "scopes": []string{"admin"}}, nil); code != http.StatusBadRequest {
-		t.Fatalf("bad scope %d", code)
-	}
-	var list itemsResp[model.APIToken]
-	f.do(t, &owner, "GET", "/api/v1/api-tokens", nil, &list)
-	if len(list.Items) != 1 || list.Items[0].Token != "" {
-		t.Fatalf("list %+v", list.Items)
-	}
-	other := webOp
-	other.UserID = 6
-	if code := f.do(t, &other, "DELETE", "/api/v1/api-tokens/"+strconv.Itoa(int(created.ID)), nil, nil); code != 404 {
-		t.Fatalf("delete other's: %d", code)
-	}
-	if code := f.do(t, &owner, "DELETE", "/api/v1/api-tokens/"+strconv.Itoa(int(created.ID)), nil, nil); code != 204 {
-		t.Fatalf("delete: %d", code)
 	}
 }

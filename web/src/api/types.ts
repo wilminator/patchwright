@@ -1,8 +1,11 @@
 // TypeScript mirrors of the JSON forms of internal/model (Go). Times are
 // RFC 3339 strings; Go pointers (*T) become `T | null`.
 
-export type Role = "viewer" | "operator" | "admin";
+export type Role = "viewer" | "operator" | "admin" | "service_admin";
+/** The ladder: each role includes the ones before it. */
 export const ROLES: Role[] = ["viewer", "operator", "admin"];
+/** service_admin is outside the ladder: it only manages service accounts. */
+export const ALL_ROLES: Role[] = [...ROLES, "service_admin"];
 
 export type Transport = "ssh" | "winrm" | "rpc" | "agent";
 export const TRANSPORTS: Transport[] = ["ssh", "winrm", "rpc", "agent"];
@@ -462,16 +465,29 @@ export interface Settings {
   error_bundles: { enabled: boolean; retention_days: number };
 }
 
-export interface ApiToken {
+export interface ApiKey {
   id: number;
+  service_account_id: number;
   name: string;
   last_chars: string;
   scopes: string[];
+  created_by: string;
   created_at: string;
   expires_at: string;
   last_used_at: string | null;
-  /** Only in the response that creates the token. */
-  token?: string;
+  /** Only in the response that creates the key. */
+  key?: string;
+}
+
+export interface ServiceAccount {
+  id: number;
+  name: string;
+  description: string;
+  disabled: boolean;
+  roles: Role[];
+  group_roles: RoleBinding[];
+  created_at: string;
+  keys: ApiKey[];
 }
 
 export type RebootCallbackMode = "default" | "on" | "off";

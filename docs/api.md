@@ -4,9 +4,8 @@ Base path: `/api/v1`. JSON in and out. Types are the JSON forms of the
 structs in [`internal/model`](../internal/model/model.go).
 
 Auth: a session cookie (`pw_session`, HttpOnly, Secure when TLS, SameSite=Lax)
-from login, or for external programs an API token in `Authorization: Bearer
-pwt_...` ([API tokens](#error-bundles-and-api-tokens): read-only, limited to
-the scopes it was made with). State-changing
+from login, or for scripts an API key in `Authorization: Bearer pwk_...`
+(a key of a [service account](api-access.md), limited to its scopes). State-changing
 requests with a cookie must send header `X-Requested-With: patchwright`
 (cheap CSRF protection; browsers can't add it cross-site without CORS).
 
@@ -102,20 +101,32 @@ Job results: scan -> `{"os","driver","packages","updates","security_updates","re
 install -> `{"install": InstallResult, "after": <scan result>}`;
 reboot -> `{"boot_before","boot_after","downtime","after": <scan result>}`.
 
-## Error bundles and API tokens
+## Error bundles
 A bundle is a zip for one failed or incomplete job ([error-bundles.md](error-bundles.md)).
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | GET | `/error-bundles` [operator] | `?since=<RFC 3339>&server_id=&limit=50&cursor=` | `{"items": [{"job_id","kind","status","server_id","server_name","error","finished_at","expires_at","download_url"}], "next_cursor"}`, newest first; only jobs finished within the retention setting; group-scoped operators see their servers' jobs |
 | GET | `/error-bundles/{job_id}` [operator on the server] | `?refresh=true` reads the server's logs again first | `application/zip`; 409 for a job that is not failed or incomplete; 410 after the retention period; audited `job.bundle_download` |
-| GET | `/api-tokens` [operator] | | `{"items": [{"id","name","last_chars","scopes","created_at","expires_at","last_used_at"}]}`: your own tokens |
-| POST | `/api-tokens` [operator, login only] | `{"name", "scopes": ["bundles:read"], "expiry_days": 90}` | the token with its `token` secret, shown only here; 201; audited `api_token.create` |
-| DELETE | `/api-tokens/{id}` [login only] | | 204; revokes one of your tokens |
 
-A token acts as the user who made it, so RBAC applies unchanged. Scope
-`bundles:read` allows GET on `/error-bundles` and `/error-bundles/{id}` and
-nothing else (403 elsewhere); an expired or revoked token gets 401. Tokens
-cannot make or revoke tokens.
+## Service accounts and API keys
+All need the **service_admin** role and a login: an API key can never reach
+them. How to use them: [api-access.md](api-access.md).
+| Method | Path | Body / query | Response |
+|---|---|---|---|
+| GET | `/service-accounts` [service_admin] | | `{"items": [{"id","name","description","disabled","roles","group_roles","created_at","keys": [{"id","name","last_chars","scopes","created_by","created_at","expires_at","last_used_at"}]}]}` |
+| POST | `/service-accounts` [service_admin] | `{"name", "description", "roles": ["viewer"], "group_roles": [{"group_id","role"}]}`; the name is 2-63 characters of `a-z 0-9 . _ -`; 403 for a role you do not hold yourself; `service_admin` cannot be given to an account; 409 if the name is taken; audited `service_account.create` | `ServiceAccount` 201 |
+| PATCH | `/service-accounts/{id}` [service_admin] | `description`, `disabled`, `roles`, `group_roles` (same rules; a name cannot change); audited `service_account.update` | `ServiceAccount` |
+| DELETE | `/service-accounts/{id}` [service_admin] | its keys go with it; audited `service_account.delete` | 204 |
+| POST | `/service-accounts/{id}/keys` [service_admin] | `{"name", "scopes": ["servers:read"], "expiry_days": 90}`; scopes are required, expiry is 1-365 days; audited `api_key.create` | the key with its `key` secret (`pwk_...`), shown only here; 201 |
+| DELETE | `/service-accounts/{id}/keys/{key_id}` [service_admin] | audited `api_key.delete` | 204 |
+| GET | `/api-scopes` [service_admin] | | `{"items": ["all:read", "all:write", "baselines:read", ...]}` every scope a key can have |
+
+Scopes are `<area>:read` (GET) and `<area>:write` (every method; includes
+read), where the area is the first path segment after `/api/v1`; `all:read`
+and `all:write` cover every area. Identity and login endpoints (`/auth`,
+`/users`, `/role-mappings`, `/service-accounts`, `/tls`) are in no area, so no
+key reaches them. A request outside the key's scopes gets 403; an unknown,
+expired or revoked key, or a disabled account, gets 401.
 
 ## Credentials (secrets are write-only)
 | Method | Path | Body | Response |

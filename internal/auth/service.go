@@ -152,7 +152,7 @@ func (s *Service) Bootstrap(ctx context.Context) (generatedPassword string, err 
 		Username:    "admin",
 		DisplayName: "Administrator",
 		Source:      "local",
-		Roles:       []model.Role{model.RoleAdmin},
+		Roles:       []model.Role{model.RoleAdmin, model.RoleServiceAdmin},
 	}, hash)
 	if err != nil {
 		return "", fmt.Errorf("auth: bootstrap admin: %w", err)
@@ -271,6 +271,10 @@ func principalFor(u model.User) Principal {
 	p := Principal{UserID: u.ID, Username: u.Username, GroupRoles: map[int64]model.Role{}}
 	seen := map[model.Role]bool{}
 	addGlobal := func(r model.Role) {
+		if r == model.RoleServiceAdmin {
+			p.ServiceAdmin = true
+			return
+		}
 		if r.Rank() > 0 && !seen[r] {
 			seen[r] = true
 			p.Roles = append(p.Roles, r)

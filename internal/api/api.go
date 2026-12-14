@@ -117,13 +117,18 @@ func (a *API) Routes(mux *http.ServeMux) {
 	anyScope("GET "+v+"/jobs/{id}", model.RoleViewer, a.getJob)
 	anyScope("POST "+v+"/jobs/{id}/cancel", model.RoleOperator, a.cancelJob)
 
-	// Error bundles (post-mortem data for failed jobs) and the API tokens
-	// external programs use to fetch them.
+	// Error bundles (post-mortem data for failed jobs), and service
+	// accounts with the API keys scripts use.
 	anyScope("GET "+v+"/error-bundles", model.RoleOperator, a.listBundles)
 	anyScope("GET "+v+"/error-bundles/{id}", model.RoleOperator, a.getBundle)
-	anyScope("GET "+v+"/api-tokens", model.RoleOperator, a.listTokens)
-	anyScope("POST "+v+"/api-tokens", model.RoleOperator, a.createToken)
-	anyScope("DELETE "+v+"/api-tokens/{id}", model.RoleOperator, a.deleteToken)
+	svc := func(pattern string, h handlerFunc) { mux.Handle(pattern, auth.RequireServiceAdmin(h)) }
+	svc("GET "+v+"/service-accounts", a.listServiceAccounts)
+	svc("POST "+v+"/service-accounts", a.createServiceAccount)
+	svc("PATCH "+v+"/service-accounts/{id}", a.updateServiceAccount)
+	svc("DELETE "+v+"/service-accounts/{id}", a.deleteServiceAccount)
+	svc("POST "+v+"/service-accounts/{id}/keys", a.createKey)
+	svc("DELETE "+v+"/service-accounts/{id}/keys/{key_id}", a.deleteKey)
+	svc("GET "+v+"/api-scopes", a.listScopes)
 
 	// Credentials
 	global("GET "+v+"/credentials", model.RoleAdmin, a.listCredentials)

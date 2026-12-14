@@ -214,7 +214,7 @@ func (s *Service) handleSSOCallback(p Provider) http.HandlerFunc {
 
 func validRoles(roles []model.Role) bool {
 	for _, r := range roles {
-		if r.Rank() == 0 {
+		if !r.Valid() {
 			return false
 		}
 	}
@@ -241,10 +241,14 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, err)
 		return
 	}
-	if users == nil {
-		users = []model.User{}
+	// Service accounts are managed on their own page and endpoints.
+	people := []model.User{}
+	for _, u := range users {
+		if u.Source != "service" {
+			people = append(people, u)
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": users})
+	writeJSON(w, http.StatusOK, map[string]any{"items": people})
 }
 
 func (s *Service) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -325,6 +329,10 @@ func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, _ := FromContext(ctx)
 	u, err := s.store.GetUser(ctx, id)
+	if err == nil && u.Source == "service" {
+		WriteError(w, http.StatusNotFound, "not_found", "user not found") // see /service-accounts
+		return
+	}
 	if err != nil {
 		s.storeError(w, err)
 		return
@@ -430,6 +438,10 @@ func (s *Service) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	p, _ := FromContext(ctx)
 	if id == p.UserID {
 		WriteError(w, http.StatusBadRequest, "bad_request", "you cannot delete your own account")
+		return
+	}
+	if u, err := s.store.GetUser(ctx, id); err == nil && u.Source == "service" {
+		WriteError(w, http.StatusNotFound, "not_found", "user not found") // see /service-accounts
 		return
 	}
 	if err := s.store.DeleteUser(ctx, id); err != nil {

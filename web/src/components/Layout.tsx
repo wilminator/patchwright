@@ -11,6 +11,7 @@ interface NavItem {
   to: string;
   label: string;
   min?: Role; // hide links to admin-only pages from everyone else
+  serviceAdmin?: boolean; // only for the service_admin role
 }
 
 const SECTIONS: { title: string; items: NavItem[] }[] = [
@@ -48,14 +49,14 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
       { to: "/users", label: "Users", min: "admin" },
       { to: "/role-mappings", label: "Role mappings", min: "admin" },
       { to: "/settings", label: "Settings" },
-      { to: "/api-tokens", label: "API tokens", min: "operator" },
+      { to: "/service-accounts", label: "Service accounts", serviceAdmin: true },
       { to: "/audit", label: "Audit log", min: "admin" },
     ],
   },
 ];
 
 export default function Layout() {
-  const { user, can } = useAuth();
+  const { user, can, isServiceAdmin } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -77,7 +78,7 @@ export default function Layout() {
         </div>
         <nav>
           {SECTIONS.map((sec) => {
-            const items = sec.items.filter((i) => !i.min || can(i.min));
+            const items = sec.items.filter((i) => (!i.min || can(i.min)) && (!i.serviceAdmin || isServiceAdmin));
             if (items.length === 0) return null;
             return (
               <div key={sec.title} className="nav-section">

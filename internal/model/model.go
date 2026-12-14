@@ -15,7 +15,14 @@ const (
 	RoleViewer   Role = "viewer"   // read everything except secrets
 	RoleOperator Role = "operator" // + scan, install, reboot
 	RoleAdmin    Role = "admin"    // + servers, credentials, users, settings
+	// RoleServiceAdmin is outside the ladder above: it only allows making
+	// and managing service accounts and their API keys. Plain admins do not
+	// have it.
+	RoleServiceAdmin Role = "service_admin"
 )
+
+// Valid reports whether r is a role that can be granted.
+func (r Role) Valid() bool { return r.Rank() > 0 || r == RoleServiceAdmin }
 
 // Rank orders roles for "at least" checks.
 func (r Role) Rank() int {
@@ -489,19 +496,17 @@ const (
 	JobDeployArtifact JobKind = "deploy_artifact" // copy + run an uploaded artifact
 )
 
-// APIToken is a bearer token for an external program. The secret is shown
-// once, at creation (Token); only its hash is stored.
-type APIToken struct {
-	ID         int64      `json:"id"`
-	UserID     int64      `json:"user_id"`
-	Name       string     `json:"name"`
-	LastChars  string     `json:"last_chars"` // last 4 characters, to tell tokens apart
-	Scopes     []string   `json:"scopes"`
-	CreatedAt  time.Time  `json:"created_at"`
-	ExpiresAt  time.Time  `json:"expires_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	Token      string     `json:"token,omitempty"` // only in the create response
+// APIKey is a key for a script. It belongs to a service account and is
+// limited to Scopes; the secret is shown once, at creation (Key).
+type APIKey struct {
+	ID               int64      `json:"id"`
+	ServiceAccountID int64      `json:"service_account_id"`
+	Name             string     `json:"name"`
+	LastChars        string     `json:"last_chars"` // last 4 characters, to tell keys apart
+	Scopes           []string   `json:"scopes"`
+	CreatedBy        string     `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	ExpiresAt        time.Time  `json:"expires_at"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
+	Key              string     `json:"key,omitempty"` // only in the create response
 }
-
-// ScopeBundlesRead lets a token list and download error bundles.
-const ScopeBundlesRead = "bundles:read"

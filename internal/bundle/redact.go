@@ -15,7 +15,7 @@ var redactions = []struct {
 	// Authorization headers and bearer tokens.
 	{regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`), "$1 " + mask},
 	// Patchwright API tokens and enrollment-style tokens.
-	{regexp.MustCompile(`\b(pwt|pwe)_[A-Za-z0-9_-]{8,}`), mask},
+	{regexp.MustCompile(`\b(pwk|pwu|pwe)_[A-Za-z0-9_-]{8,}`), mask},
 	// user:password@ inside URLs.
 	{regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s@/]+@`), "$1:" + mask + "@"},
 	// key=value, key: value and "key": "value" for sensitive names.

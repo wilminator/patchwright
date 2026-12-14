@@ -9,10 +9,12 @@ import { Navigate, useLocation } from "react-router-dom";
 import { api } from "./api/client";
 import type { Role, User } from "./api/types";
 
-const RANK: Record<Role, number> = { viewer: 1, operator: 2, admin: 3 };
+const RANK: Record<Role, number> = { viewer: 1, operator: 2, admin: 3, service_admin: 0 };
 
 export interface Permissions {
   user: User;
+  /** True for the service_admin role, which manages service accounts. */
+  isServiceAdmin: boolean;
   /** True if the user holds `min` (or higher) globally. */
   can(min: Role): boolean;
   /**
@@ -28,6 +30,7 @@ export function permissionsFor(user: User): Permissions {
   const can = (min: Role) => globalRank >= RANK[min];
   return {
     user,
+    isServiceAdmin: (user.roles ?? []).includes("service_admin"),
     can,
     canOn(min, groupIds) {
       if (can(min)) return true;

@@ -263,7 +263,7 @@ without an agent, over WinRM or RPC.
 - **OIDC**: authorization code flow with PKCE via
   `github.com/coreos/go-oidc`. Works with Entra ID, Okta, Keycloak, Authentik.
 - Sessions: server-side session in Postgres, secure HTTP-only cookie.
-  API tokens for automation, scoped and expiring.
+  Scripts use API keys of service accounts: scoped, expiring and listed in the audit log ([api-access.md](api-access.md)).
 
 ### 7.2 Authorization from IdP claims
 
