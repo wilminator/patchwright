@@ -170,7 +170,7 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `hypervisor-kit`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
-`agent-update`, `script-settings`, `linux-staging`, `group-admin`, `password-logout`,
+`agent-update`, `script-settings`, `group-admin`, `password-logout`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
 
@@ -235,10 +235,6 @@ subset over SSH) and pw-ubuntu (SSH). It needs `setup` and `import` first.
 
 Not covered: settings saved on a group or a plan taking effect in a deployment,
 and the agent and RPC transports.
-
-linux-staging checks on pw-ubuntu and pw-rocky that an uploaded package waits in a new
-directory only the login user can touch, and that another local user can neither block
-nor tamper with it. VIPRE flagged this script as malware; on this PC the repo is allowed.
 
 `group-admin` and `password-logout` check two fixes from the
 [security review](../security-review.md), through the API and in a real browser
