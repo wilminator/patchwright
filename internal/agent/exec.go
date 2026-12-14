@@ -16,6 +16,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/wilminator/patchwright/internal/agentproto"
+	"github.com/wilminator/patchwright/internal/version"
 )
 
 // streamHandlers are the Agent's settings and callbacks a request may need.
@@ -23,6 +24,7 @@ type streamHandlers struct {
 	elev         Elevation
 	onUninstall  func(UninstallRequest) error
 	onSetServers func([]string) error
+	onUpdate     func(UpdateRequest, io.Reader) error
 }
 
 // handleStream serves exactly one request (see package agentproto).
@@ -71,6 +73,19 @@ func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, hs streamH
 			_ = agentproto.WriteError(st, err.Error())
 			return
 		}
+		_ = agentproto.WriteExit(st, 0)
+	case agentproto.OpUpdate:
+		if hs.onUpdate == nil {
+			_ = agentproto.WriteError(st, "update is not supported by this agent process (it was not started as the installed service)")
+			return
+		}
+		req := UpdateRequest{Version: h.Version, SHA256: h.SHA256, Size: h.Size}
+		if err := hs.onUpdate(req, io.LimitReader(st, h.Size)); err != nil {
+			log.Warn("update refused", "version", h.Version, "err", err)
+			_ = agentproto.WriteError(st, err.Error())
+			return
+		}
+		log.Info("update scheduled by the server", "from", version.Version, "to", h.Version)
 		_ = agentproto.WriteExit(st, 0)
 	default:
 		_ = agentproto.WriteError(st, fmt.Sprintf("unknown op %q", h.Op))

@@ -50,6 +50,12 @@ type Agent struct {
 	// server falls back to SSH/WinRM. The service command sets it to
 	// ScheduleSelfUninstall; tests set a recorder.
 	OnUninstall func(UninstallRequest) error
+	// OnUpdate handles the gateway's "update" request: it must verify the
+	// bytes read from the reader, stage them and *schedule* the swap, then
+	// return (see StageUpdate, ScheduleUpdate). nil means "not supported
+	// here": the agent does not advertise the feature and answers the op
+	// with an error. The service command sets it; tests set a recorder.
+	OnUpdate func(UpdateRequest, io.Reader) error
 	// Resolver looks up the SRV records of "srv:<domain>" entries in
 	// Config.Servers; nil means net.DefaultResolver.
 	Resolver Resolver
@@ -274,6 +280,7 @@ func (a *Agent) session(ctx context.Context, c candidate) (connected bool, err e
 	if err := agentproto.WriteJSON(conn, agentproto.Hello{
 		Hostname: hostname, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: version.Version,
 		Servers: cfg.Servers, BootTime: bootTime(), RebootNeeded: rebootNeeded(),
+		Features: a.features(), Update: ReadUpdateReport(cfg.Dir),
 	}); err != nil {
 		conn.Close()
 		return false, err
@@ -299,6 +306,12 @@ func (a *Agent) session(ctx context.Context, c candidate) (connected bool, err e
 		}
 	}
 
+	// If this process is the product of a self-update, tell the updater we
+	// made it: the tunnel is up, so the gateway accepts this version.
+	if err := confirmUpdate(cfg.Dir); err != nil {
+		a.Log.Warn("could not record the update confirmation", "err", err)
+	}
+
 	// Close the session when ctx ends, or when the cert is due for renewal
 	// (the next session will renew and present the new cert).
 	sctx, cancel := context.WithCancel(ctx)
@@ -321,7 +334,7 @@ func (a *Agent) session(ctx context.Context, c candidate) (connected bool, err e
 		}
 	}()
 
-	h := streamHandlers{elev: a.Elevation, onUninstall: a.OnUninstall, onSetServers: a.SetServers}
+	h := streamHandlers{elev: a.Elevation, onUninstall: a.OnUninstall, onSetServers: a.SetServers, onUpdate: a.OnUpdate}
 	for {
 		st, err := mux.AcceptStream()
 		if err != nil {
@@ -332,6 +345,14 @@ func (a *Agent) session(ctx context.Context, c candidate) (connected bool, err e
 		}
 		go handleStream(sctx, st, a.Log, h)
 	}
+}
+
+// features lists the optional ops this agent process handles.
+func (a *Agent) features() []string {
+	if a.OnUpdate != nil {
+		return []string{agentproto.FeatureUpdate}
+	}
+	return nil
 }
 
 func (a *Agent) needsRenew() bool {

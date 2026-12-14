@@ -9,6 +9,8 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 
 | Area | Item | Notes |
 |---|---|---|
+| Agent | Release signing for agent updates: a detached signature made with an offline key and checked by the agent, so the gateway alone could not push a binary | Updates are verified by SHA-256 and a smoke test over the mTLS tunnel (decision 127) |
+| Agent | Updating agents on a schedule or by group policy; an update path for Linux restricted sudo mode | Updates are started by an operator and need a way to replace the installed binary (decisions 125, 129) |
 | Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
 | Authentication | TOTP second factor for local accounts | |
 | Web UI | A page for device import (CSV, Active Directory, cloud) | Import works through the API ([importing-servers.md](importing-servers.md)) |
@@ -35,6 +37,11 @@ real system yet. Reports from a real run, good or bad, are welcome.
 - Discovery on Windows ([discovery.md](discovery.md)): the PowerShell 4
   walk and inspection scripts only pass the PS 4 lint. The Linux scripts run
   against a real shell and file tree in the tests.
+- Agent self-update ([agent.md](agent.md#updating-agents)): the push, the
+  checks and the swap-with-rollback logic run against real files and a fake
+  service manager; replacing the binary under a real systemd unit and a real
+  Windows service, and the rollback after a new agent that cannot reconnect,
+  have not been run on a real host.
 
 The Hyper-V lab scripts in the project's shared files are how the Windows
 parts are meant to be checked end to end.

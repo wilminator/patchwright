@@ -47,6 +47,8 @@ type Gateway interface {
 	SetServers(ctx context.Context, agentID string, servers []string) error
 	// InvalidateServers drops the gateway's cached fleet-wide list.
 	InvalidateServers()
+	// UpdateAgent pushes a new agent executable to a connected agent.
+	UpdateAgent(ctx context.Context, agentID string, o gateway.UpdateOptions) error
 }
 
 // Config configures a Manager.
@@ -66,6 +68,11 @@ type Config struct {
 	// DownloadPin, if set, returns the pin of the self-signed certificate
 	// serving DownloadBaseURL; install scripts then trust exactly that.
 	DownloadPin func() deploy.TLSPin
+	// AgentDownloadDir holds the agent binaries (see gateway.DownloadHandler)
+	// that agent updates are pushed from; ServerVersion is the version
+	// assumed for a binary without a <name>.version file.
+	AgentDownloadDir string
+	ServerVersion    string
 	// DeployWait bounds how long deploy_agent waits for the new agent to
 	// connect after the install script succeeded. Default 5 minutes.
 	DeployWait time.Duration
@@ -92,7 +99,10 @@ type GMSAHosts interface {
 }
 
 // Manager implements central agent management.
-type Manager struct{ cfg Config }
+type Manager struct {
+	cfg      Config
+	binCache binaryCache
+}
 
 // New returns a Manager with defaults filled in.
 func New(cfg Config) *Manager {
@@ -730,7 +740,9 @@ func (m *Manager) live() map[string]gateway.AgentInfo {
 // decorate fills Connected/RemoteAddr/AgentServers from the live gateway.
 func (m *Manager) decorate(list []Agent) {
 	live := m.live()
+	now := time.Now()
 	for i := range list {
+		m.decorateUpdate(&list[i], live, now)
 		if info, ok := live[list[i].ID]; ok {
 			list[i].Connected, list[i].RemoteAddr, list[i].AgentServers = true, info.RemoteAddr, info.Servers
 		}

@@ -192,11 +192,16 @@ FROM servers s, (VALUES
  ('nginx','','1.24.0-2ubuntu7','installed', 300)) AS h(name, old, new, change, ago)
 WHERE s.name = 'web-01';
 
--- Agents: file-01 and web-01 run the agent.
-INSERT INTO agents (id, server_id, hostname, os, arch, version, cert_serial, cert_not_after, enrolled_at, last_seen_at, status)
-SELECT 'agt_' || s.name, s.id, s.name, CASE WHEN s.os_family = 'windows' THEN 'windows' ELSE 'linux' END, 'amd64', '1.0.0',
-  '0a1b2c' || s.id, now() + interval '61 days', now() - interval '12 days', now() - interval '20 seconds', 'active'
-FROM servers s WHERE s.name IN ('file-01','web-01')
+-- Agents: web-01, db-01 and file-01 run the agent. The server's own agent
+-- binaries are version "dev" (the image's VERSION), so web-01 (1.0.0) and
+-- db-01 (0.9.0) are outdated and file-01 is current. db-01's agent
+-- predates self-update: it reports no features.
+INSERT INTO agents (id, server_id, hostname, os, arch, version, cert_serial, cert_not_after, enrolled_at, last_seen_at, status, features)
+SELECT 'agt_' || s.name, s.id, s.name, CASE WHEN s.os_family = 'windows' THEN 'windows' ELSE 'linux' END, 'amd64',
+  CASE s.name WHEN 'web-01' THEN '1.0.0' WHEN 'db-01' THEN '0.9.0' ELSE 'dev' END,
+  '0a1b2c' || s.id, now() + interval '61 days', now() - interval '12 days', now() - interval '20 seconds', 'active',
+  CASE WHEN s.name = 'db-01' THEN NULL ELSE '{update}'::text[] END
+FROM servers s WHERE s.name IN ('file-01','web-01','db-01')
 ON CONFLICT (id) DO NOTHING;
 
 -- SSH host keys: web-01 is pinned; db-02 presents a different key (the

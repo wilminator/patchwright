@@ -1,13 +1,18 @@
 package gateway_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agent"
+	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/pki"
 )
@@ -166,5 +171,65 @@ func TestRevokedWhileConnected(t *testing.T) {
 			t.Fatal("revoked agent's tunnel stayed open")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestUpdateOpRoundTrip: the pushed bytes and their metadata reach the
+// agent's OnUpdate intact, the agent advertises the feature in its Hello,
+// and a refusal comes back as an error.
+func TestUpdateOpRoundTrip(t *testing.T) {
+	e := startGateway(t)
+	cfg := e.enroll(t)
+	payload := bytes.Repeat([]byte("patchwright"), 10_000) // 110 kB, several frames
+	var mu sync.Mutex
+	var gotReq agent.UpdateRequest
+	var gotBody []byte
+	refuse := false
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	a := &agent.Agent{Config: cfg, OnUpdate: func(r agent.UpdateRequest, body io.Reader) error {
+		b, _ := io.ReadAll(body)
+		mu.Lock()
+		defer mu.Unlock()
+		if refuse {
+			return errRefused
+		}
+		gotReq, gotBody = r, b
+		return nil
+	}}
+	go func() { _ = a.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	info := waitConnected(t, e.gw, cfg.AgentID)
+	if !slices.Contains(info.Features, agentproto.FeatureUpdate) {
+		t.Fatalf("features = %v, want %q", info.Features, agentproto.FeatureUpdate)
+	}
+
+	opts := gateway.UpdateOptions{Version: "v9", SHA256: "ab", Size: int64(len(payload)), Binary: bytes.NewReader(payload)}
+	if err := e.gw.UpdateAgent(context.Background(), cfg.AgentID, opts); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if gotReq.Version != "v9" || gotReq.SHA256 != "ab" || gotReq.Size != int64(len(payload)) || !bytes.Equal(gotBody, payload) {
+		t.Fatalf("agent got %+v with %d bytes", gotReq, len(gotBody))
+	}
+	refuse = true
+	mu.Unlock()
+	opts.Binary = bytes.NewReader(payload)
+	if err := e.gw.UpdateAgent(context.Background(), cfg.AgentID, opts); err == nil {
+		t.Fatal("refusal not reported")
+	}
+}
+
+func TestUpdateWithoutHandlerIsRefusedAndNotAdvertised(t *testing.T) {
+	e := startGateway(t)
+	cfg := e.enroll(t)
+	runAgent(t, cfg) // no OnUpdate
+	info := waitConnected(t, e.gw, cfg.AgentID)
+	if len(info.Features) != 0 {
+		t.Fatalf("features = %v", info.Features)
+	}
+	err := e.gw.UpdateAgent(context.Background(), cfg.AgentID, gateway.UpdateOptions{Version: "v9", SHA256: "ab", Size: 3, Binary: strings.NewReader("abc")})
+	if err == nil {
+		t.Fatal("expected an error")
 	}
 }

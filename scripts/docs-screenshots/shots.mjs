@@ -13,6 +13,24 @@ export const SERVER = { "web-01": 1, "web-02": 2, "app-01": 3, "db-01": 4, "db-0
 // Serve a canned JSON answer for matching requests (see fixtures.mjs).
 const mock = (glob, body) => (p) => p.route(glob, (r) => r.fulfill({ json: typeof body === "function" ? body() : body }));
 const editGroup = (name) => (p) => p.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: "Edit" }).click();
+// The demo agents are not connected to a gateway, so their rows would be
+// "offline" and their Update buttons disabled. Show the ones that can update
+// themselves as connected, as they are on a live system.
+const agentsOnline = (p) =>
+  p.route(/\/api\/v1\/agents(\?.*)?$/, async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    for (const a of body.items ?? []) if (a.update_supported) a.connected = true;
+    for (const a of body.items ?? []) if (a.connected) delete a.update_unavailable;
+    await r.fulfill({ response: res, json: body });
+  });
+const updateResult = {
+  started: 1, skipped: 1, failed: 0,
+  results: [
+    { agent_id: "agt_web-01", hostname: "web-01", status: "started", from: "1.0.0", to: "dev", message: "updating 1.0.0 to dev; the agent restarts in a few seconds" },
+    { agent_id: "agt_db-01", hostname: "db-01", status: "skipped", from: "0.9.0", message: "this agent cannot update itself (it is too old, or not running as the installed service); redeploy it from its server's page, or run install --force on the host" },
+  ],
+};
 const then = (...steps) => async (p) => { for (const s of steps) await s(p); };
 
 /** @type {{name: string, path: string, step?: (p: import("playwright").Page) => Promise<void>, height?: number}[]} */
@@ -158,7 +176,17 @@ export const SHOTS = [
     step: then(mock("**/api/v1/microsoft-catalog/search*", catalogSearch), click("Import from Microsoft Update Catalog"),
       (p) => p.getByPlaceholder(/KB number/).fill("KB5048654"), click("Search"), (p) => p.getByText("Security Updates").first().waitFor()),
   },
-  { name: "agents", path: "/agents" },
+  { name: "agents", path: "/agents", step: then(agentsOnline, (p) => p.reload(), (p) => p.getByText("outdated").first().waitFor()) },
+  {
+    name: "agent-update", path: "/agents", height: 760,
+    step: then(agentsOnline, (p) => p.reload(), click(/^Update agents/), (p) => p.getByRole("dialog", { name: "Update agents" }).waitFor(),
+      (p) => p.getByRole("radio").nth(1).check()),
+  },
+  {
+    name: "agent-update-result", path: "/agents", height: 760,
+    step: then(agentsOnline, mock("**/api/v1/agents/update", updateResult), (p) => p.reload(), click(/^Update agents/),
+      (p) => p.getByRole("radio").nth(1).check(), click(/^Update \d+ agents? now/), (p) => p.getByText("1 started").waitFor()),
+  },
   { name: "agent-install-command", path: "/agents", step: click("Get install command") },
   { name: "agent-remove", path: "/agents", step: click(/^Remove/) },
   { name: "snapshot-providers", path: "/snapshot-providers" },

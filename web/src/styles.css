@@ -310,3 +310,7 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .active-job > div + .job-progress { margin-top: 4px; }
 .scope-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; }
 .scope-grid label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+.modal .table th {
+  white-space: nowrap;
+}

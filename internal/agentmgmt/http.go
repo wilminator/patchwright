@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,8 @@ func (a *API) Routes(mux *http.ServeMux) {
 	anyScope("GET "+v+"/agents/gateway-addresses", model.RoleViewer, a.getAddresses)
 	global("PUT "+v+"/agents/gateway-addresses", model.RoleAdmin, a.putAddresses)
 	global("POST "+v+"/agents/{id}/set-servers", model.RoleAdmin, a.setAgentServers)
+	anyScope("POST "+v+"/agents/{id}/update", model.RoleOperator, a.updateOne)
+	anyScope("POST "+v+"/agents/update", model.RoleOperator, a.updateMany)
 }
 
 // canSee reports whether p may see agent ag at role. Unlinked agents
@@ -310,6 +313,123 @@ func (a *API) installCommand(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		return err
 	}
 	api.WriteJSON(w, http.StatusOK, map[string]string{"os": osName, "command": cmd})
+	return nil
+}
+
+func (a *API) updateOne(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	ag, err := a.load(r, p, model.RoleOperator)
+	if err != nil {
+		return err
+	}
+	res := a.M.UpdateAgent(r.Context(), ag, p.Username)
+	api.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+type updateManyRequest struct {
+	// AgentIDs picks agents one by one; GroupID adds every agent whose
+	// server is in that group. With neither, every agent the caller may
+	// operate is a candidate. Agents that are already current are reported
+	// as skipped, never touched.
+	AgentIDs []string `json:"agent_ids"`
+	GroupID  *int64   `json:"group_id"`
+}
+
+type updateManyResponse struct {
+	Results []UpdateResult `json:"results"`
+	Started int            `json:"started"`
+	Skipped int            `json:"skipped"`
+	Failed  int            `json:"failed"`
+}
+
+func (a *API) updateMany(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	var req updateManyRequest
+	if err := api.DecodeJSON(w, r, &req); err != nil && !isEmptyBody(err) {
+		return err
+	}
+	all, err := a.M.cfg.Store.List(r.Context(), Filter{})
+	if err != nil {
+		return err
+	}
+	byID := map[string]Agent{}
+	for _, ag := range all {
+		byID[ag.ID] = ag
+	}
+	explicit := len(req.AgentIDs) > 0 || req.GroupID != nil
+	var picked []Agent
+	seen := map[string]bool{}
+	add := func(ag Agent) {
+		if !seen[ag.ID] {
+			seen[ag.ID] = true
+			picked = append(picked, ag)
+		}
+	}
+	for _, id := range req.AgentIDs {
+		ag, ok := byID[id]
+		if !ok {
+			return api.NotFound("agent " + id + " not found")
+		}
+		add(ag)
+	}
+	if req.GroupID != nil || !explicit {
+		for _, ag := range all {
+			if ag.Status != StatusActive {
+				continue
+			}
+			if req.GroupID != nil {
+				if ag.ServerID == nil {
+					continue
+				}
+				srv, err := a.M.cfg.Core.GetServer(r.Context(), *ag.ServerID)
+				if err != nil || !slices.Contains(srv.GroupIDs, *req.GroupID) {
+					continue
+				}
+			}
+			add(ag)
+		}
+	}
+	// Only agents the caller may operate; asking for one they may not is an
+	// error, picking them up through "everything" or a group just skips them.
+	var allowed []Agent
+	for _, ag := range picked {
+		ok, err := a.canSee(r.Context(), p, ag, model.RoleOperator)
+		if err != nil {
+			return err
+		}
+		switch {
+		case ok:
+			allowed = append(allowed, ag)
+		case slices.Contains(req.AgentIDs, ag.ID):
+			return api.Forbidden("requires role operator on the server of agent " + ag.ID)
+		}
+	}
+	// Agents that need nothing are left out of the answer when the request
+	// was "everything" or a group, so the report lists real work only.
+	live := a.M.live()
+	now := time.Now()
+	var todo []Agent
+	for _, ag := range allowed {
+		a.M.decorateUpdate(&ag, live, now)
+		if len(req.AgentIDs) == 0 && !ag.Outdated {
+			continue
+		}
+		todo = append(todo, ag)
+	}
+	resp := updateManyResponse{Results: a.M.UpdateAgents(r.Context(), todo, p.Username)}
+	if resp.Results == nil {
+		resp.Results = []UpdateResult{}
+	}
+	for _, res := range resp.Results {
+		switch res.Status {
+		case ResultStarted:
+			resp.Started++
+		case ResultSkipped:
+			resp.Skipped++
+		default:
+			resp.Failed++
+		}
+	}
+	api.WriteJSON(w, http.StatusOK, resp)
 	return nil
 }
 

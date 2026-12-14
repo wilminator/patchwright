@@ -42,7 +42,7 @@ RUN LDFLAGS="-s -w -X github.com/wilminator/patchwright/internal/version.Version
       os=${p%/*}; arch=${p#*/}; ext=; [ "$os" = windows ] && ext=.exe; \
       name=patchwright-agent-$os-$arch$ext; \
       GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" -o /out/agents/$name ./cmd/patchwright-agent && \
-      (cd /out/agents && sha256sum $name | cut -d' ' -f1 > $name.sha256) || exit 1; \
+      (cd /out/agents && sha256sum $name | cut -d' ' -f1 > $name.sha256 && echo "${VERSION}" > $name.version) || exit 1; \
     done && \
     mkdir -p /out/data/artifacts
 

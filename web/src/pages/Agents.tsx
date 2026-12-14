@@ -3,7 +3,8 @@
 // stale cleanup, and the gateway addresses agents connect to.
 //
 // RBAC: list and gateway addresses (read) = viewer (filtered by server
-// scope); install-command, deploy and remove = operator (on the server);
+// scope); install-command, deploy, remove and update = operator (on the
+// server);
 // tokens, revoke, cleanup-stale and changing gateway addresses = global
 // admin.
 
@@ -11,10 +12,11 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, qs } from "../api/client";
-import { useServers } from "../api/queries";
+import { useGroups, useServers } from "../api/queries";
 import type {
   Agent,
   AgentPushResult,
+  AgentUpdateResponse,
   EnrollmentToken,
   GatewayAddresses,
   GatewayPushResult,
@@ -36,6 +38,9 @@ export default function AgentsPage() {
   const [dialog, setDialog] = useState<"install" | "stale" | "addresses" | null>(null);
   const [removing, setRemoving] = useState<Agent | null>(null);
   const [addressing, setAddressing] = useState<Agent | null>(null);
+  // Agents ticked for a bulk update, and the agents the update dialog opens with.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [updating, setUpdating] = useState<Agent[] | null>(null);
   const addresses = useGatewayAddresses();
 
   const list = useQuery({
@@ -54,9 +59,31 @@ export default function AgentsPage() {
     return s ? canOn("operator", s.group_ids) : can("operator");
   };
 
+  // An agent can be ticked when an operator may update it and it can do so now.
+  const updatable = (a: Agent) => a.outdated && a.connected && a.update_supported === true && canOperateOn(a);
+  const outdated = (list.data ?? []).filter((a) => a.outdated && canOperateOn(a));
+  const tickable = (list.data ?? []).filter(updatable);
+  const pickedAgents = tickable.filter((a) => picked.has(a.id));
+  const togglePick = (id: string) =>
+    setPicked((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
   return (
     <>
       <PageHeader title="Agents">
+        {outdated.length > 0 && (
+          <button
+            className="btn"
+            onClick={() => setUpdating(pickedAgents.length > 0 ? pickedAgents : tickable)}
+            title="Push the current agent version to outdated agents, after you confirm"
+          >
+            {pickedAgents.length > 0 ? `Update ${pickedAgents.length} selected…` : `Update agents… (${outdated.length} outdated)`}
+          </button>
+        )}
         {can("admin") && (
           <button className="btn" onClick={() => setDialog("addresses")}>
             Gateway addresses…
@@ -93,6 +120,16 @@ export default function AgentsPage() {
         <table className="table">
           <thead>
             <tr>
+              <th>
+                {tickable.length > 0 && (
+                  <input
+                    type="checkbox"
+                    aria-label="Select all updatable agents"
+                    checked={pickedAgents.length === tickable.length}
+                    onChange={(e) => setPicked(e.target.checked ? new Set(tickable.map((a) => a.id)) : new Set())}
+                  />
+                )}
+              </th>
               <th>Status</th>
               <th>Hostname</th>
               <th>OS</th>
@@ -106,13 +143,23 @@ export default function AgentsPage() {
           <tbody>
             {(list.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={9} className="empty">
                   No agents.
                 </td>
               </tr>
             )}
             {(list.data ?? []).map((a) => (
               <tr key={a.id}>
+                <td>
+                  {updatable(a) && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${a.hostname || a.id}`}
+                      checked={picked.has(a.id)}
+                      onChange={() => togglePick(a.id)}
+                    />
+                  )}
+                </td>
                 <td>
                   <JobStatusBadge status={a.status} />{" "}
                   {a.connected ? (
@@ -128,7 +175,9 @@ export default function AgentsPage() {
                 <td>
                   {a.os}/{a.arch}
                 </td>
-                <td className="mono small">{a.version}</td>
+                <td className="small">
+                  <span className="mono">{a.version}</span> <VersionBadges agent={a} />
+                </td>
                 <td>
                   <Ago iso={a.last_seen_at} />
                 </td>
@@ -143,6 +192,16 @@ export default function AgentsPage() {
                   <Ago iso={a.enrolled_at} />
                 </td>
                 <td className="row-actions">
+                  {a.outdated && canOperateOn(a) && (
+                    <button
+                      className="btn btn-small btn-primary"
+                      disabled={!updatable(a)}
+                      title={a.update_unavailable ?? `Update to ${a.latest_version}`}
+                      onClick={() => setUpdating([a])}
+                    >
+                      Update…
+                    </button>
+                  )}
                   {can("admin") && a.status === "active" && (
                     <button
                       className="btn btn-small"
@@ -178,6 +237,16 @@ export default function AgentsPage() {
           </tbody>
         </table>
       </QueryState>
+      {updating && (
+        <UpdateAgentsDialog
+          initial={updating}
+          outdated={outdated}
+          onClose={() => {
+            setUpdating(null);
+            setPicked(new Set());
+          }}
+        />
+      )}
       {dialog === "install" && <InstallCommandDialog servers={servers.data ?? []} onClose={() => setDialog(null)} />}
       {dialog === "stale" && <StaleDialog onClose={() => setDialog(null)} />}
       {dialog === "addresses" && addresses.data && (
@@ -192,6 +261,171 @@ export default function AgentsPage() {
         />
       )}
     </>
+  );
+}
+
+/** The outdated badge and the state of the last update, next to the version. */
+function VersionBadges({ agent: a }: { agent: Agent }) {
+  const u = a.update;
+  return (
+    <>
+      {a.outdated && !(u?.status === "updating") && (
+        <Badge tone="warn">outdated · latest {a.latest_version}</Badge>
+      )}
+      {u?.status === "updating" && <Badge tone="info">updating to {u.target}…</Badge>}
+      {u?.status === "updated" && <Badge tone="ok">updated from {u.from}</Badge>}
+      {u?.status === "rolled_back" && (
+        <span title={u.message}>
+          <Badge tone="danger">update to {u.target} rolled back</Badge>
+        </span>
+      )}
+      {u?.status === "failed" && (
+        <span title={u.message}>
+          <Badge tone="danger">update to {u.target} failed</Badge>
+        </span>
+      )}
+    </>
+  );
+}
+
+type UpdateScope = "chosen" | "all" | "group";
+
+/**
+ * One dialog for every way to update agents: the agents chosen in the
+ * table (or one row's Update button), every outdated agent, or the
+ * outdated agents of a server group. Nothing is sent until "Update now".
+ */
+function UpdateAgentsDialog({ initial, outdated, onClose }: { initial: Agent[]; outdated: Agent[]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const groups = useGroups();
+  const servers = useServers();
+  const [scope, setScope] = useState<UpdateScope>(initial.length > 0 ? "chosen" : "all");
+  const [groupId, setGroupId] = useState("");
+  const serverGroups = new Map((servers.data ?? []).map((s) => [s.id, s.group_ids ?? []]));
+  const targets =
+    scope === "chosen"
+      ? initial
+      : scope === "all"
+        ? outdated
+        : outdated.filter((a) => a.server_id != null && groupId !== "" && (serverGroups.get(a.server_id) ?? []).includes(Number(groupId)));
+  const ready = targets.filter((a) => a.connected && a.update_supported === true);
+  const run = useMutation({
+    mutationFn: () =>
+      api.post<AgentUpdateResponse>(
+        "/agents/update",
+        scope === "group" ? { group_id: Number(groupId) } : { agent_ids: ready.map((a) => a.id) },
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["agents"] }),
+  });
+  const res = run.data;
+  return (
+    <Modal title="Update agents" onClose={onClose} wide>
+      <div className="form">
+        {!res && (
+          <>
+            {initial.length > 0 && (
+              <label className="check">
+                <input type="radio" checked={scope === "chosen"} onChange={() => setScope("chosen")} />
+                {initial.length === 1
+                  ? `This agent (${initial[0].hostname || initial[0].id})`
+                  : `The ${initial.length} agents that can be updated now`}
+              </label>
+            )}
+            <label className="check">
+              <input type="radio" checked={scope === "all"} onChange={() => setScope("all")} />
+              Every outdated agent ({outdated.length})
+            </label>
+            <label className="check">
+              <input type="radio" checked={scope === "group"} onChange={() => setScope("group")} />
+              Outdated agents on the servers of group
+              <select value={groupId} onChange={(e) => { setGroupId(e.target.value); setScope("group"); }} aria-label="Group">
+                <option value="">— choose —</option>
+                {(groups.data ?? []).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Hostname</th>
+                  <th>Now</th>
+                  <th>Becomes</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {targets.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="empty">
+                      No agents match.
+                    </td>
+                  </tr>
+                )}
+                {targets.map((a) => (
+                  <tr key={a.id}>
+                    <td className="nowrap">{a.hostname || a.id}</td>
+                    <td className="mono small nowrap">{a.version}</td>
+                    <td className="mono small nowrap">{a.latest_version}</td>
+                    <td className="small muted">{a.connected && a.update_supported ? "" : (a.update_unavailable ?? "Cannot update now.")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="alert alert-info">
+              Each agent downloads nothing: Patchwright sends the new program through the agent's own connection, the agent
+              checks its SHA-256 and that it runs, swaps itself in and restarts. If the new version does not reconnect within
+              5 minutes, the agent puts the old one back.
+            </div>
+          </>
+        )}
+        <ErrorBox error={run.error} />
+        {res && (
+          <>
+            <div className="alert alert-info">
+              {res.started} started · {res.skipped} skipped · {res.failed} failed. Started agents restart in a few seconds;
+              their rows show "updating" until they reconnect on the new version.
+            </div>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Hostname</th>
+                  <th>Result</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {res.results.map((r) => (
+                  <tr key={r.agent_id}>
+                    <td>{r.hostname || r.agent_id}</td>
+                    <td>
+                      <Badge tone={r.status === "started" ? "ok" : r.status === "failed" ? "danger" : "neutral"}>{r.status}</Badge>
+                    </td>
+                    <td className="small">{r.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+        <div className="row-right">
+          <button type="button" className="btn" onClick={onClose}>
+            {res ? "Close" : "Cancel"}
+          </button>
+          {!res && (
+            <button
+              className="btn btn-primary"
+              disabled={run.isPending || (scope === "group" ? groupId === "" : ready.length === 0)}
+              onClick={() => run.mutate()}
+            >
+              {run.isPending ? "Updating…" : `Update ${scope === "group" ? "" : ready.length + " "}agent${ready.length === 1 && scope !== "group" ? "" : "s"} now`}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
   );
 }
 

@@ -24,3 +24,6 @@ var errUnsupported = errors.New("service install is only supported on Linux and 
 func InstallService(o ServiceOptions) error                   { return errUnsupported }
 func UninstallService(o UninstallOptions) error               { return errUnsupported }
 func RunService(fn func(context.Context) error) (bool, error) { return false, nil }
+
+// NewUpdateHost is unsupported off Linux and Windows.
+func NewUpdateHost() UpdateHost { return nil }

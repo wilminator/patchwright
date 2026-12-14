@@ -27,7 +27,7 @@ pwctl:
 
 forensics:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/patchwright-forensics ./cmd/patchwright-forensics
-# Agent binaries plus .sha256 files, named as the gateway serves them.
+# Agent binaries plus .sha256 and .version files, named as the gateway serves them.
 agents:
 	@mkdir -p bin/agents
 	@for p in linux/amd64 linux/arm64 windows/amd64; do \
@@ -35,7 +35,7 @@ agents:
 	  name=patchwright-agent-$$os-$$arch$$ext; \
 	  echo "building $$name"; \
 	  GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o bin/agents/$$name ./cmd/patchwright-agent || exit 1; \
-	  (cd bin/agents && sha256sum $$name | cut -d' ' -f1 > $$name.sha256); \
+	  (cd bin/agents && sha256sum $$name | cut -d' ' -f1 > $$name.sha256 && echo $(VERSION) > $$name.version); \
 	done
 image:
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(VERSION) .
