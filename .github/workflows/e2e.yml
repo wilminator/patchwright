@@ -1,6 +1,6 @@
 # e2e.yml - run the built image for real: Patchwright + Postgres via
-# deploy/compose.yaml, plus two SSH test targets (Ubuntu 24.04 / apt and
-# AlmaLinux 9 / dnf), then drive the REST API with test/e2e/e2e.sh.
+# deploy/compose.yaml, plus three SSH test targets (Ubuntu 24.04 / apt,
+# AlmaLinux 9 / dnf and openSUSE Leap 16.0 / zypper), then drive the REST API with test/e2e/e2e.sh.
 #
 # When it runs:
 #   - automatically after a successful image.yml push run (workflow_run).

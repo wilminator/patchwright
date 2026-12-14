@@ -67,7 +67,7 @@ trap cleanup EXIT
 #    so the app is always the image under test even if deploy/compose.yaml
 #    also has a build: section for it.
 info "Building test targets"
-compose build target-ubuntu target-alma
+compose build target-ubuntu target-alma target-leap
 info "Starting the stack with $PATCHWRIGHT_E2E_IMAGE"
 compose up -d --no-build
 

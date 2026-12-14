@@ -7,7 +7,7 @@
 #   2. admin can log in with the password from the Docker secret
 #   3. an ssh_key credential can be created
 #   4. both targets can be added and scanned; the scan jobs succeed
-#   5. OS detection: ubuntu/apt and almalinux/dnf
+#   5. OS detection: ubuntu/apt, almalinux/dnf and opensuse-leap/zypper
 #   6. packages and updates endpoints return data
 #   7. /api/v1/reports/software lists the targets' software
 # Reboots are not tested: containers cannot reboot.
@@ -101,6 +101,7 @@ declare -A SERVER_ID JOB_ID
 declare -A TARGETS=(
   [e2e-ubuntu]="target-ubuntu ubuntu apt"
   [e2e-alma]="target-alma almalinux dnf"
+  [e2e-leap]="target-leap opensuse-leap zypper"
 )
 
 log "Adding servers and starting scans"

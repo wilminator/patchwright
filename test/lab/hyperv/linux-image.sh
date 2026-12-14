@@ -154,6 +154,7 @@ cmd_image() {
     fedora44)   base=https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images; file=Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2 ;;
     fedora45)   base=https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images; file=Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2 ;;
     leap156)    base=https://download.opensuse.org/distribution/leap/15.6/appliances; file=openSUSE-Leap-15.6-Minimal-VM.x86_64-Cloud.qcow2 ;;
+    leap160)    base=https://download.opensuse.org/distribution/leap/16.0/appliances; file=Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2 ;;
     ol8)        base=https://yum.oracle.com/templates/OracleLinux/OL8/u10/x86_64; file=OL8U10_x86_64-kvm-b287.qcow2 ;;
     ol9)        base=https://yum.oracle.com/templates/OracleLinux/OL9/u8/x86_64; file=OL9U8_x86_64-kvm-b293.qcow2 ;;
     ol10)       base=https://yum.oracle.com/templates/OracleLinux/OL10/u1/x86_64; file=OL10U1_x86_64-kvm-b291.qcow2 ;;
