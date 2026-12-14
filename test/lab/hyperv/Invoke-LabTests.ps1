@@ -424,6 +424,21 @@ function Install-LabAgent([string]$vm, [string[]]$transports, [string]$cred, [ha
     throw "no connected agent on $vm"
 }
 
+# Central removal through the tunnel only asks the agent to remove itself: the
+# job succeeds at once and a detached uninstaller starts 3 s later. So the host
+# is polled until $Done says it is in its final state (at most 2 minutes), and
+# the last footprint is returned. Without this a check can run before the
+# uninstaller, and a redeploy made right after is torn down by it.
+function Wait-AgentFootprint([string]$vm, [string]$sid, [scriptblock]$Done) {
+    $deadline = (Get-Date).AddMinutes(2)
+    do {
+        $f = Get-AgentFootprint $vm $sid
+        if (& $Done $f) { break }
+        Start-Sleep -Seconds 5
+    } while ((Get-Date) -lt $deadline)
+    $f
+}
+
 # The API side after a removal: agent removed/revoked, agent transport gone.
 function Assert-AgentRemovedInApi([string]$vm, $agent) {
     $after = Get-PwAgent -Id $agent.id
@@ -1027,7 +1042,10 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
                 }
             }
             $null = Test-Step "$label`: connecting directly, the host is clean" {
-                $f = Get-AgentFootprint $vm $sid
+                $f = Wait-AgentFootprint $vm $sid {
+                    param($x)
+                    -not ($x.Service -or $x.Binary -or $x.Elevation -or $x.Process -or $x.Connection) -and $x.Account -eq $c.Keep -and $x.Config -eq (-not $c.Purge)
+                }
                 $left = @()
                 foreach ($k in 'Service', 'Binary', 'Elevation', 'Process', 'Connection') { if ($f.$k) { $left += $k } }
                 if ($c.Keep) { if (-not $f.Account) { $left += 'account DELETED although keep_account' } } elseif ($f.Account) { $left += 'Account' }
@@ -1137,7 +1155,7 @@ Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent
         Assert-AgentRemovedInApi 'pw-win2025' $agent
     }
     $null = Test-Step 'connecting directly: agent gone, gMSA rights removed' {
-        $f = Get-AgentFootprint 'pw-win2025' $sid
+        $f = Wait-AgentFootprint 'pw-win2025' $sid { param($x) -not ($x.Service -or $x.Binary -or $x.Elevation -or $x.Config -or $x.Process) }
         Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Config -or $f.Process)) "left: $($f.Raw)"; $true
     }
     $null = Test-Step 'on pw-dc: host taken out of the group, the gMSA itself kept' {
