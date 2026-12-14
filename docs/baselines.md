@@ -328,9 +328,9 @@ cover every release. A server that has not been scanned yet is covered.
 
 ![A baseline's scope and enforcement](images/baseline-scope.png)
 
-## Pin an Amazon Linux 2023 release
+## Pin an Amazon Linux 2023 or 2027 release
 
-Amazon Linux 2023 servers see only the updates of the release they are on;
+Amazon Linux 2023 and 2027 servers see only the updates of the release they are on;
 newer packages appear only after the server moves to a newer release. To hold
 a fleet on a chosen release, add one line to a standard baseline:
 
@@ -338,7 +338,7 @@ a fleet on a chosen release, add one line to a standard baseline:
 @release 2023.6.20241010
 ```
 
-When a plan applies the baseline, a server on Amazon Linux 2023 that can move
+When a plan applies the baseline, a server on Amazon Linux 2023 or 2027 (of the pinned release's own version) that can move
 to a newer release is moved to exactly the pinned one and installs everything
 that release offers; the baseline's package lines are not checked beforehand,
 and the scan afterwards shows where the versions ended up. Servers on other

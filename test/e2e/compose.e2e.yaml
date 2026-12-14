@@ -7,7 +7,8 @@
 # path against the directory of the FIRST -f file), hence ../test/e2e.
 #
 # It adds two SSH targets on the same (default) network, so the app reaches
-# them by service name: target-ubuntu, target-alma and target-leap. They cannot reboot,
+# them by service name: target-ubuntu, target-alma, target-al2027
+# and target-leap. They cannot reboot,
 # so reboot jobs are not tested.
 services:
   patchwright:
@@ -28,6 +29,13 @@ services:
     build:
       context: ../test/e2e/targets
       dockerfile: alma.Dockerfile
+    volumes:
+      - ../test/e2e/.work/id_ed25519.pub:/e2e/authorized_key:ro
+
+  target-al2027:
+    build:
+      context: ../test/e2e/targets
+      dockerfile: al2027.Dockerfile
     volumes:
       - ../test/e2e/.work/id_ed25519.pub:/e2e/authorized_key:ro
 

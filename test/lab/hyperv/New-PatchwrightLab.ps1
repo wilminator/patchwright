@@ -50,7 +50,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2', 'rhel8', 'rhel9', 'rhel10')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -117,6 +117,7 @@ $Defs = [ordered]@{
     ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
     ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
     al2023    = @{ Name = 'pw-al2023'; Kind = 'linux'; Distro = 'al2023'; Family = 'rhel'; Octet = 56; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2023'; NoSecureBoot = $true }
+    al2027    = @{ Name = 'pw-al2027'; Kind = 'linux'; Distro = 'al2027'; Family = 'rhel'; Octet = 64; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2027 (preview)'; NoSecureBoot = $true }
     al2       = @{ Name = 'pw-al2'; Kind = 'linux'; Distro = 'al2'; Family = 'rhel'; Octet = 57; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Amazon Linux 2'; NoSecureBoot = $true; Bios = $true }
     rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
     rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
@@ -390,8 +391,8 @@ function New-LinuxVM($d) {
     } else {
         $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hypervkvpd'
     }
-    # Amazon Linux 2023 has no Hyper-V daemons and ships curl-minimal.
-    if ($d.Distro -eq 'al2023') { $pkgs = '[]' }
+    # Amazon Linux 2023 and 2027 have no Hyper-V daemons and ships curl-minimal.
+    if ($d.Distro -in 'al2023', 'al2027') { $pkgs = '[]' }
     # RHEL registers with the activation key in <LabRoot>\rhel-activation.txt
     # ("org=..." and "key=..."); without it the VM builds but has no repositories.
     $subscription = ''

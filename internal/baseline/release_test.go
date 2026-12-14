@@ -52,6 +52,13 @@ func TestReleaseDecision(t *testing.T) {
 	if _, move, d = releaseDecision(pinned("2023.6.20241010"), model.Server{OSID: "ubuntu", OSVersion: "24.04"}); move || d.Notice == "" {
 		t.Errorf("other OS: %+v", d)
 	}
+	al27 := model.Server{OSID: "amzn", OSVersion: "2027", ReleaseTarget: "2027.1.20270301"}
+	if pin, move, _ = releaseDecision(pinned("2027.0.20261204"), al27); !move || pin != "2027.0.20261204" {
+		t.Errorf("Amazon Linux 2027 moves to a reachable pin: %v %v", pin, move)
+	}
+	if _, move, d = releaseDecision(pinned("2023.6.20241010"), al27); move || d.Action != ActionBlocked {
+		t.Errorf("a 2023 pin must not move a 2027 server: %+v", d)
+	}
 	two := append(pinned("2023.6.20241010"), Applied{Source: Source{Name: "b", Rev: 1, Release: "2023.7.20250101"}})
 	if _, _, d = releaseDecision(two, model.Server{OSID: "amzn", OSVersion: "2023", ReleaseTarget: "2023.8.20250301"}); d.Action != ActionBlocked {
 		t.Errorf("two different pins: %+v", d)

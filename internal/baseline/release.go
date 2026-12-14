@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/store"
 )
 
@@ -13,7 +14,7 @@ import (
 // the server to it; d is the preflight line to show (nil when no baseline
 // pins a release).
 //
-// Only Amazon Linux 2023 has releases that Patchwright can move a server
+// Only Amazon Linux 2023 and 2027 have releases that Patchwright can move a server
 // between (dnf --releasever). The server's scan says the newest release it
 // could move to, so a pin newer than that cannot be reached. Moves go
 // forward: with an older releasever dnf never downgrades.
@@ -34,8 +35,12 @@ func releaseDecision(as []Applied, srv model.Server) (pin string, move bool, d *
 	}
 	d = &Decision{Name: "release", Want: pin, Baseline: label, Offered: srv.ReleaseTarget}
 	switch {
-	case !(srv.OSID == "amzn" && strings.HasPrefix(srv.OSVersion, "2023")):
-		d.Action, d.Notice = ActionOK, "release pins apply to Amazon Linux 2023 only; this server is not moved"
+	case !osdriver.HasReleaseLock(srv.OSID, srv.OSVersion):
+		d.Action, d.Notice = ActionOK, "release pins apply to Amazon Linux 2023 and 2027 only; this server is not moved"
+		return "", false, d
+	case !strings.HasPrefix(pin, srv.OSVersion+"."):
+		// A release of another major version is an OS upgrade, not a move.
+		d.Action, d.Reason = ActionBlocked, "the pinned release belongs to a different Amazon Linux version than this server's ("+srv.OSVersion+")"
 		return "", false, d
 	case srv.ReleaseTarget == "":
 		d.Action, d.Reason = ActionOK, "no newer release than the server's own is available"

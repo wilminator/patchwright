@@ -1,0 +1,7 @@
+NAME="Amazon Linux"
+VERSION="2027"
+ID="amzn"
+ID_LIKE="fedora"
+VERSION_ID="2027"
+VARIANT_ID="preview"
+PRETTY_NAME="Amazon Linux 2027.0.20261204"
