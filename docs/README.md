@@ -74,5 +74,6 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Architecture](architecture.md) | How the pieces fit together |
 | [Using Patchwright](using-patchwright.md) | The web UI: servers, install and reboot, jobs, reports, users |
 | [Decision log](decisions.md) | Why things are the way they are |
+| [Security review](security-review.md) | Findings of the 2026-12-14 code review and what was fixed |
 | [Writing the documentation](writing-docs.md) | Rules for the docs and how the screenshots are regenerated |
 | [Roadmap and history](roadmap.md) | What is planned, what has only been tested against fakes, how the project was built |

@@ -179,6 +179,14 @@ func (a *API) updateServer(w http.ResponseWriter, r *http.Request, p auth.Princi
 	}
 	before := s
 	in.apply(&s)
+	// Where Patchwright connects, over which protocol and with which
+	// credential decide where a stored password is sent. A group admin may
+	// not change them: otherwise they could point a server in their group at
+	// a machine they control and collect the credential (including a group's
+	// default credential) when the next job runs. Only a global admin can.
+	if !p.Has(model.RoleAdmin) && connectionChanged(before, s) {
+		return Forbidden("changing a server's address, port, transports, credential or TLS checking requires the global admin role")
+	}
 	if err := a.validateServer(r.Context(), &s); err != nil {
 		return err
 	}
@@ -210,6 +218,16 @@ func (a *API) updateServer(w http.ResponseWriter, r *http.Request, p auth.Princi
 	}
 	WriteJSON(w, http.StatusOK, updated)
 	return nil
+}
+
+// connectionChanged reports whether an edit touches a field that decides
+// where credentials are sent.
+func connectionChanged(before, after model.Server) bool {
+	sameCred := (before.CredentialID == nil) == (after.CredentialID == nil) &&
+		(before.CredentialID == nil || *before.CredentialID == *after.CredentialID)
+	return before.Address != after.Address || before.Port != after.Port ||
+		!slices.Equal(before.Transports, after.Transports) || !sameCred ||
+		before.WinRMHTTPS != after.WinRMHTTPS || before.WinRMInsecure != after.WinRMInsecure
 }
 
 func (a *API) deleteServer(w http.ResponseWriter, r *http.Request, p auth.Principal) error {

@@ -82,6 +82,11 @@ type Service struct {
 	store   store.Store
 	cfg     Config
 	limiter *loginLimiter
+	// ipLimiter counts failed logins per client address whatever username
+	// was tried, which stops one address spraying a single common password
+	// across many accounts (the per-user limiter alone allows 5 tries per
+	// account). Success does not reset it.
+	ipLimiter *loginLimiter
 	// deviceLimiter counts requests for command-line login codes per address;
 	// deviceLimiter2 counts wrong codes typed by one signed-in user.
 	deviceLimiter, deviceLimiter2 *loginLimiter
@@ -122,6 +127,7 @@ func New(st store.Store, cfg Config) (*Service, error) {
 		store:         st,
 		cfg:           cfg,
 		limiter:       newLoginLimiter(5, 15*time.Minute),
+		ipLimiter:     newLoginLimiter(50, 15*time.Minute),
 		deviceLimiter: newLoginLimiter(20, 10*time.Minute), deviceLimiter2: newLoginLimiter(10, 10*time.Minute),
 		cookieKey: aead,
 		providers: map[string]Provider{},

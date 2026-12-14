@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -296,5 +297,45 @@ func TestProvidersEndpoint(t *testing.T) {
 	rec := e.do("GET", "/api/v1/auth/providers", "", "")
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"enabled":false`) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// One address trying a password on many different accounts is slowed down
+// even though each single account stays under its own limit.
+func TestLoginSprayingIsLimitedPerAddress(t *testing.T) {
+	e := newEnv(t, Config{})
+	blocked := false
+	for i := 0; i < 80 && !blocked; i++ {
+		body := `{"username":"user` + strconv.Itoa(i) + `","password":"Summer2026!"}`
+		blocked = e.do("POST", "/api/v1/auth/login", "", body).Code == 429
+	}
+	if !blocked {
+		t.Fatal("80 failed logins on 80 accounts from one address were never rate limited")
+	}
+}
+
+// service_admin is a separate duty: a plain admin cannot grant it, to
+// themselves or to anyone.
+func TestPlainAdminCannotGrantServiceAdmin(t *testing.T) {
+	e := newEnv(t, Config{})
+	boot := e.login("admin", adminPW) // bootstrap admin holds service_admin
+	if rec := e.do("POST", "/api/v1/users", boot, `{"username":"ann","password":"ann-password-1","roles":["admin"]}`); rec.Code != 201 {
+		t.Fatalf("create plain admin: %d %s", rec.Code, rec.Body)
+	}
+	var ann model.User
+	for _, u := range e.st.users {
+		if u.Username == "ann" {
+			ann = u
+		}
+	}
+	annCookie := e.login("ann", "ann-password-1")
+	if rec := e.do("POST", "/api/v1/users", annCookie, `{"username":"eve","password":"eve-password-1","roles":["service_admin"]}`); rec.Code != 403 {
+		t.Fatalf("plain admin creating a service_admin: %d", rec.Code)
+	}
+	if rec := e.do("PATCH", "/api/v1/users/"+strconv.FormatInt(ann.ID, 10), annCookie, `{"roles":["admin","service_admin"]}`); rec.Code != 403 {
+		t.Fatalf("plain admin granting themselves service_admin: %d", rec.Code)
+	}
+	if rec := e.do("PATCH", "/api/v1/users/"+strconv.FormatInt(ann.ID, 10), boot, `{"roles":["admin","service_admin"]}`); rec.Code != 200 {
+		t.Fatalf("service admin granting service_admin: %d %s", rec.Code, rec.Body)
 	}
 }

@@ -162,6 +162,22 @@ func TestServerCRUD(t *testing.T) {
 	if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/12", map[string]any{"name": "x"}, nil); code != 403 {
 		t.Fatalf("patch other group: %d", code)
 	}
+	// A group admin must not redirect a server (and so its credential) to a
+	// machine they control, nor swap in another credential.
+	for name, body := range map[string]map[string]any{
+		"address":    {"address": "evil.example"},
+		"port":       {"port": 2222},
+		"transports": {"transports": []string{"winrm"}},
+		"insecure":   {"winrm_insecure": true},
+		"credential": {"credential_id": 1},
+	} {
+		if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/11", body, nil); code != 403 {
+			t.Fatalf("group admin changing %s: %d, want 403", name, code)
+		}
+	}
+	if code := f.do(t, &admin, "PATCH", "/api/v1/servers/11", map[string]any{"address": "10.0.0.50"}, &s); code != 200 || s.Address != "10.0.0.50" {
+		t.Fatalf("global admin address change: %d %+v", code, s)
+	}
 	if code := f.do(t, &webAdmin, "PATCH", "/api/v1/servers/11", map[string]any{"group_ids": []int64{2}}, nil); code != 400 {
 		t.Fatalf("group_ids must not be editable here: %d", code)
 	}

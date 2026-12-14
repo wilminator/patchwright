@@ -359,3 +359,13 @@ func (p *PG) DeleteExpiredSessions(ctx context.Context) error {
 	_, err := p.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at <= now()`)
 	return err
 }
+
+// DeleteUserSessions ends every login of a user: browser sessions and
+// command-line token sessions. Used when their password changes.
+func (p *PG) DeleteUserSessions(ctx context.Context, userID int64) error {
+	if _, err := p.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+	_, err := p.pool.Exec(ctx, `DELETE FROM cli_sessions WHERE user_id = $1`, userID)
+	return err
+}

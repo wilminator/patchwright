@@ -75,7 +75,7 @@ func (d *Deployer) RunDeploy(ctx context.Context, t transport.Transport, srv mod
 	fmt.Fprintf(out, "Deploying %s %s (%s, %d bytes) to %s\n", a.Name, a.Version, a.FileName, a.Size, srv.Name)
 
 	// 1. Staging directory.
-	mk := transport.Command{Shell: transport.POSIX, Script: "mkdir -p -m 700 " + shQuote(dir)}
+	mk := transport.Command{Shell: transport.POSIX, Script: linuxStageScript(dir)}
 	if win {
 		mk = transport.Command{Shell: transport.PowerShell, Script: "New-Item -ItemType Directory -Force -Path " + psQuote(dir) + " | Out-Null"}
 	}
@@ -145,6 +145,24 @@ func (d *Deployer) RunDeploy(ctx context.Context, t transport.Transport, srv mod
 	}
 	fmt.Fprintf(out, "Deployed %s %s\n", a.Name, a.Version)
 	return nil
+}
+
+// linuxStageScript creates the staging directory under /tmp and refuses to
+// use it when someone else got there first. /tmp is writable by every local
+// user, so another user could create /tmp/patchwright ahead of time (or make
+// it a symlink) and then swap the installer after its checksum was verified
+// but before the root-level install command runs. Each level must be a real
+// directory, owned by the login user, closed to everyone else.
+func linuxStageScript(dir string) string {
+	parent := path.Dir(dir)
+	q, qp := shQuote(dir), shQuote(parent)
+	return "set -e\n" +
+		"mkdir -p -m 700 " + qp + "\n" +
+		"mkdir -p -m 700 " + q + "\n" +
+		"for d in " + qp + " " + q + "; do\n" +
+		"  if [ -L \"$d\" ] || [ ! -d \"$d\" ] || [ ! -O \"$d\" ]; then echo \"refusing to stage in $d: not a directory owned by this user\" >&2; exit 1; fi\n" +
+		"  chmod 700 \"$d\"\n" +
+		"done\n"
 }
 
 // RemotePath returns the staging directory and file path for a on its OS.

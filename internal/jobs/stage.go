@@ -201,6 +201,18 @@ func captureFile(ctx context.Context, t transport.Transport, cache PatchCache, f
 
 // installFromCache copies cached files to the host's stage directory and
 // installs them with the driver's file installer.
+func validSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
 func installFromCache(ctx context.Context, env *Env, t transport.Transport, d osdriver.Driver, files []model.InstallFile) (osdriver.InstallResult, error) {
 	var res osdriver.InstallResult
 	cache := env.runner.patchCache()
@@ -214,6 +226,11 @@ func installFromCache(ctx context.Context, env *Env, t transport.Transport, d os
 	}
 	var names []string
 	for i, f := range files {
+		// Names and hashes become part of shell commands below; refuse
+		// anything but plain package file names and a hex digest.
+		if !osdriver.ValidStageFile(f.Name) || !validSHA256(f.SHA256) {
+			return res, fmt.Errorf("refusing cached file %q: its name or hash is not plain", f.Name)
+		}
 		env.ReportProgress(osdriver.Progress{Phase: model.PhaseDownloading, Current: i + 1, Total: len(files), Item: f.Name, Percent: -1})
 		rc, err := cache.Open(ctx, f.SHA256)
 		if err != nil {
