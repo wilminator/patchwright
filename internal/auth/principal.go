@@ -12,10 +12,12 @@ import (
 
 // Principal is the authenticated caller of a request.
 type Principal struct {
-	UserID     int64
-	Username   string
-	Roles      []model.Role         // global roles
-	GroupRoles map[int64]model.Role // group id -> highest role on that group's servers
+	// ServiceAdmin is the separate role for managing service accounts.
+	ServiceAdmin bool
+	UserID       int64
+	Username     string
+	Roles        []model.Role         // global roles
+	GroupRoles   map[int64]model.Role // group id -> highest role on that group's servers
 }
 
 // Has reports whether the principal holds at least role r globally.
@@ -68,6 +70,23 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 func FromContext(ctx context.Context) (Principal, bool) {
 	p, ok := ctx.Value(ctxKey{}).(Principal)
 	return p, ok
+}
+
+// RequireServiceAdmin admits only service admins, and only with a login:
+// an API key can never manage service accounts.
+func RequireServiceAdmin(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := FromContext(r.Context())
+		if !ok || IsKeyAuth(r.Context()) {
+			WriteError(w, http.StatusUnauthorized, "unauthorized", "login required")
+			return
+		}
+		if !p.ServiceAdmin {
+			WriteError(w, http.StatusForbidden, "forbidden", "requires role service_admin")
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // Require wraps h so only principals with at least role r (globally, or on

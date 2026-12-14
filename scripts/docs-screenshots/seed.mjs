@@ -187,4 +187,9 @@ form.set("install_command", "dpkg -i {file}"); form.set("notes", "Internal monit
 form.set("file", new Blob(["demo package contents\n"]), "contoso-agent_4.2.1_amd64.deb");
 await call("POST", "/artifacts", null, form);
 
+// Service accounts for scripts.
+const ci = await call("POST", "/service-accounts", { name: "lab-test-runner", description: "Runs the nightly lab tests and pulls error bundles", roles: ["operator"] });
+await call("POST", `/service-accounts/${ci.id}/keys`, { name: "nightly run", scopes: ["servers:read", "jobs:write", "error-bundles:read"], expiry_days: 90 });
+await call("POST", "/service-accounts", { name: "reporting", description: "Reads inventory for the weekly report", roles: ["viewer"], group_roles: [] });
+
 console.log("seeded", Object.keys(id).length, "servers");

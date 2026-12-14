@@ -130,15 +130,15 @@ type Store interface {
 	DeleteGroup(ctx context.Context, id int64) error
 	SetUserGroupRoles(ctx context.Context, userID int64, b []model.RoleBinding) error // GetUser* fill User.GroupRoles
 
-	// Error bundles: diagnostics captured at failure, and API tokens
+	// Error bundles: diagnostics captured at failure; API keys of service accounts
 	SaveJobDiagnostics(ctx context.Context, jobID int64, data []byte) error
 	GetJobDiagnostics(ctx context.Context, jobID int64) (data []byte, collected time.Time, err error)
 	DeleteJobDiagnosticsBefore(ctx context.Context, finishedBefore time.Time) (int64, error)
-	CreateAPIToken(ctx context.Context, t model.APIToken, hash string) (model.APIToken, error)
-	ListAPITokens(ctx context.Context, userID int64) ([]model.APIToken, error)
-	DeleteAPIToken(ctx context.Context, userID, id int64) error
-	// LookupAPIToken finds an unexpired token by hash and records its use.
-	LookupAPIToken(ctx context.Context, hash string) (model.APIToken, error)
+	CreateAPIKey(ctx context.Context, k model.APIKey, hash string) (model.APIKey, error)
+	ListAPIKeys(ctx context.Context, serviceAccountID int64) ([]model.APIKey, error) // 0 = all
+	DeleteAPIKey(ctx context.Context, serviceAccountID, id int64) error
+	// LookupAPIKey finds an unexpired key by hash and records its use.
+	LookupAPIKey(ctx context.Context, hash string) (model.APIKey, error)
 
 	// Audit
 	Audit(ctx context.Context, e model.AuditEntry) error

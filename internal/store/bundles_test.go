@@ -60,39 +60,52 @@ func TestJobDiagnosticsAndStatusFilter(t *testing.T) {
 	_ = ok
 }
 
-func TestAPITokens(t *testing.T) {
+func TestAPIKeys(t *testing.T) {
 	p := newTestPG(t)
 	ctx := context.Background()
-	u, err := p.CreateUser(ctx, model.User{Username: "u", Source: "local", Roles: []model.Role{model.RoleOperator}}, "h")
+	u, err := p.CreateUser(ctx, model.User{Username: "svc:lab", Source: "service", Roles: []model.Role{model.RoleOperator}}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := p.CreateAPIToken(ctx, model.APIToken{UserID: u.ID, Name: "lab", LastChars: "abcd",
-		Scopes: []string{model.ScopeBundlesRead}, ExpiresAt: time.Now().Add(time.Hour)}, "hash1")
+	if u.Source != "service" {
+		t.Fatalf("source %q", u.Source)
+	}
+	if _, err := p.CreateUser(ctx, model.User{Username: "adm", Source: "local", Roles: []model.Role{model.RoleAdmin, model.RoleServiceAdmin}}, "h"); err != nil {
+		t.Fatalf("service_admin role rejected: %v", err)
+	}
+	k, err := p.CreateAPIKey(ctx, model.APIKey{ServiceAccountID: u.ID, Name: "lab", LastChars: "abcd", CreatedBy: "adm",
+		Scopes: []string{"error-bundles:read"}, ExpiresAt: time.Now().Add(time.Hour)}, "hash1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := p.LookupAPIToken(ctx, "hash1")
-	if err != nil || got.ID != tok.ID || got.LastUsedAt == nil || got.Scopes[0] != model.ScopeBundlesRead {
+	got, err := p.LookupAPIKey(ctx, "hash1")
+	if err != nil || got.ID != k.ID || got.LastUsedAt == nil || got.Scopes[0] != "error-bundles:read" {
 		t.Fatalf("lookup %+v %v", got, err)
 	}
-	if _, err := p.LookupAPIToken(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+	if _, err := p.LookupAPIKey(ctx, "nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown: %v", err)
 	}
-	if _, err := p.CreateAPIToken(ctx, model.APIToken{UserID: u.ID, Name: "old", LastChars: "zzzz",
-		Scopes: []string{"bundles:read"}, ExpiresAt: time.Now().Add(-time.Hour)}, "hash2"); err != nil {
+	if _, err := p.CreateAPIKey(ctx, model.APIKey{ServiceAccountID: u.ID, Name: "old", LastChars: "zzzz", CreatedBy: "adm",
+		Scopes: []string{"all:read"}, ExpiresAt: time.Now().Add(-time.Hour)}, "hash2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.LookupAPIToken(ctx, "hash2"); !errors.Is(err, ErrNotFound) {
+	if _, err := p.LookupAPIKey(ctx, "hash2"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expired: %v", err)
 	}
-	if l, _ := p.ListAPITokens(ctx, u.ID); len(l) != 2 {
+	if l, _ := p.ListAPIKeys(ctx, u.ID); len(l) != 2 {
 		t.Fatalf("list %v", l)
 	}
-	if err := p.DeleteAPIToken(ctx, u.ID+1, tok.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("other's: %v", err)
+	if err := p.DeleteAPIKey(ctx, u.ID+99, k.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other account's: %v", err)
 	}
-	if err := p.DeleteAPIToken(ctx, u.ID, tok.ID); err != nil {
+	if err := p.DeleteAPIKey(ctx, u.ID, k.ID); err != nil {
 		t.Fatal(err)
+	}
+	// Deleting the account removes its keys.
+	if err := p.DeleteUser(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := p.ListAPIKeys(ctx, 0); len(l) != 0 {
+		t.Fatalf("keys survive account: %v", l)
 	}
 }

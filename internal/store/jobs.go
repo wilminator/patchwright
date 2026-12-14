@@ -244,7 +244,7 @@ func (p *PG) GetJobDiagnostics(ctx context.Context, jobID int64) ([]byte, time.T
 }
 
 // DeleteJobDiagnosticsBefore drops captures of jobs that finished before t
-// and returns how many it removed. Expired API tokens go with them.
+// and returns how many it removed. Long-expired API keys go with them.
 func (p *PG) DeleteJobDiagnosticsBefore(ctx context.Context, t time.Time) (int64, error) {
 	tag, err := p.pool.Exec(ctx, `
 		DELETE FROM job_diagnostics d USING jobs j
@@ -252,6 +252,6 @@ func (p *PG) DeleteJobDiagnosticsBefore(ctx context.Context, t time.Time) (int64
 	if err != nil {
 		return 0, err
 	}
-	_, _ = p.pool.Exec(ctx, `DELETE FROM api_tokens WHERE expires_at < now() - interval '30 days'`)
+	_, _ = p.pool.Exec(ctx, `DELETE FROM api_keys WHERE expires_at < now() - interval '30 days'`)
 	return tag.RowsAffected(), nil
 }

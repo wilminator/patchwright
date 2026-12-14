@@ -56,7 +56,7 @@ func env(k, def string) string {
 func run(cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	urlF := fs.String("url", env("PATCHWRIGHT_URL", ""), "Patchwright base URL, e.g. https://patchwright.example:8444")
-	tokenF := fs.String("token", env("PATCHWRIGHT_TOKEN", ""), "API token (scope bundles:read)")
+	tokenF := fs.String("token", env("PATCHWRIGHT_TOKEN", ""), "API key (scope error-bundles:read)")
 	caF := fs.String("ca-file", env("PATCHWRIGHT_CA_FILE", ""), "PEM file with the CA that signed the server certificate")
 	insecure := fs.Bool("insecure", os.Getenv("PATCHWRIGHT_INSECURE") == "1", "skip certificate verification (lab only)")
 	sinceF := fs.String("since", "", "only jobs finished after this RFC 3339 time")

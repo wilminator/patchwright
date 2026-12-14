@@ -30,7 +30,8 @@ type memStore struct {
 	deps    []model.RebootDependency
 	audits  []model.AuditEntry
 	diag    map[int64][]byte
-	tokens  []model.APIToken
+	keys    []model.APIKey
+	users   map[int64]model.User
 }
 
 func newMemStore() *memStore {
@@ -411,31 +412,80 @@ func (m *memStore) GetJobDiagnostics(_ context.Context, id int64) ([]byte, time.
 	return d, time.Now(), nil
 }
 
-func (m *memStore) CreateAPIToken(_ context.Context, t model.APIToken, hash string) (model.APIToken, error) {
+func (m *memStore) CreateAPIKey(_ context.Context, k model.APIKey, hash string) (model.APIKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	t.ID = m.id()
-	t.CreatedAt = time.Now()
-	m.tokens = append(m.tokens, t)
-	return t, nil
+	k.ID = m.id()
+	k.CreatedAt = time.Now()
+	m.keys = append(m.keys, k)
+	return k, nil
 }
 
-func (m *memStore) ListAPITokens(_ context.Context, uid int64) ([]model.APIToken, error) {
-	var out []model.APIToken
-	for _, t := range m.tokens {
-		if t.UserID == uid {
-			out = append(out, t)
+func (m *memStore) ListAPIKeys(_ context.Context, acct int64) ([]model.APIKey, error) {
+	var out []model.APIKey
+	for _, k := range m.keys {
+		if acct == 0 || k.ServiceAccountID == acct {
+			out = append(out, k)
 		}
 	}
 	return out, nil
 }
 
-func (m *memStore) DeleteAPIToken(_ context.Context, uid, id int64) error {
-	for i, t := range m.tokens {
-		if t.ID == id && t.UserID == uid {
-			m.tokens = append(m.tokens[:i], m.tokens[i+1:]...)
+func (m *memStore) DeleteAPIKey(_ context.Context, acct, id int64) error {
+	for i, k := range m.keys {
+		if k.ID == id && k.ServiceAccountID == acct {
+			m.keys = append(m.keys[:i], m.keys[i+1:]...)
 			return nil
 		}
 	}
 	return store.ErrNotFound
+}
+
+func (m *memStore) ListUsers(context.Context) ([]model.User, error) {
+	var out []model.User
+	for _, u := range m.users {
+		out = append(out, u)
+	}
+	slices.SortFunc(out, func(a, b model.User) int { return int(a.ID - b.ID) })
+	return out, nil
+}
+
+func (m *memStore) GetUser(_ context.Context, id int64) (model.User, error) {
+	u, ok := m.users[id]
+	if !ok {
+		return u, store.ErrNotFound
+	}
+	return u, nil
+}
+
+func (m *memStore) CreateUser(_ context.Context, u model.User, _ string) (model.User, error) {
+	for _, x := range m.users {
+		if x.Username == u.Username {
+			return u, store.ErrConflict
+		}
+	}
+	u.ID = m.id()
+	u.CreatedAt = time.Now()
+	if m.users == nil {
+		m.users = map[int64]model.User{}
+	}
+	m.users[u.ID] = u
+	return u, nil
+}
+
+func (m *memStore) UpdateUser(_ context.Context, u model.User) (model.User, error) {
+	m.users[u.ID] = u
+	return u, nil
+}
+
+func (m *memStore) SetUserGroupRoles(_ context.Context, id int64, b []model.RoleBinding) error {
+	u := m.users[id]
+	u.GroupRoles = b
+	m.users[id] = u
+	return nil
+}
+
+func (m *memStore) DeleteUser(_ context.Context, id int64) error {
+	delete(m.users, id)
+	return nil
 }

@@ -20,6 +20,7 @@ for their OS under **Managing clients**. Day to day, see
 | [Automatic certificate renewal](deployment/certificates.md) | CA tools (certbot, win-acme, vendor agents) keeping the web UI certificate current without restarts |
 | [Production deployment](deployment/production.md) | TLS and reverse proxy, external Postgres, split roles, scaling workers, HA, firewall ports |
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
+| [Using the API (service accounts)](api-access.md) | Service accounts and scoped API keys for scripts, calling the REST API with curl |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
 | [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
 | [Hyper-V lab and end-to-end tests](testing/hyperv-lab.md) | Real VMs on a Windows laptop (Linux, Windows, AD, nested Hyper-V) and a suite that tests every transport and feature |
@@ -34,7 +35,7 @@ for their OS under **Managing clients**. Day to day, see
 | [Monitoring, health and logs](maintenance/monitoring-and-logs.md) | Health checks, what to alert on, where every log lives |
 | [Database maintenance](maintenance/database.md) | Growth, retention of jobs / audit / package history, vacuum |
 | [SSH host keys](maintenance/ssh-host-keys.md) | Pinning, what happens when a key rotates, verifying and accepting the new key, planned rotation, audit trail |
-| [Error bundles](error-bundles.md) | Post-mortem data for failed jobs: what is in a bundle, downloading from the UI, API tokens, the `patchwright-forensics` tool, retention |
+| [Error bundles](error-bundles.md) | Post-mortem data for failed jobs: what is in a bundle, downloading from the UI, the `patchwright-forensics` tool, retention |
 | [Troubleshooting](maintenance/troubleshooting.md) | Host key mismatch, WinRM auth, `sudo -n`, WUA access denied, agent not connecting |
 
 ## Managing clients (one guide per OS)

@@ -22,7 +22,7 @@ import ArtifactsPage from "./pages/Artifacts";
 import DeploymentsPage from "./pages/Deployments";
 import DeploymentDetailPage from "./pages/DeploymentDetail";
 import SettingsPage from "./pages/Settings";
-import ApiTokensPage from "./pages/ApiTokens";
+import ServiceAccountsPage from "./pages/ServiceAccounts";
 import SchedulesPage from "./pages/Schedules";
 import ValidationScriptsPage from "./pages/ValidationScripts";
 import SnapshotProvidersPage from "./pages/SnapshotProviders";
@@ -71,7 +71,7 @@ export default function App() {
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="api-tokens" element={<ApiTokensPage />} />
+        <Route path="service-accounts" element={<ServiceAccountsPage />} />
         <Route path="baselines" element={<BaselinesPage />} />
         <Route path="schedules" element={<SchedulesPage />} />
         <Route path="validation-scripts" element={<ValidationScriptsPage />} />

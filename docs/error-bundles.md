@@ -46,25 +46,20 @@ control this in **Settings, Error bundles**, while Patchwright is running:
   Older bundles cannot be listed or downloaded and their captured logs are
   deleted.
 
-## API tokens
+## Access for programs
 
-A program needs an API token. Open **API tokens** in the menu, give the token
-a name and an expiry (90 days by default, at most 365) and choose **Create
-token**. Copy the token at once: it is shown only then.
-
-![The API tokens page after creating a token](images/api-tokens.png)
-
-A token acts as your user, so it reaches only the servers you can operate. It
-may only list and download error bundles. **Revoke** stops it immediately.
+A program needs an API key of a [service account](api-access.md) with the
+scope `error-bundles:read`. The account needs the operator role on the
+servers whose bundles it should fetch, and it sees only those.
 
 ## The API
 
 ```sh
-curl -H "Authorization: Bearer $TOKEN" "https://patchwright.example:8444/api/v1/error-bundles?since=2026-12-13T00:00:00Z"
-curl -H "Authorization: Bearer $TOKEN" -o job-42.zip "https://patchwright.example:8444/api/v1/error-bundles/42"
+curl -H "Authorization: Bearer $KEY" "https://patchwright.example:8444/api/v1/error-bundles?since=2026-12-13T00:00:00Z"
+curl -H "Authorization: Bearer $KEY" -o job-42.zip "https://patchwright.example:8444/api/v1/error-bundles/42"
 ```
 
-Details are in [api.md](api.md#error-bundles-and-api-tokens).
+Details are in [api.md](api.md#error-bundles).
 
 ## patchwright-forensics
 
@@ -78,7 +73,7 @@ Tell it where Patchwright is with environment variables or flags:
 | Setting | Flag |
 |---|---|
 | `PATCHWRIGHT_URL` | `--url` |
-| `PATCHWRIGHT_TOKEN` | `--token` |
+| `PATCHWRIGHT_TOKEN` (the API key) | `--token` |
 | `PATCHWRIGHT_CA_FILE` (PEM of the CA that signed the web certificate) | `--ca-file` |
 | `PATCHWRIGHT_INSECURE=1` (lab with a self-signed certificate only) | `--insecure` |
 

@@ -69,9 +69,11 @@ export const SHOTS = [
     step: then((p) => p.getByRole("row", { name: /build-01.*failed/ }).getByRole("link").first().click(), (p) => p.getByRole("link", { name: "Download error bundle" }).waitFor()),
   },
   { name: "settings-error-bundles", path: "/settings", height: 1500, step: (p) => p.getByText("Keep error bundles for").waitFor() },
+  { name: "service-accounts", path: "/service-accounts", height: 560 },
+  { name: "service-account-new", path: "/service-accounts", height: 900, step: click("Add service account") },
   {
-    name: "api-tokens", path: "/api-tokens", height: 640,
-    step: then((p) => p.getByLabel("Name").fill("lab test runner"), click("Create token"), (p) => p.getByTestId("new-token").waitFor()),
+    name: "service-account-keys", path: "/service-accounts", height: 1500,
+    step: then((p) => p.getByRole("row", { name: /lab-test-runner/ }).getByRole("button", { name: "Keys" }).click(), (p) => p.getByText("nightly run").first().waitFor()),
   },
   { name: "server-install-progress", path: `/servers/${SERVER["app-01"]}`, height: 560 },
   { name: "dependencies", path: "/dependencies" },

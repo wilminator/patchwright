@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useGroups } from "../api/queries";
-import { ROLES, type List, type Role, type RoleMapping } from "../api/types";
+import { ALL_ROLES, type List, type Role, type RoleMapping } from "../api/types";
 import { useAuth } from "../auth";
 import { ErrorBox, PageHeader, QueryState } from "../components/ui";
 
@@ -83,7 +83,7 @@ export default function RoleMappingsPage() {
                 </td>
                 <td>
                   <select value={m.role} onChange={(e) => update(i, { role: e.target.value as Role })}>
-                    {ROLES.map((r) => (
+                    {ALL_ROLES.map((r) => (
                       <option key={r}>{r}</option>
                     ))}
                   </select>

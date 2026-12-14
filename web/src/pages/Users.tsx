@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useGroups } from "../api/queries";
-import { ROLES, type List, type Role, type RoleBinding, type User } from "../api/types";
+import { ALL_ROLES, ROLES, type List, type Role, type RoleBinding, type User } from "../api/types";
 import { useAuth } from "../auth";
 import { Ago, Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState } from "../components/ui";
 
@@ -185,14 +185,16 @@ function UserDialog({ user, onClose }: { user: User | null; onClose: () => void 
         <fieldset disabled={!isLocal}>
           <legend>Global roles</legend>
           <div className="row">
-            {ROLES.map((r) => (
+            {ALL_ROLES.map((r) => (
               <label key={r} className="check">
                 <input type="checkbox" checked={roles.includes(r)} onChange={(e) => toggleRole(r, e.target.checked)} />
                 {r}
               </label>
             ))}
           </div>
-          <span className="hint">viewer: read; operator: scan/install/reboot; admin: everything.</span>
+          <span className="hint">
+            viewer: read; operator: scan/install/reboot; admin: everything. service_admin: makes and manages service accounts and their keys (not part of admin).
+          </span>
         </fieldset>
 
         <fieldset disabled={!isLocal}>

@@ -23,7 +23,7 @@ type fakeStore struct {
 	mappings []model.RoleMapping
 	groups   []model.Group
 	audits   []model.AuditEntry
-	tokens   map[string]model.APIToken
+	keys     map[string]model.APIKey
 }
 
 func newFakeStore() *fakeStore {
