@@ -22,9 +22,17 @@
 //
 // The enrollment token is passed via the PATCHWRIGHT_ENROLL_TOKEN
 // environment variable rather than argv, so it does not show up in `ps`.
-// It is still inside the script text: callers must not write the script to
-// job logs. The token is single-use and short-lived, which limits the damage
-// if it leaks anyway.
+// It must not reach the host's logs either:
+//
+//   - Linux: the token is in the script text, so run the script with
+//     transport.Command.Private, which keeps it off the sudo command line.
+//   - Windows: script block logging records script text, so upload the
+//     token to a file and pass its path as Params.TokenFile. The script
+//     reads and deletes it.
+//
+// Callers must not write a script that holds the token to job logs. The
+// token is single-use and short-lived, which limits the damage if it leaks
+// anyway.
 //
 // The commands assume they run as root (use transport.Command.Sudo) on Linux
 // and as an Administrator on Windows.
@@ -48,9 +56,13 @@ type Params struct {
 	// Servers are the gateway addresses (host:port), primary first; each
 	// becomes one --server flag. Server is the older single-address form,
 	// used when Servers is empty.
-	Servers       []string
-	Server        string
-	Token         string // one-time enrollment token
+	Servers []string
+	Server  string
+	Token   string // one-time enrollment token
+	// TokenFile (Windows) is a file on the target that holds the token.
+	// The script then reads it from there, deletes the file, and does not
+	// contain Token.
+	TokenFile     string
 	CAFingerprint string // "SHA256:<hex>"
 	// Pin, when set, makes the script accept the web server's self-signed
 	// certificate if (and only if) it matches. Empty means the certificate
@@ -226,6 +238,11 @@ if ($build -lt 14393) { Write-Output ("patchwright: warning: Windows build $buil
 	b.WriteString(p.Pin.WindowsPinSnippet())
 	fmt.Fprintf(&b, "$url = %s\n", psQuote(base+"windows/amd64"))
 	fmt.Fprintf(&b, "$expected = %s\n", psQuote(p.SHA256["windows/amd64"]))
+	if p.TokenFile != "" {
+		// First, so the file is gone whatever happens next.
+		fmt.Fprintf(&b, "$env:%s = [IO.File]::ReadAllText(%s).Trim()\n", TokenEnv, psQuote(p.TokenFile))
+		fmt.Fprintf(&b, "Remove-Item -Force -LiteralPath %s\n", psQuote(p.TokenFile))
+	}
 	b.WriteString(`$dir = Join-Path $env:TEMP ('patchwright-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
@@ -247,7 +264,9 @@ try {
 		// SYSTEM) makes Windows get a fresh one with the new group.
 		b.WriteString("  & (Join-Path $env:SystemRoot 'System32\\klist.exe') -li 0x3e7 purge | Out-Null\n")
 	}
-	fmt.Fprintf(&b, "  $env:%s = %s\n", TokenEnv, psQuote(p.Token))
+	if p.TokenFile == "" {
+		fmt.Fprintf(&b, "  $env:%s = %s\n", TokenEnv, psQuote(p.Token))
+	}
 	fmt.Fprintf(&b, "  & $exe install --force %s --ca-fingerprint %s%s\n", p.serverFlags(psQuote), psQuote(p.CAFingerprint), p.installFlags(psQuote))
 	b.WriteString(`  if ($LASTEXITCODE -ne 0) { throw "patchwright: install failed with exit code $LASTEXITCODE" }
 } finally {

@@ -132,6 +132,8 @@ func (f *fakeWindows) rec(s string) error {
 	}
 	return nil
 }
+func (f *fakeWindows) StopProcesses(prefix string) error { return f.rec("stop processes " + prefix) }
+
 func (f *fakeWindows) IsDomainController() (bool, error) { return f.dc, nil }
 func (f *fakeWindows) UserExists(n string) bool          { return f.users[n] }
 func (f *fakeWindows) CreateUser(n, pw, c string) error {

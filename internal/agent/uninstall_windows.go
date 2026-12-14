@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/wilminator/patchwright/internal/agent/install"
 )
 
 // spawnDetached runs a *copy* of the agent executable, detached, as the
@@ -33,7 +35,7 @@ import (
 // needed; elev is unused on Windows.
 func spawnDetached(exe string, args []string, _ Elevation, _ string) error {
 	tmpDir := filepath.Join(systemRoot(), "Temp")
-	copyPath := filepath.Join(tmpDir, "patchwright-uninstall-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".exe")
+	copyPath := filepath.Join(tmpDir, install.WindowsUninstallerPrefix+strconv.FormatInt(time.Now().UnixNano(), 36)+".exe")
 	if err := copyFile(exe, copyPath); err != nil {
 		return fmt.Errorf("copy uninstaller: %w", err)
 	}
@@ -48,6 +50,17 @@ func spawnDetached(exe string, args []string, _ Elevation, _ string) error {
 		return fmt.Errorf("start uninstaller: %w", err)
 	}
 	return cmd.Process.Release()
+}
+
+// CancelPendingUninstall stops a removal the server scheduled that has not
+// finished, so it cannot undo the install that follows.
+func CancelPendingUninstall(warnf func(format string, args ...any)) {
+	install.CancelWindowsPendingUninstall(install.OSWindowsHost{Warnf: warnf})
+	// A stopped copy never deleted itself.
+	left, _ := filepath.Glob(filepath.Join(systemRoot(), "Temp", install.WindowsUninstallerPrefix+"*.exe"))
+	for _, f := range left {
+		_ = os.Remove(f) // one still locked is only a stray file
+	}
 }
 
 func systemRoot() string {

@@ -70,6 +70,34 @@ func TestRunExitCodesAndStreaming(t *testing.T) {
 	}
 }
 
+// A private script (it holds a secret) travels on standard input: the
+// command line the server runs, which sudo would log, does not contain it.
+func TestRunPrivateScript(t *testing.T) {
+	s := newTestServer(t)
+	c, err := dialTest(t, s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Run(context.Background(), transport.Command{
+		Shell: transport.POSIX, Private: true,
+		// $0 is the shell, so /proc shows the command line it was started with.
+		Script: "set -eu\nSECRET=pwe_hunter2\ncat\ntr '\\0' ' ' </proc/$$/cmdline\necho\necho \"got $SECRET\"\nexit 4",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 4 {
+		t.Errorf("exit code = %d, want 4 (stderr %q)", res.ExitCode, res.Stderr)
+	}
+	cmdline, rest, _ := strings.Cut(string(res.Stdout), "\n")
+	if !strings.Contains(cmdline, `eval "$(cat)"`) || strings.Contains(cmdline, "pwe_") {
+		t.Errorf("command line = %q", cmdline)
+	}
+	if rest != "got pwe_hunter2\n" {
+		t.Errorf("stdout after the command line = %q", rest)
+	}
+}
+
 func TestRunTimeout(t *testing.T) {
 	s := newTestServer(t)
 	c, err := dialTest(t, s, nil)

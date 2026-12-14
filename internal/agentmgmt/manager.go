@@ -2,6 +2,8 @@ package agentmgmt
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -310,13 +312,27 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ an
 	if err != nil {
 		return nil, fmt.Errorf("create enrollment token: %w", err)
 	}
-	script := deploy.Script(deploy.Params{
+	params := deploy.Params{
 		OS: osName, BaseURL: baseURL, Servers: gwAddrs, Token: token, CAFingerprint: fp,
 		Pin: m.downloadPin(), SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA, Proxy: p.Proxy,
 		AllowUnsigned: m.cfg.AllowUnsignedAgents,
-	})
-	// Never log the script: it contains the token. The output is filtered
-	// too, in case anything on the host echoes it back.
+	}
+	if osName == "windows" {
+		// Windows logs script text, so the token travels as a file that
+		// the script deletes (see package deploy).
+		params.TokenFile = "C:/Windows/Temp/patchwright-enroll-" + randomName() + ".token"
+		defer func() {
+			if err != nil {
+				removeTokenFile(ctx, t, params.TokenFile, jc)
+			}
+		}()
+		if err := t.Put(ctx, params.TokenFile, strings.NewReader(token), 0o600); err != nil {
+			return nil, fmt.Errorf("upload enrollment token: %w", err)
+		}
+	}
+	script := deploy.Script(params)
+	// Never log the script: on Linux it contains the token. The output is
+	// filtered too, in case anything on the host echoes it back.
 	jc.logf("installing patchwright-agent on %s (%s) over %s; gateway %s, CA %s (enrollment token redacted)",
 		srv.Name, osName, t.Kind(), strings.Join(gwAddrs, ", "), fp)
 	secrets := []string{token}
@@ -377,6 +393,28 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ an
 	}
 	m.audit(ctx, job.RequestedBy, "agent.deploy", "agent:"+a.ID, map[string]any{"server_id": srv.ID, "job_id": job.ID})
 	return out, nil
+}
+
+// randomName returns an unguessable file name part.
+func randomName() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b) // never fails (crypto/rand)
+	return hex.EncodeToString(b)
+}
+
+// removeTokenFile deletes the uploaded enrollment token after a failed
+// deploy; the install script normally does it itself. It runs even when the
+// job was cancelled.
+func removeTokenFile(ctx context.Context, t transport.Transport, path string, jc jobCtx) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	_, err := t.Run(ctx, transport.Command{
+		Shell:  transport.PowerShell,
+		Script: "if (Test-Path -LiteralPath " + psQuote(path) + ") { Remove-Item -Force -LiteralPath " + psQuote(path) + " }",
+	})
+	if err != nil {
+		jc.logf("warning: could not remove the enrollment token file %s: %v", path, err)
+	}
 }
 
 // enrollGMSA checks the gmsa_id request and adds the host to the gMSA's
@@ -579,6 +617,7 @@ func (m *Manager) runScript(ctx context.Context, t transport.Transport, osName, 
 	defer rw.Close()
 	cmd := transport.Command{
 		Shell: shellFor(osName), Script: script, Sudo: osName == "linux",
+		Private: len(secrets) > 0,
 		Timeout: m.cfg.InstallTimeout, Stdout: rw, Stderr: rw,
 	}
 	if osName == "windows" {

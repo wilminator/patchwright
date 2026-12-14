@@ -7,6 +7,7 @@
 //	patchwright-agent install --server host:8443|srv:domain [--server fallback:8443 ...] --token TOKEN --ca-fingerprint SHA256:...
 //	    [--proxy http://[user:pass@]host:port|env]
 //	    [--run-as service|root|system] [--sudo-mode full|restricted] [--gmsa DOMAIN\name$]
+//	    (--token-file FILE|- reads the token from a file or standard input)
 //	patchwright-agent run [--config-dir DIR]
 //	patchwright-agent uninstall [--purge] [--keep-account]
 //	patchwright-agent cleanup [--purge] [--keep-account]
@@ -129,6 +130,7 @@ func cmdInstall(args []string) error {
 	fs.Var(&servers, "server", "gateway address, host:port or srv:<domain> for DNS SRV discovery (required); repeat for fallback addresses, primary first")
 	proxy := fs.String("proxy", "", `reach the gateway through this HTTP proxy: http://[user:pass@]host:port, or "env" to use HTTPS_PROXY/NO_PROXY`)
 	token := fs.String("token", "", "one-time enrollment token (or set "+deploy.TokenEnv+")")
+	tokenFile := fs.String("token-file", "", `read the enrollment token from this file, or "-" for standard input (keeps it out of sudo's log)`)
 	caFP := fs.String("ca-fingerprint", "", "SHA256 fingerprint of the Patchwright CA (required)")
 	dir := fs.String("config-dir", agent.DefaultDir(), "where to store the agent identity")
 	noService := fs.Bool("no-service", false, "only enroll; do not install the system service")
@@ -143,6 +145,13 @@ func cmdInstall(args []string) error {
 		Warnf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "warning: "+f+"\n", a...) },
 	}
 
+	if *token == "" && *tokenFile != "" {
+		t, err := readToken(*tokenFile, os.Stdin)
+		if err != nil {
+			return err
+		}
+		*token = t
+	}
 	if *token == "" {
 		*token = os.Getenv(deploy.TokenEnv)
 	}
@@ -153,6 +162,8 @@ func cmdInstall(args []string) error {
 	if _, err := os.Stat(filepath.Join(*dir, agent.ConfigFile)); err == nil && !*force {
 		return fmt.Errorf("already enrolled (%s exists); use --force to re-enroll", filepath.Join(*dir, agent.ConfigFile))
 	}
+	// A removal by the server that has not run yet would undo this install.
+	agent.CancelPendingUninstall(svcOpts.Warnf)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cfg, err := agent.Enroll(ctx, agent.EnrollOptions{Servers: servers, Token: *token, CAFingerprint: *caFP, Dir: *dir, Proxy: *proxy})
@@ -178,6 +189,22 @@ func cmdInstall(args []string) error {
 	}
 	fmt.Printf("service installed and started (%s, running as %s)\n", agent.InstalledBinary, how)
 	return nil
+}
+
+// readToken returns the enrollment token in the file at path, or on stdin
+// when path is "-".
+func readToken(path string, stdin io.Reader) (string, error) {
+	var b []byte
+	var err error
+	if path == "-" {
+		b, err = io.ReadAll(io.LimitReader(stdin, 4096))
+	} else {
+		b, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the enrollment token: %w", err)
+	}
+	return strings.TrimSpace(string(b)), nil
 }
 
 // cmdUninstall implements both "uninstall" (driven by install.json) and

@@ -37,9 +37,15 @@ const (
 
 // Command is one script to run on a target.
 type Command struct {
-	Shell   Shell
-	Script  string
-	Sudo    bool          // POSIX only: run as root via sudo -n
+	Shell  Shell
+	Script string
+	Sudo   bool // POSIX only: run as root via sudo -n
+	// Private says the script holds a secret. POSIX over SSH then feeds it
+	// on standard input, so it is not part of any command line: sudo logs
+	// every command line it runs. PowerShell ignores this, and Windows logs
+	// script text too (event 4104), so a PowerShell script must never
+	// contain a secret; upload it as a file with Put instead.
+	Private bool
 	Timeout time.Duration // zero means the caller's context decides
 	Stdout  io.Writer     // optional live stream (job log)
 	Stderr  io.Writer

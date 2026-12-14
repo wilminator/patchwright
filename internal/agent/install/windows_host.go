@@ -5,6 +5,10 @@ package install
 import (
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -301,6 +305,18 @@ func (OSWindowsHost) CreateService(c ServiceConfig) error {
 		return fmt.Errorf("set recovery actions: %w", err)
 	}
 	return s.Start()
+}
+
+// StopProcesses uses taskkill, which (unlike a plain TerminateProcess) may
+// end a process that runs as another account when we are an administrator.
+// It exits 0 when no process matches the filter.
+func (OSWindowsHost) StopProcesses(prefix string) error {
+	taskkill := filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe")
+	out, err := exec.Command(taskkill, "/F", "/FI", "IMAGENAME eq "+prefix+"*").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("taskkill: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (h OSWindowsHost) Warn(msg string) {
