@@ -58,11 +58,8 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// psQuote quotes s as a PowerShell single-quoted string, where the only
-// special character is ' itself, escaped by doubling it.
-func psQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
-}
+// psQuote quotes s as a PowerShell single-quoted string.
+func psQuote(s string) string { return transport.QuotePowerShell(s) }
 
 // extractVersion pulls a version out of free-form text with re (or the
 // default dotted-number regex). If re has a capture group, group 1 wins;
