@@ -248,6 +248,30 @@ Each report can be filtered and downloaded as CSV.
 
 ![Available updates per server](images/report-available-updates.png)
 
+### Misconfigurations
+
+**Insight > Reports > Misconfigurations** lists settings that cannot work or
+do nothing, so they can be fixed before they cause a failed run. Each row says
+what is wrong and how to fix it. *Cannot work* rows need a change; *check* rows
+work but are probably not what was meant.
+
+![Misconfigurations](images/report-misconfigurations.png)
+
+| Problem | Severity | What it means |
+|---|---|---|
+| Baseline outside the server's OS scope | check | A server follows a baseline scoped to another OS family or release, so the baseline is not applied. |
+| Baseline versions built for another release | check | A baseline without a release scope has versions for another release than the server runs. |
+| Baseline fits none of its servers | cannot work | Every server the baseline is assigned to is outside its scope. |
+| Baseline without a release scope | check | The versions name a release, but the baseline is not limited to it. |
+| Baseline without an approved revision | check | It is assigned but changes nothing until a revision is approved. |
+| Pin to an unapproved revision | cannot work | An assignment pins a revision that is missing or not approved. |
+| HA cluster that cannot reboot a node | cannot work | The cluster has no members, an unreadable redundancy rule, or a rule that keeps every node online. |
+| Server without a credential | cannot work | The server connects over SSH, WinRM or RPC, but has no credential and no group supplies a default. |
+
+Filter by group, severity or problem, and download the rows as CSV. A viewer
+who only has access to some groups sees the rows about those groups and their
+servers.
+
 ## Credentials
 
 Patchwright logs in to servers with the accounts stored under

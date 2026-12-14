@@ -11,7 +11,7 @@ import { useServerNames, useServers, useGroups } from "../api/queries";
 import { useAuth } from "../auth";
 import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
 import { entriesText, parseEntries } from "../lib/baselineEntries";
-import { ACTION_TONE, useAlerts, useBaselines } from "../components/BaselineTargetPanel";
+import { ACTION_TONE, AssignWarnings, useAlerts, useBaselines } from "../components/BaselineTargetPanel";
 
 const ENTRY_HELP: Record<string, string> = {
   standard: "One entry per line: package (or KB number), exact version, and optionally the architecture. A line like @release 2023.6.20241010 pins an Amazon Linux 2023 release.",
@@ -841,10 +841,12 @@ function AssignedTab({ baseline, revs, admin }: { baseline: Baseline; revs: Base
     qc.invalidateQueries({ queryKey: ["baselines"] });
     qc.invalidateQueries({ queryKey: ["baseline-target"] });
   };
+  const [warnings, setWarnings] = useState<string[]>([]);
   const put = useMutation({
     mutationFn: (b: { group_id?: number; server_id?: number; pinned_rev: number | null }) =>
-      api.put(`/baselines/${baseline.id}/assignments`, b),
-    onSuccess: () => {
+      api.put<{ warnings?: string[] }>(`/baselines/${baseline.id}/assignments`, b),
+    onSuccess: (r) => {
+      setWarnings(r?.warnings ?? []);
       setTarget("");
       setPin("");
       refresh();
@@ -863,6 +865,7 @@ function AssignedTab({ baseline, revs, admin }: { baseline: Baseline; revs: Base
   return (
     <QueryState query={asg}>
       <div className="stack">
+        <AssignWarnings warnings={warnings} onDismiss={() => setWarnings([])} />
         {(asg.data ?? []).length === 0 ? (
           <div className="muted">Nothing follows this baseline yet.</div>
         ) : (

@@ -15,6 +15,24 @@ import type {
 } from "../api/types";
 import { Badge, ConfirmButton, ErrorBox, QueryState, fmtTime } from "./ui";
 
+/** Warnings that came back with an assignment: the baseline does not fit what it was assigned to. */
+export function AssignWarnings({ warnings, onDismiss }: { warnings: string[]; onDismiss: () => void }) {
+  if (warnings.length === 0) return null;
+  return (
+    <div className="alert alert-warn" role="status">
+      <b>Saved, but check this assignment.</b>
+      <ul>
+        {warnings.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
+      <button className="btn" onClick={onDismiss}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
 export const ACTION_TONE: Record<string, string> = {
   install: "info",
   ok: "ok",
@@ -22,6 +40,7 @@ export const ACTION_TONE: Record<string, string> = {
   denied: "danger",
   newer: "neutral",
   blocked: "danger",
+  mismatch: "warn",
 };
 
 export function useBaselines() {
@@ -67,11 +86,13 @@ export default function BaselineTargetPanel({
     qc.invalidateQueries({ queryKey: ["baseline-assignments"] });
   };
   const [pick, setPick] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
   const add = useMutation({
     mutationFn: () =>
-      api.put(`/baselines/${pick}/assignments`, serverId !== undefined ? { server_id: serverId } : { group_id: groupId }),
-    onSuccess: () => {
+      api.put<{ warnings?: string[] }>(`/baselines/${pick}/assignments`, serverId !== undefined ? { server_id: serverId } : { group_id: groupId }),
+    onSuccess: (r) => {
       setPick("");
+      setWarnings(r?.warnings ?? []);
       refresh();
     },
   });
@@ -100,6 +121,7 @@ export default function BaselineTargetPanel({
     <QueryState query={data}>
       <div className="stack">
         <h3>Baselines</h3>
+        <AssignWarnings warnings={warnings} onDismiss={() => setWarnings([])} />
         {(data.data?.assignments ?? []).length === 0 ? (
           <div className="muted">No baseline is assigned directly{serverId !== undefined ? " to this server" : " to this group"}.</div>
         ) : (
