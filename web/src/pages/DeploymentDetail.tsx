@@ -232,7 +232,7 @@ function SaveAsBaseline({ deploymentId, onClose }: { deploymentId: number; onClo
           Save into
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">A new baseline</option>
-            {(all.data ?? []).map((b) => (
+            {(all.data ?? []).filter((b) => b.kind !== "tracking").map((b) => (
               <option key={b.id} value={b.id}>
                 New revision of {b.name}
               </option>

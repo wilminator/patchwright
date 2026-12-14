@@ -149,6 +149,12 @@ func sortEntries(es []Entry) {
 // highestInstalled gathers, per package and architecture, the highest
 // installed version across the servers and who has what.
 func (s *Service) highestInstalled(ctx context.Context, srvs []model.Server, names []string) (map[string]Entry, map[string]map[int64]string, error) {
+	return s.highest(ctx, srvs, names, nil)
+}
+
+// highest is highestInstalled with a say on each package: prep may rewrite
+// one or leave it out.
+func (s *Service) highest(ctx context.Context, srvs []model.Server, names []string, prep func(model.Package) (model.Package, bool)) (map[string]Entry, map[string]map[int64]string, error) {
 	best := map[string]Entry{}
 	by := map[string]map[int64]string{}
 	for _, srv := range srvs {
@@ -157,6 +163,12 @@ func (s *Service) highestInstalled(ctx context.Context, srvs []model.Server, nam
 			return nil, nil, err
 		}
 		for _, p := range pk {
+			if prep != nil {
+				var ok bool
+				if p, ok = prep(p); !ok {
+					continue
+				}
+			}
 			if p.Name == "" || p.Version == "" || !nameWanted(names, p.Name) {
 				continue
 			}

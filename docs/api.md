@@ -181,15 +181,19 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/baselines` | | `{"items": [Baseline]}` with `latest_rev` and `assigned` |
-| POST | `/baselines` | `{"name","description","os_family","kind":"standard"\|"minimum"\|"deny","cache_mode":"repo_first"\|"cache_only","entries":[{"name","arch","version"}]}`; a `deny` version is a glob or a range such as `>=1.2,<1.5` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version |
+| POST | `/baselines` | `{"name","description","os_family","kind":"standard"\|"minimum"\|"deny"\|"tracking","cache_mode":"repo_first"\|"cache_only","entries":[{"name","arch","version"}]}`; a `deny` version is a glob or a range such as `>=1.2,<1.5` | `Baseline` 201 with revision 1; 409 on duplicate name; 400 on an empty list or a pattern in a version. A `tracking` baseline takes no `entries` but `"source_server_ids"` and/or `"source_group_ids"` (expanded now, never added to later) and an optional `"require_approval"`; 400 when the sources have nothing to capture. An entry may carry `"os"` (such as `"ubuntu-24.04"`), limiting it to that release |
 | POST | `/baselines/from-deployment` | `{"deployment_id","baseline_id"}` for a new revision, or `{"deployment_id","name","os_family"}` for a new baseline; optional `note` | `Baseline` 201; 409 when the deployment installed nothing |
 | GET | `/baselines/alerts`, `/baselines/{id}/alerts` | | `{"items": [{"server_id","baseline","decision"}]}`: decisions that need attention (denied version installed, floor not met, hold lifted, blocked) |
-| GET | `/baselines/{id}` | | `Baseline` |
+| GET | `/baselines/{id}` | | `Baseline` (`sources` counts a tracking baseline's source servers) |
+| GET | `/baselines/{id}/sources` | | `{"items": [server ids]}` of a tracking baseline |
+| DELETE | `/baselines/{id}/sources/{server}` [admin] | | 204: stop taking versions from that server; there is no way to add one |
+| GET | `/baselines/levels` | | `{"items": [Level]}` for assigned standard and tracking baselines |
+| GET | `/baselines/{id}/levels` | | `{"rev","current","ahead","behind","total","servers":[{"server_id","state","pinned","behind","ahead"}]}`: followers compared with the newest approved revision; `state` is `current`, `ahead`, `behind`, `unscanned` or `not_applicable` |
 | POST | `/baselines/draft` | `{"mode":"capture"\|"rule"\|"screen"\|"import","server_ids","group_ids","names"}`; `rule` adds `"rule":"latest"\|"security"\|"packages"` and `"packages"`; `screen` adds `"baseline_ids"`; `import` takes `"format":"csv"\|"json"` and `"data"` | `{"kind","entries","os_family","servers","shortfalls","skipped"}`: a proposal only, nothing is saved; 400 when nothing matches |
-| PATCH | `/baselines/{id}` | `{"name","description","cache_mode","os_release","native_enforce","auto_publish":{"source_group_id","require_approval"}}`; a null `source_group_id` turns publishing off | `Baseline` (with `pending_revs`, `source_group_id`, `require_approval`) |
+| PATCH | `/baselines/{id}` | `{"name","description","cache_mode","os_release","native_enforce","auto_publish":{"source_group_id","require_approval"}}`; a null `source_group_id` turns publishing off. A tracking baseline refuses `auto_publish` and takes `"require_approval"` instead | `Baseline` (with `pending_revs`, `source_group_id`, `require_approval`) |
 | DELETE | `/baselines/{id}` | | 204 |
 | GET | `/baselines/{id}/revisions` | | `{"items": [Revision]}`, newest first |
-| POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number) |
+| POST | `/baselines/{id}/revisions` | `{"entries","note"}` | `Revision` 201 (the next number); 409 for a tracking baseline |
 | GET | `/baselines/{id}/revisions/{rev}` | | `Revision` (with `approved`, `approved_by`) |
 | POST | `/baselines/{id}/revisions/{rev}/approve` | | `Revision`; 404 when it is not waiting for approval |
 | DELETE | `/baselines/{id}/revisions/{rev}` | | 204: discards a revision that is waiting for approval; 404 for an approved one |

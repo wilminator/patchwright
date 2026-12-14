@@ -1,7 +1,13 @@
 # Stage 'enterprise': an enterprise with a test and a production environment,
 # each with three HA pairs (domain controllers, database stand-ins, web
-# stand-ins). Updates are tried on test, what passed is saved as one baseline
-# per pair, and production is patched from those baselines. Dot-sourced by
+# stand-ins). Each test pair is the source of one tracking baseline and the
+# production pair follows it, in five steps:
+#   1. create the tracking baseline from the test pair; it adopts their level
+#   2. add the production pair; no findings, both at revision 1
+#   3. patch test
+#   4. the baseline publishes the new level and production stages it
+#   5. patch production from the baseline (the patch cache may serve it)
+# Dot-sourced by
 # Invoke-LabTests.ps1; uses its helpers and those of 40-ha-cluster.ps1
 # (Get-HaclEvidence, Get-HaclMaxDown, $HaclLog). Keep it pure ASCII.
 #
@@ -63,7 +69,7 @@ Invoke-Stage 'enterprise' 'fresh test and production environments: HA pairs, tes
     foreach ($e in $EnterpriseVms) { $Ip[$e.Name] = "$SubnetPrefix.$($e.Octet)" }
 
     # State shared with the Test-Step blocks (they cannot assign to our variables).
-    $st = @{ groups = @{}; ha = @{}; scripts = @{}; baselines = @{}; rejected = ''; release = ''; testRun = $null; ubr = @{} }
+    $st = @{ groups = @{}; ha = @{}; scripts = @{}; baselines = @{}; updated = @{}; rejected = ''; release = ''; testRun = $null; ubr = @{} }
 
     # ------------------------------------------------------------------ Windows
     function Invoke-Ent([string]$vm, [scriptblock]$block, [object[]]$arguments = @(), [string]$user = '') {
@@ -325,28 +331,37 @@ Invoke-Stage 'enterprise' 'fresh test and production environments: HA pairs, tes
             }
         }
     }
-    # Saves $entries as baseline lab-ent-<role> on the production pair's HA
-    # group. An entry that would block a production server (the package is not
-    # installed there, or the version is not offered) is taken out again, by
-    # Patchwright's own judgement.
-    function New-EntBaseline([string]$role, [string]$family, [object[]]$entries, [string[]]$prodVms) {
-        $bl = Invoke-PwApi POST /baselines @{ name = "lab-ent-$role"; description = "lab: what test runs ($role pair)"; os_family = $family; kind = 'standard'; cache_mode = 'repo_first'; entries = @($entries) }
-        $null = Invoke-PwApi PUT "/baselines/$($bl.id)/assignments" @{ group_id = $st.ha["prod-$role"].id }
-        $drop = @{}
-        foreach ($vm in $prodVms) {
-            $eff = (Invoke-PwApi GET "/servers/$(Get-ServerId $vm)/baselines").effective
-            foreach ($x in @($eff.decisions) | Where-Object { $_ -and $_.action -eq 'blocked' -and $_.baseline -like "lab-ent-$role rev*" }) {
-                $arch = if ($x.PSObject.Properties['arch']) { $x.arch } else { '' }
-                $drop["$($x.name)/$arch"] = "$($x.name) on $vm`: $($x.reason)"
-            }
+    # A revision's entries (the newest approved one is latest_rev).
+    function Get-EntEntries([long]$id, [int]$rev) {
+        @((Invoke-PwApi GET "/baselines/$id/revisions/$rev").entries | ForEach-Object {
+            @{ name = $_.name; version = $_.version; arch = $(if ($_.PSObject.Properties['arch']) { [string]$_.arch } else { '' }) }
+        })
+    }
+    # What the deployment installed, by the names a baseline uses (a KB number on Windows).
+    function Get-EntInstalledNames($d, [string[]]$vms) {
+        @(Get-EntInstalled $d $vms | ForEach-Object {
+            if ($_.PSObject.Properties['kb'] -and $_.kb) { $_.kb } else { $_.name }
+        } | Where-Object { $_ } | Sort-Object -Unique)
+    }
+    # Every follower of the baseline is at revision $rev, and nothing needs attention.
+    function Assert-EntLevel([long]$id, [int]$rev, [int]$followers) {
+        $l = Invoke-PwApi GET "/baselines/$id/levels"
+        $states = (@($l.servers) | ForEach-Object { "$(Get-EntName $_.server_id)=$($_.state) (behind $($_.behind), ahead $($_.ahead))" }) -join '; '
+        Assert-True ($l.rev -eq $rev -and $l.total -eq $followers -and $l.current -eq $followers) "$($l.current) of $($l.total) at revision $($l.rev), wanted $followers of $followers at $rev`: $states"
+        $al = @(@((Invoke-PwApi GET "/baselines/$id/alerts").items) | Where-Object { $_ })
+        Assert-True (-not $al.Count) (($al | Select-Object -First 5 | ForEach-Object { "$(Get-EntName $_.server_id): $($_.decision.name) $($_.decision.action) $($_.decision.reason)" }) -join '; ')
+        "$($l.current) of $($l.total) servers at revision $($l.rev)"
+    }
+    # The staging jobs of revision $rev have reported for every server.
+    function Wait-EntStaged([long]$id, [int]$rev, [string[]]$vms) {
+        $ids = @(foreach ($vm in $vms) { Get-ServerId $vm })
+        $deadline = (Get-Date).AddMinutes(45)
+        while ($true) {
+            $rows = @(@((Invoke-PwApi GET "/baselines/$id/staging").items) | Where-Object { $_ -and $_.rev -eq $rev -and $ids -contains $_.server_id })
+            if ($rows.Count -eq $ids.Count) { return $rows }
+            Assert-True ((Get-Date) -lt $deadline) "revision $rev was staged on $($rows.Count) of $($ids.Count) servers after 45 minutes (look at the stage jobs)"
+            Start-Sleep -Seconds 15
         }
-        $keep = @($entries | Where-Object { -not $drop.ContainsKey("$($_.name)/$($_.arch)") })
-        if (-not $keep.Count) {
-            $null = Invoke-PwApi DELETE "/baselines/$($bl.id)"
-            return @{ Entries = @(); Dropped = @($drop.Values) }
-        }
-        if ($drop.Count) { $null = Invoke-PwApi POST "/baselines/$($bl.id)/revisions" @{ entries = $keep; note = 'without what production cannot take' } }
-        @{ Id = $bl.id; Entries = $keep; Dropped = @($drop.Values) }
     }
     function Test-EntHas([object[]]$packages, $entry) {
         @($packages | Where-Object { $_.name -eq $entry.name -and (-not $entry.arch -or $_.arch -eq $entry.arch) -and ($_.source -eq 'hotfix' -or $_.version -ceq $entry.version) }).Count -gt 0
@@ -612,6 +627,41 @@ while ($true) {
             $true
         })) { return }
 
+        # ------------- Step 1: a tracking baseline per pair, sources = test
+        foreach ($r in $roles) {
+            $role = $r.Role
+            if ($role -eq 'dc' -and -not $IncludeWindowsUpdates) { Add-Result SKIP 'baseline lab-ent-dc' 'Windows updates are not included'; continue }
+            $null = Test-Step "step 1: tracking baseline lab-ent-$role adopts the test pair's current level" {
+                $bl = Invoke-PwApi POST /baselines @{ name = "lab-ent-$role"; description = "lab: what the test $role pair runs"; kind = 'tracking'
+                    source_group_ids = @($st.ha["test-$role"].id); cache_mode = 'repo_first' }
+                Assert-True ($bl.kind -eq 'tracking' -and $bl.sources -eq $r.Test.Count -and $bl.latest_rev -eq 1) "kind $($bl.kind), sources $($bl.sources), revision $($bl.latest_rev)"
+                $entries = @(Get-EntEntries $bl.id 1)
+                Assert-True ($entries.Count -gt 0) 'revision 1 is empty'
+                if ($role -eq 'db') {
+                    $c = @($entries | Where-Object { $_.name -eq $canary })
+                    Assert-True ($c.Count -and $c[0].version -eq $st.release) "revision 1 does not have $canary $($st.release)"
+                }
+                $edited = $false
+                try { $null = Invoke-PwApi POST "/baselines/$($bl.id)/revisions" @{ entries = @($entries[0]) }; $edited = $true } catch { }
+                Assert-True (-not $edited) 'a tracking baseline took a hand-written revision'
+                $st.baselines[$role] = @{ Id = $bl.id }
+                "$($entries.Count) entries from $($bl.sources) servers"
+            }
+        }
+
+        # ------------------------ Step 2: production follows, nothing to report
+        foreach ($r in $roles) {
+            $role = $r.Role
+            if (-not $st.baselines.ContainsKey($role)) { continue }
+            $null = Test-Step "step 2: the production $role pair follows lab-ent-$role without findings" {
+                $id = $st.baselines[$role].Id
+                $a = Invoke-PwApi PUT "/baselines/$id/assignments" @{ group_id = $st.ha["prod-$role"].id }
+                $warns = @(@($a.warnings) | Where-Object { $_ })
+                Assert-True (-not $warns.Count) ($warns -join '; ')
+                Assert-EntLevel $id 1 $r.Prod.Count
+            }
+        }
+
         # ----------------------------------------------- A change test rejects
         if (-not (Test-Step "test: an update of '$canary' on $($testDb[0]) fails validation and is reverted" {
             $id = Get-ServerId $testDb[0]
@@ -634,7 +684,7 @@ while ($true) {
             "$canary $($st.rejected) installed, rejected, back at $now"
         })) { return }
 
-        # ------------------------------------------------------- Patch all of test
+        # ----------------------------------------------- Step 3: patch all of test
         if (-not (Test-Step 'test: holds for what must not be installed' {
             # The rejected package stays held on the test DB pair.
             $null = Invoke-PwApi POST "/groups/$($st.ha['test-db'].id)/holds" @{ name = $canary; reason = 'lab: rejected by validation' }
@@ -660,43 +710,59 @@ while ($true) {
             $true
         })) { return }
 
-        # ------------------------------------------------- One baseline per role
+        # ------------------- Step 4: the baselines follow, production stages
         foreach ($r in $roles) {
             $role = $r.Role
-            if ($role -eq 'dc' -and -not $IncludeWindowsUpdates) { Add-Result SKIP 'baseline lab-ent-dc' 'Windows updates are not included'; continue }
-            $null = Test-Step "baseline lab-ent-$role from the test pair's versions, assigned to the production pair" {
-                $installed = @(Get-EntInstalled $st.testRun.D $r.Test)
-                if ($role -eq 'dc') {
-                    # A hotfix has no version: its KB stands for it.
-                    $best = @{}
-                    foreach ($u in $installed) {
-                        $n = if ($u.kb) { $u.kb } else { $u.name }
-                        $v = if ($u.new_version) { $u.new_version } else { $u.kb }
-                        if ($n -and $v) { $best[$n] = @{ name = $n; version = $v; arch = '' } }
-                    }
-                    $entries = @($best.Values)
-                } else {
-                    $names = @($installed | ForEach-Object { $_.name })
-                    if ($role -eq 'db') { $names += $canary }
-                    $names = @($names | Where-Object { $_ } | Sort-Object -Unique)
-                    $entries = @()
-                    if ($names.Count) {
-                        $draft = Invoke-PwApi POST /baselines/draft @{ mode = 'capture'; server_ids = @(foreach ($vm in $r.Test) { Get-ServerId $vm }); names = $names }
-                        $entries = @($draft.entries | ForEach-Object { @{ name = $_.name; version = $_.version; arch = $(if ($_.PSObject.Properties['arch']) { [string]$_.arch } else { '' }) } })
-                    }
+            if (-not $st.baselines.ContainsKey($role)) { continue }
+            $null = Test-Step "step 4: lab-ent-$role publishes the test pair's new level and production stages it" {
+                $id = $st.baselines[$role].Id
+                $names = @(Get-EntInstalledNames $st.testRun.D $r.Test)
+                if (-not $names.Count) {
+                    Assert-True ((Invoke-PwApi GET "/baselines/$id").latest_rev -eq 1) 'nothing was installed on test, yet a revision was published'
+                    return "nothing was pending on the test $role pair: still revision 1"
                 }
-                if (-not $entries.Count) { return "nothing was pending on the test $role pair: no baseline" }
-                $made = New-EntBaseline $role $(if ($role -eq 'dc') { 'windows' } else { 'linux' }) $entries $r.Prod
-                if ($made.Entries.Count) { $st.baselines[$role] = $made }
-                $note = "$($made.Entries.Count) entries"
-                if ($made.Dropped.Count) { $note += "; left out: $(($made.Dropped | Select-Object -First 5) -join '; ')" + $(if ($made.Dropped.Count -gt 5) { " and $($made.Dropped.Count - 5) more" }) }
-                $note
+                # Published just after the deployment is marked succeeded.
+                $deadline = (Get-Date).AddMinutes(5)
+                while (($bl = Invoke-PwApi GET "/baselines/$id").latest_rev -lt 2) {
+                    Assert-True ((Get-Date) -lt $deadline) "no new revision 5 minutes after deployment $($st.testRun.D.id)"
+                    Start-Sleep -Seconds 5
+                }
+                $rev = [int]$bl.latest_rev
+                $entries = @(Get-EntEntries $id $rev)
+                $have = @{}
+                foreach ($vm in $r.Test) { $have[$vm] = @((Invoke-PwApi GET "/servers/$(Get-ServerId $vm)/packages").items) }
+                $new = @($entries | Where-Object { $names -contains $_.name })
+                if ($role -ne 'dc') {
+                    $missing = @($names | Where-Object { $n = $_; -not @($new | Where-Object { $_.name -eq $n }).Count })
+                    Assert-True (-not $missing.Count) "installed on test but not in revision $rev`: $(($missing | Select-Object -First 8) -join ' ')"
+                    $off = @($new | Where-Object { $e = $_; -not @($r.Test | Where-Object { Test-EntHas $have[$_] $e }).Count })
+                    Assert-True (-not $off.Count) "revision $rev names versions no test server has: $(($off | Select-Object -First 8 | ForEach-Object { "$($_.name) $($_.version)" }) -join '; ')"
+                }
+                if ($role -eq 'db') {
+                    $c = @($entries | Where-Object { $_.name -eq $canary })
+                    Assert-True ($c.Count -and $c[0].version -eq $st.release) "revision $rev does not keep $canary at $($st.release)"
+                }
+                $rows = @(Wait-EntStaged $id $rev $r.Prod)
+                $text = @(foreach ($row in $rows) {
+                    $vm = Get-EntName $row.server_id
+                    $fail = @(@($row.failures) | Where-Object { $_ })
+                    Assert-True (-not $fail.Count -and $row.done -eq $row.total) "$vm staged $($row.done)/$($row.total): $(($fail | Select-Object -First 5) -join '; ')"
+                    # A full level is staged as a difference, not as a whole.
+                    Assert-True ($row.total -lt $entries.Count) "$vm was told to download all $($row.total) entries"
+                    "$vm $($row.done)/$($row.total)"
+                })
+                foreach ($vm in $r.Prod) {
+                    $blocked = @(@((Invoke-PwApi GET "/servers/$(Get-ServerId $vm)/baselines").effective.decisions) | Where-Object { $_ -and $_.action -eq 'blocked' })
+                    Assert-True (-not $blocked.Count) "$vm would fail its preflight: $(($blocked | Select-Object -First 5 | ForEach-Object { "$($_.name) $($_.want): $($_.reason)" }) -join '; ')"
+                }
+                $st.updated[$role] = @{ Rev = $rev; Names = $names }
+                "revision $rev, $($entries.Count) entries; staged $($text -join ', ')"
             }
         }
 
         foreach ($vm in $testDcs) { $st.ubr[$vm] = Invoke-Ent $vm { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR } }
 
-        # ------------------------------------------------------------- Production
+        # ----------------------------------------------- Step 5: patch production
         if (-not (Test-Step "production DB pair is offered the rejected $canary" {
             foreach ($vm in $prodDb) {
                 $u = @((Invoke-PwApi GET "/servers/$(Get-ServerId $vm)/updates").items | Where-Object { $_.name -eq $canary })
@@ -704,7 +770,7 @@ while ($true) {
             }
             $true
         })) { return }
-        if (-not (Test-Step 'production Windows and Linux patched from the baselines' {
+        if (-not (Test-Step 'step 5: production Windows and Linux patched from the baselines' {
             Clear-EntLogs 'Prod'
             $run = Invoke-EntDeployment @{ name = 'lab-ent-plan-prod'; description = 'lab: production, baselines only'
                 target_server_ids = @(); target_group_ids = @($st.groups.windows.id, $st.groups.linux.id); snapshot = $true; snapshot_required = $true
@@ -718,9 +784,11 @@ while ($true) {
 
         foreach ($r in $roles) {
             $role = $r.Role
-            if (-not $st.baselines.ContainsKey($role)) { Add-Result SKIP "$role`: production versions equal test's" 'no baseline for this pair'; continue }
+            if (-not $st.updated.ContainsKey($role)) { Add-Result SKIP "$role`: production versions equal test's" 'no new revision for this pair'; continue }
             $null = Test-Step "$role`: production versions equal test's" {
-                $entries = @($st.baselines[$role].Entries)
+                $names = $st.updated[$role].Names
+                if ($role -eq 'db') { $names = @($names) + $canary }
+                $entries = @(Get-EntEntries $st.baselines[$role].Id $st.updated[$role].Rev | Where-Object { $names -contains $_.name })
                 $have = @{}
                 foreach ($vm in @($r.Test) + @($r.Prod)) { $have[$vm] = @((Invoke-PwApi GET "/servers/$(Get-ServerId $vm)/packages").items) }
                 # A Windows update that is not listed as a hotfix on test cannot be compared.
@@ -734,6 +802,14 @@ while ($true) {
                     Assert-True (@($st.ubr.Values | Sort-Object -Unique).Count -eq 1) ('OS build revisions differ: ' + (($st.ubr.Keys | ForEach-Object { "$_=$($st.ubr[$_])" }) -join ' '))
                 }
                 "$($entries.Count) entries identical on $($have.Count) servers"
+            }
+        }
+        foreach ($r in $roles) {
+            $role = $r.Role
+            if (-not $st.baselines.ContainsKey($role)) { continue }
+            $null = Test-Step "$role`: the baseline shows the production pair at its newest revision" {
+                $id = $st.baselines[$role].Id
+                Assert-EntLevel $id ([int](Invoke-PwApi GET "/baselines/$id").latest_rev) $r.Prod.Count
             }
         }
         $null = Test-Step "the rejected $canary did not reach production" {

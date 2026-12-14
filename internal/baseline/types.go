@@ -24,10 +24,18 @@ const (
 	KindStandard Kind = "standard" // exact versions to install
 	KindMinimum  Kind = "minimum"  // floors: never below
 	KindDeny     Kind = "deny"     // versions that must never be installed
+	// KindTracking: exact versions captured from source servers chosen at
+	// creation and published again after deployments that patch them. Nobody
+	// edits its versions.
+	KindTracking Kind = "tracking"
 )
 
 // Valid reports whether k is a known kind.
-func (k Kind) Valid() bool { return k == KindStandard || k == KindMinimum || k == KindDeny }
+func (k Kind) Valid() bool { return k.Exact() || k == KindMinimum || k == KindDeny }
+
+// Exact reports whether the entries are exact versions to install: a
+// standard or a tracking baseline. Both are preflighted, staged and cached.
+func (k Kind) Exact() bool { return k == KindStandard || k == KindTracking }
 
 // ReleaseEntry is the reserved entry name of a release pin: a standard
 // baseline line "@release 2023.6.20241010" holds servers on that Amazon
@@ -43,6 +51,42 @@ type Entry struct {
 	Name    string `json:"name"`
 	Arch    string `json:"arch,omitempty"`
 	Version string `json:"version"`
+	// OS limits the entry to servers of one release (OSTag, for example
+	// "ubuntu-24.04"): a tracking baseline records where it captured each
+	// version. Empty means any release.
+	OS string `json:"os,omitempty"`
+}
+
+// OSTag names a server's release as far as package versions depend on it:
+// id and major version, or the whole version where minor releases differ.
+// "" while the OS is not known.
+func OSTag(srv model.Server) string {
+	id := strings.ToLower(srv.OSID)
+	if id == "" {
+		return ""
+	}
+	v := srv.OSVersion
+	switch id {
+	case "ubuntu", "fedora", "opensuse-leap", "sles", "windows":
+	default:
+		v = majorOf(v)
+	}
+	if v == "" {
+		return id
+	}
+	return id + "-" + v
+}
+
+// EntriesFor returns the entries that are meant for the server's release.
+func EntriesFor(entries []Entry, srv model.Server) []Entry {
+	tag := OSTag(srv)
+	out := make([]Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.OS == "" || tag == "" || e.OS == tag {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Baseline is a named, versioned list of rules.
@@ -68,11 +112,15 @@ type Baseline struct {
 	PendingRevs int `json:"pending_revs"`
 	// SourceGroupID names the group whose successful deployments publish a
 	// new revision; RequireApproval holds each one back until approved.
-	SourceGroupID   *int64    `json:"source_group_id"`
-	RequireApproval bool      `json:"require_approval"`
-	Assigned        int       `json:"assigned"` // number of assignments
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	SourceGroupID   *int64 `json:"source_group_id"`
+	RequireApproval bool   `json:"require_approval"`
+	Assigned        int    `json:"assigned"` // number of assignments
+	// Sources counts the source servers a tracking baseline still has.
+	Sources int `json:"sources"`
+	// SourceIDs is only read when a tracking baseline is created.
+	SourceIDs []int64   `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Revision is one immutable numbered version of a baseline's entries.
@@ -207,6 +255,9 @@ func ValidateEntries(kind Kind, es []Entry) error {
 	for i := range es {
 		e := &es[i]
 		e.Name, e.Arch, e.Version = strings.TrimSpace(e.Name), strings.TrimSpace(e.Arch), strings.TrimSpace(e.Version)
+		if e.OS = strings.ToLower(strings.TrimSpace(e.OS)); e.OS != "" && !kind.Exact() {
+			return fmt.Errorf("entry %d (%s): only exact versions can be limited to a release", i+1, e.Name)
+		}
 		if e.Name == "" {
 			return fmt.Errorf("entry %d: name is required", i+1)
 		}
@@ -241,7 +292,7 @@ func ValidateEntries(kind Kind, es []Entry) error {
 				return fmt.Errorf("entry %d (%s): a %s baseline needs an exact version, not a pattern", i+1, e.Name, kind)
 			}
 		}
-		k := strings.ToLower(e.Name) + "/" + e.Arch
+		k := strings.ToLower(e.Name) + "/" + e.Arch + "@" + e.OS
 		if seen[k] && kind != KindDeny {
 			return fmt.Errorf("entry %d: %s appears twice", i+1, e.Name)
 		}

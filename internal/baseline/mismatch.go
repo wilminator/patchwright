@@ -80,7 +80,8 @@ func EntryMarkers(entries []Entry) []Marker {
 	seen := map[Marker]bool{}
 	var out []Marker
 	for _, e := range entries {
-		if e.Name == ReleaseEntry {
+		// An entry limited to a release is not applied anywhere else.
+		if e.Name == ReleaseEntry || e.OS != "" {
 			continue
 		}
 		for _, m := range versionMarkers(e.Version) {
@@ -157,6 +158,9 @@ func Problems(b Baseline, entries []Entry, srv model.Server) []Problem {
 			"Baseline %q is scoped to %s, but this server runs %s, so it is not applied.", b.Name, b.Scope(), serverOS(srv))}}
 	}
 	var out []Problem
+	if len(entries) > 0 && len(EntriesFor(entries, srv)) == 0 {
+		out = append(out, foreignProblem(b, srv))
+	}
 	if b.OSRelease == "" {
 		for _, m := range EntryMarkers(entries) {
 			if !m.fits(srv) {
@@ -166,6 +170,11 @@ func Problems(b Baseline, entries []Entry, srv model.Server) []Problem {
 		}
 	}
 	return out
+}
+
+func foreignProblem(b Baseline, srv model.Server) Problem {
+	return Problem{"baseline_entries_foreign", fmt.Sprintf(
+		"Baseline %q has no versions for %s (none of its sources runs that release), so nothing in it applies to this server.", b.Name, serverOS(srv))}
 }
 
 // AssignWarnings explains, before an assignment is saved, which servers it
