@@ -1,15 +1,15 @@
 # ci.yml - full test suite: Go vet + tests (with a real Postgres), the web
 # UI's type check and build, and agent cross-compiles.
 #
-# When it runs: on pull requests into main (i.e. at milestones, when a
-# branch is ready to merge) and by hand from the Actions tab
+# When it runs: on pull requests into staging (every change lands there
+# first) and into main (release merges), and by hand from the Actions tab
 # (workflow_dispatch). It deliberately does NOT run on every push to every
 # branch, to save runner minutes while work is in progress.
 name: ci
 
 on:
   pull_request:
-    branches: [main]
+    branches: [staging, main]
   workflow_dispatch:
 
 # Read-only token: CI only reads the code.
