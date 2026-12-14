@@ -10,7 +10,6 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 | Area | Item | Notes |
 |---|---|---|
 | Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
-| Authentication | Renewable tokens for people (device-code login, refresh, `pwctl`) | Decisions 119-121 |
 | Authentication | TOTP second factor for local accounts | |
 | Web UI | A page for device import (CSV, Active Directory, cloud) | Import works through the API ([importing-servers.md](importing-servers.md)) |
 | Deployment | Helm chart for the split-role (server, worker, gateway) setup | Compose files exist ([production.md](deployment/production.md)) |

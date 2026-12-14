@@ -140,6 +140,20 @@ type Store interface {
 	// LookupAPIKey finds an unexpired key by hash and records its use.
 	LookupAPIKey(ctx context.Context, hash string) (model.APIKey, error)
 
+	// Command-line logins: device codes and renewable tokens
+	CreateDeviceCode(ctx context.Context, d model.DeviceCode) (model.DeviceCode, error)
+	PollDeviceCode(ctx context.Context, deviceHash string, now time.Time) (model.DeviceCode, error) // LastPollAt is the previous poll
+	LookupDeviceCode(ctx context.Context, userCode string) (model.DeviceCode, error)
+	ResolveDeviceCode(ctx context.Context, userCode string, userID int64, approve bool) (model.DeviceCode, error)
+	DeleteDeviceCode(ctx context.Context, id int64) error
+	DeleteExpiredLogins(ctx context.Context) error
+	CreateCLISession(ctx context.Context, s model.CLISession, accessHash, refreshHash string) (model.CLISession, error)
+	LookupCLIAccess(ctx context.Context, accessHash string) (model.CLISession, error)
+	RotateCLISession(ctx context.Context, refreshHash, newAccess, newRefresh string, accessExp, newRefreshExp time.Time) (model.CLISession, error)
+	ListCLISessions(ctx context.Context, userID int64) ([]model.CLISession, error)
+	DeleteCLISession(ctx context.Context, userID, id int64) error
+	DeleteCLISessionByRefresh(ctx context.Context, refreshHash string) error
+
 	// Audit
 	Audit(ctx context.Context, e model.AuditEntry) error
 	ListAudit(ctx context.Context, f AuditFilter) (entries []model.AuditEntry, nextCursor string, err error)

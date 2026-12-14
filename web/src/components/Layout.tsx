@@ -97,6 +97,9 @@ export default function Layout() {
             {user.display_name || user.username}
             <div className="muted small">{(user.roles ?? []).join(", ") || "group roles only"}</div>
           </div>
+          <NavLink to="/my-sessions" className="small">
+            My sessions
+          </NavLink>
           <button className="btn btn-small" onClick={logout}>
             Sign out
           </button>
