@@ -64,6 +64,15 @@ export const SHOTS = [
     name: "job-incomplete", path: "/jobs", height: 700,
     step: then((p) => p.getByRole("row", { name: /file-01.*incomplete/ }).getByRole("link").first().click(), (p) => p.getByText("1 did not install").first().waitFor()),
   },
+  {
+    name: "job-error-bundle", path: "/jobs", height: 640,
+    step: then((p) => p.getByRole("row", { name: /build-01.*failed/ }).getByRole("link").first().click(), (p) => p.getByRole("link", { name: "Download error bundle" }).waitFor()),
+  },
+  { name: "settings-error-bundles", path: "/settings", height: 1500, step: (p) => p.getByText("Keep error bundles for").waitFor() },
+  {
+    name: "api-tokens", path: "/api-tokens", height: 640,
+    step: then((p) => p.getByLabel("Name").fill("lab test runner"), click("Create token"), (p) => p.getByTestId("new-token").waitFor()),
+  },
   { name: "server-install-progress", path: `/servers/${SERVER["app-01"]}`, height: 560 },
   { name: "dependencies", path: "/dependencies" },
   { name: "deployments", path: "/deployments" },

@@ -488,3 +488,20 @@ const (
 	JobAppCheck       JobKind = "app_check"       // detect third-party app versions on a server
 	JobDeployArtifact JobKind = "deploy_artifact" // copy + run an uploaded artifact
 )
+
+// APIToken is a bearer token for an external program. The secret is shown
+// once, at creation (Token); only its hash is stored.
+type APIToken struct {
+	ID         int64      `json:"id"`
+	UserID     int64      `json:"user_id"`
+	Name       string     `json:"name"`
+	LastChars  string     `json:"last_chars"` // last 4 characters, to tell tokens apart
+	Scopes     []string   `json:"scopes"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	Token      string     `json:"token,omitempty"` // only in the create response
+}
+
+// ScopeBundlesRead lets a token list and download error bundles.
+const ScopeBundlesRead = "bundles:read"

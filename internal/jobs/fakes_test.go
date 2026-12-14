@@ -28,6 +28,7 @@ type memStore struct {
 	scans    map[int64]store.ScanResult
 	scanErrs map[int64]string
 	audits   []model.AuditEntry
+	diag     map[int64][]byte
 	pinned   map[int64]string
 	pinnedIP map[int64]string
 	mismatch map[int64][2]string // presented fingerprint, IP
@@ -282,4 +283,14 @@ func (d *fakeDriver) RemoveLocks(_ context.Context, _ transport.Transport, items
 	d.lockCleared = append(d.lockCleared, items...)
 	d.mu.Unlock()
 	return osdriver.LockResult{}, nil
+}
+
+func (m *memStore) SaveJobDiagnostics(_ context.Context, id int64, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.diag == nil {
+		m.diag = map[int64][]byte{}
+	}
+	m.diag[id] = data
+	return nil
 }

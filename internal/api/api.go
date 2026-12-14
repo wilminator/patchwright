@@ -42,6 +42,10 @@ type Deps struct {
 	Sealer vault.Sealer // seals credential secrets on create/replace
 	Jobs   JobQueue
 	Logger *slog.Logger
+	// BundleRetentionDays reports the error-bundle retention setting
+	// (0 = forever). Optional; nil means forever. Read on every request, so
+	// a change in /settings applies at once.
+	BundleRetentionDays func(ctx context.Context) int
 }
 
 // API holds the handlers.
@@ -50,6 +54,8 @@ type API struct {
 	sealer vault.Sealer
 	jobs   JobQueue
 	log    *slog.Logger
+
+	bundleDays func(ctx context.Context) int
 }
 
 // New builds the API.
@@ -57,7 +63,7 @@ func New(d Deps) *API {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	return &API{st: d.Store, sealer: d.Sealer, jobs: d.Jobs, log: d.Logger}
+	return &API{st: d.Store, sealer: d.Sealer, jobs: d.Jobs, log: d.Logger, bundleDays: d.BundleRetentionDays}
 }
 
 // handlerFunc is a handler that returns its error instead of writing it,
@@ -110,6 +116,14 @@ func (a *API) Routes(mux *http.ServeMux) {
 	anyScope("GET "+v+"/jobs", model.RoleViewer, a.listJobs)
 	anyScope("GET "+v+"/jobs/{id}", model.RoleViewer, a.getJob)
 	anyScope("POST "+v+"/jobs/{id}/cancel", model.RoleOperator, a.cancelJob)
+
+	// Error bundles (post-mortem data for failed jobs) and the API tokens
+	// external programs use to fetch them.
+	anyScope("GET "+v+"/error-bundles", model.RoleOperator, a.listBundles)
+	anyScope("GET "+v+"/error-bundles/{id}", model.RoleOperator, a.getBundle)
+	anyScope("GET "+v+"/api-tokens", model.RoleOperator, a.listTokens)
+	anyScope("POST "+v+"/api-tokens", model.RoleOperator, a.createToken)
+	anyScope("DELETE "+v+"/api-tokens/{id}", model.RoleOperator, a.deleteToken)
 
 	// Credentials
 	global("GET "+v+"/credentials", model.RoleAdmin, a.listCredentials)

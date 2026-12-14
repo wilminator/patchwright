@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
 )
@@ -41,8 +42,12 @@ type ScanResult struct {
 type JobFilter struct {
 	ServerID *int64
 	Status   model.JobStatus
-	Limit    int
-	Cursor   string
+	// Statuses, when set, matches any of them (Status is then ignored).
+	Statuses []model.JobStatus
+	// FinishedAfter keeps only jobs that finished after this time.
+	FinishedAfter *time.Time
+	Limit         int
+	Cursor        string
 }
 
 // AuditFilter narrows ListAudit.
@@ -124,6 +129,16 @@ type Store interface {
 	UpdateGroup(ctx context.Context, g model.Group) (model.Group, error) // name, description, server_ids (replace)
 	DeleteGroup(ctx context.Context, id int64) error
 	SetUserGroupRoles(ctx context.Context, userID int64, b []model.RoleBinding) error // GetUser* fill User.GroupRoles
+
+	// Error bundles: diagnostics captured at failure, and API tokens
+	SaveJobDiagnostics(ctx context.Context, jobID int64, data []byte) error
+	GetJobDiagnostics(ctx context.Context, jobID int64) (data []byte, collected time.Time, err error)
+	DeleteJobDiagnosticsBefore(ctx context.Context, finishedBefore time.Time) (int64, error)
+	CreateAPIToken(ctx context.Context, t model.APIToken, hash string) (model.APIToken, error)
+	ListAPITokens(ctx context.Context, userID int64) ([]model.APIToken, error)
+	DeleteAPIToken(ctx context.Context, userID, id int64) error
+	// LookupAPIToken finds an unexpired token by hash and records its use.
+	LookupAPIToken(ctx context.Context, hash string) (model.APIToken, error)
 
 	// Audit
 	Audit(ctx context.Context, e model.AuditEntry) error

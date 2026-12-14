@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
@@ -28,6 +29,8 @@ type memStore struct {
 	secrets map[int64][2][]byte
 	deps    []model.RebootDependency
 	audits  []model.AuditEntry
+	diag    map[int64][]byte
+	tokens  []model.APIToken
 }
 
 func newMemStore() *memStore {
@@ -358,9 +361,10 @@ func newFixture() *fixture {
 	st.servers[13] = model.Server{ID: 13, Name: "misc", Address: "10.0.0.13", Transports: []string{"ssh"}}
 	st.jobs[50] = model.Job{ID: 50, Kind: model.JobScan, ServerID: 11, Status: model.JobRunning, Output: "log"}
 	st.jobs[51] = model.Job{ID: 51, Kind: model.JobScan, ServerID: 12, Status: model.JobRunning}
+	st.diag = map[int64][]byte{}
 	q := &fakeQueue{st: st}
 	mux := http.NewServeMux()
-	New(Deps{Store: st, Sealer: plainSealer{}, Jobs: q}).Routes(mux)
+	New(Deps{Store: st, Sealer: plainSealer{}, Jobs: q, BundleRetentionDays: func(context.Context) int { return 30 }}).Routes(mux)
 	return &fixture{st: st, q: q, mux: mux}
 }
 
@@ -397,4 +401,41 @@ func (f *fixture) do(t *testing.T, p *auth.Principal, method, path string, body 
 		}
 	}
 	return rec.Code
+}
+
+func (m *memStore) GetJobDiagnostics(_ context.Context, id int64) ([]byte, time.Time, error) {
+	d, ok := m.diag[id]
+	if !ok {
+		return nil, time.Time{}, store.ErrNotFound
+	}
+	return d, time.Now(), nil
+}
+
+func (m *memStore) CreateAPIToken(_ context.Context, t model.APIToken, hash string) (model.APIToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t.ID = m.id()
+	t.CreatedAt = time.Now()
+	m.tokens = append(m.tokens, t)
+	return t, nil
+}
+
+func (m *memStore) ListAPITokens(_ context.Context, uid int64) ([]model.APIToken, error) {
+	var out []model.APIToken
+	for _, t := range m.tokens {
+		if t.UserID == uid {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) DeleteAPIToken(_ context.Context, uid, id int64) error {
+	for i, t := range m.tokens {
+		if t.ID == id && t.UserID == uid {
+			m.tokens = append(m.tokens[:i], m.tokens[i+1:]...)
+			return nil
+		}
+	}
+	return store.ErrNotFound
 }

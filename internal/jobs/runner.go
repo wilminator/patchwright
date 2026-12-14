@@ -111,6 +111,13 @@ type Config struct {
 
 	Logger *slog.Logger
 
+	// DisableDiagnostics stops the runner from reading event logs from a
+	// server whose job failed (used by tests that count server commands).
+	DisableDiagnostics bool
+	// CaptureEnabled is asked at each failure whether to read logs from
+	// the server (the "error bundles" setting). Nil means always.
+	CaptureEnabled func(ctx context.Context) bool
+
 	// Callbacks and AgentBoot are optional "server is back" signals that cut
 	// the reboot wait short (see callback.go). Without them reboots poll.
 	Callbacks RebootCallbacks
@@ -410,10 +417,30 @@ func (r *Runner) execute(ctx context.Context, id int64) (retErr error) {
 	case ctx.Err() != nil:
 		return st.FinishJob(bg, id, model.JobCancelled, resJSON, "cancelled")
 	case errors.As(herr, new(*incompleteError)):
-		return st.FinishJob(bg, id, model.JobIncomplete, resJSON, herr.Error())
+		err := st.FinishJob(bg, id, model.JobIncomplete, resJSON, herr.Error())
+		r.diagnoseAsync(id)
+		return err
 	case herr != nil:
-		return st.FinishJob(bg, id, model.JobFailed, resJSON, herr.Error())
+		err := st.FinishJob(bg, id, model.JobFailed, resJSON, herr.Error())
+		r.diagnoseAsync(id)
+		return err
 	default:
 		return st.FinishJob(bg, id, model.JobSucceeded, resJSON, "")
 	}
+}
+
+// diagnoseAsync captures server logs for a job that just failed without
+// holding up the worker (the server may be slow or unreachable).
+func (r *Runner) diagnoseAsync(id int64) {
+	if r.cfg.DisableDiagnostics {
+		return
+	}
+	if f := r.cfg.CaptureEnabled; f != nil && !f(context.Background()) {
+		return
+	}
+	go func() {
+		if err := r.Diagnose(context.Background(), id); err != nil {
+			r.cfg.Logger.Warn("jobs: capture diagnostics", "job", id, "err", err)
+		}
+	}()
 }

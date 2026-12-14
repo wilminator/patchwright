@@ -5,7 +5,7 @@ IMAGE ?= ghcr.io/wilminator/patchwright
 export GOTOOLCHAIN := local
 export CGO_ENABLED := 0
 
-.PHONY: test test-db vet web build agents image run lab docs-check docs-screenshots
+.PHONY: test test-db vet web build agents image run lab docs-check docs-screenshots forensics
 test: vet
 	go test ./...
 # Database tests need Postgres, e.g.
@@ -21,6 +21,9 @@ web:
 	cd web && npm ci && npm run build
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/patchwright ./cmd/patchwright
+# The error bundle tool for post-mortems (docs/error-bundles.md).
+forensics:
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/patchwright-forensics ./cmd/patchwright-forensics
 # Agent binaries plus .sha256 files, named as the gateway serves them.
 agents:
 	@mkdir -p bin/agents

@@ -48,6 +48,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
       { to: "/users", label: "Users", min: "admin" },
       { to: "/role-mappings", label: "Role mappings", min: "admin" },
       { to: "/settings", label: "Settings" },
+      { to: "/api-tokens", label: "API tokens", min: "operator" },
       { to: "/audit", label: "Audit log", min: "admin" },
     ],
   },
