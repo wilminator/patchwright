@@ -144,6 +144,21 @@ do {
         }
         if ($done) { Write-Host ''; Write-Host 'Queue finished.' -ForegroundColor Green }
     }
+    # Jobs added to the scheduler directly (Invoke-LabElevated.ps1 -NoWait)
+    # are in no queue: list every running and waiting job here too.
+    $jobsDir = Join-Path $LabRoot 'unattended\jobs'
+    $active = @(Get-ChildItem (Join-Path $jobsDir 'running') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name)
+    $waiting = @(Get-ChildItem (Join-Path $jobsDir 'queue') -Filter *.job -ErrorAction SilentlyContinue | Sort-Object Name)
+    Write-Host ''
+    Write-Host "Lab jobs: $($active.Count) running, $($waiting.Count) waiting" -ForegroundColor White
+    foreach ($f in $active) {
+        $r = (Read-Shared $f.FullName) -join "`n" | ConvertFrom-Json
+        if (-not $r) { continue }
+        Write-Mark '[~]' "$($r.Action) $($r.Items -join ',')" 2
+        # The queue section above already shows these while a queue runs.
+        if ($Verbosity -ge 1 -and ($startIdx -lt 0 -or $done)) { Show-ActionMilestones $r.Log $true }
+    }
+    foreach ($f in $waiting) { Write-Mark '[ ]' (((Read-Shared $f.FullName) -join ' ').Trim()) 2 }
     Write-Host ''
     Write-Host "Details: $LabRoot\STATUS.md   Logs: $LabRoot\unattended\" -ForegroundColor DarkGray
     if ($Once) { break }
