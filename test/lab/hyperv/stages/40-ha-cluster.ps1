@@ -61,7 +61,7 @@ function Get-HaclClockOffset([string]$addr) {
 function Get-HaclEvidence([string]$vm) {
     $addr = $Ip[$vm]
     $offset = Get-HaclClockOffset $addr
-    $cmd = 'echo boot_id $(cat /proc/sys/kernel/random/boot_id); echo uptime $(cut -d. -f1 /proc/uptime); echo now $(date +%s.%N); sudo -n cat ' + $HaclLog + ' 2>/dev/null; true'
+    $cmd = 'echo boot_id $(cat /proc/sys/kernel/random/boot_id); echo uptime $(cut -d. -f1 /proc/uptime); echo now $(date +%s.%N); sudo -n sh -c ''cat ' + $HaclLog + ' 2>/dev/null''; true'
     $x = Invoke-LabSsh $addr 'pwremote' $cmd
     if ($x.Code -ne 0) { throw "ssh to $vm failed: $($x.Text)" }
     $v = @{}
