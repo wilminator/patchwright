@@ -31,7 +31,7 @@ The application itself is the container image
 ## 2. Choose the image tag
 
 Open the repository's **Packages** page on GitHub and pick a version tag
-(for example `v0.0.0`). If there are no version tags, use a
+(for example `0.0.0`, the image tag a `v0.0.0` git tag produces). If there are no version tags, use a
 `sha-<7 characters>` tag of a commit on `main` that passed CI. Do not use
 `main` or `latest` in production: they change with every build.
 

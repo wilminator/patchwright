@@ -17,7 +17,7 @@ Works on Windows PowerShell 5.1 and PowerShell 7+.
 DNS name users and agents use (required).
 
 .PARAMETER ImageTag
-Image tag to run, for example v0.0.0 or sha-1a2b3c4 (required). main and
+Image tag to run, for example 0.0.0 or sha-1a2b3c4 (required). main and
 latest move with every build and are refused unless -AllowMovingTag is given.
 
 .PARAMETER TlsCert
@@ -33,7 +33,7 @@ Accept a moving tag such as main.
 Only write files; do not look for Docker.
 
 .EXAMPLE
-.\scripts\install-production.ps1 -Hostname patchwright.example.com -ImageTag v0.0.0 -TlsCert C:\certs\fullchain.pem -TlsKey C:\certs\privkey.pem
+.\scripts\install-production.ps1 -Hostname patchwright.example.com -ImageTag 0.0.0 -TlsCert C:\certs\fullchain.pem -TlsKey C:\certs\privkey.pem
 #>
 [CmdletBinding()]
 param(

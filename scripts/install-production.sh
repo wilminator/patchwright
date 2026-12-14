@@ -14,7 +14,7 @@
 #
 # Options:
 #   --hostname HOST     DNS name users and agents use (required)
-#   --image-tag TAG     image tag to run, e.g. v0.0.0 or sha-1a2b3c4 (required;
+#   --image-tag TAG     image tag to run, e.g. 0.0.0 or sha-1a2b3c4 (required;
 #                       "main" and "latest" move, so they are refused unless
 #                       --allow-moving-tag is given)
 #   --tls-cert FILE     PEM certificate, full chain (with --tls-key)
@@ -42,7 +42,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$HOSTNAME_ARG" ]] || die "--hostname is required (the DNS name of this server)"
-[[ -n "$TAG" ]] || die "--image-tag is required (pin a version, e.g. v0.0.0 or sha-1a2b3c4)"
+[[ -n "$TAG" ]] || die "--image-tag is required (pin a version, e.g. 0.0.0 or sha-1a2b3c4)"
 [[ "$HOSTNAME_ARG" =~ ^[A-Za-z0-9.-]+$ ]] || die "--hostname must be a bare DNS name, not a URL"
 if [[ "$MOVING" != 1 && ( "$TAG" == main || "$TAG" == latest ) ]]; then
   die "'$TAG' moves with every build. Pin a version or sha-xxxxxxx tag, or pass --allow-moving-tag."
