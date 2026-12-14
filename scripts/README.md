@@ -104,7 +104,7 @@ file without a BOM in the ANSI code page. Keep them that way when editing.
 |---|---|---|
 | `ci.yml` | PRs into `main`, manual | `go vet`, `go test -race -p 1` with a Postgres service, web `npm ci` + `tsc` + build, agent cross-compiles |
 | `image.yml` | PRs into `main`, pushes to `main`, `v*` tags, manual | Builds the image with buildx. PRs: saved as artifact `patchwright-image` (not pushed). `main`: pushed to `ghcr.io/wilminator/patchwright` as `:main` and `:sha-xxxxxxx`. Tags: amd64 + arm64, `:1.2.3`, `:1.2`, `:1` |
-| `e2e.yml` | after a successful `image` run, manual | Loads the PR artifact or pulls from GHCR, runs `setup.sh --ci`, starts the stack plus Ubuntu 24.04 and AlmaLinux 9 SSH targets, runs `test/e2e/e2e.sh` |
+| `e2e.yml` | after a successful `image` run, manual | Loads the PR artifact or pulls from GHCR, runs `setup.sh --ci`, starts the stack plus Ubuntu 24.04, AlmaLinux 9 and openSUSE Leap 16.0 SSH targets, runs `test/e2e/e2e.sh` |
 
 Run the end-to-end test locally (needs curl, jq, ssh-keygen):
 
@@ -114,7 +114,7 @@ test/e2e/run.sh            # KEEP_STACK=1 leaves the containers running
 ```
 
 It logs in, adds an SSH key credential and both targets, scans them, and
-checks OS detection (ubuntu/apt, almalinux/dnf), packages, updates and the
+checks OS detection (ubuntu/apt, almalinux/dnf, opensuse-leap/zypper), packages, updates and the
 software report. Reboots are not tested (containers cannot reboot).
 It uses its own compose project (`patchwright-e2e`) and deletes its
 containers and volumes afterwards. It reuses `deploy/secrets/` and the ports

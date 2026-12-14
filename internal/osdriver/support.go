@@ -80,7 +80,7 @@ var linuxSupport = []supportEntry{
 	{versionIs([]string{"sles", "sles_sap"}, "12.5"), day("2027-10-31")}, // LTSS
 	{versionIs([]string{"sles", "sles_sap", "sled"}, "15.6", "15.7"), time.Time{}},
 	{versionIs([]string{"sles", "sles_sap"}, "16.", "16"), time.Time{}},
-	{versionIs([]string{"opensuse-leap"}, "16.0"), time.Time{}},
+	{versionIs([]string{"opensuse-leap"}, "16.0"), day("2027-10-31")}, // 24 months from 2025-10-01
 	{func(i OSInfo) bool { return i.ID == "opensuse-tumbleweed" || i.ID == "opensuse-slowroll" }, time.Time{}},
 	// Past their end: listed so the warning can say when support ended.
 	{versionIs([]string{"centos"}, "7"), day("2024-06-30")},

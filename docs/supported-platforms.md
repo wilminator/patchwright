@@ -63,7 +63,7 @@ own when its vendor support ends.
 | Fedora | 44, 45 (the two maintained releases) | dnf (dnf5) | Yes: FEDORA advisories; severity often "None". | dnf5 `needs-restarting` (dnf5-plugins), else kernel comparison | fixtures (dnf5) | **Fedora has no LTS.** Each release gets ~13 months; only the newest two get updates (43 went EOL 2026-12-02). Older ones still map to dnf but get no fixes. |
 | SLES | 12 SP5, 15 SP6/SP7, 16.0 | zypper | Yes: SUSE patches, category and severity. | `zypper needs-rebooting` (exit 102), else `/run/reboot-needed` | fixtures | 15 SP7 and 16 standard. 15 SP6 and 12 SP5 LTSS (paid). |
 | SLED | 15 SPx | zypper | as SLES | as SLES | detection only | as SLES. |
-| openSUSE Leap | 15.6, 16.0 | zypper | Yes: openSUSE patches. | as SLES | fixtures | 16.0 standard. 15.6 EOL (April 2026). |
+| openSUSE Leap | 15.6, 16.0 | zypper | Yes: openSUSE patches. | as SLES | CI container, Hyper-V lab VM, fixtures | 16.0 standard until 2027-10-31. 15.6 EOL (2026-04-30). |
 | openSUSE Tumbleweed | rolling | zypper | Partial. | as SLES | detection only | Rolling. |
 | **Not supported**: SLE Micro 5.x, SL Micro 6.x, openSUSE MicroOS / Leap Micro, SLES 16 *Immutable*, Fedora CoreOS / Silverblue / Kinoite / IoT / `*-atomic` | | refused (`ErrImageBased`) | | | fixtures (refusal) | See "Image-based systems". |
 

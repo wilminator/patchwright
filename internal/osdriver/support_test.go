@@ -25,6 +25,9 @@ func TestSupportFor(t *testing.T) {
 		{OSInfo{Family: "linux", ID: "amzn", Version: "2023"}, true, ""},
 		{OSInfo{Family: "linux", ID: "fedora", Version: "43"}, false, "not one of"},
 		{OSInfo{Family: "linux", ID: "sles", Version: "15.7"}, true, ""},
+		{OSInfo{Family: "linux", ID: "opensuse-leap", Version: "16.0", Name: "openSUSE Leap 16.0"}, true, ""},
+		{OSInfo{Family: "linux", ID: "opensuse-leap", Version: "15.6", Name: "openSUSE Leap 15.6"}, false, "support ended 2026-04-30"},
+		{OSInfo{Family: "linux", ID: "opensuse-leap", Version: "15.5", Name: "openSUSE Leap 15.5"}, false, "not one of"},
 		{OSInfo{Family: "linux", ID: "sles", Version: "15.4"}, false, "not one of"},
 		{OSInfo{Family: "linux", ID: "linuxmint", Version: "22", IDLike: "ubuntu debian", Name: "Linux Mint 22"}, false, "Linux Mint 22 is not one of"},
 		{OSInfo{Family: "windows", ID: "windows", Version: "6.3.9600", Name: "Windows Server 2012 R2 Standard (server)"}, false, "support ended 2026-10-13"},
@@ -45,6 +48,17 @@ func TestSupportFor(t *testing.T) {
 		if !c.supported && !strings.Contains(got.Notice, "might work") {
 			t.Errorf("%s %s: notice does not say it might work: %q", c.info.ID, c.info.Version, got.Notice)
 		}
+	}
+}
+
+// Leap 16.0 is supported through its last day, 2027-10-31.
+func TestSupportForLeapEndDate(t *testing.T) {
+	leap := OSInfo{Family: "linux", ID: "opensuse-leap", Version: "16.0", Name: "openSUSE Leap 16.0"}
+	if !SupportFor(leap, day("2027-10-31").Add(23*time.Hour)).Supported {
+		t.Error("Leap 16.0 should be supported on its last day")
+	}
+	if got := SupportFor(leap, day("2027-11-01")); got.Supported || !strings.Contains(got.Notice, "support ended 2027-10-31") {
+		t.Errorf("Leap 16.0 the day after: %+v", got)
 	}
 }
 

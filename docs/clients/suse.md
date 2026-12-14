@@ -9,8 +9,8 @@ How to prepare SUSE Linux Enterprise Server/Desktop and openSUSE machines for Pa
 | SLES | 16.0, 15 SP7 | standard |
 | SLES | 15 SP6, 12 SP5 | LTSS (paid) |
 | SLED | 15 SPx | detection only (untested) |
-| openSUSE Leap | 16.0 | standard |
-| openSUSE Leap | 15.6 | **EOL** (April 2026) |
+| openSUSE Leap | 16.0 | standard (supported until 2027-10-31) |
+| openSUSE Leap | 15.6 | **EOL** (2026-04-30) |
 | openSUSE Tumbleweed | rolling | partial security metadata |
 | SLE Micro, SL Micro, MicroOS, Leap Micro, SLES 16 Immutable | | **not supported** (transactional; refused with a clear error) |
 
