@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/wilminator/patchwright/internal/agent/install"
 )
 
 // spawnDetached starts exe with args as root, detached from the service.
