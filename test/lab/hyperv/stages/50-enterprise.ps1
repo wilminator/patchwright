@@ -567,7 +567,7 @@ echo "release=`$v"
 
         # ------------------------------------------- Health scripts, HA, rules
         if (-not (Test-Step 'health scripts, HA pairs (N+1) in both environments, reboot order DCs, DBs, web; patching groups' {
-            $mk = { param($n, $os, $body) (Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = $os; shell = $(if ($os -eq 'windows') { 'powershell' } else { 'posix' }); timeout_sec = 900; script = $body }).id }
+            $mk = { param($n, $os, $body) (Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = $os; shell = $(if ($os -eq 'windows') { 'powershell' } else { 'posix' }); timeout_sec = 900; script = $(if ($os -eq 'windows') { $body } else { $body -replace "`r", '' }) }).id }
             $line = { param($k) "echo `"$k `$(date +%s.%N)`" | sudo -n sh -c 'cat >> $HaclLog'`n" }
             $health = @'
 i=0
