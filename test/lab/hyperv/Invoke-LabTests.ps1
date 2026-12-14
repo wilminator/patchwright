@@ -2194,7 +2194,7 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-fedora44'; Octet = 50; Id = 'fedora'; Driver = 'dnf' }
         @{ Vm = 'pw-fedora45'; Octet = 51; Id = 'fedora'; Driver = 'dnf' }
         @{ Vm = 'pw-leap156'; Octet = 52; Id = 'opensuse-leap'; Driver = 'zypper' }
-        @{ Vm = 'pw-leap160'; Octet = 61; Id = 'opensuse-leap'; Driver = 'zypper' }
+        @{ Vm = 'pw-leap160'; Octet = 63; Id = 'opensuse-leap'; Driver = 'zypper' }
         @{ Vm = 'pw-ol8'; Octet = 53; Id = 'ol'; Driver = 'dnf' }
         @{ Vm = 'pw-ol9'; Octet = 54; Id = 'ol'; Driver = 'dnf' }
         @{ Vm = 'pw-ol10'; Octet = 55; Id = 'ol'; Driver = 'dnf' }

@@ -50,11 +50,7 @@
 #>
 [CmdletBinding()]
 param(
-<<<<<<< HEAD
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'rocky8', 'centos7', 'stream9', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2', 'rhel8', 'rhel9', 'rhel10')]
-=======
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'ol8', 'ol9', 'ol10', 'al2023', 'al2', 'rhel8', 'rhel9', 'rhel10')]
->>>>>>> origin/main
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2', 'rhel8', 'rhel9', 'rhel10')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -115,7 +111,7 @@ $Defs = [ordered]@{
     fedora44  = @{ Name = 'pw-fedora44'; Kind = 'linux'; Distro = 'fedora44'; Family = 'rhel'; Octet = 50; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 44' }
     fedora45  = @{ Name = 'pw-fedora45'; Kind = 'linux'; Distro = 'fedora45'; Family = 'rhel'; Octet = 51; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Fedora 45' }
     leap156   = @{ Name = 'pw-leap156'; Kind = 'linux'; Distro = 'leap156'; Family = 'suse'; Octet = 52; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 15.6' }
-    leap160   = @{ Name = 'pw-leap160'; Kind = 'linux'; Distro = 'leap160'; Family = 'suse'; Octet = 61; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 16.0' }
+    leap160   = @{ Name = 'pw-leap160'; Kind = 'linux'; Distro = 'leap160'; Family = 'suse'; Octet = 63; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'openSUSE Leap 16.0' }
     ol8       = @{ Name = 'pw-ol8'; Kind = 'linux'; Distro = 'ol8'; Family = 'rhel'; Octet = 53; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 8'; Bios = $true; ImageTag = '-hv' }
     ol9       = @{ Name = 'pw-ol9'; Kind = 'linux'; Distro = 'ol9'; Family = 'rhel'; Octet = 54; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 9' }
     ol10      = @{ Name = 'pw-ol10'; Kind = 'linux'; Distro = 'ol10'; Family = 'rhel'; Octet = 55; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Oracle Linux 10' }
