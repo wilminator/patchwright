@@ -170,7 +170,7 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `hypervisor-kit`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
-`agent-update`,
+`agent-update`, `script-settings`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
 
@@ -212,6 +212,29 @@ a run is killed, the next run of the stage puts them back first; recreating the
 container does too. Until then, every agent install from the lab gets a test
 build, so this stage runs alone. It takes about 20 minutes plus the VM reset
 (an estimate).
+
+`script-settings` tests [script settings](../builtin-scripts.md), **Test on
+host** and **Pick from host** through the API on pw-win2025 (WinRM, and a
+subset over SSH) and pw-ubuntu (SSH). It needs `setup` and `import` first.
+
+- Every setting type (services, ports, number, text, bool) must arrive in the
+  script exactly: quotes (also the typographic ones PowerShell reads as
+  quotes), `$`, backticks, shell characters, unicode, empty values, lists and
+  a 2048 byte text. The script prints what it got as base64.
+- Hostile values try to create a file in a canary directory on the host, which
+  is then checked without Patchwright. A control script first shows that the
+  account can write there.
+- Newlines and other values that do not fit their type must be refused.
+- Values saved on the server win over the form's; drain and resume scripts are
+  not run.
+- Pick from host must list what the host runs, and the picked services and
+  ports must pass the built-in check.
+- The lab and admin passwords must be in no output, audit entry, credential
+  list or server log. There is no secret setting type: setting values are
+  shown in job output and the audit log.
+
+Not covered: settings saved on a group or a plan taking effect in a deployment,
+and the agent and RPC transports.
 
 Options:
 
