@@ -90,6 +90,11 @@ type Config struct {
 	// PATCHWRIGHT_AGENT_DOWNLOAD_DIR, default /opt/patchwright/agents:
 	// agent binaries (+ .sha256) served at /agent/v1/download/{os}/{arch}.
 	AgentDownloadDir string `yaml:"agent_download_dir"`
+	// PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS (default false): push agent
+	// binaries that have no Sigstore bundle. For local builds; official
+	// images are signed. Agents still refuse unsigned updates unless they
+	// were installed with --allow-unsigned-updates.
+	AllowUnsignedAgents bool `yaml:"allow_unsigned_agents"`
 	// PATCHWRIGHT_LOG_LEVEL: debug, info (default), warn, error.
 	LogLevel string `yaml:"log_level"`
 
@@ -259,6 +264,11 @@ func LoadFrom(env Env) (*Config, error) {
 	l.int(&c.PatchCacheMaxMB, "PATCHWRIGHT_PATCH_CACHE_MAX_MB")
 	l.int(&c.PatchCacheKeepRevisions, "PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS")
 	l.str(&c.AgentDownloadDir, "PATCHWRIGHT_AGENT_DOWNLOAD_DIR", "")
+	var unsignedRaw string
+	l.str(&unsignedRaw, "PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS", "")
+	if v := strings.ToLower(strings.TrimSpace(unsignedRaw)); v == "true" || v == "1" || v == "yes" {
+		c.AllowUnsignedAgents = true
+	}
 	l.str(&c.LogLevel, "PATCHWRIGHT_LOG_LEVEL", "")
 	l.str(&c.Krb5Conf, "PATCHWRIGHT_KRB5_CONF", "")
 	l.str(&c.OIDC.Issuer, "PATCHWRIGHT_OIDC_ISSUER", "")

@@ -65,6 +65,9 @@ type Params struct {
 	SudoMode string // --sudo-mode (Linux): "full" (default) or "restricted"
 	GMSA     string // --gmsa (Windows): DOMAIN\name$
 	Proxy    string // --proxy: http://[user:pass@]host:port or "env"
+	// AllowUnsigned adds --allow-unsigned-updates: the server serves
+	// unsigned (local build) agents, so the agent must accept them.
+	AllowUnsigned bool
 }
 
 // TLSPin identifies the self-signed certificate Patchwright's web server
@@ -134,6 +137,9 @@ func (p Params) installFlags(quote func(string) string) string {
 		if f.val != "" {
 			b.WriteString(" " + f.name + " " + quote(f.val))
 		}
+	}
+	if p.AllowUnsigned {
+		b.WriteString(" --allow-unsigned-updates")
 	}
 	return b.String()
 }

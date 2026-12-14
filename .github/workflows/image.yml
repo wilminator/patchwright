@@ -22,6 +22,7 @@ on:
 permissions:
   contents: read
   packages: write   # push to GHCR (unused on pull requests)
+  id-token: write   # Sigstore keyless signing of the agents (main and tags only)
 
 concurrency:
   group: image-${{ github.ref }}
@@ -60,6 +61,41 @@ jobs:
           else
             echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
+
+      # Sign the agent binaries (main and release tags only; pull requests
+      # build unsigned images). "Keyless" Sigstore signing: GitHub gives this
+      # run an identity token, Sigstore's Fulcio CA issues a short-lived
+      # certificate naming this workflow, and the signature is logged in the
+      # public Rekor log. No key or secret is stored anywhere. Agents verify
+      # the result offline against the workflow identity pinned in
+      # internal/agent/updatesign. The Dockerfile copies signed-agents/ over
+      # the agents it would build itself, so the image serves exactly the
+      # bytes that were signed.
+      - name: Set up Go (to build the agents that get signed)
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install cosign
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: sigstore/cosign-installer@v3
+
+      - name: Build and sign the agents
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          make agents VERSION="$VERSION"
+          mkdir signed-agents
+          for f in bin/agents/patchwright-agent-*; do
+            case "$f" in *.sha256|*.version) continue;; esac
+            cosign sign-blob --yes --new-bundle-format --bundle "$f.sigstore.json" "$f"
+            # Check the way an agent will: offline, pinned identity.
+            go run ./cmd/patchwright-agent verify-update "$f" "$f.sigstore.json"
+          done
+          cp bin/agents/patchwright-agent-* signed-agents/
+          ls -l signed-agents
 
       # QEMU emulates arm64 on the amd64 runner. It is slow, so only
       # release tags build arm64.

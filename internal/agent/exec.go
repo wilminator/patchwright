@@ -79,7 +79,7 @@ func handleStream(ctx context.Context, st net.Conn, log *slog.Logger, hs streamH
 			_ = agentproto.WriteError(st, "update is not supported by this agent process (it was not started as the installed service)")
 			return
 		}
-		req := UpdateRequest{Version: h.Version, SHA256: h.SHA256, Size: h.Size}
+		req := UpdateRequest{Version: h.Version, SHA256: h.SHA256, Size: h.Size, Signature: h.Signature}
 		if err := hs.onUpdate(req, io.LimitReader(st, h.Size)); err != nil {
 			log.Warn("update refused", "version", h.Version, "err", err)
 			_ = agentproto.WriteError(st, err.Error())

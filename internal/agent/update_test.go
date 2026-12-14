@@ -31,9 +31,49 @@ func skipUnlessUnix(t *testing.T) {
 	}
 }
 
+func allowUnsigned(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, AllowUnsignedFile), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStageUpdateRefusesUnsignedAndBadSignatures(t *testing.T) {
+	skipUnlessUnix(t)
+	bin := fakeBinary("v9.9.9", runtime.GOOS, runtime.GOARCH)
+	req := UpdateRequest{Version: "v9.9.9", SHA256: sum(bin), Size: int64(len(bin))}
+	cases := []struct {
+		name, sig, want string
+		allow           bool
+	}{
+		{"unsigned, not allowed", "", "not signed", false},
+		{"garbage signature, not allowed", "{}", "not a valid Sigstore bundle", false},
+		// A signature that is present must verify, even on a lab agent.
+		{"garbage signature, unsigned allowed", "{}", "not a valid Sigstore bundle", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.allow {
+				allowUnsigned(t, dir)
+			}
+			r := req
+			r.Signature = c.sig
+			_, err := StageUpdate(dir, r, bytes.NewReader(bin))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "update")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a refused update left files behind (%v)", err)
+			}
+		})
+	}
+}
+
 func TestStageUpdateAccepts(t *testing.T) {
 	skipUnlessUnix(t)
 	dir := t.TempDir()
+	allowUnsigned(t, dir)
 	bin := fakeBinary("v9.9.9", runtime.GOOS, runtime.GOARCH)
 	staged, err := StageUpdate(dir, UpdateRequest{Version: "v9.9.9", SHA256: sum(bin), Size: int64(len(bin))}, bytes.NewReader(bin))
 	if err != nil {
@@ -67,6 +107,7 @@ func TestStageUpdateRefuses(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
+			allowUnsigned(t, dir)
 			_, err := StageUpdate(dir, c.req, bytes.NewReader(c.body))
 			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 				t.Fatalf("err = %v, want it to contain %q", err, c.wantErr)

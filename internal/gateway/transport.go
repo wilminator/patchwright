@@ -82,6 +82,8 @@ type UpdateOptions struct {
 	SHA256  string    // lowercase hex
 	Size    int64     // exact number of bytes Binary yields
 	Binary  io.Reader // the new executable
+	// Signature is the Sigstore bundle (JSON) for Binary.
+	Signature string
 }
 
 // ErrUpdateUnsupported means the agent is too old to know the update op.
@@ -106,7 +108,7 @@ func (g *Gateway) UpdateAgent(ctx context.Context, agentID string, o UpdateOptio
 		return err
 	}
 	defer stop()
-	h := agentproto.Header{Op: agentproto.OpUpdate, Version: o.Version, SHA256: o.SHA256, Size: o.Size}
+	h := agentproto.Header{Op: agentproto.OpUpdate, Version: o.Version, SHA256: o.SHA256, Size: o.Size, Signature: o.Signature}
 	if err := agentproto.WriteJSON(st, h); err != nil {
 		return ctxErr(ctx, err)
 	}

@@ -11,3 +11,4 @@ deploy/.env
 test/e2e/.work/
 # Output of scripts/backup.sh (database dumps)
 /backups/
+signed-agents/

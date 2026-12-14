@@ -765,7 +765,8 @@ from ...** for a day.
    agent downloads nothing, so a host that can only reach the gateway can
    still update.
 2. The agent checks that the byte count and the SHA-256 match what the server
-   announced, then runs the new binary with `version` to prove it starts on
+   announced and that the Sigstore signature covers exactly those bytes
+   ([Signed updates](#signed-updates)), then runs the new binary with `version` to prove it starts on
    this machine and is the announced version for this OS and architecture. A
    binary that fails any check is deleted and the update is refused; the old
    agent keeps running.
@@ -786,6 +787,52 @@ The helper writes its log and result to `update/apply.log` and
 If the helper itself cannot put the old binary back, it leaves the files
 alone and says so in `apply.log`: copy `patchwright-agent.old` over the
 installed binary and start the service.
+
+### Signed updates
+
+The agent installs an update only if the Patchwright release workflow on
+GitHub signed it, so a taken-over Patchwright server cannot make agents run a
+binary the project did not build. There is no key or certificate authority to
+run:
+
+- The workflow `image.yml` signs each `patchwright-agent-*` binary on `main`
+  and on `v*` tags with Sigstore "keyless" signing: GitHub gives the run a
+  short-lived identity, Sigstore's free public CA turns it into a certificate
+  that names the workflow, and the signature is logged in the public Rekor log.
+  The signature bundle is `<binary>.sigstore.json` next to the binary.
+- The agent has the Sigstore public root and the signer's identity built in.
+  It checks the bundle offline (certificate chain, log entry, issuer
+  `https://token.actions.githubusercontent.com`, subject
+  `.../patchwright/.github/workflows/image.yml` on `main` or a `v*` tag, and the
+  signature over the received bytes) before it runs anything. A failed check
+  deletes the file and the old agent keeps running.
+- The server runs the same check before it pushes, and refuses a binary
+  without a bundle.
+- To check a binary by hand:
+  `patchwright-agent verify-update <binary> <binary>.sigstore.json`.
+
+Pull-request builds and local builds (`make agents`) are not signed. To use
+them with your own agents:
+
+1. Set `PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS=true` on the server so it pushes
+   binaries without a bundle. Agents deployed from the server, and the
+   install commands it shows, then include `--allow-unsigned-updates`.
+2. Agents you install another way need `install --allow-unsigned-updates`
+   (it creates the file `allow-unsigned-updates` in the agent's config
+   directory). A signature that is present must still verify.
+
+A fork that signs with its own workflow changes the pinned identity when it
+builds the agent: `-ldflags "-X
+github.com/<you>/patchwright/internal/agent/updatesign.SANRegex=<regex>"`.
+
+The embedded Sigstore root is `internal/agent/updatesign/trusted_root.json`.
+Refresh it from
+<https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json>
+when Sigstore announces a root rotation; an agent updated by a binary that
+carries the new root keeps working.
+
+An agent installed before signing existed cannot check signatures; redeploy it
+once from its server's page (or `install --force`).
 
 ### Which agents can update
 

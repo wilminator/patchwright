@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,7 +66,7 @@ func TestOutdatedFlagAndLatestVersion(t *testing.T) {
 	cur := enrollVersion(t, pg, nil, "v1.2.0", updatable())
 	newer := enrollVersion(t, pg, nil, "v1.3.0", updatable())
 	ancient := enrollVersion(t, pg, nil, "v1.0.0", nil) // predates self-update
-	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, ServerVersion: "v9"})
+	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, AllowUnsignedAgents: true, ServerVersion: "v9"})
 
 	list, err := pg.List(ctx, Filter{})
 	if err != nil {
@@ -93,7 +94,7 @@ func TestOutdatedFlagAndLatestVersion(t *testing.T) {
 func TestVersionFallsBackToTheServerVersion(t *testing.T) {
 	pg, core := setup(t)
 	dir, _ := binDir(t, "", "BINARY") // no .version file
-	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, ServerVersion: "v7.0.0"})
+	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, AllowUnsignedAgents: true, ServerVersion: "v7.0.0"})
 	if got := m.latestVersion("linux", "amd64"); got != "v7.0.0" {
 		t.Fatalf("latest = %q", got)
 	}
@@ -105,7 +106,7 @@ func TestVersionFallsBackToTheServerVersion(t *testing.T) {
 func TestBinaryRefusesAHashMismatch(t *testing.T) {
 	pg, core := setup(t)
 	dir, _ := binDir(t, "v2", "BINARY")
-	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir})
+	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, AllowUnsignedAgents: true})
 	if _, err := m.Binary("linux", "amd64"); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestUpdateAgentPushesAndTracksStatus(t *testing.T) {
 	gw := &fakeGW{connected: []string{ag.ID}, info: map[string]gateway.AgentInfo{
 		ag.ID: {Version: "v1.0.0", OS: "linux", Arch: "amd64", Features: updatable()},
 	}}
-	m := New(Config{Store: pg, Core: core, Gateway: gw, AgentDownloadDir: dir, Logger: nil})
+	m := New(Config{Store: pg, Core: core, Gateway: gw, AgentDownloadDir: dir, AllowUnsignedAgents: true, Logger: nil})
 	got, _ := pg.Get(ctx, ag.ID)
 
 	res := m.UpdateAgent(ctx, got, "alice")
@@ -184,7 +185,7 @@ func TestUpdateAgentSkipsAndFails(t *testing.T) {
 		if connected {
 			gw.connected = []string{ag.ID}
 		}
-		m := New(Config{Store: pg, Core: core, Gateway: gw, AgentDownloadDir: dir})
+		m := New(Config{Store: pg, Core: core, Gateway: gw, AgentDownloadDir: dir, AllowUnsignedAgents: true})
 		got, _ := pg.Get(ctx, ag.ID)
 		return m.UpdateAgent(ctx, got, "bob")
 	}
@@ -205,7 +206,7 @@ func TestUpdateAgentSkipsAndFails(t *testing.T) {
 	}
 	// No gateway in this process.
 	ag := enrollVersion(t, pg, nil, "v1.0.0", updatable())
-	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir})
+	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, AllowUnsignedAgents: true})
 	got, _ := pg.Get(ctx, ag.ID)
 	if r := m.UpdateAgent(ctx, got, "bob"); r.Status != ResultFailed {
 		t.Fatalf("no gateway: %+v", r)
@@ -229,7 +230,7 @@ func TestUpdateHTTP(t *testing.T) {
 	for id, v := range map[string]string{a1.ID: "v1.0.0", a2.ID: "v1.0.0", a3.ID: "v2.0.0"} {
 		gw.info[id] = gateway.AgentInfo{Version: v, OS: "linux", Arch: "amd64", Features: updatable()}
 	}
-	api := &API{M: New(Config{Store: pg, Core: core, Gateway: gw, AgentDownloadDir: dir})}
+	api := &API{M: New(Config{Store: pg, Core: core, Gateway: gw, AgentDownloadDir: dir, AllowUnsignedAgents: true})}
 	mux := http.NewServeMux()
 	api.Routes(mux)
 	do := func(p auth.Principal, path, body string) (*httptest.ResponseRecorder, updateManyResponse) {
@@ -271,5 +272,42 @@ func TestUpdateHTTP(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &one)
 	if w.Code != 200 || one.AgentID != a2.ID {
 		t.Fatalf("single: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestBinaryRequiresASignatureUnlessAllowed(t *testing.T) {
+	pg, core := setup(t)
+	dir, _ := binDir(t, "v2", "BINARY")
+	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir})
+	if _, err := m.Binary("linux", "amd64"); err == nil || !strings.Contains(err.Error(), "no signature file") {
+		t.Fatalf("unsigned binary: %v", err)
+	}
+	m = New(Config{Store: pg, Core: core, AgentDownloadDir: dir, AllowUnsignedAgents: true})
+	if b, err := m.Binary("linux", "amd64"); err != nil || b.Signature != "" {
+		t.Fatalf("allowed unsigned: %+v %v", b, err)
+	}
+}
+
+func TestBinaryChecksAndCarriesTheSignature(t *testing.T) {
+	pg, core := setup(t)
+	dir, _ := binDir(t, "v2", "BINARY")
+	if err := os.WriteFile(filepath.Join(dir, "patchwright-agent-linux-amd64.sigstore.json"), []byte(`{"bundle":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var sawBinary string
+	m := New(Config{Store: pg, Core: core, AgentDownloadDir: dir, VerifyBundle: func(b []byte, r io.Reader) error {
+		got, _ := io.ReadAll(r)
+		sawBinary = string(got)
+		return nil
+	}})
+	b, err := m.Binary("linux", "amd64")
+	if err != nil || b.Signature != `{"bundle":1}` || sawBinary != "BINARY" {
+		t.Fatalf("binary %+v err %v saw %q", b, err, sawBinary)
+	}
+	// A bundle that does not verify is never pushed, even if unsigned is allowed.
+	m = New(Config{Store: pg, Core: core, AgentDownloadDir: dir, AllowUnsignedAgents: true,
+		VerifyBundle: func([]byte, io.Reader) error { return errors.New("wrong signer") }})
+	if _, err := m.Binary("linux", "amd64"); err == nil || !strings.Contains(err.Error(), "does not verify") {
+		t.Fatalf("bad bundle: %v", err)
 	}
 }

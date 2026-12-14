@@ -379,16 +379,17 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		}
 	}
 	mgr := agentmgmt.New(agentmgmt.Config{
-		DownloadPin:      func() agentdeploy.TLSPin { return webPin(cfg) },
-		Store:            agents,
-		Core:             st,
-		Gateway:          agentGW,
-		GatewayAddrs:     cfg.Gateway.PublicAddrs(),
-		DownloadBaseURL:  cfg.PublicURL,
-		AgentDownloadDir: cfg.AgentDownloadDir,
-		ServerVersion:    version.Version,
-		GMSA:             gmsaSvc,
-		Logger:           a.log.With("component", "agentmgmt"),
+		DownloadPin:         func() agentdeploy.TLSPin { return webPin(cfg) },
+		Store:               agents,
+		Core:                st,
+		Gateway:             agentGW,
+		GatewayAddrs:        cfg.Gateway.PublicAddrs(),
+		DownloadBaseURL:     cfg.PublicURL,
+		AgentDownloadDir:    cfg.AgentDownloadDir,
+		ServerVersion:       version.Version,
+		AllowUnsignedAgents: cfg.AllowUnsignedAgents,
+		GMSA:                gmsaSvc,
+		Logger:              a.log.With("component", "agentmgmt"),
 	})
 	mgr.RegisterJobs(a.Runner)
 

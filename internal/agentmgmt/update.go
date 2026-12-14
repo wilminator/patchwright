@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wilminator/patchwright/internal/agent/updatesign"
 	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/version"
@@ -63,6 +64,8 @@ type AgentBinary struct {
 	Version string
 	SHA256  string
 	Size    int64
+	// Signature is the Sigstore bundle (JSON) for the binary, "" if unsigned.
+	Signature string
 }
 
 // binaryName is the file name the download handler also uses.
@@ -152,6 +155,23 @@ func (m *Manager) Binary(goos, arch string) (AgentBinary, error) {
 		}
 	}
 	b := AgentBinary{Path: path, Version: m.versionOf(name), SHA256: sum, Size: st.Size()}
+	if bundle, err := os.ReadFile(path + updatesign.BundleSuffix); err == nil {
+		// Check what the agent will check, so a bad pairing fails here with a
+		// clear message instead of on every agent.
+		verify := m.cfg.VerifyBundle
+		if verify == nil {
+			verify = updatesign.Verify
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return AgentBinary{}, err
+		}
+		if err := verify(bundle, f); err != nil {
+			return AgentBinary{}, fmt.Errorf("%s has a signature that does not verify; refusing to push it: %w", name, err)
+		}
+		b.Signature = string(bundle)
+	} else if !m.cfg.AllowUnsignedAgents {
+		return AgentBinary{}, fmt.Errorf("%s has no signature file (%s%s). Official images are signed by the release workflow; for a local build set PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS=true here and install the agents with --allow-unsigned-updates", name, name, updatesign.BundleSuffix)
+	}
 	if m.binCache.m == nil {
 		m.binCache.m = map[binaryCacheKey]AgentBinary{}
 	}
@@ -298,7 +318,7 @@ func (m *Manager) UpdateAgent(ctx context.Context, ag Agent, actor string) Updat
 		return fail(err.Error())
 	}
 	defer f.Close()
-	err = m.cfg.Gateway.UpdateAgent(ctx, ag.ID, gateway.UpdateOptions{Version: bin.Version, SHA256: bin.SHA256, Size: bin.Size, Binary: f})
+	err = m.cfg.Gateway.UpdateAgent(ctx, ag.ID, gateway.UpdateOptions{Version: bin.Version, SHA256: bin.SHA256, Size: bin.Size, Binary: f, Signature: bin.Signature})
 	switch {
 	case errors.Is(err, gateway.ErrUpdateUnsupported):
 		return skip("this agent is too old to update itself; redeploy it from its server's page, or run install --force on the host")

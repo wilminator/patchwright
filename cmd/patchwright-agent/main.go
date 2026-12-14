@@ -38,6 +38,7 @@ import (
 	"github.com/wilminator/patchwright/internal/agent"
 	"github.com/wilminator/patchwright/internal/agent/deploy"
 	"github.com/wilminator/patchwright/internal/agent/install"
+	"github.com/wilminator/patchwright/internal/agent/updatesign"
 	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/version"
 )
@@ -98,6 +99,19 @@ func run(args []string) error {
 		return cmdUninstall("cleanup", args[1:])
 	case "apply-update":
 		return cmdApplyUpdate(args[1:])
+	case "verify-update":
+		if len(args) != 3 {
+			return errors.New("usage: patchwright-agent verify-update <binary> <bundle.sigstore.json>")
+		}
+		b, err := os.ReadFile(args[2])
+		if err != nil {
+			return err
+		}
+		if err := updatesign.VerifyFile(args[1], b); err != nil {
+			return err
+		}
+		fmt.Println("signature OK: built and signed by the Patchwright release workflow")
+		return nil
 	case "version", "-version", "--version":
 		fmt.Printf("patchwright-agent %s %s/%s\n", version.Version, runtime.GOOS, runtime.GOARCH)
 		return nil
@@ -122,6 +136,7 @@ func cmdInstall(args []string) error {
 	runAs := fs.String("run-as", "", `service identity: "service" (default, dedicated account), "root" (Linux) or "system" (Windows LocalSystem)`)
 	sudoMode := fs.String("sudo-mode", "", `Linux: "full" (default; sudo for anything) or "restricted" (package managers and reboot only)`)
 	gmsa := fs.String("gmsa", "", `Windows: run as this group managed service account, DOMAIN\name$`)
+	unsigned := fs.Bool("allow-unsigned-updates", false, "accept agent updates that are not signed by the Patchwright release workflow (labs and forks only)")
 	_ = fs.Parse(args)
 	svcOpts := agent.ServiceOptions{
 		ConfigDir: *dir, RunAs: *runAs, SudoMode: *sudoMode, GMSA: *gmsa,
@@ -145,6 +160,12 @@ func cmdInstall(args []string) error {
 		return err
 	}
 	fmt.Printf("enrolled as %s\n", cfg.AgentID)
+	if *unsigned {
+		if err := os.WriteFile(filepath.Join(*dir, agent.AllowUnsignedFile), []byte("this agent accepts unsigned updates\n"), 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "warning: this agent will accept updates that are not signed by the Patchwright release workflow")
+	}
 	if *noService {
 		return nil
 	}

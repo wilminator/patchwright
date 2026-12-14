@@ -613,6 +613,9 @@ func (m *Manager) InstallCommand(ctx context.Context, osName, token string, o In
 		if o.Proxy != "" {
 			b.WriteString(" --proxy " + quote(o.Proxy))
 		}
+		if m.cfg.AllowUnsignedAgents {
+			b.WriteString(" --allow-unsigned-updates")
+		}
 		return b.String()
 	}
 	pin := m.downloadPin()
