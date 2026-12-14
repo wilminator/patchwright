@@ -57,7 +57,7 @@ own when its vendor support ends.
 | RHEL | 7 (ELS), 8, 9, 10 | yum (7), dnf (8+) | Yes: RHSA advisories with severity. | `needs-restarting -r`, else running vs newest kernel | fixtures | 8, 9, 10 standard/maintenance. 7 ELS add-on only. |
 | Oracle Linux | 7, 8, 9, 10 | yum (7), dnf (8+) | Yes: ELSA advisories with severity. | as RHEL | fixtures | 8, 9, 10 Premier. 7 Extended Support (paid) since Jan 2025. |
 | Rocky Linux | 8, 9, 10 | dnf | Yes: RLSA advisories with severity. | as RHEL | fixtures | Standard. |
-| AlmaLinux | 8, 9, 10 | dnf | Yes: ALSA advisories with severity. | as RHEL | fixtures | Standard. |
+| AlmaLinux | 8, 9, 10 | dnf | Yes: ALSA advisories with severity. | as RHEL | fixtures; lab VMs for 8, 9, 10 | Standard. Security support ends 8: May 2029, 9: May 2032, 10: May 2035. |
 | CentOS | 7, Stream 9, Stream 10 | yum (7), dnf (Stream) | CentOS 7: **no** (mirrors publish no updateinfo). Stream: partial; Stream often has no security advisories, treat as "all updates". | as RHEL | fixtures | 7 EOL (June 2024). Stream 9 until mid-2027, Stream 10 until ~2030. |
 | Amazon Linux | 2, 2023 | yum (2), dnf (2023) | Yes: ALAS advisories with severity. | as RHEL | fixtures | 2023 standard. **2 reached EOL on 2026-06-30.** Amazon Linux 1 (2018.03) uses yum; it is EOL, so it gets the unsupported warning. |
 | Fedora | 44, 45 (the two maintained releases) | dnf (dnf5) | Yes: FEDORA advisories; severity often "None". | dnf5 `needs-restarting` (dnf5-plugins), else kernel comparison | fixtures (dnf5) | **Fedora has no LTS.** Each release gets ~13 months; only the newest two get updates (43 went EOL 2026-12-02). Older ones still map to dnf but get no fixes. |

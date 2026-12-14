@@ -2187,6 +2187,7 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-ubuntu2204'; Octet = 44; Id = 'ubuntu'; Driver = 'apt' }
         @{ Vm = 'pw-alma8'; Octet = 45; Id = 'almalinux'; Driver = 'dnf' }
         @{ Vm = 'pw-alma9'; Octet = 46; Id = 'almalinux'; Driver = 'dnf' }
+        @{ Vm = 'pw-alma10'; Octet = 61; Id = 'almalinux'; Driver = 'dnf' }
         @{ Vm = 'pw-rocky8'; Octet = 47; Id = 'rocky'; Driver = 'dnf' }
         @{ Vm = 'pw-centos7'; Octet = 48; Id = 'centos'; Driver = 'yum' }
         @{ Vm = 'pw-stream9'; Octet = 49; Id = 'centos'; Driver = 'dnf' }
