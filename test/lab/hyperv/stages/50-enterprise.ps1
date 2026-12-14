@@ -158,6 +158,9 @@ Invoke-Stage 'enterprise' 'fresh test and production environments: HA pairs, tes
             foreach ($w in $ways) {
                 $r = Invoke-Ent $w[0] {
                     param($other)
+                    # A new DC can take long to get its inbound link: have the
+                    # KCC build the topology now instead of on its timer.
+                    $null = & repadmin.exe /kcc 2>&1
                     $null = & repadmin.exe /syncall /Ade 2>&1
                     $m = @(& repadmin.exe /showrepl $env:COMPUTERNAME /csv 2>$null | ConvertFrom-Csv | Where-Object { $_.'Source DSA' -eq $other })
                     [pscustomobject]@{ Partitions = $m.Count; Errors = @($m | Where-Object { $_.'Number of Failures' -ne '0' } | ForEach-Object { "$($_.'Naming Context')=$($_.'Last Failure Status')" }) -join ' ' }
