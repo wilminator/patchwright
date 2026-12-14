@@ -62,6 +62,7 @@ Patchwright uses NTLM over HTTPS (5986) unless the credential is
 | `x509: certificate is valid for X, not Y` | Server address in Patchwright does not match the certificate's name | Use the name in the certificate as the address, or reissue the certificate with that name |
 | `401` | Wrong user/password, account locked or expired, or NTLM restricted by policy | Test from another Windows host: `Test-WSMan -ComputerName host -UseSSL -Authentication Negotiate -Credential (Get-Credential)`. Check *Network security: Restrict NTLM* policies; where NTLM is blocked, use a [Kerberos credential](../deployment/kerberos.md). Username formats: `.\user` or `HOST\user` for local, `CORP\user` or `user@corp.example.com` for domain |
 | `Access is denied` after authenticating | Account is not an administrator; or a **local** admin account other than the built-in Administrator, filtered by UAC remote restrictions | Use a domain account in local Administrators, or set `LocalAccountTokenFilterPolicy` ([details](../clients/windows-server.md#local-accounts-and-uac)) |
+| `Class not registered` (WSManFault `2147746132`, `Shell cmd plugin`) | Windows has only just booted and cannot start a command yet | Patchwright tries 3 more times, 3 seconds apart, and says so in the job log. If it still fails, wait a minute and scan again. If it persists long after boot, run `Restart-Service WinRM` on the server or restart it |
 | `MaxEnvelopeSize` / `quota` errors | Very large outputs | `winrm set winrm/config '@{MaxEnvelopeSizekb="8192"}'` |
 
 ### Kerberos

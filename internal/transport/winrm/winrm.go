@@ -136,7 +136,7 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("winrm: %w", err)
 	}
-	c := &Client{cfg: cfg, r: libRemote{c: wc, tr: tr, ep: endpoint}}
+	c := &Client{cfg: cfg, r: libRemote{c: wc, tr: tr, ep: endpoint, logf: transport.Notices(ctx)}}
 	if err := c.probe(ctx); err != nil {
 		if cfg.Auth == AuthKerberos {
 			err = kerberosHint(err)
@@ -328,21 +328,61 @@ func (c *Client) removeQuietly(path string) {
 
 // libRemote adapts *winrm.Client to the remote interface.
 type libRemote struct {
-	c  *winrm.Client
-	tr winrm.Transporter // the one c uses; the library does not expose it
-	ep *winrm.Endpoint
+	c    *winrm.Client
+	tr   winrm.Transporter // the one c uses; the library does not expose it
+	ep   *winrm.Endpoint
+	logf func(format string, args ...any) // nil means the caller's context decides
 }
 
+// notices is where retries are reported, with the server's name added.
+func (l libRemote) notices(ctx context.Context) func(format string, args ...any) {
+	logf := l.logf
+	if logf == nil {
+		logf = transport.Notices(ctx)
+	}
+	return func(format string, args ...any) {
+		logf("%s: "+format, append([]any{l.ep.Host}, args...)...)
+	}
+}
+
+// run does what the library's RunWithContext does, in two steps: only the
+// start (open a shell, start the command) may be tried again. A failure
+// after that must not be, because the command may have run.
 func (l libRemote) run(ctx context.Context, line string, stdout, stderr io.Writer) (int, error) {
-	var code int
-	err := retryProfile(ctx, func() error {
-		var err error
-		code, err = l.c.RunWithContext(ctx, line, stdout, stderr)
-		// withFault finds a fault only where the library opens the shell or
-		// starts the command, so a retry never runs a command twice.
-		return withFault(err)
+	var shell *winrm.Shell
+	var cmd *winrm.Command
+	err := retryStart(ctx, l.notices(ctx), func() error {
+		s, err := l.c.CreateShell()
+		if err != nil {
+			return withFault(err)
+		}
+		started, err := s.ExecuteWithContext(ctx, line)
+		if err != nil {
+			_ = s.Close()
+			return withFault(err)
+		}
+		shell, cmd = s, started
+		return nil
 	})
-	return code, err
+	if err != nil {
+		return 1, err
+	}
+	defer func() { _ = shell.Close() }()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(stdout, cmd.Stdout)
+	}()
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(stderr, cmd.Stderr)
+	}()
+	cmd.Wait()
+	wg.Wait()
+	_ = cmd.Close()
+	return cmd.ExitCode(), cmd.Error()
 }
 
 // teeWriter captures output and also streams it to an optional writer,
