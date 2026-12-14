@@ -72,7 +72,10 @@ var linuxSupport = []supportEntry{
 	{versionIs([]string{"rhel"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
 	{versionIs([]string{"ol"}, "7."), day("2028-06-30")}, // Extended Support
 	{versionIs([]string{"ol"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
-	{versionIs([]string{"rocky", "almalinux"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
+	{versionIs([]string{"rocky"}, "8", "8.", "9", "9.", "10", "10."), time.Time{}},
+	{versionIs([]string{"almalinux"}, "8", "8."), day("2029-05-31")},
+	{versionIs([]string{"almalinux"}, "9", "9."), day("2032-05-31")},
+	{versionIs([]string{"almalinux"}, "10", "10."), day("2035-05-31")},
 	{versionIs([]string{"centos"}, "9"), day("2027-05-31")},  // Stream 9
 	{versionIs([]string{"centos"}, "10"), day("2030-05-31")}, // Stream 10
 	{versionIs([]string{"amzn"}, "2023"), time.Time{}},

@@ -146,6 +146,7 @@ cmd_image() {
     ubuntu2204) base=https://cloud-images.ubuntu.com/releases/jammy/release; file=ubuntu-22.04-server-cloudimg-amd64.img ;;
     alma8)      base=https://repo.almalinux.org/almalinux/8/cloud/x86_64/images; file=AlmaLinux-8-GenericCloud-latest.x86_64.qcow2 ;;
     alma9)      base=https://repo.almalinux.org/almalinux/9/cloud/x86_64/images; file=AlmaLinux-9-GenericCloud-latest.x86_64.qcow2 ;;
+    alma10)     base=https://repo.almalinux.org/almalinux/10/cloud/x86_64/images; file=AlmaLinux-10-GenericCloud-latest.x86_64.qcow2 ;;
     rocky8)     base=https://dl.rockylinux.org/pub/rocky/8/images/x86_64; file=Rocky-8-GenericCloud-Base.latest.x86_64.qcow2 ;;
     centos7)    base=https://cloud.centos.org/centos/7/images; file=CentOS-7-x86_64-GenericCloud.qcow2 ;;
     stream9)    base=https://cloud.centos.org/centos/9-stream/x86_64/images; file=CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2 ;;
