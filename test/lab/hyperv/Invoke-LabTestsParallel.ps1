@@ -26,7 +26,9 @@ $first = 'health', 'setup', 'import'
 $laneB = 'older-windows', 'linux-distros'
 # Stages of the bigger setup with VMs of their own: one lane each.
 $alone = 'second-dc', 'wsus'
-$last = 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit'
+# windows-update-source uses pw-win2022, which older-windows (lane B) and wsus
+# (its own lane) reset too.
+$last = 'windows-update-source', 'release-lock','catch-up', 'baselines', 'reboot-callback', 'reports', 'audit'
 $dir = Join-Path $LabRoot 'unattended'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

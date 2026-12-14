@@ -26,8 +26,10 @@
                       offline so the server falls back, force + manual uninstall), each
                       checked over ssh.exe / PowerShell Direct, not through Patchwright
     windows-update-source  update source per server/group (device, windows_update,
-                      microsoft_update), WSUS bypass, MU registration, catalog import
-                      + deploy, over every transport (skips until the feature exists)
+                      microsoft_update), WSUS bypass (against pw-wsus with client
+                      pw-win2022 once the wsus stage set it up, else a dead WSUS URL),
+                      MU registration, catalog import + deploy, over every transport
+                      (skips until the feature exists)
     older-windows     Server 2022/2019/2012 R2 if built: scan (WinRM, SSH, RPC), install,
                       reboot, agent + remote removal; 2012 R2 must refuse the agent
     ha-groups         HA cluster group over the Linux VMs: one node down at a time, drain,
@@ -1165,6 +1167,76 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     $setServer = { param($id, $src) $null = Invoke-PwApi PUT "/servers/$id/windows-update" @{ source = $src } }
     $setGroup = { param($g, $src) $null = Invoke-PwApi PUT "/groups/$($g.id)/windows-update" @{ source = $src } }
     foreach ($g in $grp.Values) { & $setGroup $g 'inherit' }   # the groups are kept between runs
+
+    # PowerShell Direct with a timeout (Invoke-Direct would wait forever).
+    $timed = {
+        param([string]$vm, [int]$sec, [scriptblock]$code, [object[]]$arguments = @())
+        $job = Invoke-Command -VMName $vm -Credential (Get-VmCred $vm) -ScriptBlock $code -ArgumentList $arguments -AsJob -ErrorAction Stop
+        try {
+            if (-not (Wait-Job $job -Timeout $sec)) { throw "$vm`: no answer from the command within ${sec}s" }
+            Receive-Job $job -ErrorAction Stop
+        } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
+    }
+    # The service can refuse to stop for a while after a scan.
+    $restartWU = {
+        for ($i = 1; $i -le 12; $i++) {
+            try { Restart-Service wuauserv -Force -ErrorAction Stop; return } catch { $err = $_; Start-Sleep -Seconds 10 }
+        }
+        throw $err
+    }
+    # Points a VM at a WSUS URL by policy. What it had before is saved in the
+    # guest once, so a repeated call or run cannot overwrite it.
+    $setPolicy = {
+        param([string]$vm, [string]$url)
+        $null = & $timed $vm 600 {
+            param($url)
+            $ErrorActionPreference = 'Stop'
+            $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+            New-Item -ItemType Directory -Force C:\Lab | Out-Null
+            if (-not (Test-Path C:\Lab\wus-source.json)) {
+                $had = Test-Path $key
+                if ($had) {
+                    & reg.exe export 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' C:\Lab\wus-source-policy.reg /y | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw 'could not save the Windows Update policy' }
+                }
+                @{ HadPolicy = $had } | ConvertTo-Json | Set-Content C:\Lab\wus-source.json
+            }
+            New-Item -Path "$key\AU" -Force | Out-Null
+            Set-ItemProperty $key WUServer $url
+            Set-ItemProperty $key WUStatusServer $url
+            Set-ItemProperty "$key\AU" UseWUServer 1 -Type DWord
+            # Nothing may install behind the test's back.
+            Set-ItemProperty "$key\AU" NoAutoUpdate 1 -Type DWord
+        } @($url)
+        $null = & $timed $vm 600 $restartWU
+    }
+    # Undoes $setPolicy (and anything added to the policy key since). Does
+    # nothing on a VM with nothing saved.
+    $restorePolicy = {
+        param([string]$vm)
+        $restored = & $timed $vm 600 {
+            if (-not (Test-Path C:\Lab\wus-source.json)) { return $false }
+            $saved = Get-Content C:\Lab\wus-source.json -Raw | ConvertFrom-Json
+            $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+            if (Test-Path $key) { Remove-Item $key -Recurse -Force }
+            if ($saved.HadPolicy) {
+                $ErrorActionPreference = 'Continue'   # reg.exe reports success on stderr
+                & reg.exe import C:\Lab\wus-source-policy.reg 2>$null
+                if ($LASTEXITCODE -ne 0) { throw 'could not restore the Windows Update policy' }
+            }
+            Remove-Item C:\Lab\wus-source.json, C:\Lab\wus-source-policy.reg -Force -ErrorAction SilentlyContinue
+            $true
+        }
+        if ($restored) { $null = & $timed $vm 600 $restartWU }
+    }
+    # What a cut-off run left (the reset above undoes it too, unless -NoReset).
+    foreach ($n in 'pw-win2025', 'pw-win2022') {
+        if (@(Get-VM -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Running' }).Count) {
+            try { & $restorePolicy $n } catch { Write-Warning "cleanup update policy of $n`: $($_.Exception.Message)" }
+        }
+    }
+    if (Get-PwServer -Name 'pw-win2022') { & $setServer (Get-ServerId 'pw-win2022') 'inherit' }
+
     $scanLog = {
         param($id)
         $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 -AllowFailure
@@ -1217,42 +1289,140 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "registered before: $($before.MU -ge 1); AU default '$($after.Default)'; card default_service '$($v.detected.default_service)'"
     }
 
-    # ---- 3. WSUS policy to a dead server, then "no internet locations"
-    # The service can refuse to stop for a while after a scan.
-    $restartWU = {
-        for ($i = 1; $i -le 12; $i++) {
-            try { Restart-Service wuauserv -Force -ErrorAction Stop; return } catch { $err = $_; Start-Sleep -Seconds 10 }
+    # ---- 3. The lab's real WSUS, then "no internet locations"
+    # The wsus stage (stages\30-wsus.ps1) installs, synchronizes and approves;
+    # here WSUS is only read. It synchronizes Server 2022 and Defender only, so
+    # its client is pw-win2022.
+    $wsus = @{ Url = "http://$($Ip['pw-wsus']):8530"; Why = ''; Approved = @(); Ready = @() }
+    try {
+        $wsusVm = Get-VM -Name pw-wsus -ErrorAction SilentlyContinue
+        if (-not $wsusVm) { $wsus.Why = 'pw-wsus is not built' }
+        elseif ($wsusVm.State -ne 'Running') { $wsus.Why = "pw-wsus is not running ($($wsusVm.State))" }
+        else {
+            $p = & $timed 'pw-wsus' 600 {
+                try {
+                    $w = Get-WsusServer -ErrorAction Stop
+                    $scope = New-Object Microsoft.UpdateServices.Administration.UpdateScope
+                    $scope.ApprovedStates = [Microsoft.UpdateServices.Administration.ApprovedStates]'LatestRevisionApproved, HasStaleUpdateApprovals'
+                    $u = @($w.GetUpdates($scope) | Where-Object { -not $_.IsDeclined })
+                    [pscustomobject]@{
+                        Why = ''
+                        Approved = @($u | ForEach-Object { $_.Title.Trim() })
+                        Ready = @($u | Where-Object { [string]$_.State -eq 'Ready' } | ForEach-Object { $_.Title.Trim() })
+                    }
+                } catch { [pscustomobject]@{ Why = "WSUS is not set up or does not answer: $($_.Exception.Message)"; Approved = @(); Ready = @() } }
+            }
+            $wsus.Why = [string]$p.Why
+            $wsus.Approved = @($p.Approved)
+            $wsus.Ready = @($p.Ready)
+            if (-not $wsus.Why -and -not $wsus.Ready.Count) { $wsus.Why = 'WSUS has no approved update with downloaded content' }
         }
-        throw $err
-    }
-    $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
-        Invoke-Direct 'pw-win2025' {
-            $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; New-Item -Path "$k\AU" -Force | Out-Null
-            Set-ItemProperty $k WUServer 'http://192.0.2.1:8530'; Set-ItemProperty $k WUStatusServer 'http://192.0.2.1:8530'
-            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord
+    } catch { $wsus.Why = "pw-wsus could not be checked: $($_.Exception.Message -replace '\s+', ' ')" }
+
+    $realWsusClient = $false
+    if ($wsus.Why) { Add-Result SKIP 'real WSUS: device sees approved updates only, bypass sources see more' "$($wsus.Why) (the wsus stage sets it up); checking with a dead WSUS URL instead" }
+    elseif (-not (Get-VM -Name pw-win2022 -ErrorAction SilentlyContinue)) { Add-Result SKIP 'real WSUS: device sees approved updates only, bypass sources see more' 'pw-win2022 is not built (New-PatchwrightLab.ps1 -VM win2022); checking with a dead WSUS URL instead' }
+    else {
+        $realWsusClient = $true
+        $ctx = @{ Up = $false; Id = $null }
+        Reset-LabVM @('pw-win2022')
+        try {
+            $ok = Test-Step 'pw-win2022 is running and in Patchwright, over WinRM' {
+                if ((Get-VM -Name pw-win2022).State -ne 'Running') { Start-VM -Name pw-win2022 }
+                $deadline = (Get-Date).AddMinutes(10)
+                while ($true) {
+                    try { $null = & $timed 'pw-win2022' 60 { $env:COMPUTERNAME }; break }
+                    catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 10 }
+                }
+                $ctx.Up = $true
+                if (-not (Get-PwServer -Name pw-win2022)) {
+                    $null = New-PwServer -Name pw-win2022 -Address $Ip['pw-win2022'] -Transports winrm -CredentialId $script:Cred['lab-windows'].id -WinRMInsecure -Tags lab
+                }
+                Update-ServerMap
+                $ctx.Id = Get-ServerId 'pw-win2022'
+                $null = Set-PwServer $ctx.Id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
+                $true
+            }
+            if ($ok) {
+                $ok = Test-Step "pw-win2022 points at the real WSUS ($($wsus.Url)) by policy" {
+                    & $setPolicy 'pw-win2022' $wsus.Url
+                    $code = & $timed 'pw-win2022' 300 { param($url) (Invoke-WebRequest "$url/ClientWebService/client.asmx" -UseBasicParsing -TimeoutSec 120).StatusCode } @($wsus.Url)
+                    Assert-True ($code -eq 200) "WSUS client web service answered $code"
+                    $true
+                }
+            }
+            if ($ok) {
+                $null = Test-Step 'real WSUS, source device: the scan offers only approved updates' {
+                    & $setServer $ctx.Id 'device'
+                    $d = & $scanLog $ctx.Id
+                    Assert-True ($d.Job.status -eq 'succeeded') "scan $($d.Job.status): $($d.Job.error)"
+                    Assert-True ($d.Line -match 'Windows update source: device') "log: '$($d.Line)'"
+                    Assert-True ([string]$d.Job.output -match [regex]::Escape("device update configuration: wsus:$($wsus.Url)")) 'the log does not name the WSUS server'
+                    $titles = @((Invoke-PwApi GET "/servers/$($ctx.Id)/updates").items | ForEach-Object { $_.title })
+                    $extra = @($titles | Where-Object { $wsus.Approved -notcontains $_ })
+                    Assert-True ($extra.Count -eq 0) "offered but not approved: $($extra -join '; ')"
+                    $dotnet = @($wsus.Ready | Where-Object { $_ -like '*Cumulative Update for .NET Framework*x64*' })
+                    if ($dotnet) { Assert-True (@($titles | Where-Object { $dotnet -contains $_ }).Count) "the approved .NET update is not offered; offered: $($titles -join '; ')" }
+                    $v = Invoke-PwApi GET "/servers/$($ctx.Id)/windows-update"
+                    Assert-True ($v.detected.wsus_server -eq $wsus.Url -and $v.detected.use_wsus) "card wsus_server '$($v.detected.wsus_server)', use_wsus $($v.detected.use_wsus)"
+                    "$($titles.Count) offered, all approved ($($wsus.Approved.Count) approved in WSUS)"
+                }
+                foreach ($src in 'microsoft_update', 'windows_update') {
+                    $null = Test-Step "real WSUS, source $src bypasses it: updates it did not approve are offered" {
+                        & $setServer $ctx.Id $src
+                        $m = & $scanLog $ctx.Id
+                        Assert-True ($m.Job.status -eq 'succeeded') "scan $($m.Job.status): $($m.Job.error)"
+                        Assert-True ($m.Line -match "Windows update source: $src") "log: '$($m.Line)'"
+                        $titles = @((Invoke-PwApi GET "/servers/$($ctx.Id)/updates").items | ForEach-Object { $_.title })
+                        $extra = @($titles | Where-Object { $wsus.Approved -notcontains $_ })
+                        Assert-True ($extra.Count -gt 0) "nothing beyond the approved updates among $($titles.Count)"
+                        $v = Invoke-PwApi GET "/servers/$($ctx.Id)/windows-update"
+                        Assert-True ($v.detected.wsus_server -eq $wsus.Url) 'the machine policy changed'
+                        "$($titles.Count) offered, $($extra.Count) not approved in WSUS"
+                    }
+                }
+            }
+        } finally {
+            if ($ctx.Id) { try { & $setServer $ctx.Id 'inherit' } catch { Write-Warning "update source of pw-win2022: $($_.Exception.Message)" } }
+            if ($ctx.Up) { $null = Test-Step 'pw-win2022 has its earlier update policy back' { & $restorePolicy 'pw-win2022'; $true } }
+            try { Reset-LabVM @('pw-win2022') } catch { Write-Warning "reset pw-win2022: $($_.Exception.Message)" }
         }
-        Invoke-Direct 'pw-win2025' $restartWU
-        & $setServer $id 'device'
-        $d = & $scanLog $id
-        Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
-        & $setServer $id 'microsoft_update'
-        $m = & $scanLog $id
-        Assert-True ($m.Job.status -eq 'succeeded') "microsoft_update scan $($m.Job.status): $($m.Job.error)"
-        $v = Invoke-PwApi GET "/servers/$id/windows-update"
-        Assert-True ($v.detected.wsus_server -like '*192.0.2.1*') "card wsus_server '$($v.detected.wsus_server)'"
-        "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
     }
-    $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
-        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord }
-        Invoke-Direct 'pw-win2025' $restartWU
-        & $setServer $id 'device'; $null = & $scanLog $id   # inventory picks up the policy
-        & $setServer $id 'windows_update'
-        $v = Invoke-PwApi GET "/servers/$id/windows-update"
-        Assert-True ($v.detected.no_internet) 'policy not detected'
-        Assert-True ($v.warning) 'no warning on the card'
-        $w = & $scanLog $id
-        Assert-True ($w.Job.status -eq 'failed') "bypass scan $($w.Job.status)"
-        "warning: $($v.warning); scan error: $($w.Job.error)"
+
+    try {
+        if (-not $realWsusClient) {
+            $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
+                & $setPolicy 'pw-win2025' 'http://192.0.2.1:8530'
+                & $setServer $id 'device'
+                $d = & $scanLog $id
+                Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
+                & $setServer $id 'microsoft_update'
+                $m = & $scanLog $id
+                Assert-True ($m.Job.status -eq 'succeeded') "microsoft_update scan $($m.Job.status): $($m.Job.error)"
+                $v = Invoke-PwApi GET "/servers/$id/windows-update"
+                Assert-True ($v.detected.wsus_server -like '*192.0.2.1*') "card wsus_server '$($v.detected.wsus_server)'"
+                "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
+            }
+        }
+        $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
+            $url = if ($wsus.Why) { 'http://192.0.2.1:8530' } else { $wsus.Url }
+            & $setPolicy 'pw-win2025' $url
+            $null = & $timed 'pw-win2025' 120 { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord }
+            $null = & $timed 'pw-win2025' 600 $restartWU
+            & $setServer $id 'device'
+            $d = & $scanLog $id   # inventory picks up the policy
+            # The policy blocks Microsoft's services, not WSUS.
+            if (-not $wsus.Why) { Assert-True ($d.Job.status -eq 'succeeded') "device scan through WSUS $($d.Job.status): $($d.Job.error)" }
+            & $setServer $id 'windows_update'
+            $v = Invoke-PwApi GET "/servers/$id/windows-update"
+            Assert-True ($v.detected.no_internet) 'policy not detected'
+            Assert-True ($v.warning) 'no warning on the card'
+            $w = & $scanLog $id
+            Assert-True ($w.Job.status -eq 'failed') "bypass scan $($w.Job.status)"
+            "WSUS policy $url; warning: $($v.warning); scan error: $($w.Job.error)"
+        }
+    } finally {
+        $null = Test-Step 'pw-win2025 has its earlier update policy back' { & $restorePolicy 'pw-win2025'; $true }
     }
     Reset-LabVM @('pw-win2025')
 
