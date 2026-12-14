@@ -180,6 +180,13 @@ function Assert-True($cond, [string]$message) { if (-not $cond) { throw $message
 # Lab helpers
 # ---------------------------------------------------------------------------
 $script:CanReset = $null
+# A host reboot leaves the VMs off, and some stages skip what does not answer:
+# those start the ones that are built first.
+function Reset-LabBuiltVM([string[]]$names) {
+    $built = @($names | Where-Object { Get-VM -Name $_ -ErrorAction SilentlyContinue })
+    if ($built) { Reset-LabVM $built }
+}
+
 function Reset-LabVM([string[]]$names) {
     if ($NoReset) { return }
     if ($null -eq $script:CanReset) {
@@ -1349,6 +1356,18 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     $wsus = @{ Url = "http://$($Ip['pw-wsus']):8530"; Why = ''; Approved = @(); Ready = @() }
     try {
         $wsusVm = Get-VM -Name pw-wsus -ErrorAction SilentlyContinue
+        # Started, not reset: its baseline has no synchronized WSUS.
+        if ($wsusVm -and $wsusVm.State -eq 'Off') {
+            Start-VM -Name pw-wsus
+            $until = (Get-Date).AddMinutes(8)
+            do {
+                Start-Sleep -Seconds 10
+                $tc = New-Object System.Net.Sockets.TcpClient
+                try { $ok = $tc.BeginConnect($Ip['pw-wsus'], 8530, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
+                $tc.Close()
+            } until ($ok -or (Get-Date) -gt $until)
+            $wsusVm = Get-VM -Name pw-wsus
+        }
         if (-not $wsusVm) { $wsus.Why = 'pw-wsus is not built' }
         elseif ($wsusVm.State -ne 'Running') { $wsus.Why = "pw-wsus is not running ($($wsusVm.State))" }
         else {
@@ -1569,6 +1588,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
 Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, install, reboot, agent, removal, RPC' {
     # Opt-in VMs (New-PatchwrightLab.ps1 -VM win2022,win2019,win2012r2). Each is
     # a workgroup machine reached with its local .\pwremote account.
+    Reset-LabBuiltVM 'pw-win2022', 'pw-win2019', 'pw-win2016', 'pw-win10', 'pw-win2012r2'
     $olds = @('pw-win2022', 'pw-win2019', 'pw-win2016', 'pw-win10', 'pw-win2012r2') | Where-Object {
         $tc = New-Object System.Net.Sockets.TcpClient
         try { $ok = $tc.BeginConnect($Ip[$_], 5986, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
@@ -2424,6 +2444,7 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         $distros = @($distros | Where-Object { $want -contains ($_.Vm -replace '^pw-', '') })
         Write-Host "  .... only $($want -join ', ') (distros-only.txt)"
     }
+    Reset-LabBuiltVM @($distros | ForEach-Object { $_.Vm })
     if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
     $tested = 0
     foreach ($d in $distros) {

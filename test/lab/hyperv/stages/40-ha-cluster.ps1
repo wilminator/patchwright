@@ -184,6 +184,7 @@ Invoke-Stage 'ha-cluster' 'HA clusters of 3 and 4 nodes: N+1, N+2, halt on a fai
     $octets = @{ 'pw-ubuntu' = 11; 'pw-rocky' = 12; 'pw-debian12' = 42; 'pw-alma9' = 46 }
     $three = @('pw-ubuntu', 'pw-rocky', 'pw-debian12')
     $four = @($three) + 'pw-alma9'
+    Reset-LabBuiltVM $four
     $up = @()
     foreach ($vm in $four) {
         $addr = "$SubnetPrefix.$($octets[$vm])"
