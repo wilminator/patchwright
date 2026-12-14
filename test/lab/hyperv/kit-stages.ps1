@@ -23,6 +23,8 @@ function Invoke-LabKit([hashtable]$kitArgs) {
 # ===========================================================================
 Invoke-Stage 'hyperv-snapshots' 'hypervisor test kit and import source on the nested host pw-hv' {
     if (-not (Get-PwServer -Name 'pw-hv')) { Add-Result SKIP 'Hyper-V provider' 'pw-hv is not in the lab (build with -VM ...,hv)'; return }
+    # Nothing else starts the nested host, and a host reboot leaves it off.
+    Reset-LabVM @('pw-hv')
     $hv = Get-ServerId 'pw-hv'
     $null = Set-PwServer $hv @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
     $null = Start-PwScan $hv | Wait-PwJob -TimeoutSec 1200
