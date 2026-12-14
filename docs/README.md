@@ -24,6 +24,7 @@ for their OS under **Managing clients**. Day to day, see
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
 | [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
 | [Hyper-V lab and end-to-end tests](testing/hyperv-lab.md) | Real VMs on a Windows laptop (Linux, Windows, AD, nested Hyper-V) and a suite that tests every transport and feature |
+| [Contributing and releases](contributing.md) | Branches (`staging`, `main`), how changes land, how a release is cut |
 | [Upgrading](deployment/upgrading.md) | Moving to a new release, migrations, rollback |
 
 ## Maintaining Patchwright
