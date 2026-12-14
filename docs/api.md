@@ -158,7 +158,7 @@ See [baselines.md](baselines.md). Reads need viewer; changes need admin.
 | POST | `/baselines/{id}/revisions/{rev}/approve` | | `Revision`; 404 when it is not waiting for approval |
 | DELETE | `/baselines/{id}/revisions/{rev}` | | 204: discards a revision that is waiting for approval; 404 for an approved one |
 | GET | `/baselines/{id}/assignments` | | `{"items": [Assignment]}` |
-| PUT | `/baselines/{id}/assignments` | `{"group_id"` or `"server_id","pinned_rev"}`; `pinned_rev` null follows the newest | `Assignment`; 404 for a revision that does not exist |
+| PUT | `/baselines/{id}/assignments` | `{"group_id"` or `"server_id","pinned_rev"}`; `pinned_rev` null follows the newest | `Assignment` plus `warnings` (strings; empty when the baseline fits every server it reaches); 404 for a revision that does not exist |
 | DELETE | `/baseline-assignments/{id}` | | 204 |
 | GET | `/servers/{id}/baselines` | | `{"assignments": [...], "effective": {"baselines","holds","decisions"}}` |
 | GET | `/groups/{id}/baselines` | | `{"assignments": [...]}` |
@@ -230,6 +230,7 @@ Group-scoped users see only rows for servers in their groups.
 | `/reports/user-activity` | global admin | `actor, action, target` (`action=job.*` matches a prefix) | audit log entries |
 | `/reports/user-activity/summary` | global admin | same | count, first and last time per actor and action |
 | `/reports/compliance` | viewer | `max_scan_age_hours` (24), `max_security` (0), `max_pending` (-1 = any), `allow_reboot_pending` (false), `compliant`, `os_family`, `q` | per server: scan age, pending and security updates, reboot required, `compliant`, `reasons`; adds `"rules"` and `"summary"` (servers, compliant, noncompliant) |
+| `/reports/misconfigurations` | viewer | `severity=error\|warning`, `kind`, `group_id`, `q` | one row per configuration problem: `kind` (`baseline_not_applicable`, `baseline_entries_foreign`, `baseline_applies_to_nobody`, `baseline_unscoped`, `baseline_no_revision`, `baseline_pin_unapproved`, `ha_redundancy`, `server_no_credential`), `severity`, the server, group and baseline concerned, `message`, `fix`; adds `"summary"` (errors, warnings). Rows about a baseline alone are visible to global viewers only |
 
 Update history is derived by Patchwright, not read from the package
 manager: each successful scan is compared with the previous inventory in

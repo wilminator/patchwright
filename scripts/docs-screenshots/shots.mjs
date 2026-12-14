@@ -104,6 +104,11 @@ export const SHOTS = [
   { name: "baseline-staging", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Staging and cache/)) },
   { name: "baseline-assigned", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "web-prod" }).click(), tab(/Assigned to/)) },
   { name: "baseline-release-pin", path: "/baselines", height: 900, step: (p) => p.getByRole("button", { name: "al2023-release" }).click() },
+  {
+    name: "baseline-assign-warning", path: "/baselines", height: 900,
+    step: then((p) => p.getByRole("button", { name: "ubuntu-26-test" }).click(), tab(/Assigned to/),
+      (p) => p.getByLabel("Group or server to add").selectOption({ label: "Databases" }), click("Assign"), (p) => p.getByText(/Saved, but check/).waitFor()),
+  },
   { name: "baseline-scope", path: "/baselines", height: 900, step: then((p) => p.getByRole("button", { name: "no-old-curl" }).click(), tab(/^Scope$/)) },
   { name: "server-baselines", path: `/servers/${SERVER["web-01"]}`, height: 1400, step: tab("Baselines and holds") },
   { name: "schedules", path: "/schedules" },
@@ -150,6 +155,7 @@ export const SHOTS = [
   { name: "role-mappings", path: "/role-mappings" },
   { name: "audit", path: "/audit" },
   { name: "reports", path: "/reports" },
+  { name: "report-misconfigurations", path: "/reports/misconfigurations", height: 900 },
   { name: "report-available-updates", path: "/reports/available-updates" },
 ];
 

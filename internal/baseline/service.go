@@ -319,8 +319,10 @@ func (s *Service) Alerts(ctx context.Context, baselineID int64) ([]Alert, error)
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	var out []Alert
 	prefix := map[string]int64{}
+	byID := map[int64]Baseline{}
 	for _, b := range bs {
 		prefix[b.Name] = b.ID
+		byID[b.ID] = b
 	}
 	for _, id := range ids {
 		eff, err := s.Effective(ctx, id)
@@ -340,6 +342,21 @@ func (s *Service) Alerts(ctx context.Context, baselineID int64) ([]Alert, error)
 				continue
 			}
 			out = append(out, Alert{ServerID: id, Baseline: label, Decision: d})
+		}
+		srv := srvOf(ctx, s.Servers, id)
+		for _, a := range eff.Baselines {
+			if baselineID != 0 && a.BaselineID != baselineID {
+				continue
+			}
+			b, ok := byID[a.BaselineID]
+			if !ok {
+				continue
+			}
+			for _, p := range Problems(b, a.Entries, srv) {
+				out = append(out, Alert{ServerID: id, Baseline: fmt.Sprintf("%s rev %d", a.Name, a.Rev), Decision: Decision{
+					Name: "(whole baseline)", Baseline: fmt.Sprintf("%s rev %d", a.Name, a.Rev),
+					Action: ActionMismatch, Reason: p.Message, Alert: true}})
+			}
 		}
 	}
 	return out, nil
@@ -465,4 +482,9 @@ func (s *Service) followers(ctx context.Context, baselineID int64) ([]int64, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
+}
+
+func srvOf(ctx context.Context, sv Servers, id int64) model.Server {
+	srv, _ := sv.GetServer(ctx, id)
+	return srv
 }
