@@ -75,7 +75,15 @@ func (o *Orchestrator) clusterPolicies(ctx context.Context, groups []model.Group
 		if err != nil {
 			return nil, fmt.Errorf("group %q %s script %d: %w", g.Name, what, *id, err)
 		}
-		return &ValidationRef{ScriptID: s.ID, Version: s.Version}, nil
+		ref := &ValidationRef{ScriptID: s.ID, Version: s.Version}
+		// The group's settings for the script are pinned with it, so a run
+		// keeps the values it started with.
+		if ps, ok := o.Repo.(ParamStore); ok {
+			if ref.Params, err = ps.GetScriptParams(ctx, "group", g.ID, s.ID); err != nil {
+				return nil, fmt.Errorf("group %q %s script settings: %w", g.Name, what, err)
+			}
+		}
+		return ref, nil
 	}
 	var out []ClusterPolicy
 	for _, g := range groups {

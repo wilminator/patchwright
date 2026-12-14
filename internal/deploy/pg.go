@@ -543,3 +543,61 @@ func (g *PG) TryLock(ctx context.Context, key int64) (func(), bool, error) {
 		})
 	}, true, nil
 }
+
+// --- script settings (params.go) ---
+
+var _ ParamStore = (*PG)(nil)
+
+// GetScriptParams returns the values set for one script on a group or server.
+func (g *PG) GetScriptParams(ctx context.Context, scope string, scopeID, scriptID int64) (map[string]string, error) {
+	var raw []byte
+	err := g.Pool.QueryRow(ctx, `SELECT params FROM script_param_values WHERE scope=$1 AND scope_id=$2 AND script_id=$3`,
+		scope, scopeID, scriptID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]string
+	return m, json.Unmarshal(raw, &m)
+}
+
+// ListScriptParams returns every script's values on a group or server.
+func (g *PG) ListScriptParams(ctx context.Context, scope string, scopeID int64) (map[int64]map[string]string, error) {
+	rows, err := g.Pool.Query(ctx, `SELECT script_id, params FROM script_param_values WHERE scope=$1 AND scope_id=$2`, scope, scopeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[string]string{}
+	for rows.Next() {
+		var id int64
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, err
+		}
+		out[id] = m
+	}
+	return out, rows.Err()
+}
+
+// SetScriptParams replaces the values; an empty map removes the row.
+func (g *PG) SetScriptParams(ctx context.Context, scope string, scopeID, scriptID int64, values map[string]string) error {
+	if len(values) == 0 {
+		_, err := g.Pool.Exec(ctx, `DELETE FROM script_param_values WHERE scope=$1 AND scope_id=$2 AND script_id=$3`, scope, scopeID, scriptID)
+		return err
+	}
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	_, err = g.Pool.Exec(ctx, `INSERT INTO script_param_values (scope, scope_id, script_id, params) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (scope, scope_id, script_id) DO UPDATE SET params = EXCLUDED.params, updated_at = now()`,
+		scope, scopeID, scriptID, raw)
+	return mapErr(err)
+}

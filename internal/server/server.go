@@ -412,6 +412,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.Runner.SetPatchCache(patchCacheAdapter{patchCache})
 	bl := &baseline.Service{Store: blStore, Servers: st, Enqueue: a.Runner.Enqueue, CacheEnabled: true}
 	a.Runner.SetNativeLocks(bl)
+	validator := &deploy.Validator{Connector: conn, Scripts: repo, Overrides: repo}
 	a.orch = &deploy.Orchestrator{
 		Baselines: bl,
 		Publisher: deploymentPublisher{inst: deploymentInstalls{repo: repo, st: st}, svc: bl, log: a.log.With("component", "baseline")},
@@ -420,7 +421,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Jobs:      jobWaiter{Runner: a.Runner, store: st},
 		Snapshots: snapshotter{svc: a.snapshots, conn: conn},
 		Inventory: st,
-		Validator: &deploy.Validator{Connector: conn, Scripts: repo},
+		Validator: validator,
 		Log:       a.log.With("component", "deploy"),
 	}
 	a.scheduler = &deploy.Scheduler{Repo: repo, Starter: a.orch, Locker: repo, Log: a.log.With("component", "deploy-scheduler")}
@@ -473,7 +474,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&callback.API{S: cbSvc, Audit: st.Audit}).Routes(mux)
 	(&settings.API{Store: appSettings, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
-	(&deploy.Handler{Repo: repo, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
+	(&deploy.Handler{Repo: repo, Params: repo, Tester: validator, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
 	(&reports.Handler{DB: pool, History: st, Log: a.log.With("component", "reports")}).Routes(mux)
 	(&baseline.API{Svc: bl, Cache: patchCache, Deployments: deploymentInstalls{repo: repo, st: st}, Audit: st.Audit}).Routes(mux)
 	a.snapshots.Routes(mux)

@@ -207,6 +207,8 @@ Base `/api/v1`; minimum role in brackets. Errors follow
 | PUT | `/validation-scripts/{id}` [admin] | same as POST | new version |
 | DELETE | `/validation-scripts/{id}` [admin] | | 204 |
 
+Settings values, Test on host and Pick from host have their own endpoints, listed in [builtin-scripts.md](builtin-scripts.md#api).
+
 Group-scoped operators may start or cancel a deployment only if **every**
 target server is in one of their groups.
 

@@ -37,28 +37,103 @@ Linux scripts are POSIX `sh` and need `systemctl` and `ss` (or `netstat`).
 Windows scripts run on PowerShell 4.0, so Windows Server 2012 R2 works.
 Scripts that change state run with `sudo -n` when the login is not root.
 
-## Change a setting: copy first
+## Settings
+
+Every built-in script that has something to configure shows it as a form
+field. You do not edit the script. A blank field leaves the script's own
+value in place; the placeholder shows what that is.
+
+| Script | Settings |
+|---|---|
+| Linux / Windows - validate expected services and ports | services, TCP ports, UDP ports, seconds to wait |
+| Linux - validate against captured state | seconds to wait, ports to ignore, ephemeral port limit |
+| Windows - validate after reboot | seconds to wait, ports to ignore, dynamic port limit |
+| Linux / Windows - drain (generic) and resume (generic) | services to stop or start, load balancer command or hook, marker file |
+| Linux - drain (Pacemaker standby) | seconds to wait |
+
+Where you set the values depends on where the script is used:
+
+- **Deployment plan**: choose the script under *Validation* (or *capture*),
+  then open **Settings** under the checkbox. The values apply to every server
+  of the plan.
+
+  ![Settings of a validation script in the plan dialog, with services picked from a host](images/deployment-script-settings.png)
+
+- **HA group**: choose the drain, validation or resume script in the group
+  dialog and open **Settings** under it.
+
+  ![Settings of the cluster validation script in the group dialog](images/group-script-settings.png)
+
+- **Server**: the **Script settings** tab of the server page holds values for
+  that one server (admins only). A web server and a database server can use
+  the same plan and each be checked against its own services.
+
+  ![The Script settings tab of a server](images/server-script-settings.png)
+
+When a script runs, the server's own values win over the group's or the
+plan's, and those win over the script's own. The job output starts with
+`settings in effect:` and the values used.
+
+### Field types
+
+| Type | Accepts |
+|---|---|
+| services | service names separated by spaces or commas (letters, digits and `_ . @ : $ -`; no `.service` needed on Linux) |
+| ports | port numbers from 1 to 65535 separated by spaces or commas |
+| number | a whole number from 0 to 1000000 |
+| text | one line, up to 2048 characters (a command, a path) |
+| bool | yes or no |
+
+A value that does not fit its type is refused when you save it, and a run
+stops before anything is sent to the server. Patchwright writes the values into
+the script as quoted assignments, so text such as `'; reboot; '` stays text.
+
+### Pick from host
+
+**Pick from host** next to a services or ports field asks a server what it
+runs right now and lists the running services or the listening ports. Tick
+the ones you want; they are added to the field. Choose the server in the
+list at the bottom of the form first. Nothing changes on the host.
+
+### Test on host
+
+**Test on host** runs the script once on the chosen server with the values in
+the form and shows whether it passed and its output. It is the same run a
+deployment makes, so a pass means the check accepts the host as it is now.
+Scripts for drain and resume change the server, so the button reads **Show
+values** and only lists the values that would be used. Operators with rights
+on the server can use Pick from host and Test on host; both are recorded in
+the audit log.
+
+![A failed test of the expected-services check](images/deployment-script-test.png)
+
+### Settings in your own scripts
 
 Built-in scripts are read-only, because a plan must run exactly the code that
-was reviewed. Their settings (service lists, ports, wait times, the load
-balancer command) are variables at the top of the script. To change them,
-click **Copy**, give the copy a name, then **New version** on the copy.
+was reviewed. Click **Copy**, give the copy a name, then **New version** on the
+copy to change its code.
 
 ![Copying a built-in script](images/validation-script-copy.png)
 
-**View** shows the script text and every version.
-
-![Viewing a built-in script](images/validation-script-view.png)
-
-For example, to require `sshd` and `nginx` and ports 22 and 443 on Linux, copy
-*Linux - validate expected services and ports* and edit the first lines:
+A script you write gets the same
+form when you declare each setting in a comment line, naming the variable
+the script uses:
 
 ```sh
-SERVICES="sshd nginx"
-TCP_PORTS="22 443"
-UDP_PORTS=""
+# @param SERVICES services "Services that must be active" default="sshd"
+# @param WAIT number "Seconds to wait" default="300"
+SERVICES="sshd"
 WAIT=300
 ```
+
+The form is `# @param NAME type "label" default="value"` (`default` is
+optional). When the script runs, the first line that assigns `NAME` is
+replaced by the value; without such a line the assignment is added at the
+top. In PowerShell the variable is `$NAME`, and lists become arrays:
+`$Services = @('W3SVC', 'MSSQLSERVER')`. The script view lists a script's
+settings.
+
+![Viewing a built-in script](images/validation-script-view.png)
 
 If something is missing after the wait, the script exits 1 and lists exactly
 what: `service nginx.service is not active`, `tcp port 443 is not listening`.
@@ -96,4 +171,14 @@ or cluster that pinned version *N* keeps running version *N*; one that uses
 | POST | `/validation-scripts/{id}/copy` [admin] | `{"name"}`: an editable copy of the latest version |
 | PUT, DELETE | `/validation-scripts/{id}` [admin] | 409 for built-ins |
 
-Plans take `"captures": [{"script_id", "version"}]` next to `validations`.
+Plans take `"captures": [{"script_id", "version", "params"}]` next to `validations`; `params` is `{"NAME": "value"}`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/script-settings/{group\|server}/{id}` [viewer] | the values set there, per `script_id` |
+| PUT | `/script-settings/{group\|server}/{id}/{script_id}` [admin] | `{"params": {...}}`: replaces the values; `{}` removes them; 400 for a name the script does not declare or a value of the wrong type |
+| POST | `/validation-scripts/{id}/test` [operator] | `{"server_id", "version", "params"}`: runs the script once; `{ran, passed, output, error}` |
+| POST | `/servers/{id}/host-state` [operator] | `{services: [{name, description}], tcp_ports, udp_ports}` |
+
+`GET /validation-scripts` also returns `params`, the declared settings
+(`name`, `type`, `label`, `default`).

@@ -8,7 +8,10 @@
 # needs) is not missing. Without a baseline (nothing captured) it only checks that
 # systemd finished booting and lists the failed units.
 #
-# Settings: copy this script (Validation scripts > Copy) to change them.
+# Settings: set them in the plan, group or server (the form is built from the @param lines below).
+# @param WAIT number "Seconds to wait for everything to come back" default="300"
+# @param IGNORE_PORTS ports "Extra ports to ignore"
+# @param IGNORE_EPHEMERAL_FROM number "Listening ports at or above this are not compared" default="32768"
 WAIT=300                       # seconds to wait for everything to come back
 IGNORE_UNITS='^(user@|user-runtime-dir@|session-|getty@|serial-getty@|apt-daily|dnf-makecache|fwupd-refresh|motd-news|packagekit|systemd-tmpfiles-clean|cloud-)'
 IGNORE_PORTS=''                # extra ports to ignore, space separated, e.g. "68 323"

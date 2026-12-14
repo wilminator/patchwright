@@ -3,7 +3,11 @@
 # listening. Nothing needs to be captured before the reboot. It waits up to
 # $WaitSeconds, then names exactly what is missing.
 #
-# Copy this script (Validation scripts > Copy) and fill in the lists.
+# Fill in the lists in the plan, group or server settings form (the @param lines below).
+# @param Services services "Services that must be running" default="W32Time"
+# @param TcpPorts ports "TCP ports that must be listening"
+# @param UdpPorts ports "UDP ports that must be listening"
+# @param WaitSeconds number "Seconds to wait for everything to come up" default="600"
 $Services = @('W32Time')     # service names that MUST be running, e.g. @('W3SVC', 'MSSQLSERVER')
 $TcpPorts = @()              # TCP ports that MUST be listening, e.g. @(443, 1433)
 $UdpPorts = @()              # UDP ports that MUST be listening

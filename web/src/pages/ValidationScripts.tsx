@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { List } from "../api/types";
 import { useAuth } from "../auth";
+import type { ParamDef } from "../components/ScriptSettings";
 import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, fmtTime } from "../components/ui";
 
 export interface ScriptRow {
@@ -26,6 +27,7 @@ export interface ScriptRow {
   created_by: string;
   created_at: string;
   versions?: ScriptRow[];
+  params?: ParamDef[];
 }
 
 export const ROLES = ["drain", "capture", "validation", "resume"] as const;
@@ -68,7 +70,7 @@ export default function ValidationScriptsPage() {
       <div className="muted intro">
         Scripts run on a server around a patch run: <b>drain</b> before its reboot, <b>capture</b> to record services and
         ports before the install, <b>validation</b> after the reboot (a non-zero exit code fails it) and <b>resume</b> to put it
-        back into service. Built-in scripts are read-only: copy one to change its settings. Only admins can edit scripts
+        back into service. Built-in scripts are read-only. Their settings (service lists, ports, wait times) are set where the script is used: in the deployment plan, the HA group or the server's Script settings tab. Copy a script only to change its code. Only admins can edit scripts
         because they execute on servers.
       </div>
       <ErrorBox error={del.error} />
@@ -158,6 +160,18 @@ function ViewDialog({ id, onClose }: { id: number; onClose: () => void }) {
             ))}
           </select>
         </label>
+        {(current?.params ?? []).length > 0 && (
+          <>
+            <h4>Settings</h4>
+            <ul>
+              {(current?.params ?? []).map((p) => (
+                <li key={p.name}>
+                  {p.label} <span className="muted small">({p.name}, {p.type}{p.default ? `, default ${p.default}` : ""})</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         <pre className="output">{current?.script ?? ""}</pre>
         <div className="row-right">
           <button className="btn" onClick={onClose}>
@@ -268,6 +282,11 @@ function EditDialog({ script, onClose }: { script: ScriptRow | null; onClose: ()
           Script
           <textarea rows={14} className="mono" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} required />
         </label>
+        <div className="muted small">
+          To give the script settings that appear as form fields, declare each one in a comment above its variable, for example{" "}
+          <code>{'# @param SERVICES services "Services that must be active" default="sshd"'}</code>. Types: services, ports, number, text, bool.
+          The value replaces the script&apos;s own <code>SERVICES=</code> line when it runs.
+        </div>
         <ErrorBox error={save.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>

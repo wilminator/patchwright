@@ -546,6 +546,13 @@ export interface BuiltinCheck {
   arg?: string;
 }
 
+/** A plan's use of a script; params are its settings (blank = the script's own). */
+export interface ScriptRef {
+  script_id: number;
+  version: number;
+  params?: Record<string, string>;
+}
+
 export interface DeploymentPlan {
   id: number;
   name: string;
@@ -562,8 +569,8 @@ export interface DeploymentPlan {
   apply_baselines?: boolean;
   reboot: RebootMode;
   reboot_window: TimeWindow | null;
-  captures?: { script_id: number; version: number }[] | null;
-  validations: { script_id: number; version: number }[] | null;
+  captures?: ScriptRef[] | null;
+  validations: ScriptRef[] | null;
   checks: BuiltinCheck[] | null;
   revert_on_failure: boolean;
   max_parallel: number;

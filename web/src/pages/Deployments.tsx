@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ScriptSettings, type ScriptWithParams } from "../components/ScriptSettings";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useGroups, useServers } from "../api/queries";
@@ -480,6 +481,25 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
               </label>
             ))}
           </div>
+          {[
+            { refs: captures, set: setCaptures },
+            { refs: validations, set: setValidations },
+          ].flatMap(({ refs, set }) =>
+            refs.map((ref) => {
+              const sc = (scripts.data ?? []).find((x) => x.id === ref.script_id) as ScriptWithParams | undefined;
+              if (!sc || (sc.params ?? []).length === 0) return null;
+              return (
+                <details key={`${sc.role}-${sc.id}`} className="script-settings-box">
+                  <summary>Settings: {String(sc.name).replace(/^Built-in: /, "")}</summary>
+                  <ScriptSettings
+                    script={sc}
+                    values={ref.params ?? {}}
+                    onChange={(v) => set((l) => l.map((x) => (x.script_id === ref.script_id ? { ...x, params: v } : x)))}
+                  />
+                </details>
+              );
+            }),
+          )}
           {checks.map((c, i) => {
             const meta = CHECK_KINDS.find((k) => k.kind === c.kind);
             return (
