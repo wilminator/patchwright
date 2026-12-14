@@ -145,7 +145,7 @@ func (a *API) getBundle(w http.ResponseWriter, r *http.Request, p auth.Principal
 		return err
 	}
 	a.audit(r.Context(), p, "job.bundle_download", fmt.Sprintf("job:%d", id), map[string]any{"server_id": j.ServerID, "refresh": refresh})
-	name := strings.NewReplacer(" ", "_", "/", "_").Replace(fmt.Sprintf("patchwright-job-%d-%s.zip", id, srv.Name))
+	name := strings.NewReplacer(" ", "_", "/", "_", `"`, "_", `\`, "_", "\r", "_", "\n", "_", ";", "_").Replace(fmt.Sprintf("patchwright-job-%d-%s.zip", id, srv.Name))
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Content-Length", fmt.Sprint(len(zb)))

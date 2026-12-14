@@ -61,6 +61,12 @@ type FileInstaller interface {
 }
 
 var stageVersion = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+:~-]*$`)
+
+// ValidStageFile reports whether name is an acceptable package file name to
+// stage on a host (plain characters, .deb or .rpm). Callers must check a
+// name with it before putting the name into a command.
+func ValidStageFile(name string) bool { return stageFile.MatchString(name) }
+
 var stageFile = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+:~@-]*\.(deb|rpm)$`)
 
 func validateStage(items []StageItem) error {

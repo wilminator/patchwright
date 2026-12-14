@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -95,13 +96,14 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ip := clientIP(r)
 	key := limiterKey(strings.ToLower(in.Username), ip)
-	if !s.limiter.Allowed(key) {
+	if !s.limiter.Allowed(key) || !s.ipLimiter.Allowed(ip) {
 		s.audit(ctx, in.Username, "auth.login_blocked", "", map[string]string{"ip": ip})
 		WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many failed logins, try again later")
 		return
 	}
 	fail := func(reason string) {
 		s.limiter.Fail(key)
+		s.ipLimiter.Fail(ip)
 		s.audit(ctx, in.Username, "auth.login_failed", "", map[string]string{"ip": ip, "reason": reason})
 		// One message for every failure so callers can't probe which
 		// usernames exist or are disabled.
@@ -266,6 +268,10 @@ func (s *Service) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Username = strings.TrimSpace(in.Username)
+	if !mayGrantServiceAdmin(r, in.Roles) {
+		WriteError(w, http.StatusForbidden, "forbidden", "only a service admin can grant the service_admin role")
+		return
+	}
 	switch {
 	case in.Username == "":
 		WriteError(w, http.StatusBadRequest, "bad_request", "username is required")
@@ -368,6 +374,10 @@ func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, "bad_request", "unknown role")
 			return
 		}
+		if hasRole(*in.Roles, model.RoleServiceAdmin) != hasRole(u.Roles, model.RoleServiceAdmin) && !mayGrantServiceAdmin(r, []model.Role{model.RoleServiceAdmin}) {
+			WriteError(w, http.StatusForbidden, "forbidden", "only a service admin can grant or remove the service_admin role")
+			return
+		}
 		u.Roles = append([]model.Role{}, *in.Roles...)
 		changed = append(changed, "roles")
 	}
@@ -401,6 +411,13 @@ func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			s.storeError(w, err)
 			return
 		}
+		// A password change is how a stolen login gets cut off, so every
+		// session and command-line token of that user ends with it.
+		if rv, ok := s.store.(sessionRevoker); ok {
+			if err := rv.DeleteUserSessions(ctx, id); err != nil {
+				s.log.Error("revoke sessions after password change", "user", id, "err", err)
+			}
+		}
 	}
 	if in.GroupRoles != nil {
 		if err := s.store.SetUserGroupRoles(ctx, id, *in.GroupRoles); err != nil {
@@ -419,6 +436,24 @@ func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		"changed": changed, "roles": u.Roles, "group_roles": u.GroupRoles, "disabled": u.Disabled,
 	})
 	writeJSON(w, http.StatusOK, u)
+}
+
+// mayGrantServiceAdmin reports whether the caller may hand out roles: the
+// service_admin role is a separate duty (it manages service accounts and
+// their API keys), so a plain admin must not be able to give it to
+// themselves or anyone else.
+func mayGrantServiceAdmin(r *http.Request, roles []model.Role) bool {
+	if !hasRole(roles, model.RoleServiceAdmin) {
+		return true
+	}
+	p, _ := FromContext(r.Context())
+	return p.ServiceAdmin
+}
+
+// sessionRevoker is implemented by the Postgres store; fakes without it
+// simply skip revocation.
+type sessionRevoker interface {
+	DeleteUserSessions(ctx context.Context, userID int64) error
 }
 
 func hasRole(roles []model.Role, r model.Role) bool {

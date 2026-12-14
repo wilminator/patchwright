@@ -289,6 +289,8 @@ Admins manage accounts under **Administration**.
 - **Users**: local accounts and everyone who signed in with SSO. **Add local
   user** asks for a name, e-mail, password, the global roles and optional
   group-scoped roles (a role that applies only to the servers in a group).
+  Only a service admin can give or remove the `service_admin` role. Changing a
+  user's password signs them out everywhere.
 
   ![The Add local user dialog](images/user-add.png)
 

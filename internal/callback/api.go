@@ -14,6 +14,32 @@ import (
 type API struct {
 	S     *Service
 	Audit func(ctx context.Context, e model.AuditEntry) error
+	// ServerLookup loads a server so its group scope can be checked. A
+	// group-scoped role only reaches the servers in that group.
+	ServerLookup func(ctx context.Context, id int64) (model.Server, error)
+}
+
+// allowed checks that the caller holds role on server id and answers the
+// request itself when not (404 for a server they cannot see, 403 when they
+// can see it but lack the role). Without a lookup only global roles pass.
+func (a *API) allowed(w http.ResponseWriter, r *http.Request, id int64, role model.Role) bool {
+	p, _ := auth.FromContext(r.Context())
+	if p.Has(role) {
+		return true
+	}
+	if a.ServerLookup != nil {
+		if srv, err := a.ServerLookup(r.Context(), id); err == nil {
+			if p.CanOnServer(role, srv.GroupIDs) {
+				return true
+			}
+			if p.CanOnServer(model.RoleViewer, srv.GroupIDs) {
+				auth.WriteError(w, http.StatusForbidden, "forbidden", "requires role "+string(role)+" on this server")
+				return false
+			}
+		}
+	}
+	auth.WriteError(w, http.StatusNotFound, "not_found", "server not found")
+	return false
 }
 
 // ServerChoice is the body of the per-server endpoints.
@@ -47,6 +73,9 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusBadRequest, "bad_request", "bad server id")
 		return
 	}
+	if !a.allowed(w, r, id, model.RoleViewer) {
+		return
+	}
 	c, err := a.choice(r.Context(), id)
 	if err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -60,6 +89,9 @@ func (a *API) put(w http.ResponseWriter, r *http.Request) {
 	var in ServerChoice
 	if err != nil || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil {
 		auth.WriteError(w, http.StatusBadRequest, "bad_request", "invalid request")
+		return
+	}
+	if !a.allowed(w, r, id, model.RoleAdmin) {
 		return
 	}
 	if err := a.S.SetServerMode(r.Context(), id, in.Mode); err != nil {

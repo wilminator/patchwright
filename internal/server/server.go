@@ -471,7 +471,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	cbSvc.Routes(mux)
-	(&callback.API{S: cbSvc, Audit: st.Audit}).Routes(mux)
+	(&callback.API{S: cbSvc, Audit: st.Audit, ServerLookup: st.GetServer}).Routes(mux)
 	(&settings.API{Store: appSettings, Audit: st.Audit}).Routes(mux)
 	(&winupdate.API{Store: wu, Importer: a.muImport, ServerLookup: st.GetServer, Audit: st.Audit}).Routes(mux)
 	(&deploy.Handler{Repo: repo, Params: repo, Tester: validator, Orch: a.orch, Inventory: st, Audit: st, JobProgress: st.GetJobProgress, Log: a.log.With("component", "deploy-api")}).Routes(mux)
@@ -513,6 +513,13 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
+		// frame-ancestors is the modern form of X-Frame-Options; the rest
+		// stop injected <base>/<form>/<object> tricks without restricting
+		// the scripts and styles the web app itself loads.
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		if r.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

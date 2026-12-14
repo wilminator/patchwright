@@ -32,7 +32,7 @@ with 400.
 ## Auth
 | Method | Path | Body / query | Response |
 |---|---|---|---|
-| POST | `/auth/login` [none] | `{"username","password"}` | `User`, sets cookie |
+| POST | `/auth/login` [none] | `{"username","password"}`. After 5 failures for one account from one address, or 50 failures from one address across all accounts, in 15 minutes, further logins from there get 429 | `User`, sets cookie |
 | POST | `/auth/logout` [any] | | 204 |
 | GET | `/auth/me` [any] | | `User` |
 | GET | `/auth/providers` [none] | | `{"local": true, "oidc": {"enabled": true, "name": "Okta"}}` |
@@ -53,7 +53,7 @@ with 400.
 | GET | `/servers` [viewer] | `?q=&os_family=&reboot_required=true&has_updates=true` | `{"items": [Server]}` |
 | POST | `/servers` [global admin] | `{"name","address","port","transports","credential_id","winrm_https","winrm_insecure","tags"}` | `Server` 201 |
 | GET | `/servers/{id}` [viewer] | | `Server` |
-| PATCH | `/servers/{id}` [admin] | any POST fields (group membership is changed via `/groups`). `host_key_fingerprint`: `""` = reset, a value = accept; prefer the endpoints below | `Server` |
+| PATCH | `/servers/{id}` [admin] | any POST fields (group membership is changed via `/groups`). A group-scoped admin may edit name, tags and the host key pin; changing `address`, `port`, `transports`, `credential_id`, `winrm_https` or `winrm_insecure` needs a **global** admin (403 otherwise), because those decide where a stored credential is sent. `host_key_fingerprint`: `""` = reset, a value = accept; prefer the endpoints below | `Server` |
 | POST | `/servers/{id}/host-key/accept` [admin] | `{"fingerprint": "SHA256:..." (or a whole ssh-keygen -lf line), "previous": "SHA256:..." (optional; 409 if the pin changed since)}` pins that key, clears a recorded mismatch, audited `server.host_key_accept` | `Server` |
 | DELETE | `/servers/{id}/host-key` [admin] | forget the pin; next connection trusts on first use; audited `server.host_key_reset` | `Server` |
 | GET | `/servers/{id}/winrm-https` [operator] | `?port=`; runs the WinRM HTTPS check on the server (read only), probes TLS and tries an HTTPS login ([details](clients/winrm-https.md#api)) | WinRM HTTPS result |
@@ -149,7 +149,7 @@ expired or revoked key, or a disabled account, gets 401.
 |---|---|---|---|
 | GET | `/users` [admin] | | `{"items": [User]}` |
 | POST | `/users` [admin] | `{"username","display_name","email","password","roles"}` (local) | `User` 201 |
-| PATCH | `/users/{id}` [admin] | `{"display_name","email","password","roles","disabled"}` | `User` |
+| PATCH | `/users/{id}` [admin] | `{"display_name","email","password","roles","disabled"}`. Granting or removing `service_admin` needs a service admin; a password change ends all of that user's sessions and command-line tokens | `User` |
 | DELETE | `/users/{id}` [admin] | | 204 |
 | GET | `/role-mappings` [admin] | | `{"items": [RoleMapping]}` |
 | PUT | `/role-mappings` [admin] | `{"items": [RoleMapping]}` (replace all) | `{"items": [RoleMapping]}` |
