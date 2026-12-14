@@ -67,6 +67,17 @@ It does four things and starts nothing:
 It refuses to run over an existing setup. Run it with `--help` for all
 options.
 
+On Windows with Docker Desktop, run the PowerShell version from the clone
+(see [Windows host](windows-docker.md) for prerequisites):
+
+```powershell
+.\scripts\install-production.ps1 -Hostname patchwright.example.com -ImageTag <tag> `
+  -TlsCert C:\certs\fullchain.pem -TlsKey C:\certs\privkey.pem
+```
+
+It writes the same files and prints the same start commands. Allow ports
+8444 and 8443 inbound in Windows Defender Firewall in step 5.
+
 ## 4. Back up the secrets
 
 Copy `deploy/secrets/` to a place that is **not this server** (a password
