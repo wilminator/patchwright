@@ -61,7 +61,12 @@
     script-settings   typed script settings, Test on host and Pick from host on pw-win2025
                       (WinRM, SSH) and pw-ubuntu: values arrive exactly, injection
                       attempts do not run, checked on the host (stages\06-script-settings.ps1)
-    reports           every report, JSON and CSV
+    group-admin       an admin of one group gets 403 editing a server's address, port, transport,
+                      credential or TLS checking (API and browser) and keeps name, tags, scan and
+                      host key pin (stages\08-group-admin.ps1)
+    password-logout   a password change ends the user's sessions (API, headless Edge) and
+                      command-line login; API keys keep working (stages\09-password-logout.ps1)
+    reports          every report, JSON and CSV
     audit             audit log and user-activity report
 
   Only when named with -Stage (it deletes and builds 16 VMs of its own and
@@ -98,7 +103,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'group-admin', 'password-logout', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -120,7 +125,7 @@ Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 # Without 'enterprise', which runs only when named.
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'group-admin', 'password-logout', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'

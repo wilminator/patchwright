@@ -170,7 +170,7 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `win-install-progress`, `patching`, `os-snapshots`,
 `hyperv-snapshots`, `hypervisor-kit`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
-`agent-update`, `script-settings`,
+`agent-update`, `script-settings`, `group-admin`, `password-logout`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
 
@@ -235,6 +235,21 @@ subset over SSH) and pw-ubuntu (SSH). It needs `setup` and `import` first.
 
 Not covered: settings saved on a group or a plan taking effect in a deployment,
 and the agent and RPC transports.
+
+`group-admin` and `password-logout` check two fixes from the
+[security review](../security-review.md), through the API and in a real browser
+session (headless Microsoft Edge, on debugging ports 9335 and 9334; the
+screenshots use 9333). Both need the Patchwright under test to include those
+fixes: rebuild it with `Start-LabStack.ps1` first.
+
+- `group-admin` makes a group, its admin and a server record of its own that
+  points at pw-ubuntu. The group admin must get 403 editing the address, port,
+  transports, credential or TLS checking, and deploying an agent from a download
+  URL of their own, and must still be able to rename, tag, scan and pin the host
+  key. It needs `setup` first.
+- `password-logout` changes the password of a throw-away user. Its API sessions,
+  browser session and command-line login must end, while an API key and the
+  administrator's session keep working.
 
 Options:
 
