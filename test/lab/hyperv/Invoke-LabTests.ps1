@@ -2579,8 +2579,9 @@ Invoke-Stage 'audit' 'audit log records who did what' {
 # ===========================================================================
 Write-Host ''
 Write-Host '=== Summary' -ForegroundColor Cyan
-# The main pages as the run leaves them.
-Save-Shots @(@{ Name = '90-servers'; Path = '/servers' }, @{ Name = '91-agents'; Path = '/agents' }, @{ Name = '92-jobs'; Path = '/jobs' }, @{ Name = '93-reports'; Path = '/reports' }, @{ Name = '94-audit'; Path = '/audit' }, @{ Name = '95-dependencies-final'; Path = '/dependencies?view=servers&all=1'; Wait = 6 })
+# The main pages as the run leaves them. Only after a whole run: a few stages
+# do not change these pages enough to be worth minutes of screenshots.
+if ($Stage.Count -ge 10) { Save-Shots @(@{ Name = '90-servers'; Path = '/servers' }, @{ Name = '91-agents'; Path = '/agents' }, @{ Name = '92-jobs'; Path = '/jobs' }, @{ Name = '93-reports'; Path = '/reports' }, @{ Name = '94-audit'; Path = '/audit' }, @{ Name = '95-dependencies-final'; Path = '/dependencies?view=servers&all=1'; Wait = 6 }) }
 
 $Results | Group-Object Stage | ForEach-Object {
     $p = @($_.Group | Where-Object Status -eq 'PASS').Count
