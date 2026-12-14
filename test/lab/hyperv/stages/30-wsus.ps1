@@ -195,8 +195,8 @@ function Initialize-WsusStageServer {
     'already synchronized within the last 24 hours'
 }
 
-# Approves the newest Defender definition update (required), the Malicious
-# Software Removal Tool and the Defender platform update (when present) and
+# Approves the newest .NET Framework cumulative update (required), the Malicious
+# Software Removal Tool (when present) and
 # waits until WSUS has downloaded their files. Returns the definition title,
 # the titles just chosen and every approved title.
 function Approve-WsusStageUpdates {
@@ -205,9 +205,8 @@ function Approve-WsusStageUpdates {
         $w = Get-WsusServer
         $group = $w.GetComputerTargetGroups() | Where-Object { $_.Name -eq 'All Computers' }
         foreach ($want in @(
-                @{ Kind = 'definition'; Search = 'KB2267602'; Like = '*KB2267602*' },
-                @{ Kind = 'msrt'; Search = 'KB890830'; Like = '*Malicious Software Removal Tool x64*' },
-                @{ Kind = 'platform'; Search = 'KB4052623'; Like = '*KB4052623*' })) {
+                @{ Kind = 'required'; Search = '.NET Framework'; Like = '*Cumulative Update for .NET Framework*x64*' },
+                @{ Kind = 'msrt'; Search = 'KB890830'; Like = '*Malicious Software Removal Tool x64*' })) {
             $u = @($w.SearchUpdates($want.Search) | Where-Object {
                     $_.Title -like $want.Like -and -not $_.IsDeclined -and -not $_.IsSuperseded -and $_.Title -notmatch 'Preview|Beta|Staged|ARM64'
                 } | Sort-Object CreationDate -Descending) | Select-Object -First 1
@@ -217,8 +216,8 @@ function Approve-WsusStageUpdates {
             [pscustomobject]@{ Kind = $want.Kind; Id = $u.Id.UpdateId.ToString(); Title = $u.Title.Trim() }
         }
     })
-    $definition = @($chosen | Where-Object { $_.Kind -eq 'definition' }) | Select-Object -First 1
-    if (-not $definition) { throw 'WSUS has no current Defender definition update (KB2267602) to approve' }
+    $required = @($chosen | Where-Object { $_.Kind -eq 'required' }) | Select-Object -First 1
+    if (-not $required) { throw 'WSUS has no current .NET Framework cumulative update to approve' }
     Write-Host "  .... approved: $(($chosen | ForEach-Object Title) -join '; ')"
 
     $deadline = (Get-Date).AddMinutes(90)
@@ -245,7 +244,7 @@ function Approve-WsusStageUpdates {
         $scope.ApprovedStates = [Microsoft.UpdateServices.Administration.ApprovedStates]'LatestRevisionApproved, HasStaleUpdateApprovals'
         $w.GetUpdates($scope) | ForEach-Object { $_.Title.Trim() }
     })
-    [pscustomobject]@{ Definition = $definition.Title; Chosen = @($chosen | ForEach-Object { $_.Title }); Approved = $approved }
+    [pscustomobject]@{ Required = $required.Title; Chosen = @($chosen | ForEach-Object { $_.Title }); Approved = $approved }
 }
 
 # Points the client at WSUS by policy. The earlier policy and Defender setting
@@ -272,11 +271,8 @@ function Set-WsusStageClient([string]$url) {
         Set-ItemProperty "$key\AU" UseWUServer 1 -Type DWord
         # Nothing may install behind the test's back.
         Set-ItemProperty "$key\AU" NoAutoUpdate 1 -Type DWord
-        # Back to the definitions that shipped with Windows, so the approved
-        # definition update applies; and Defender takes new ones from WSUS only.
         try {
             Set-MpPreference -SignatureFallbackOrder 'InternalDefinitionUpdateServer'
-            & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -RemoveDefinitions -All | Out-Null
         } catch { Write-Warning "Defender: $($_.Exception.Message)" }
         for ($i = 1; $i -le 12; $i++) {
             try { Restart-Service wuauserv -Force; break } catch { if ($i -eq 12) { throw }; Start-Sleep -Seconds 10 }
@@ -367,11 +363,11 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
             Assert-True ($ctx.Scan.Log -match [regex]::Escape("device update configuration: wsus:$url")) 'the log does not name the WSUS server'
             "default service '$($v.detected.default_service)'"
         }
-        $null = Test-Step 'the offered updates are approved ones, the definition update among them' {
+        $null = Test-Step 'the offered updates are approved ones, the required .NET update among them' {
             $titles = @($ctx.Scan.Updates | ForEach-Object { $_.title })
             $extra = @($titles | Where-Object { $ctx.Wsus.Approved -notcontains $_ })
             Assert-True ($extra.Count -eq 0) "offered but not approved: $($extra -join '; ')"
-            Assert-True ($titles -contains $ctx.Wsus.Definition) "'$($ctx.Wsus.Definition)' not offered; offered: $($titles -join '; ')"
+            Assert-True ($titles -contains $ctx.Wsus.Required) "'$($ctx.Wsus.Required)' not offered; offered: $($titles -join '; ')"
             $titles -join '; '
         }
         $null = Test-Step 'WSUS knows the client' {
@@ -397,11 +393,11 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
         & $setSource 'inherit'
         $null = Test-Step 'install from WSUS installs the approved updates' {
             $s = & $scan
-            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Definition) 'the definition update is not offered after going back to WSUS'
+            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Required) 'the required update is not offered after going back to WSUS'
             $ctx.Since = [string](Invoke-WsusStageVm 'pw-wsus' 120 { [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss') })
             $j = Install-PwUpdates $id | Wait-PwJob -TimeoutSec 5400
             Assert-True ([string]$j.output -match 'Windows update source: device') 'the log does not name the source'
-            Assert-True ([string]$j.output -match ([regex]::Escape($ctx.Wsus.Definition) + ': installed')) "the log does not show '$($ctx.Wsus.Definition): installed'"
+            Assert-True ([string]$j.output -match ([regex]::Escape($ctx.Wsus.Required) + ': installed')) "the log does not show '$($ctx.Wsus.Required): installed'"
             "job $($j.id)"
         }
         $null = Test-Step 'the client downloaded the files from WSUS (IIS log on pw-wsus)' {
@@ -417,9 +413,9 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
             Assert-True ($hits -gt 0) 'no /Content/ request from pw-win2022 since the install started'
             "$hits content requests"
         }
-        $null = Test-Step 'a new scan no longer offers the installed definition update' {
+        $null = Test-Step 'a new scan no longer offers the installed update' {
             $s = & $scan
-            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -notcontains $ctx.Wsus.Definition) 'still offered'
+            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -notcontains $ctx.Wsus.Required) 'still offered'
             "$($s.Updates.Count) updates left"
         }
     } finally {
