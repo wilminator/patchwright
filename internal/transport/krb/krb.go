@@ -103,28 +103,69 @@ var (
 // ConfPath returns the krb5.conf to use: the operator's file when
 // configured, otherwise a generated one for realm. The Kerberos libraries
 // load krb5.conf from a path, so the generated text is written once per
-// realm under the temp directory. It holds no secrets.
+// realm under the temp directory. It holds no secrets. When the realm has
+// several KDCs and some do not answer, the path is that of a copy without
+// them (see kdc.go).
 func ConfPath(configured, realm string) (string, error) {
 	if configured != "" {
 		if _, err := os.Stat(configured); err != nil {
 			return "", fmt.Errorf("krb5.conf: %w", err)
 		}
-		return configured, nil
+		return liveConfPath(configured, realm), nil
 	}
+	p, err := generatedConfPath(realm)
+	if err != nil {
+		return "", err
+	}
+	return liveConfPath(p, realm), nil
+}
+
+func generatedConfPath(realm string) (string, error) {
 	confMu.Lock()
-	defer confMu.Unlock()
-	if p, ok := confFiles[realm]; ok {
+	p, ok := confFiles[realm]
+	confMu.Unlock()
+	if ok {
 		if _, err := os.Stat(p); err == nil {
 			return p, nil
 		}
 	}
-	text := GeneratedConf(realm)
-	sum := sha256.Sum256([]byte(text))
-	p := filepath.Join(os.TempDir(), "patchwright-krb5-"+hex.EncodeToString(sum[:8])+".conf")
-	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+	p, err := writeConf(GeneratedConf(realm))
+	if err != nil {
 		return "", fmt.Errorf("write generated krb5.conf: %w", err)
 	}
+	confMu.Lock()
 	confFiles[realm] = p
+	confMu.Unlock()
+	return p, nil
+}
+
+// writeConf stores a krb5.conf under a name derived from its text. It
+// renames a finished file into place, so that a job reading the same name
+// never sees half of it.
+func writeConf(text string) (string, error) {
+	sum := sha256.Sum256([]byte(text))
+	p := filepath.Join(os.TempDir(), "patchwright-krb5-"+hex.EncodeToString(sum[:8])+".conf")
+	if old, err := os.ReadFile(p); err == nil && string(old) == text {
+		return p, nil
+	}
+	f, err := os.CreateTemp("", "patchwright-krb5-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name()) // fails harmlessly once renamed
+	_, err = f.WriteString(text)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		return "", err
+	}
 	return p, nil
 }
 
