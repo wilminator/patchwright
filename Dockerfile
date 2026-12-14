@@ -33,9 +33,10 @@ COPY . .
 # The UI built above replaces the placeholder web/dist before go:embed runs.
 COPY --from=web /web/dist ./web/dist
 ARG VERSION=dev
+ARG CHANNEL=dev
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
-RUN LDFLAGS="-s -w -X github.com/wilminator/patchwright/internal/version.Version=${VERSION}" && \
+RUN LDFLAGS="-s -w -X github.com/wilminator/patchwright/internal/version.Version=${VERSION} -X github.com/wilminator/patchwright/internal/version.Channel=${CHANNEL}" && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$LDFLAGS" -o /out/patchwright ./cmd/patchwright && \
     mkdir -p /out/agents && \
     for p in linux/amd64 linux/arm64 windows/amd64; do \
