@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wilminator/patchwright/internal/agent/updatesign"
 	"github.com/wilminator/patchwright/internal/agentproto"
 	"github.com/wilminator/patchwright/internal/version"
 )
@@ -41,12 +42,16 @@ import (
 //     repeats in every Hello (agentproto.UpdateReport).
 
 const (
-	updateDirName    = "update"
-	pendingFile      = "pending.json"
-	confirmedFile    = "confirmed"
-	resultFile       = "result.json"
-	stagedBase       = "patchwright-agent.new"
-	updateSmokeLimit = 30 * time.Second
+	updateDirName = "update"
+	pendingFile   = "pending.json"
+	confirmedFile = "confirmed"
+	resultFile    = "result.json"
+	stagedBase    = "patchwright-agent.new"
+	// AllowUnsignedFile, in the config directory, makes this agent accept
+	// updates without a Patchwright signature. `install
+	// --allow-unsigned-updates` creates it, for labs and forks.
+	AllowUnsignedFile = "allow-unsigned-updates"
+	updateSmokeLimit  = 30 * time.Second
 )
 
 // DefaultUpdateConfirmTimeout is how long ApplyUpdate waits for the new
@@ -60,6 +65,8 @@ type UpdateRequest struct {
 	Version string
 	SHA256  string
 	Size    int64
+	// Signature is the Sigstore bundle (JSON) over the binary.
+	Signature string
 }
 
 // pendingUpdate is pending.json: what is being installed, written before
@@ -86,6 +93,9 @@ func stagedName() string {
 // Verification, each step able to refuse:
 //   - exactly req.Size bytes arrive (and no more than MaxUpdateSize),
 //   - their SHA-256 equals req.SHA256,
+//   - the Sigstore signature in req.Signature covers those bytes and names
+//     the Patchwright release workflow (unless this agent was installed
+//     with --allow-unsigned-updates),
 //   - the file runs `version` and prints req.Version for this OS/arch.
 //
 // Anything left behind by a refused update is removed.
@@ -135,6 +145,10 @@ func StageUpdate(configDir string, req UpdateRequest, r io.Reader) (string, erro
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
 		return fail(fmt.Errorf("update SHA-256 mismatch: got %s, expected %s", got, want))
 	}
+	// Check the signature before anything runs the file.
+	if err := checkSignature(configDir, staged, req.Signature); err != nil {
+		return fail(err)
+	}
 	if err := os.Chmod(staged, 0o755); err != nil {
 		return fail(err)
 	}
@@ -146,6 +160,29 @@ func StageUpdate(configDir string, req UpdateRequest, r io.Reader) (string, erro
 		return fail(err)
 	}
 	return staged, nil
+}
+
+// UnsignedAllowed reports whether this agent was installed to accept
+// unsigned updates.
+func UnsignedAllowed(configDir string) bool {
+	_, err := os.Stat(filepath.Join(configDir, AllowUnsignedFile))
+	return err == nil
+}
+
+// checkSignature refuses an update that is not signed by the Patchwright
+// release workflow. A signature that is present but wrong is refused even
+// when unsigned updates are allowed.
+func checkSignature(configDir, path, bundle string) error {
+	if bundle == "" {
+		if UnsignedAllowed(configDir) {
+			return nil
+		}
+		return errors.New("the update is not signed, and this agent only accepts updates signed by the Patchwright release workflow (a lab or fork build needs `install --allow-unsigned-updates` on this host)")
+	}
+	if err := updatesign.VerifyFile(path, []byte(bundle)); err != nil {
+		return err
+	}
+	return nil
 }
 
 // smokeTest runs `<exe> version` and checks the answer. It catches the

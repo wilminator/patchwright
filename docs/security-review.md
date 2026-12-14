@@ -28,7 +28,7 @@ scopes. **Low** = hardening.
 | 7 | Low | Cached package names were put into a shell command before validation | Fixed |
 | 8 | Low | No `Content-Security-Policy` or HSTS header | Fixed (CSP limited to framing, base, form, object) |
 | 9 | Low | Bundle download filename built from the server name | Fixed |
-| 10 | Medium | Agent binaries and updates are unsigned (decision 127) | Open |
+| 10 | Medium | Agent binaries and updates are unsigned (decisions 127, 138) | Fixed for updates (signed in CI, checked by the agent); downgrade replay open |
 | 11 | Low | Group-scoped viewers can read some server-bound baseline data of other groups | Open |
 | 12 | Low | Admin-configured outbound URLs (SSRF) | Open, accepted |
 | 13 | Low | Vault ciphertext is not bound to its row | Open |
@@ -117,16 +117,20 @@ It only exists in the Postgres store, so a store without it skips the step
 - 9: the `Content-Disposition` filename for an error bundle comes from the
   server name; quotes, semicolons and newlines are now replaced.
 
-### 10. Medium, open: unsigned agents (decision 127)
+### 10. Medium, fixed for updates: unsigned agents (decisions 127, 138)
 
-The agent downloads and updates its binary from the Patchwright server and
-checks a SHA-256 published by the same server. That proves transfer integrity,
-not origin. Anyone who takes over the Patchwright server (or its download
-directory) can run code as the agent on every managed host. This is inherent to
-a central patch tool, but a release signing key checked by the agent would make
-the build pipeline, not the running server, the root of trust. Recommended next
-step: sign `patchwright-agent-*` in the release workflow and pin the public key
-in the agent.
+A SHA-256 announced by the Patchwright server proves transfer integrity, not
+origin: anyone who took over the server could run code as the agent on every
+managed host. The release workflow signs every agent binary with
+Sigstore (GitHub identity, no stored key) and the agent refuses an update that
+is not signed by that workflow, checked before the file is ever run. The
+server checks the same signature before it pushes. See "Signed updates" in
+`docs/agent.md`.
+
+What remains: the first install of an agent still downloads the binary over
+HTTPS from the server and pins only the server's certificate (the install
+script cannot verify Sigstore bundles); and a server that is taken over can
+replay an older, correctly signed agent version (no downgrade protection).
 
 ### 11. Low, open: scoped viewers see more baseline data
 

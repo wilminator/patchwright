@@ -73,6 +73,13 @@ type Config struct {
 	// assumed for a binary without a <name>.version file.
 	AgentDownloadDir string
 	ServerVersion    string
+	// AllowUnsignedAgents lets the server push agent binaries that have no
+	// Sigstore bundle (<name>.sigstore.json). Agents refuse them anyway
+	// unless installed with --allow-unsigned-updates.
+	AllowUnsignedAgents bool
+	// VerifyBundle checks a bundle against a binary; default
+	// updatesign.Verify. Tests replace it.
+	VerifyBundle func(bundle []byte, binary io.Reader) error
 	// DeployWait bounds how long deploy_agent waits for the new agent to
 	// connect after the install script succeeded. Default 5 minutes.
 	DeployWait time.Duration
@@ -306,6 +313,7 @@ func (m *Manager) deployJob(ctx context.Context, job model.Job, jc jobCtx) (_ an
 	script := deploy.Script(deploy.Params{
 		OS: osName, BaseURL: baseURL, Servers: gwAddrs, Token: token, CAFingerprint: fp,
 		Pin: m.downloadPin(), SHA256: p.SHA256, RunAs: p.RunAs, SudoMode: p.SudoMode, GMSA: p.GMSA, Proxy: p.Proxy,
+		AllowUnsigned: m.cfg.AllowUnsignedAgents,
 	})
 	// Never log the script: it contains the token. The output is filtered
 	// too, in case anything on the host echoes it back.

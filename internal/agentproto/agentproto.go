@@ -165,6 +165,10 @@ type Header struct {
 	// lowercase hex SHA-256.
 	Version string `json:"version,omitempty"`
 	SHA256  string `json:"sha256,omitempty"`
+	// Signature (update) is the Sigstore bundle (JSON) that signs the
+	// binary. The agent installs nothing it cannot verify (docs/agent.md,
+	// "Signed updates").
+	Signature string `json:"signature,omitempty"`
 }
 
 // MaxUpdateSize bounds the binary an update may carry. Agents are a few

@@ -9,7 +9,7 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 
 | Area | Item | Notes |
 |---|---|---|
-| Agent | Release signing for agent updates: a detached signature made with an offline key and checked by the agent, so the gateway alone could not push a binary | Updates are verified by SHA-256 and a smoke test over the mTLS tunnel (decision 127) |
+| Agent | Downgrade protection and signature checks on the first download (the install script) | Updates are signed and verified (decision 138); an older signed agent could still be replayed, and the installer trusts the server it downloads from |
 | Agent | Updating agents on a schedule or by group policy; an update path for Linux restricted sudo mode | Updates are started by an operator and need a way to replace the installed binary (decisions 125, 129) |
 | Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
 | Authentication | TOTP second factor for local accounts | |

@@ -44,6 +44,15 @@ RUN LDFLAGS="-s -w -X github.com/wilminator/patchwright/internal/version.Version
       GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" -o /out/agents/$name ./cmd/patchwright-agent && \
       (cd /out/agents && sha256sum $name | cut -d' ' -f1 > $name.sha256 && echo "${VERSION}" > $name.version) || exit 1; \
     done && \
+    # CI signs the agents before the image build (image.yml) and drops the
+    # signed copies and their bundles in signed-agents/. Serve exactly those.
+    if ls signed-agents/*.sigstore.json >/dev/null 2>&1; then \
+      cp signed-agents/* /out/agents/ && \
+      for f in /out/agents/patchwright-agent-*; do \
+        case "$f" in *.sha256|*.version|*.sigstore.json) continue;; esac; \
+        sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"; \
+      done; \
+    fi && \
     mkdir -p /out/data/artifacts
 
 # ---- runtime --------------------------------------------------------------

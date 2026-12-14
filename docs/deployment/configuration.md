@@ -46,6 +46,7 @@ setting is ambiguous: set only one.
 | `PATCHWRIGHT_ARTIFACT_DIR` | `/var/lib/patchwright/artifacts` | server, worker | Storage for uploaded packages ([third-party apps](../third-party-apps.md)). Mount a persistent volume; with several replicas it must be shared storage. |
 | `PATCHWRIGHT_PATCH_CACHE_MAX_MB` | `20480` | server, worker | Size limit of the [patch cache](../baselines.md#staging-and-the-patch-cache) (package files that baselines reference). It lives in `PATCHWRIGHT_ARTIFACT_DIR`; a file that would exceed the limit is not cached. |
 | `PATCHWRIGHT_PATCH_CACHE_KEEP_REVISIONS` | `5` | server, worker | How many of each baseline's newest revisions keep their cached files; older revisions' files are removed when the cache is cleaned. |
+| `PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS` | `false` | server | Push agent binaries that have no `<name>.sigstore.json` signature bundle. Needed only for local builds (`make agents`); official images are signed. Agents refuse unsigned updates anyway unless installed with `--allow-unsigned-updates` ([Signed updates](../agent.md#signed-updates)). |
 | `PATCHWRIGHT_AGENT_DOWNLOAD_DIR` | (bundled in the image) | server, gateway | Directory with `patchwright-agent-linux-amd64`, `patchwright-agent-linux-arm64`, `patchwright-agent-windows-amd64.exe`, each with a `.sha256` file. Served at `/agent/v1/download/{os}/{arch}`. |
 | `PATCHWRIGHT_OIDC_ISSUER` | | server | OIDC issuer URL. SSO is disabled when empty. See [SSO](sso-oidc.md). |
 | `PATCHWRIGHT_OIDC_CLIENT_ID` | | server | Client (application) ID registered at the IdP. |
