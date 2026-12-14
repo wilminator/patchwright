@@ -53,6 +53,7 @@ $LabStageClaims = @{
     'second-dc'             = '*'
     'wsus'                  = 'wsus win2022'
     'ha-cluster'            = 'ubuntu rocky debian12 alma9'
+    'enterprise'            = '*'               # stops other lab VMs; needs the memory
     'reports'               = '*'
     'audit'                 = '*'
 }
@@ -98,7 +99,8 @@ function Split-LabTestJob($job, [string]$here) {
     $all = Get-LabValidateSet (Join-Path $here 'Invoke-LabTests.ps1') 'Stage'
     $named = @($job.Items | Where-Object { $_ -ne 'parallel' -and $_ -ne 'windows-updates' })
     $flag = if ($job.Items -contains 'windows-updates') { 'windows-updates,' } else { '' }
-    foreach ($s in $all) { if (-not $named -or $named -contains $s) { "test $flag$s" } }
+    # 'enterprise' only when named (Invoke-LabTests.ps1).
+    foreach ($s in $all) { if ($named -contains $s -or (-not $named -and $s -ne 'enterprise')) { "test $flag$s" } }
 }
 
 # $lab: @{ Images = <dir>; Ready = <network and keys exist>; Vms = @{ name = state } }
@@ -118,7 +120,8 @@ function Get-LabClaims($job, $lab) {
         }
         'build' {
             # The first build creates the switch, NAT, keys and password.
-            if (-not $lab.Ready) { return @('*') }
+            # 'enterprise' deletes and clones many VMs: alone.
+            if (-not $lab.Ready -or $job.Items -contains 'enterprise') { return @('*') }
             foreach ($k in $job.Items) {
                 $vm = Get-LabVmName $k
                 $claims += $vm

@@ -53,6 +53,13 @@
     reports           every report, JSON and CSV
     audit             audit log and user-activity report
 
+  Only when named with -Stage (it deletes and builds 16 VMs of its own and
+  needs about 32 GB of memory):
+
+    enterprise        test and production forests, each with HA pairs of DCs, DB and
+                      web stand-ins: test patched first, baselines from it,
+                      production patched from them (stages\50-enterprise.ps1)
+
   Before each transport stage the VMs it uses go back to their lab-baseline
   checkpoint (Reset-PatchwrightLab.ps1), so every transport is tested on a
   clean VM. That needs an elevated PowerShell or membership in "Hyper-V
@@ -80,7 +87,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -100,6 +107,7 @@ Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 # The scheduled task runs at below-normal priority, which the headless browser
 # used for screenshots inherits.
 try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
+# Without 'enterprise', which runs only when named.
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
     'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }

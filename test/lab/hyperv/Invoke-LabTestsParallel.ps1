@@ -21,6 +21,7 @@ $tests = Join-Path $PSScriptRoot 'Invoke-LabTests.ps1'
 if (-not $Stage) {
     $Stage = (Get-Command $tests).Parameters['Stage'].Attributes |
         Where-Object { $_ -is [Management.Automation.ValidateSetAttribute] } | ForEach-Object { $_.ValidValues }
+    $Stage = @($Stage | Where-Object { $_ -ne 'enterprise' })   # only when named
 }
 $first = 'health', 'setup', 'import'
 $laneB = 'older-windows', 'linux-distros'
@@ -28,7 +29,7 @@ $laneB = 'older-windows', 'linux-distros'
 $alone = 'second-dc', 'wsus'
 # windows-update-source uses pw-win2022, which older-windows (lane B) and wsus
 # (its own lane) reset too.
-$last = 'windows-update-source', 'release-lock','catch-up', 'baselines', 'reboot-callback', 'reports', 'audit'
+$last = 'windows-update-source', 'release-lock','catch-up', 'baselines', 'reboot-callback', 'enterprise', 'reports', 'audit'
 $dir = Join-Path $LabRoot 'unattended'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

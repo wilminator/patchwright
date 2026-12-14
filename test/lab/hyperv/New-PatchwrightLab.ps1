@@ -41,6 +41,13 @@
   tiny VM, pw-nested: Patchwright's hyperv snapshot provider and import are
   tested against it, never against this laptop.
 
+  -VM enterprise builds the VMs of the 'enterprise' test stage (listed in
+  enterprise-vms.ps1, names pwe-*). Unlike every other VM here they are
+  deleted and cloned again from the base disks each time; they get no
+  lab-baseline checkpoint, join no domain (the stage makes their forests) and
+  are not in the import CSV. Only those names are ever deleted. They need
+  about 32 GB of memory.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\New-PatchwrightLab.ps1
 .EXAMPLE
@@ -50,7 +57,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'dc2', 'wsus', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'dc2', 'wsus', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10', 'enterprise')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -155,6 +162,16 @@ $Defs = [ordered]@{
                    IsoPattern = 'Windows10-Enterprise-Eval.iso'; IsoFile = 'Windows10-Enterprise-Eval.iso'; IsoUrl = ''; Tpm = $false; Client = $true; Workgroup = $true }
     win2012r2 = @{ Name = 'pw-win2012r2'; Kind = 'windows'; Octet = 25; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2012 R2'; Ver = '2012r2'; NoSecureBoot = $true
                    IsoPattern = 'WindowsServer2012R2-Eval.iso'; IsoFile = 'WindowsServer2012R2-Eval.iso'; IsoUrl = $WindowsServer2012R2IsoUrl; Tpm = $false; Workgroup = $true; Legacy = $true }
+}
+
+# The 'enterprise' stage's VMs, from the entries above (same images and sizes),
+# keyed by VM name.
+. (Join-Path $PSScriptRoot 'enterprise-vms.ps1')
+foreach ($e in $EnterpriseVms) {
+    $d = $Defs[$e.Template].Clone()
+    $d.Name = $e.Name; $d.Octet = $e.Octet; $d.Enterprise = $true
+    $d.Os = $e.Os
+    $Defs[$e.Name] = $d
 }
 
 function Write-Step($text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Cyan }
@@ -331,7 +348,7 @@ function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
     # client Hyper-V does by default and which would clutter snapshot tests.
     # Stop action ShutDown: "Save" would reserve a file as big as the RAM.
     Set-VM -VM $v -ProcessorCount $d.Cpu -CheckpointType Production -AutomaticCheckpointsEnabled $false `
-        -AutomaticStopAction ShutDown -AutomaticStartAction Nothing -Notes "patchwright-lab: $($d.Os)"
+        -AutomaticStopAction ShutDown -AutomaticStartAction Nothing -Notes $(if ($d.Enterprise) { "$EnterpriseNote, $($d.Os)" } else { "patchwright-lab: $($d.Os)" })
     if ($d.NestedHyperV) {
         # A Hyper-V host inside a VM: the CPU's virtualization extensions are
         # passed through, which only works with static memory, and the nested
@@ -1082,6 +1099,22 @@ function Write-Inventory($defs) {
     $csv
 }
 
+# Deletes the enterprise scenario's VMs, so that they are cloned anew. Only the
+# names in enterprise-vms.ps1, and only VMs this scenario made.
+function Remove-EnterpriseVMs {
+    $mine = @($EnterpriseVms | ForEach-Object { $_.Name })
+    $old = @(Get-VM | Where-Object { $mine -contains $_.Name })
+    foreach ($v in $old) {
+        if ($v.Notes -notlike "$EnterpriseNote*") { throw "A VM named $($v.Name) exists that is not the enterprise scenario's; rename or remove it yourself." }
+    }
+    # Never without names: Remove-PatchwrightLab.ps1 would take every lab VM.
+    if (-not $old.Count) { return }
+    Write-Step "Enterprise scenario: deleting its old VMs ($(($old | ForEach-Object { $_.Name }) -join ', '))"
+    & (Join-Path $PSScriptRoot 'Remove-PatchwrightLab.ps1') -Name ([string[]]@($old | ForEach-Object { $_.Name })) -LabRoot $LabRoot -Confirm:$false
+    $left = @(Get-VM | Where-Object { $mine -contains $_.Name })
+    if ($left.Count) { throw "Could not delete: $(($left | ForEach-Object { $_.Name }) -join ', ') (see the REFUSED lines above)" }
+}
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -1100,8 +1133,15 @@ if (-not $NoElevatedRunner) {
     Write-Note 'Runs only the lab scripts in this folder, on demand. Remove: .\Register-LabRunner.ps1 -Unregister'
 }
 
+# 'enterprise' stands for that scenario's VMs, always cloned anew.
+$keys = @($VM)
+if ($VM -contains 'enterprise') {
+    Remove-EnterpriseVMs
+    $keys += @($EnterpriseVms | ForEach-Object { $_.Name })
+}
+
 # Build in a fixed order: the DC before the machines that join it.
-$want = @($Defs.Keys | Where-Object { $VM -contains $_ } | ForEach-Object { $Defs[$_] })
+$want = @($Defs.Keys | Where-Object { $keys -contains $_ } | ForEach-Object { $Defs[$_] })
 $startTotal = ($want | ForEach-Object { $_.Start } | Measure-Object -Sum).Sum   # hashtables: no -Property
 $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
 Write-Note ("VMs start with {0:N1} GB RAM in total; {1:N1} GB is free now." -f ($startTotal / 1GB), ($free / 1GB))
@@ -1131,14 +1171,14 @@ if ($WaitMinutes -gt 0) {
     if ($hv) { Initialize-NestedHost $hv }
     # Baselines: new VMs get one; after a domain join or a nested-host setup
     # the old one is stale, so it is replaced.
-    foreach ($d in $ready) {
+    foreach ($d in @($ready | Where-Object { -not $_.Enterprise })) {
         $replace = ($created -contains $d) -or ($dc -and ($joiners -contains $d -or $d -eq $dc)) -or ($d -eq $hv)
         Set-LabBaseline $d -Replace:$replace
     }
 }
 # Every lab VM that exists, not only the ones this run built: a later
 # partial build (e.g. -VM rocky) must not drop the others from the import.
-$csv = Write-Inventory @($Defs.Values | Where-Object { $v = Get-VM -Name $_.Name -ErrorAction SilentlyContinue; $v -and $v.Notes -like 'patchwright-lab:*' })
+$csv = Write-Inventory @($Defs.Values | Where-Object { -not $_.Enterprise } | Where-Object { $v = Get-VM -Name $_.Name -ErrorAction SilentlyContinue; $v -and $v.Notes -like 'patchwright-lab:*' })
 
 Write-Step 'Done'
 Write-Host @"
