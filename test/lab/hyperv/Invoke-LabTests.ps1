@@ -216,6 +216,12 @@ function Reset-LabVM([string[]]$names) {
         return
     }
     Write-Host "  .... resetting $($names -join ', ') to lab-baseline" -ForegroundColor DarkGray
+    # pw-win2025 and pw-win11 are domain members: their DNS is pw-dc, and without
+    # it Windows Update cannot resolve anything (0x8024402C).
+    if ($names -notcontains 'pw-dc' -and @($names | Where-Object { $_ -in 'pw-win2025', 'pw-win11' }).Count) {
+        $dc = Get-VM -Name pw-dc -ErrorAction SilentlyContinue
+        if ($dc -and $dc.State -eq 'Off') { Start-VM -Name pw-dc; Wait-LabDomain }
+    }
     & (Join-Path $PSScriptRoot 'Reset-PatchwrightLab.ps1') -Name $names -SubnetPrefix $SubnetPrefix | Out-Null
     # SSH and WinRM answer before every service is up; give them a moment.
     Start-Sleep -Seconds 20
