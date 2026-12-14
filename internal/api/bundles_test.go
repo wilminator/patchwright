@@ -83,4 +83,3 @@ func TestBundleDownload(t *testing.T) {
 		t.Fatalf("audits %+v", f.st.audits)
 	}
 }
-
