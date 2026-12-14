@@ -62,6 +62,11 @@
 
   Results: a table at the end, and $LabRoot\test-results\<time>.json.
   Exit code 0 = no FAIL.
+
+  The stages leave the configuration they made (groups, HA settings, plans,
+  scripts, baselines, a disabled schedule, users, sources) in Patchwright, to
+  look at afterwards. Each stage removes what it needs gone when it starts;
+  'setup' removes all of it.
 .EXAMPLE
   .\Invoke-LabTests.ps1
 .EXAMPLE
@@ -266,13 +271,38 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
     }
 }
 
-# Stages can run again without 'setup' (which starts from an empty lab), so
-# remove what an earlier run of the same stage left, whatever it got to.
+# Stages leave their configuration in Patchwright when they end. They can also
+# run again without 'setup' (which starts from an empty lab), so each one first
+# removes what an earlier run of it left, whatever it got to.
 function Remove-LabLeftovers([string]$path, [string]$namePattern) {
     foreach ($x in @((Invoke-PwApi GET $path).items)) {
         if ($namePattern -and $x.name -notlike $namePattern) { continue }
         try { $null = Invoke-PwApi DELETE "$path/$($x.id)" } catch { Write-Warning "cleanup $path/$($x.id): $($_.Exception.Message)" }
     }
+}
+
+# Removes server -> server reboot rules: those between two of $serverIds, or
+# all of them without it.
+function Remove-LabServerRebootRules([long[]]$serverIds) {
+    foreach ($e in @((Invoke-PwApi GET /reboot-dependencies).items)) {
+        if (-not ($e.PSObject.Properties['before_server_id'] -and $e.before_server_id -and $e.PSObject.Properties['after_server_id'] -and $e.after_server_id)) { continue }
+        if ($serverIds -and ($serverIds -notcontains $e.before_server_id -or $serverIds -notcontains $e.after_server_id)) { continue }
+        try { $null = Invoke-PwApi DELETE /reboot-dependencies @{ before_server_id = $e.before_server_id; after_server_id = $e.after_server_id } }
+        catch { Write-Warning "cleanup reboot rule: $($_.Exception.Message)" }
+    }
+}
+
+# Before a stage deploys to some servers: what other stages left must not hold
+# them back. A lab-* HA cluster holding one of them stays, as a plain group (a
+# server in two clusters needs room in both), and reboot rules between two of
+# them go (they would put them in separate waves).
+function Clear-LabRolloutLimits([long[]]$serverIds) {
+    foreach ($g in @((Invoke-PwApi GET /groups).items)) {
+        if ($g.name -notlike 'lab-*' -or -not $g.ha_cluster) { continue }
+        if (-not @(@($g.server_ids) | Where-Object { $serverIds -contains $_ }).Count) { continue }
+        try { $null = Invoke-PwApi PATCH "/groups/$($g.id)" @{ ha_cluster = $false } } catch { Write-Warning "cleanup cluster $($g.name): $($_.Exception.Message)" }
+    }
+    Remove-LabServerRebootRules $serverIds
 }
 
 # UI screenshots into one folder per run ($LabRoot\screenshots\<time>).
@@ -430,9 +460,13 @@ Invoke-Stage 'setup' 'clean up an earlier run, create the lab credentials' {
         try { $null = Invoke-PwApi DELETE "/servers/$($s.id)" } catch { Write-Warning "server $($s.name): $($_.Exception.Message)" }
     }
     foreach ($p in @((Invoke-PwApi GET /snapshot-providers).items) | Where-Object { $_.name -like 'lab-*' }) { try { $null = Invoke-PwApi DELETE "/snapshot-providers/$($p.id)" } catch { Write-Warning $_.Exception.Message } }
+    # Before the groups; their assignments go with them, holds go with servers and groups.
+    try { Remove-LabLeftovers /baselines 'lab-*' } catch { Write-Warning "baselines: $($_.Exception.Message)" }
     foreach ($g in (Get-PwItems /groups) | Where-Object { $_.name -like 'lab-*' -or $_.name -eq 'hyperv-lab' }) { $null = Invoke-PwApi DELETE "/groups/$($g.id)" }
     foreach ($u in (Get-PwItems /users) | Where-Object { $_.username -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/users/$($u.id)" }
     foreach ($a in (Get-PwItems /artifacts) | Where-Object { $_.name -like 'lab-*' }) { foreach ($v in @($a.versions)) { try { $null = Invoke-PwApi DELETE "/artifacts/$($v.id)" } catch { } } }
+    # The Microsoft Update Catalog imports have the catalog's names, not lab-*.
+    try { foreach ($i in (Get-PwItems /microsoft-catalog/imports) | Where-Object { $_.artifact_id }) { try { $null = Invoke-PwApi DELETE "/artifacts/$($i.artifact_id)" } catch { } } } catch { }
     # A run that stopped in the gmsa stage leaves a profile that uses lab-gmsa-ad.
     foreach ($g in @((Invoke-PwApi GET /gmsa).items) | Where-Object { $_.name -eq 'pwlabagent' }) {
         if ($g.state -eq 'provisioned') { try { $null = Invoke-PwApi POST "/gmsa/$($g.id)/teardown" @{ force = $true } } catch { Write-Warning "gMSA teardown: $($_.Exception.Message)" } }
@@ -520,6 +554,8 @@ Invoke-Stage 'winrm-kerberos' 'agentless WinRM with a domain account (Kerberos)'
     $null = Test-ScanVia 'pw-win2025-kerberos' @('winrm') 'lab-kerberos' 'windows' 'windows'
     $null = Test-ScanVia 'pw-dc' @('winrm') 'lab-kerberos' 'windows' 'windows'
     $null = Test-Step 'Kerberos to an IP address fails with a hint (no SPN for an IP)' {
+        $old = Get-PwServer -Name 'lab-kerberos-by-ip'
+        if ($old) { Remove-PwServer -Id $old.id }
         $ipSrv = New-PwServer -Name 'lab-kerberos-by-ip' -Address $Ip['pw-win2025'] -Transports winrm -CredentialId $script:Cred['lab-kerberos'].id -WinRMInsecure -Tags lab
         $j = Start-PwScan $ipSrv.id | Wait-PwJob -AllowFailure -TimeoutSec 300
         Remove-PwServer -Id $ipSrv.id
@@ -1128,6 +1164,7 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     }
     $setServer = { param($id, $src) $null = Invoke-PwApi PUT "/servers/$id/windows-update" @{ source = $src } }
     $setGroup = { param($g, $src) $null = Invoke-PwApi PUT "/groups/$($g.id)/windows-update" @{ source = $src } }
+    foreach ($g in $grp.Values) { & $setGroup $g 'inherit' }   # the groups are kept between runs
     $scanLog = {
         param($id)
         $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 -AllowFailure
@@ -1303,7 +1340,6 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "$($r.Updates) updates"
     }
     & $setServer $id 'inherit'
-    foreach ($g in $grp.Values) { try { $null = Invoke-PwApi DELETE "/groups/$($g.id)" } catch { } }
 }
 
 # ===========================================================================
@@ -1395,11 +1431,16 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
 # ===========================================================================
 Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/resume), group dependencies, shared group credentials' {
     # docs/groups.md. Linux VMs only, except the group -> group dependency.
+    # What an earlier run left (deleting a group also deletes its reboot rules).
+    Remove-LabLeftovers /deployment-plans 'lab-plan-ha'
+    foreach ($n in 'lab-ha-probe', 'lab-linux-shared', 'lab-ha', 'lab-g-dc', 'lab-g-members') { Remove-LabLeftovers /groups $n }
+    foreach ($n in 'lab-ha-drain', 'lab-ha-resume', 'lab-ha-validate') { Remove-LabLeftovers /validation-scripts $n }
     try { $probe = Invoke-PwApi POST /groups @{ name = 'lab-ha-probe'; ha_cluster = $true; redundancy = 'N+1'; settle_seconds = 30 } } catch { Add-Result SKIP 'HA cluster groups' "not in this Patchwright build: $($_.Exception.Message)"; return }
     if (-not $probe.PSObject.Properties['ha_cluster']) { $null = Invoke-PwApi DELETE "/groups/$($probe.id)"; Add-Result SKIP 'HA cluster groups' 'groups have no ha_cluster field in this build'; return }
     $null = Invoke-PwApi DELETE "/groups/$($probe.id)"
     Reset-LabVM @('pw-ubuntu', 'pw-rocky')
     $ubuntu = Get-ServerId 'pw-ubuntu'; $rocky = Get-ServerId 'pw-rocky'
+    Clear-LabRolloutLimits @($ubuntu, $rocky)
     if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
     $settle = 60
     $log = '/var/log/pw-lab-ha.log'
@@ -1699,6 +1740,18 @@ Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
     $hv = Get-ServerId 'pw-hv'
     $null = Set-PwServer $hv @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
     $null = Start-PwScan $hv | Wait-PwJob -TimeoutSec 1200
+    # What an earlier run left: the guest (with its snapshot target), then the
+    # import source and the provider.
+    $old = Get-PwServer -Name 'pw-nested'
+    if ($old) {
+        foreach ($s in @((Invoke-PwApi GET "/servers/$($old.id)/snapshots").items) | Where-Object { $_.status -eq 'ready' -or $_.status -eq 'reverted' }) {
+            try { $null = Remove-PwSnapshot $s.id -TimeoutSec 600 } catch { Write-Warning "snapshot $($s.id): $($_.Exception.Message)" }
+        }
+        Remove-PwServer -Id $old.id
+    }
+    Remove-LabLeftovers /import-sources 'lab-hyperv'
+    Remove-LabLeftovers /snapshot-providers 'lab-hyperv'
+    Update-ServerMap
     $prov = $null
     if (-not (Test-Step 'provider lab-hyperv (host_server_id = pw-hv) passes Test' {
         $script:prov = Invoke-PwApi POST /snapshot-providers @{ name = 'lab-hyperv'; kind = 'hyperv'; retention_hours = 24
@@ -1931,9 +1984,11 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $script:Cred['lab-ssh-key'].id } }
     foreach ($id in @($ubuntu, $rocky)) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200 }
     $null = Get-OrCreateOsProvider
-    Remove-LabLeftovers /deployment-plans 'lab-plan-*'
+    # Not lab-plan-*: lab-plan-ha belongs to ha-groups. Schedules go with their plan.
+    foreach ($n in 'lab-plan-ok', 'lab-plan-revert', 'lab-plan-win') { Remove-LabLeftovers /deployment-plans $n }
     Remove-LabLeftovers /validation-scripts 'lab-val-*'
-    Remove-LabLeftovers /reboot-dependencies
+    Remove-LabServerRebootRules
+    Clear-LabRolloutLimits @($ubuntu, $rocky)
 
     $ok = $null; $bad = $null
     $null = Test-Step 'validation scripts are versioned (PUT makes version 2)' {
@@ -1995,11 +2050,15 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
             $stages
         }
         $null = Test-Step 'schedule on lab-plan-ok gets a next_run_at, can be disabled and deleted' {
-            $s = Invoke-PwApi POST /schedules @{ plan_id = $script:plan.id; name = 'lab-schedule'; cron = '0 3 1 1 *'; tz = 'America/Los_Angeles'; enabled = $true
+            $new = @{ plan_id = $script:plan.id; name = 'lab-schedule'; cron = '0 3 1 1 *'; tz = 'America/Los_Angeles'; enabled = $true
                 maintenance_window = @{ weekdays = @(); start = '01:00'; end = '05:00'; tz = 'America/Los_Angeles' } }
+            $s = Invoke-PwApi POST /schedules $new
             Assert-True ($s.next_run_at) 'no next_run_at'
             $s2 = Invoke-PwApi PATCH "/schedules/$($s.id)" @{ enabled = $false }
             $null = Invoke-PwApi DELETE "/schedules/$($s.id)"
+            # Made again to look at, disabled so that it never starts a deployment.
+            $new.enabled = $false
+            $null = Invoke-PwApi POST /schedules $new
             "next run $($s.next_run_at)"
         }
     }
@@ -2134,6 +2193,8 @@ Invoke-Stage 'apps' 'third-party application check' {
 # ===========================================================================
 Invoke-Stage 'rbac' 'group-scoped users see and do only what their group allows' {
     $ubuntu = Get-ServerId 'pw-ubuntu'; $rocky = Get-ServerId 'pw-rocky'
+    foreach ($u in (Get-PwItems /users) | Where-Object { $_.username -eq 'lab-viewer' -or $_.username -eq 'lab-operator' }) { $null = Invoke-PwApi DELETE "/users/$($u.id)" }
+    Remove-LabLeftovers /groups 'lab-ubuntu-only'
     $g = Invoke-PwApi POST /groups @{ name = 'lab-ubuntu-only'; description = 'lab RBAC test'; server_ids = @($ubuntu) }
     $pw = 'Lab-' + [Guid]::NewGuid().ToString('N').Substring(0, 16) + '!a1'
     $null = Invoke-PwApi POST /users @{ username = 'lab-viewer'; display_name = 'Lab viewer'; email = 'lab-viewer@pwlab.test'; password = $pw; roles = @()
@@ -2166,6 +2227,7 @@ Invoke-Stage 'rbac' 'group-scoped users see and do only what their group allows'
 # ===========================================================================
 Invoke-Stage 'ad-import' 'Active Directory import (LDAPS) from pw-dc' {
     if (-not (Get-PwServer -Name 'pw-dc')) { Add-Result SKIP 'AD import' 'pw-dc is not in the lab'; return }
+    Remove-LabLeftovers /import-sources 'lab-ad'
     $null = Test-Step 'AD source previews the domain computers' {
         $src = Invoke-PwApi POST /import-sources @{ name = 'lab-ad'; kind = 'ad'; credential_id = $script:Cred['lab-ldap'].id
             settings = @{ url = "ldaps://pw-dc.$DomainName"; base_dn = 'DC=' + ($DomainName -replace '\.', ',DC='); insecure = $true; ou_tags = $true } }
@@ -2314,35 +2376,30 @@ Invoke-Stage 'release-lock' 'Amazon Linux 2023 held on a release: notice, move t
     }
     Remove-LabLeftovers /deployment-plans 'lab-pin-*'
     Remove-LabLeftovers /baselines 'lab-pin*'
-    $made = @()
-    try {
-        $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
-            $x = & $new 'lab-pin-future' '2023.99.20990101'; $script:pinned = $x
-            $d = & $run 'lab-pin-future-plan'
+    $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
+        $x = & $new 'lab-pin-future' '2023.99.20990101'; $script:pinned = $x
+        $d = & $run 'lab-pin-future-plan'
+        $err = @($d.servers)[0].error
+        Assert-True ($d.status -eq 'failed' -and $err -match 'newer than the newest') "$($d.status): $err"
+        $err
+    }
+    if ($script:pinned) { $null = Invoke-PwApi DELETE "/baselines/$($script:pinned.Baseline)" }
+    $null = & $new 'lab-pin' $pin
+    $null = Test-Step "$vm`: two baselines with different pins are blocked" {
+        $other = & $new 'lab-pin-other' '2023.6.20241001'
+        try {
+            $d = & $run 'lab-pin-conflict-plan'
             $err = @($d.servers)[0].error
-            Assert-True ($d.status -eq 'failed' -and $err -match 'newer than the newest') "$($d.status): $err"
+            Assert-True ($d.status -eq 'failed' -and $err -match 'different release') "$($d.status): $err"
             $err
-        }
-        if ($script:pinned) { $null = Invoke-PwApi DELETE "/baselines/$($script:pinned.Baseline)" }
-        $first = & $new 'lab-pin' $pin; $made += $first.Baseline
-        $null = Test-Step "$vm`: two baselines with different pins are blocked" {
-            $other = & $new 'lab-pin-other' '2023.6.20241001'
-            try {
-                $d = & $run 'lab-pin-conflict-plan'
-                $err = @($d.servers)[0].error
-                Assert-True ($d.status -eq 'failed' -and $err -match 'different release') "$($d.status): $err"
-                $err
-            } finally { $null = Invoke-PwApi DELETE "/baselines/$($other.Baseline)" }
-        }
-        $null = Test-Step "$vm`: the plan moves the server to the pinned release $pin" {
-            $d = & $run 'lab-pin-plan'
-            Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
-            $rec = (Invoke-PwApi GET "/deployments/$($d.id)/baselines" | ConvertTo-Json -Depth 8 -Compress)
-            Assert-True ($rec -match [regex]::Escape($pin)) "the run's baseline record does not name $pin"
-            "deployment $($d.id)"
-        }
-    } finally {
-        foreach ($b in $made) { try { $null = Invoke-PwApi DELETE "/baselines/$b" } catch { } }
+        } finally { $null = Invoke-PwApi DELETE "/baselines/$($other.Baseline)" }
+    }
+    $null = Test-Step "$vm`: the plan moves the server to the pinned release $pin" {
+        $d = & $run 'lab-pin-plan'
+        Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
+        $rec = (Invoke-PwApi GET "/deployments/$($d.id)/baselines" | ConvertTo-Json -Depth 8 -Compress)
+        Assert-True ($rec -match [regex]::Escape($pin)) "the run's baseline record does not name $pin"
+        "deployment $($d.id)"
     }
     $null = Test-Step "$vm`: 'Move to' installs the newest release" {
         Set-LabReleasever $addr $old
@@ -2389,64 +2446,61 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
         Remove-LabLeftovers /deployment-plans "lab-bl-plan-$vm"
         Remove-LabLeftovers /baselines "lab-std-$vm"
         Remove-LabLeftovers /groups "lab-bl-$vm"
+        # The hold of a run that was cut off, and HA clusters other stages left.
+        foreach ($h in @((Invoke-PwApi GET "/servers/$id/holds").items) | Where-Object { $_.reason -eq 'lab' }) { try { $null = Invoke-PwApi DELETE "/holds/$($h.id)" } catch { } }
+        Clear-LabRolloutLimits @($id)
         $group = Invoke-PwApi POST /groups @{ name = "lab-bl-$vm"; server_ids = @($id) }
-        $made = $null
-        try {
-            $updates = @((Invoke-PwApi GET "/servers/$id/updates").items)
-            if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
-            # Two updates are enough; the whole list takes hours on Windows.
-            $pick = @($updates | Select-Object -First 2)
-            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
-            $null = Test-Step "$vm`: standard baseline from two pending updates" {
-                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = $(if ($x.Family -eq 'linux') { 'cache_only' } else { 'repo_first' }); entries = $entries }
-                $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
-                "baseline $($script:bl.id)"
+        $updates = @((Invoke-PwApi GET "/servers/$id/updates").items)
+        if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
+        # Two updates are enough; the whole list takes hours on Windows.
+        $pick = @($updates | Select-Object -First 2)
+        $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
+        $null = Test-Step "$vm`: standard baseline from two pending updates" {
+            $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = $(if ($x.Family -eq 'linux') { 'cache_only' } else { 'repo_first' }); entries = $entries }
+            $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
+            "baseline $($script:bl.id)"
+        }
+        $made = $script:bl.id
+        $null = Test-Step "$vm`: staging downloads every entry" {
+            $null = Invoke-PwApi POST "/baselines/$made/stage" @{}
+            $until = (Get-Date).AddMinutes(60)
+            do {
+                Start-Sleep -Seconds 20
+                $row = @((Invoke-PwApi GET "/baselines/$made/staging").items | Where-Object { $_.server_id -eq $id })[0]
+            } until (($row -and $row.total -gt 0 -and $row.done -ge $row.total) -or (Get-Date) -gt $until)
+            Assert-True ($row -and $row.done -ge $row.total) "staged $($row.done) of $($row.total): $($row.failures)"
+            "$($row.done) of $($row.total)"
+        }
+        if ($x.Family -eq 'linux') {
+            $null = Test-Step "$vm`: the patch cache holds the files" {
+                $c = Invoke-PwApi GET /patch-cache
+                Assert-True ($c.files -gt 0) "cache has $($c.files) files"
+                "$($c.files) files"
             }
-            $made = $script:bl.id
-            $null = Test-Step "$vm`: staging downloads every entry" {
-                $null = Invoke-PwApi POST "/baselines/$made/stage" @{}
-                $until = (Get-Date).AddMinutes(60)
-                do {
-                    Start-Sleep -Seconds 20
-                    $row = @((Invoke-PwApi GET "/baselines/$made/staging").items | Where-Object { $_.server_id -eq $id })[0]
-                } until (($row -and $row.total -gt 0 -and $row.done -ge $row.total) -or (Get-Date) -gt $until)
-                Assert-True ($row -and $row.done -ge $row.total) "staged $($row.done) of $($row.total): $($row.failures)"
-                "$($row.done) of $($row.total)"
-            }
-            if ($x.Family -eq 'linux') {
-                $null = Test-Step "$vm`: the patch cache holds the files" {
-                    $c = Invoke-PwApi GET /patch-cache
-                    Assert-True ($c.files -gt 0) "cache has $($c.files) files"
-                    "$($c.files) files"
-                }
-            }
-            $null = Test-Step "$vm`: publishing is turned on for the group" {
-                $null = Invoke-PwApi PATCH "/baselines/$made" @{ auto_publish = @{ source_group_id = $group.id; require_approval = $false } }
-                $true
-            }
-            $null = Test-Step "$vm`: the plan installs exactly the baseline and publishes a revision" {
-                $rev0 = (Invoke-PwApi GET "/baselines/$made").latest_rev
-                $d = Invoke-LabPlanRun @{ name = "lab-bl-plan-$vm"; target_server_ids = @(); target_group_ids = @($group.id); snapshot = $false; snapshot_required = $false
-                    apply_baselines = $true; install = @{}; reboot = 'if_required'; max_parallel = 1; health_check_timeout_sec = 3600 }
-                Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
-                $rev1 = (Invoke-PwApi GET "/baselines/$made").latest_rev
-                Assert-True ($rev1 -gt $rev0) "revision stayed $rev0"
-                "deployment $($d.id), revision $rev1"
-            }
-            $null = Test-Step "$vm`: a native hold is locked in the package manager and released" {
-                $name = if ($x.Family -eq 'windows') { @((Invoke-PwApi GET "/servers/$id/updates").items | Where-Object { $_.kb })[0].kb } else { 'bash' }
-                Assert-True $name 'no update with a KB left to hide'
-                $hold = Invoke-PwApi POST "/servers/$id/holds" @{ name = $name; reason = 'lab'; native = $true }
-                $locks = { Start-Sleep -Seconds 60; @((Invoke-PwApi GET "/servers/$id/native-locks").applied).Count }
-                $set = & $locks
-                $null = Invoke-PwApi DELETE "/holds/$($hold.id)"
-                $left = & $locks
-                Assert-True ($set -ge 1 -and $left -eq 0) "locks after hold: $set, after release: $left"
-                "locked $name, then released"
-            }
-        } finally {
-            if ($made) { try { $null = Invoke-PwApi DELETE "/baselines/$made" } catch { } }
-            try { $null = Invoke-PwApi DELETE "/groups/$($group.id)" } catch { }
+        }
+        $null = Test-Step "$vm`: publishing is turned on for the group" {
+            $null = Invoke-PwApi PATCH "/baselines/$made" @{ auto_publish = @{ source_group_id = $group.id; require_approval = $false } }
+            $true
+        }
+        $null = Test-Step "$vm`: the plan installs exactly the baseline and publishes a revision" {
+            $rev0 = (Invoke-PwApi GET "/baselines/$made").latest_rev
+            $d = Invoke-LabPlanRun @{ name = "lab-bl-plan-$vm"; target_server_ids = @(); target_group_ids = @($group.id); snapshot = $false; snapshot_required = $false
+                apply_baselines = $true; install = @{}; reboot = 'if_required'; max_parallel = 1; health_check_timeout_sec = 3600 }
+            Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
+            $rev1 = (Invoke-PwApi GET "/baselines/$made").latest_rev
+            Assert-True ($rev1 -gt $rev0) "revision stayed $rev0"
+            "deployment $($d.id), revision $rev1"
+        }
+        $null = Test-Step "$vm`: a native hold is locked in the package manager and released" {
+            $name = if ($x.Family -eq 'windows') { @((Invoke-PwApi GET "/servers/$id/updates").items | Where-Object { $_.kb })[0].kb } else { 'bash' }
+            Assert-True $name 'no update with a KB left to hide'
+            $hold = Invoke-PwApi POST "/servers/$id/holds" @{ name = $name; reason = 'lab'; native = $true }
+            $locks = { Start-Sleep -Seconds 60; @((Invoke-PwApi GET "/servers/$id/native-locks").applied).Count }
+            $set = & $locks
+            $null = Invoke-PwApi DELETE "/holds/$($hold.id)"
+            $left = & $locks
+            Assert-True ($set -ge 1 -and $left -eq 0) "locks after hold: $set, after release: $left"
+            "locked $name, then released"
         }
     }
 }

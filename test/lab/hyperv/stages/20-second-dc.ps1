@@ -389,11 +389,12 @@ while ($true) {
                 $d = Invoke-PwApi GET "/deployments/$($st.deployment)"
                 if (@('succeeded', 'incomplete', 'failed', 'cancelled') -notcontains $d.status) { $null = Invoke-PwApi POST "/deployments/$($d.id)/cancel" }
             }
-            Remove-2dcObjects
+            # Its lab-2dc-* objects stay, to look at (the next run removes them);
+            # servers it pointed at their FQDN get their settings back.
             foreach ($s in $st.restore) {
                 $null = Set-PwServer $s.id @{ address = $s.address; transports = @($s.transports); credential_id = $s.credential_id; winrm_insecure = [bool]$s.winrm_insecure }
             }
-        } catch { Add-Result FAIL 'second-dc: remove its Patchwright objects' ($_.Exception.Message -replace '\s+', ' ') }
+        } catch { Add-Result FAIL 'second-dc: give the servers their settings back' ($_.Exception.Message -replace '\s+', ' ') }
         try {
             if ($canRevert) {
                 Stop-VM -Name 'pw-dc2' -TurnOff -Force -WarningAction SilentlyContinue

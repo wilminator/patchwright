@@ -8,12 +8,8 @@ $HaclLog = '/var/log/pw-lab-hacl.log'
 $HaclSettle = 60     # seconds a rebooted node must stay up
 $HaclSlack = 3.0     # seconds of clock measurement error tolerated between hosts
 
-# Deployments, rules, plans, groups and scripts of this stage (lab-hacl-*).
-# Also what other stages leave that would change what is measured here: a
-# lab-* HA cluster holding one of these nodes (a server in two clusters needs
-# room in both, so it would cap the rollout) and reboot rules between them
-# (they would put the nodes in separate waves).
-function Clear-HaclLeftovers([long[]]$nodeIds) {
+# Running deployments of this stage are cancelled and waited for.
+function Stop-HaclDeployments {
     foreach ($x in @((Invoke-PwApi GET /deployments).items)) {
         if (@('pending', 'running', 'cancelling') -notcontains $x.status -or $x.plan.name -notlike 'lab-hacl-*') { continue }
         try {
@@ -21,24 +17,30 @@ function Clear-HaclLeftovers([long[]]$nodeIds) {
             $null = Wait-PwDeployment $x.id 1800
         } catch { Write-Warning "cleanup deployment $($x.id): $($_.Exception.Message)" }
     }
-    foreach ($e in @((Invoke-PwApi GET /reboot-dependencies).items)) {
-        $b = @{}
-        foreach ($k in 'before_server_id', 'after_server_id', 'before_group_id', 'after_group_id') {
-            if ($e.PSObject.Properties[$k] -and $e.$k) { $b[$k] = $e.$k }
-        }
-        if (-not ($b['before_server_id'] -and $b['after_server_id'])) { continue }
-        if ($nodeIds -notcontains $b['before_server_id'] -or $nodeIds -notcontains $b['after_server_id']) { continue }
-        try { $null = Invoke-PwApi DELETE /reboot-dependencies $b } catch { Write-Warning "cleanup reboot rule: $($_.Exception.Message)" }
-    }
+}
+
+# What an earlier run of this stage left (lab-hacl-*), and what other stages
+# left that would change what is measured here (Clear-LabRolloutLimits).
+function Clear-HaclLeftovers([long[]]$nodeIds) {
+    Stop-HaclDeployments
+    Clear-LabRolloutLimits $nodeIds
     Remove-LabLeftovers /deployment-plans 'lab-hacl-*'
     # Deleting a group also deletes the rules that have it as an end.
-    foreach ($g in @((Invoke-PwApi GET /groups).items)) {
-        $mine = $g.name -like 'lab-hacl-*'
-        $other = $g.name -like 'lab-*' -and $g.ha_cluster -and @(@($g.server_ids) | Where-Object { $nodeIds -contains $_ }).Count
-        if (-not ($mine -or $other)) { continue }
-        try { $null = Invoke-PwApi DELETE "/groups/$($g.id)" } catch { Write-Warning "cleanup group $($g.name): $($_.Exception.Message)" }
-    }
+    Remove-LabLeftovers /groups 'lab-hacl-*'
     Remove-LabLeftovers /validation-scripts 'lab-hacl-*'
+}
+
+# What stays visible at the end. A node can be in only one HA cluster, so the
+# widest one is switched on (4 nodes N+2, else 3 nodes N+1) and the others
+# stay as plain groups, with the group -> group reboot rule.
+function Show-HaclConfiguration {
+    $g = @{}
+    foreach ($x in @((Invoke-PwApi GET /groups).items)) { if ($x.name -like 'lab-hacl-*') { $g[$x.name] = $x } }
+    $keep = @('lab-hacl-n2', 'lab-hacl-badcheck') | Where-Object { $g[$_] } | Select-Object -First 1
+    if ($keep) { $null = Invoke-PwApi PATCH "/groups/$($g[$keep].id)" @{ ha_cluster = $true } }
+    if ($g['lab-hacl-first'] -and $g['lab-hacl-then']) {
+        $null = Invoke-PwApi POST /reboot-dependencies @{ before_group_id = $g['lab-hacl-first'].id; after_group_id = $g['lab-hacl-then'].id }
+    }
 }
 
 # host clock minus this machine's clock, in seconds (the sample with the
@@ -103,12 +105,16 @@ function Invoke-HaclRollout([string]$tag, [string]$redundancy, [string[]]$vms, [
         target_server_ids = @(); target_group_ids = @($g.id); snapshot = $false; snapshot_required = $false
         install = @{ security_only = $true }; reboot = 'always'; checks = @($checks)
         validations = @(); revert_on_failure = $false; max_parallel = $vms.Count; max_failures = 0; health_check_timeout_sec = 900 }
-    $d = Invoke-PwApi POST /deployments @{ plan_id = $plan.id }
-    $d = Wait-PwDeployment $d.id 5400
-    $ev = @{}
-    foreach ($vm in $vms) { $ev[$vm] = Get-HaclEvidence $vm }
-    # The group goes away again: the next rollout's nodes must not be in two clusters.
-    $null = Invoke-PwApi DELETE "/groups/$($g.id)"
+    try {
+        $d = Invoke-PwApi POST /deployments @{ plan_id = $plan.id }
+        $d = Wait-PwDeployment $d.id 5400
+        $ev = @{}
+        foreach ($vm in $vms) { $ev[$vm] = Get-HaclEvidence $vm }
+    } finally {
+        # The group stays, as a plain group: the next rollout's nodes must not
+        # be in two clusters.
+        $null = Invoke-PwApi PATCH "/groups/$($g.id)" @{ ha_cluster = $false }
+    }
     [pscustomobject]@{ Deployment = $d; Evidence = $ev; BootBefore = $before; Ids = $ids }
 }
 
@@ -249,7 +255,8 @@ Invoke-Stage 'ha-cluster' 'HA clusters of 3 and 4 nodes: N+1, N+2, halt on a fai
                     Assert-True ($start -ge ($done - $HaclSlack)) "the second group was drained $([int]($done - $start)) s before the first had resumed: $text"
                     $text
                 } finally {
-                    foreach ($g in @($a, $b)) { $null = Invoke-PwApi DELETE "/groups/$($g.id)" }
+                    # The rule would order the 3-node rollouts below; it is put back at the end.
+                    try { $null = Invoke-PwApi DELETE /reboot-dependencies @{ before_group_id = $a.id; after_group_id = $b.id } } catch { Write-Warning "group rule: $($_.Exception.Message)" }
                 }
             }
         }
@@ -265,6 +272,6 @@ Invoke-Stage 'ha-cluster' 'HA clusters of 3 and 4 nodes: N+1, N+2, halt on a fai
             Assert-HaclHalt $run $three 'pw-lab-no-such-service'
         }
     } finally {
-        try { Clear-HaclLeftovers $nodeIds } catch { Write-Warning "ha-cluster cleanup: $($_.Exception.Message)" }
+        try { Stop-HaclDeployments; Show-HaclConfiguration } catch { Write-Warning "ha-cluster: $($_.Exception.Message)" }
     }
 }
