@@ -242,6 +242,26 @@ function Get-ServerId([string]$name) {
     $script:Srv[$name].id
 }
 
+# After a failed step on a Windows server, keeps its recent warnings and errors:
+# a later reset to the checkpoint would lose them.
+function Save-WindowsEvents([string]$name) {
+    try {
+        $code = @"
+`$ProgressPreference='SilentlyContinue'
+foreach(`$l in 'System','Application','Microsoft-Windows-WinRM/Operational'){
+  "--- `$l"
+  Get-WinEvent -FilterHashtable @{LogName=`$l;StartTime=(Get-Date).AddMinutes(-20);Level=1,2,3} -ErrorAction SilentlyContinue |
+    Select-Object -First 100 TimeCreated,Id,ProviderName,Message | Format-List | Out-String -Width 200
+}
+"@
+        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+        $ErrorActionPreference = 'Continue'
+        $out = & ssh.exe -n -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR "pwremote@$($Ip[$name])" "powershell -NoProfile -EncodedCommand $enc" 2>&1
+        $file = Join-Path $LabRoot "unattended\$(Get-Date -Format yyyyMMdd-HHmmss)-$name-events.txt"
+        @($out | ForEach-Object { [string]$_ }) | Set-Content -Path $file -Encoding utf8
+        Write-Host "  .... $name events saved to $file (ssh exit $LASTEXITCODE)"
+    } catch { Write-Warning "could not collect the events of ${name}: $($_.Exception.Message)" }
+}
 # Points a server at one transport + credential, scans it and checks what
 # Patchwright found. Returns the server.
 function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [string]$family, [string]$driver, [string]$osId = '') {
@@ -249,7 +269,10 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
     if (-not $script:Cred.ContainsKey($cred)) { Update-CredMap }
     $null = Set-PwServer $id @{ transports = @($transports); credential_id = $script:Cred[$cred].id; winrm_insecure = $true }
     $label = "$name via $($transports -join '+') ($cred)"
-    if (-not (Test-Step "$label`: scan job succeeds" { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" })) { return $null }
+    if (-not (Test-Step "$label`: scan job succeeds" { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" })) {
+        if ($family -eq 'windows') { Save-WindowsEvents $name }
+        return $null
+    }
     $s = Get-PwServer -Id $id
     $null = Test-Step "$label`: os_family $family, driver $driver" {
         Assert-True ($s.os_family -eq $family -and $s.driver -eq $driver) "got os_family '$($s.os_family)', driver '$($s.driver)'"
