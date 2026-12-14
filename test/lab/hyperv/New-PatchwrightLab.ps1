@@ -317,12 +317,14 @@ function Initialize-Wsl {
         $d = if ($WslDistro) { "-d $WslDistro " } else { '' }
         throw "qemu-img / cloud-localds are missing in WSL. In a normal PowerShell run:  wsl $d-- sh -c `"sudo apt-get update && sudo apt-get install -y qemu-utils cloud-image-utils`"  (then run this script again; -WslDistro picks another distro)"
     }
+    # Not under /tmp: that is emptied when WSL stops the idle distro, which it
+    # does while this script is busy with the Windows VMs.
     # Copy the helper into WSL with Windows line endings removed: a CRLF in a
     # bash script breaks it ("$'\r': command not found").
     $src = ConvertTo-WslPath (Join-Path $PSScriptRoot 'linux-image.sh')
-    & wsl.exe @wa -e bash -c "tr -d '\r' < '$src' > /tmp/pw-linux-image.sh && chmod +x /tmp/pw-linux-image.sh"
+    & wsl.exe @wa -e bash -c "tr -d '\r' < '$src' > /var/tmp/pw-linux-image.sh && chmod +x /var/tmp/pw-linux-image.sh"
     if ($LASTEXITCODE -ne 0) { throw 'Could not copy linux-image.sh into WSL.' }
-    $script:WslScript = '/tmp/pw-linux-image.sh'
+    $script:WslScript = '/var/tmp/pw-linux-image.sh'
 }
 
 function Invoke-LinuxHelper([string[]]$helperArgs, [string]$stdin, [switch]$AsRoot) {
