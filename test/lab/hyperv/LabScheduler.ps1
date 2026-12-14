@@ -52,6 +52,7 @@ $LabStageClaims = @{
     'reboot-callback'       = 'ubuntu win2012r2'
     'agent-update'          = '*'               # swaps the agent binaries the lab container serves
     'script-settings'       = 'ubuntu win2025'
+    'linux-staging'         = 'ubuntu rocky'
     'group-admin'           = 'ubuntu'
     'password-logout'       = 'stack'           # API and a headless browser only
     'sso'                   = 'stack'           # its own containers; checks the lab's stay untouched
