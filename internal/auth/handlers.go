@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -505,6 +506,19 @@ func (s *Service) handleListMappings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": m})
 }
 
+// serviceAdminMappings returns a canonical text of the service_admin
+// mappings in m (claim value and scope, sorted), for comparing two lists.
+func serviceAdminMappings(m []model.RoleMapping) string {
+	var parts []string
+	for _, x := range m {
+		if x.Role == model.RoleServiceAdmin {
+			parts = append(parts, x.Provider+"\x00"+strings.TrimSpace(x.ClaimValue)+"\x00"+x.Scope)
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "\n")
+}
+
 func (s *Service) handleReplaceMappings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Items []model.RoleMapping `json:"items"`
@@ -522,7 +536,7 @@ func (s *Service) handleReplaceMappings(w http.ResponseWriter, r *http.Request) 
 		case m.ClaimValue == "":
 			WriteError(w, http.StatusBadRequest, "bad_request", "claim_value is required")
 			return
-		case m.Role.Rank() == 0:
+		case !m.Role.Valid():
 			WriteError(w, http.StatusBadRequest, "bad_request", "unknown role "+strconv.Quote(string(m.Role)))
 			return
 		case m.Scope != "" && (!strings.HasPrefix(m.Scope, "group:") || len(m.Scope) == len("group:")):
@@ -534,6 +548,20 @@ func (s *Service) handleReplaceMappings(w http.ResponseWriter, r *http.Request) 
 		in.Items = []model.RoleMapping{}
 	}
 	ctx := r.Context()
+	// Like a user's roles, service_admin mappings are a separate duty: only
+	// a service admin may add, change or remove them, or a plain admin could
+	// map a group they belong to and give themselves the role.
+	if p, _ := FromContext(ctx); !p.ServiceAdmin {
+		cur, err := s.store.ListRoleMappings(ctx)
+		if err != nil {
+			s.storeError(w, err)
+			return
+		}
+		if serviceAdminMappings(cur) != serviceAdminMappings(in.Items) {
+			WriteError(w, http.StatusForbidden, "forbidden", "only a service admin can add, change or remove service_admin mappings")
+			return
+		}
+	}
 	out, err := s.store.ReplaceRoleMappings(ctx, in.Items)
 	if err != nil {
 		s.storeError(w, err)

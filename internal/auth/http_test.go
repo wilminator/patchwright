@@ -339,3 +339,31 @@ func TestPlainAdminCannotGrantServiceAdmin(t *testing.T) {
 		t.Fatalf("service admin granting service_admin: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A service_admin role mapping is accepted, but only a service admin may add
+// or remove it; a plain admin can still edit the other mappings.
+func TestServiceAdminRoleMapping(t *testing.T) {
+	e := newEnv(t, Config{})
+	boot := e.login("admin", adminPW)
+	body := `{"items":[{"claim_value":"AG - Patchwright Admin","role":"admin"},{"claim_value":"AG - Patchwright Admin","role":"service_admin"}]}`
+	if rec := e.do("PUT", "/api/v1/role-mappings", boot, body); rec.Code != 200 {
+		t.Fatalf("service admin saving a service_admin mapping: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.do("POST", "/api/v1/users", boot, `{"username":"ann","password":"ann-password-1","roles":["admin"]}`); rec.Code != 201 {
+		t.Fatalf("create plain admin: %d %s", rec.Code, rec.Body)
+	}
+	ann := e.login("ann", "ann-password-1")
+	// Keeping the service_admin mapping while editing another one is fine.
+	keep := `{"items":[{"claim_value":"AG - Patchwright Admin","role":"admin"},{"claim_value":"AG - Patchwright Admin","role":"service_admin"},{"claim_value":"viewers","role":"viewer"}]}`
+	if rec := e.do("PUT", "/api/v1/role-mappings", ann, keep); rec.Code != 200 {
+		t.Fatalf("plain admin editing other mappings: %d %s", rec.Code, rec.Body)
+	}
+	// Removing it, or adding another, is not.
+	if rec := e.do("PUT", "/api/v1/role-mappings", ann, `{"items":[{"claim_value":"viewers","role":"viewer"}]}`); rec.Code != 403 {
+		t.Fatalf("plain admin removing a service_admin mapping: %d", rec.Code)
+	}
+	add := `{"items":[{"claim_value":"AG - Patchwright Admin","role":"service_admin"},{"claim_value":"mine","role":"service_admin"}]}`
+	if rec := e.do("PUT", "/api/v1/role-mappings", ann, add); rec.Code != 403 {
+		t.Fatalf("plain admin adding a service_admin mapping: %d", rec.Code)
+	}
+}
