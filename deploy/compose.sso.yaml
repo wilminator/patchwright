@@ -1,0 +1,26 @@
+# deploy/compose.sso.yaml - single sign-on with OpenID Connect.
+# See docs/deployment/sso-oidc.md.
+#
+# Use it together with compose.yaml (and compose.production.yaml if you have
+# one). With COMPOSE_FILE in deploy/.env, add it to that list:
+#   COMPOSE_FILE=compose.yaml:compose.production.yaml:compose.sso.yaml
+# or run:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.sso.yaml up -d
+#
+# Set the PATCHWRIGHT_OIDC_* values in deploy/.env (see .env.example) and put
+# the client secret in deploy/secrets/patchwright_oidc_client_secret. That file
+# must exist before you start the stack with this override.
+services:
+  patchwright:
+    environment:
+      PATCHWRIGHT_OIDC_ISSUER: ${PATCHWRIGHT_OIDC_ISSUER:-}
+      PATCHWRIGHT_OIDC_CLIENT_ID: ${PATCHWRIGHT_OIDC_CLIENT_ID:-}
+      PATCHWRIGHT_OIDC_CLIENT_SECRET_FILE: /run/secrets/patchwright_oidc_client_secret
+      PATCHWRIGHT_OIDC_ROLE_CLAIM: ${PATCHWRIGHT_OIDC_ROLE_CLAIM:-groups}
+      PATCHWRIGHT_OIDC_DISPLAY_NAME: ${PATCHWRIGHT_OIDC_DISPLAY_NAME:-SSO}
+    secrets:
+      - patchwright_oidc_client_secret
+
+secrets:
+  patchwright_oidc_client_secret:
+    file: ./secrets/patchwright_oidc_client_secret
