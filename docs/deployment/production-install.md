@@ -48,6 +48,13 @@ package settings, or run `docker login ghcr.io` with a token that has
 ## 3. Run the installer
 
 ```sh
+scripts/install-production.sh
+```
+
+It asks for the server's DNS name, the image tag and (optionally) the
+certificate and key. To skip the questions, give them as options:
+
+```sh
 scripts/install-production.sh \
   --hostname patchwright.example.com \
   --image-tag <tag> \
@@ -74,9 +81,9 @@ On Windows with Docker Desktop, run the PowerShell version from the clone
 (see [Windows host](windows-docker.md) for prerequisites):
 
 ```powershell
-.\scripts\install-production.ps1 -Hostname patchwright.example.com -ImageTag <tag> `
-  -TlsCert C:\certs\fullchain.pem -TlsKey C:\certs\privkey.pem
+.\scripts\install-production.ps1
 ```
+(options `-Hostname`, `-ImageTag`, `-TlsCert`, `-TlsKey` skip the questions)
 
 It writes the same files and prints the same start commands. Allow ports
 8444 and 8443 inbound in Windows Defender Firewall in step 5.
@@ -133,6 +140,6 @@ check from [Monitoring](../maintenance/monitoring-and-logs.md).
 
 ## Upgrading
 
-Back up, change `PATCHWRIGHT_IMAGE_TAG` in `deploy/.env`, then run
-`docker compose pull`
-and `docker compose up -d` from `deploy/` ([Upgrading](upgrading.md)).
+Run `scripts/upgrade.sh` (PowerShell: `.\scripts\upgrade.ps1`). It asks for
+the new tag, backs up, pulls, restarts and waits until Patchwright is healthy
+([Upgrading](upgrading.md)).

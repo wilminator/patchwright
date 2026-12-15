@@ -14,8 +14,8 @@
 #   scripts/install-production.sh --hostname HOST --image-tag TAG [options]
 #
 # Options:
-#   --hostname HOST     DNS name users and agents use (required)
-#   --image-tag TAG     image tag to run, e.g. 0.0.0 or sha-1a2b3c4 (required;
+#   --hostname HOST     DNS name users and agents use (asked for in a terminal)
+#   --image-tag TAG     image tag to run, e.g. 0.1.0 or sha-1a2b3c4 (asked for;
 #                       "main" and "latest" move, so they are refused unless
 #                       --allow-moving-tag is given)
 #   --tls-cert FILE     PEM certificate, full chain (with --tls-key)
@@ -47,8 +47,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Anything not given on the command line is asked for in a terminal.
+INTERACTIVE=0; [[ -t 0 && -t 1 ]] && INTERACTIVE=1
+if [[ -z "$HOSTNAME_ARG" && "$INTERACTIVE" == 1 ]]; then
+  read -r -p "DNS name of this server (users and agents use it): " HOSTNAME_ARG
+fi
+if [[ -z "$TAG" && "$INTERACTIVE" == 1 ]]; then
+  read -r -p "Image tag to run (a version such as 0.1.0 or sha-1a2b3c4; see the repository's Packages page): " TAG
+fi
+if [[ -z "$CERT$KEY" && "$INTERACTIVE" == 1 ]]; then
+  read -r -p "TLS certificate file, PEM full chain (Enter to use a self-signed one for now): " CERT
+  if [[ -n "$CERT" ]]; then read -r -p "TLS private key file: " KEY; fi
+fi
 [[ -n "$HOSTNAME_ARG" ]] || die "--hostname is required (the DNS name of this server)"
-[[ -n "$TAG" ]] || die "--image-tag is required (pin a version, e.g. 0.0.0 or sha-1a2b3c4)"
+[[ -n "$TAG" ]] || die "--image-tag is required (pin a version, e.g. 0.1.0 or sha-1a2b3c4)"
 [[ "$HOSTNAME_ARG" =~ ^[A-Za-z0-9.-]+$ ]] || die "--hostname must be a bare DNS name, not a URL"
 if [[ "$MOVING" != 1 && ( "$TAG" == main || "$TAG" == latest ) ]]; then
   die "'$TAG' moves with every build. Pin a version or sha-xxxxxxx tag, or pass --allow-moving-tag."
