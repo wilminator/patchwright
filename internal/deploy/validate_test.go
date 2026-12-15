@@ -135,3 +135,27 @@ func TestValidatorWritesSettingsIntoScript(t *testing.T) {
 		t.Fatalf("bad value ran: %v", err)
 	}
 }
+
+// A POSIX script saved with Windows line endings still reaches sh with Unix
+// ones; a PowerShell script is sent as it is.
+func TestValidatorSendsPOSIXScriptsWithUnixLineEndings(t *testing.T) {
+	ctx := context.Background()
+	ft := fake.New(transport.SSH).On("echo", fake.Response{})
+	repo := NewMemRepo()
+	v := &Validator{Connector: &fakeConnector{t: ft, srv: model.Server{ID: 1, OSFamily: "linux"}}, Scripts: repo}
+	for _, c := range []struct {
+		shell ScriptShell
+		want  string
+	}{
+		{ShellPOSIX, "while :; do\necho hi\ndone\n"},
+		{ShellPowerShell, "while :; do\r\necho hi\r\ndone\r\n"},
+	} {
+		s, _ := repo.CreateScript(ctx, ValidationScript{Name: string(c.shell), Shell: c.shell, Script: "while :; do\r\necho hi\r\ndone\r\n", TimeoutSec: 5})
+		if out, err := v.RunHook(ctx, 1, ValidationRef{ScriptID: s.ID}); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := ft.Commands[len(ft.Commands)-1].Script; got != c.want {
+			t.Fatalf("%s script sent: %q", c.shell, got)
+		}
+	}
+}
