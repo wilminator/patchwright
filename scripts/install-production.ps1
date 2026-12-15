@@ -26,6 +26,12 @@ PEM certificate, full chain (use with -TlsKey).
 .PARAMETER TlsKey
 PEM private key.
 
+.PARAMETER Sso
+Also run scripts\configure-sso.ps1 (guided SSO setup).
+
+.PARAMETER NoSso
+Do not offer SSO setup (otherwise it is offered when the script is interactive).
+
 .PARAMETER AllowMovingTag
 Accept a moving tag such as main.
 
@@ -41,6 +47,8 @@ param(
     [Parameter(Mandatory = $true)][string]$ImageTag,
     [string]$TlsCert = '',
     [string]$TlsKey = '',
+    [switch]$Sso,
+    [switch]$NoSso,
     [switch]$AllowMovingTag,
     [switch]$SkipDockerCheck
 )
@@ -115,6 +123,19 @@ Write-PwInfo 'Wrote deploy\compose.production.yaml'
 # Make a plain `docker compose` in deploy\ include the production file.
 $envPath = $script:EnvFile
 [System.IO.File]::AppendAllText($envPath, "COMPOSE_FILE=compose.yaml$([System.IO.Path]::PathSeparator)compose.production.yaml`n", $script:PwUtf8NoBom)
+
+# 4. Optional guided SSO setup (writes files only; nothing is started yet).
+$doSso = [bool]$Sso
+if (-not $Sso -and -not $NoSso -and [Environment]::UserInteractive) {
+    $a = Read-Host 'Configure single sign-on (OIDC) now? [y/N]'
+    $doSso = ($a -match '^[yY]')
+}
+if ($doSso) {
+    & (Join-Path $PSScriptRoot 'configure-sso.ps1') -NoRestart
+}
+else {
+    Write-Host 'Single sign-on can be set up later with scripts\configure-sso.ps1.'
+}
 
 $cmd = 'cd deploy; docker compose'
 Write-Host @"

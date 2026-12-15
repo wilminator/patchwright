@@ -48,23 +48,52 @@ the whole list.
 
 ## Turn it on
 
-There is no SSO form in the web UI. Single sign-on is switched on with
-settings in `deploy/.env`, one secret file and a restart. Only the **role
-mappings** (above) are edited in the UI. All commands run on the Patchwright
-host, from the repository clone.
+There is no SSO form in the web UI. Single sign-on is switched on on the
+Patchwright host with a guided script; only the **role mappings** (above)
+are edited in the UI. Run the script from the repository clone:
 
-1. Register Patchwright at your IdP (see the IdP sections below). You need
-   the **redirect URI** (under Settings), and the IdP gives you the issuer
-   URL, a client ID and a client secret.
-2. Put the client secret in a file. It is a secret, so it never goes in
-   `.env`:
+```sh
+scripts/configure-sso.sh        # Windows: .\scripts\configure-sso.ps1
+```
+
+First register Patchwright at your IdP (see the IdP sections below). You
+need the **redirect URI** (under Settings), and the IdP gives you the
+issuer URL, a client ID and a client secret. The script asks for:
+
+| Question | Answer |
+|---|---|
+| Issuer URL | The `issuer` value of the IdP's discovery document, exactly |
+| Client ID | From the IdP |
+| Claim with group names | `groups` unless your IdP uses another name |
+| Text on the login button | For example `PortalGuard` |
+| Client secret | Typed without echo; stored as a Docker secret file |
+
+It then fetches `<issuer>/.well-known/openid-configuration` and stops if the
+issuer differs from what you typed, writes the `PATCHWRIGHT_OIDC_*`
+settings to `deploy/.env`, adds `deploy/compose.sso.yaml` to `COMPOSE_FILE`
+and offers to restart Patchwright. `scripts/install-production.sh` offers
+the same setup at the end of a new install (`--sso` / `--no-sso`). Run the
+script again at any time to change a value; stored values are the defaults.
+`--help` lists options for unattended use.
+
+When it finishes, open `<PATCHWRIGHT_PUBLIC_URL>/api/v1/auth/providers`
+(`oidc` shows as enabled), sign in with the new button in a private window,
+and give your IdP groups roles under **Administration > Role mappings**.
+Until you do, SSO users see nothing.
+
+### By hand
+
+The script does these steps. Do them yourself if you manage `deploy/`
+another way.
+
+1. Put the client secret in a file:
 
    ```sh
    printf '%s' 'THE-CLIENT-SECRET' > deploy/secrets/patchwright_oidc_client_secret
    chmod 644 deploy/secrets/patchwright_oidc_client_secret
    ```
 
-3. Add the settings to `deploy/.env`:
+2. Add the settings to `deploy/.env`:
 
    ```sh
    PATCHWRIGHT_OIDC_ISSUER=https://idp.example.com/...
@@ -73,9 +102,8 @@ host, from the repository clone.
    PATCHWRIGHT_OIDC_DISPLAY_NAME=Contoso SSO
    ```
 
-4. Add `deploy/compose.sso.yaml` to the stack. It passes these settings to
-   the container and mounts the secret. In `deploy/.env`, extend the
-   `COMPOSE_FILE` line (a production install has it already):
+3. Add `compose.sso.yaml` to the stack. It passes these settings to the
+   container and mounts the secret. In `deploy/.env`:
 
    ```sh
    COMPOSE_FILE=compose.yaml:compose.production.yaml:compose.sso.yaml
@@ -83,10 +111,7 @@ host, from the repository clone.
 
    Without a production install, use `COMPOSE_FILE=compose.yaml:compose.sso.yaml`.
    On Windows the separator is `;`.
-5. Restart: `cd deploy && docker compose up -d`. The login page now shows a
-   button with the display name.
-6. Sign in with SSO, then give your IdP groups roles under **Administration
-   > Role mappings**. Until you do, SSO users see nothing.
+4. Restart: `cd deploy && docker compose up -d --force-recreate patchwright`.
 
 ## Settings
 

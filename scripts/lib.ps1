@@ -100,6 +100,12 @@ function Get-PwComposeArgs {
         $a.Add('-f')
         $a.Add($prod)
     }
+    # Single sign-on (configure-sso.ps1) is on once its secret exists.
+    $sso = Join-Path $script:SecretsDir 'patchwright_oidc_client_secret'
+    if ((Test-Path -LiteralPath $sso -PathType Leaf) -and (Get-Item -LiteralPath $sso).Length -gt 0) {
+        $a.Add('-f')
+        $a.Add((Join-Path $script:DeployDir 'compose.sso.yaml'))
+    }
     if ($env:PW_COMPOSE_FILES) {
         foreach ($f in ($env:PW_COMPOSE_FILES -split '\s+')) {
             if ($f) {

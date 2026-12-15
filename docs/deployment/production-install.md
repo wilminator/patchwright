@@ -66,8 +66,9 @@ It does four things and starts nothing:
    both files.
 4. Prints the next commands.
 
-It refuses to run over an existing setup. Run it with `--help` for all
-options.
+At the end it offers the guided single sign-on setup (`--sso` runs it,
+`--no-sso` skips the offer); see [SSO](sso-oidc.md#turn-it-on). It refuses to
+run over an existing setup. Run it with `--help` for all options.
 
 On Windows with Docker Desktop, run the PowerShell version from the clone
 (see [Windows host](windows-docker.md) for prerequisites):
