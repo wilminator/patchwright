@@ -166,6 +166,23 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Servers pull the image without a registry login, so the package must
+      # be public. GitHub cannot change a package's visibility from a
+      # workflow (only in the web UI, once); this step only reports it.
+      - name: Check the image can be pulled anonymously
+        if: github.event_name != 'pull_request'
+        run: |
+          tag="$(echo '${{ steps.meta.outputs.tags }}' | head -1 | sed 's/.*://')"
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:${GITHUB_REPOSITORY,,}:pull&service=ghcr.io" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" || token=""
+          code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+            "https://ghcr.io/v2/${GITHUB_REPOSITORY,,}/manifests/$tag")"
+          if [ "$code" = 200 ]; then
+            echo "Anonymous pull of $tag works."
+          else
+            echo "::warning title=Image package is private::Anonymous pull of $tag returned HTTP $code. Servers cannot pull this image without docker login. Set the package to Public once: GitHub profile > Packages > patchwright > Package settings > Change visibility."
+          fi
+
   # Milestone test for pull requests: run the image just built, inside this
   # same workflow run. (e2e.yml's workflow_run trigger only fires once
   # e2e.yml exists on the default branch, and it can't see a PR's image
