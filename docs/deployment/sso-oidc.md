@@ -46,17 +46,49 @@ A mapping looks like this:
 `scope` is `""` (global) or `group:<server group name>`. `PUT` replaces
 the whole list.
 
-## Settings
+## Turn it on
 
-```sh
-# deploy/.env
-PATCHWRIGHT_PUBLIC_URL=https://patchwright.example.com
-PATCHWRIGHT_OIDC_ISSUER=https://idp.example.com/...
-PATCHWRIGHT_OIDC_CLIENT_ID=...
-PATCHWRIGHT_OIDC_CLIENT_SECRET_FILE=/run/secrets/patchwright_oidc_client_secret
-PATCHWRIGHT_OIDC_ROLE_CLAIM=groups
-PATCHWRIGHT_OIDC_DISPLAY_NAME=Contoso SSO
-```
+There is no SSO form in the web UI. Single sign-on is switched on with
+settings in `deploy/.env`, one secret file and a restart. Only the **role
+mappings** (above) are edited in the UI. All commands run on the Patchwright
+host, from the repository clone.
+
+1. Register Patchwright at your IdP (see the IdP sections below). You need
+   the **redirect URI** (under Settings), and the IdP gives you the issuer
+   URL, a client ID and a client secret.
+2. Put the client secret in a file. It is a secret, so it never goes in
+   `.env`:
+
+   ```sh
+   printf '%s' 'THE-CLIENT-SECRET' > deploy/secrets/patchwright_oidc_client_secret
+   chmod 644 deploy/secrets/patchwright_oidc_client_secret
+   ```
+
+3. Add the settings to `deploy/.env`:
+
+   ```sh
+   PATCHWRIGHT_OIDC_ISSUER=https://idp.example.com/...
+   PATCHWRIGHT_OIDC_CLIENT_ID=...
+   PATCHWRIGHT_OIDC_ROLE_CLAIM=groups
+   PATCHWRIGHT_OIDC_DISPLAY_NAME=Contoso SSO
+   ```
+
+4. Add `deploy/compose.sso.yaml` to the stack. It passes these settings to
+   the container and mounts the secret. In `deploy/.env`, extend the
+   `COMPOSE_FILE` line (a production install has it already):
+
+   ```sh
+   COMPOSE_FILE=compose.yaml:compose.production.yaml:compose.sso.yaml
+   ```
+
+   Without a production install, use `COMPOSE_FILE=compose.yaml:compose.sso.yaml`.
+   On Windows the separator is `;`.
+5. Restart: `cd deploy && docker compose up -d`. The login page now shows a
+   button with the display name.
+6. Sign in with SSO, then give your IdP groups roles under **Administration
+   > Role mappings**. Until you do, SSO users see nothing.
+
+## Settings
 
 The **redirect URI** to register at the IdP is always:
 
@@ -67,9 +99,6 @@ The **redirect URI** to register at the IdP is always:
 Patchwright asks for the scopes `openid profile email`. The user name
 comes from `preferred_username` (else `email`), the display name from
 `name`.
-
-The client secret is a secret: put it in a file under `deploy/secrets/`
-and add it to the `secrets:` of the server service in the compose file.
 
 When several server replicas run behind a load balancer they must share
 `patchwright_cookie_key`, or a login started on one replica fails on
