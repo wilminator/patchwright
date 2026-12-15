@@ -6,19 +6,23 @@
 #   2. optionally installs your TLS certificate and key,
 #   3. writes deploy/compose.production.yaml (pinned image, TLS mounts,
 #      log rotation, Postgres not published, restart policy),
-#   4. prints the firewall ports to open and the commands to start it.
+#   4. offers the guided single sign-on setup (scripts/configure-sso.sh),
+#   5. prints the firewall ports to open and the commands to start it.
 # It does not start anything and never touches an existing setup.
 #
 # Usage:
 #   scripts/install-production.sh --hostname HOST --image-tag TAG [options]
 #
 # Options:
-#   --hostname HOST     DNS name users and agents use (required)
-#   --image-tag TAG     image tag to run, e.g. 0.0.0 or sha-1a2b3c4 (required;
+#   --hostname HOST     DNS name users and agents use (asked for in a terminal)
+#   --image-tag TAG     image tag to run, e.g. 0.1.0 or sha-1a2b3c4 (asked for;
 #                       "main" and "latest" move, so they are refused unless
 #                       --allow-moving-tag is given)
 #   --tls-cert FILE     PEM certificate, full chain (with --tls-key)
 #   --tls-key FILE      PEM private key
+#   --sso               also run scripts/configure-sso.sh (guided SSO setup)
+#   --no-sso            do not offer SSO setup (otherwise it is offered when
+#                       the script runs in a terminal)
 #   --allow-moving-tag  accept a moving tag such as main
 #   --skip-docker-check only write files; do not look for Docker
 #   -h, --help          show this help
@@ -27,13 +31,15 @@
 
 usage() { sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-HOSTNAME_ARG="" TAG="" CERT="" KEY="" MOVING=0 SKIP=()
+HOSTNAME_ARG="" TAG="" CERT="" KEY="" MOVING=0 SKIP=() SSO=ask
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --hostname) HOSTNAME_ARG="${2:?--hostname needs a value}"; shift 2 ;;
     --image-tag) TAG="${2:?--image-tag needs a value}"; shift 2 ;;
     --tls-cert) CERT="${2:?--tls-cert needs a file}"; shift 2 ;;
     --tls-key) KEY="${2:?--tls-key needs a file}"; shift 2 ;;
+    --sso) SSO=yes; shift ;;
+    --no-sso) SSO=no; shift ;;
     --allow-moving-tag) MOVING=1; shift ;;
     --skip-docker-check) SKIP=(--skip-docker-check); shift ;;
     -h | --help) usage 0 ;;
@@ -41,8 +47,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Anything not given on the command line is asked for in a terminal.
+INTERACTIVE=0; [[ -t 0 && -t 1 ]] && INTERACTIVE=1
+if [[ -z "$HOSTNAME_ARG" && "$INTERACTIVE" == 1 ]]; then
+  read -r -p "DNS name of this server (users and agents use it): " HOSTNAME_ARG
+fi
+if [[ -z "$TAG" && "$INTERACTIVE" == 1 ]]; then
+  read -r -p "Image tag to run (a version such as 0.1.0 or sha-1a2b3c4; see the repository's Packages page): " TAG
+fi
+if [[ -z "$CERT$KEY" && "$INTERACTIVE" == 1 ]]; then
+  read -r -p "TLS certificate file, PEM full chain (Enter to use a self-signed one for now): " CERT
+  if [[ -n "$CERT" ]]; then read -r -p "TLS private key file: " KEY; fi
+fi
 [[ -n "$HOSTNAME_ARG" ]] || die "--hostname is required (the DNS name of this server)"
-[[ -n "$TAG" ]] || die "--image-tag is required (pin a version, e.g. 0.0.0 or sha-1a2b3c4)"
+[[ -n "$TAG" ]] || die "--image-tag is required (pin a version, e.g. 0.1.0 or sha-1a2b3c4)"
 [[ "$HOSTNAME_ARG" =~ ^[A-Za-z0-9.-]+$ ]] || die "--hostname must be a bare DNS name, not a URL"
 if [[ "$MOVING" != 1 && ( "$TAG" == main || "$TAG" == latest ) ]]; then
   die "'$TAG' moves with every build. Pin a version or sha-xxxxxxx tag, or pass --allow-moving-tag."
@@ -98,6 +116,17 @@ YAML
 info "Wrote deploy/compose.production.yaml"
 # Make a plain `docker compose` in deploy/ include the production file.
 printf 'COMPOSE_FILE=compose.yaml:compose.production.yaml\n' >>"$ENV_FILE"
+
+# 4. Optional guided SSO setup (writes files only; nothing is started yet).
+if [[ "$SSO" == ask && -t 0 && -t 1 ]]; then
+  read -r -p "Configure single sign-on (OIDC) now? [y/N] " a
+  [[ "$a" =~ ^[yY] ]] && SSO=yes || SSO=no
+fi
+if [[ "$SSO" == yes ]]; then
+  "$REPO_ROOT/scripts/configure-sso.sh" --no-restart || warn "SSO setup did not finish; run scripts/configure-sso.sh later"
+else
+  echo "Single sign-on can be set up later with scripts/configure-sso.sh."
+fi
 
 cat <<EOF
 

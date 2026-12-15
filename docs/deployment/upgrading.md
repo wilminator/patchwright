@@ -11,15 +11,25 @@ version tags (`1.4.2`) are releases, with signed agents: use these for
 production. `:staging` is the newest merged work, not yet released and
 with unsigned agents: use it only in a test environment.
 
+## The short way
+
+```sh
+scripts/upgrade.sh                 # asks for the new tag
+scripts/upgrade.sh --image-tag 0.1.1   # unattended (add --yes)
+```
+
+On Windows: `.\scripts\upgrade.ps1`. The script backs up, sets the tag, pulls
+the image, restarts Patchwright, waits until it is healthy and tells you how to
+go back. Read the release notes first (below).
+
 ## Before you start
 
 1. **Read the release notes** for every version between yours and the
    target. Look for "breaking", new required settings, and agent changes.
 2. **Pin versions.** Use a version tag (for example `1.4.2`) instead of
    `latest`, so you upgrade when you decide to and every role runs the
-   same version. The tag is set in `deploy/.env` or in the `image:` line
-   of the compose file, depending on how your compose file is written
-   (the examples below assume a `PATCHWRIGHT_IMAGE_TAG` variable).
+   same version. The tag is `PATCHWRIGHT_IMAGE_TAG` in `deploy/.env`;
+   `scripts/upgrade.sh` sets it for you.
 3. **Back up** the database and secrets: `scripts/backup.sh`
    ([details](../maintenance/backup-restore.md)). Migrations change the
    schema; the only way back from a bad migration is a restore.

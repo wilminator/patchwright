@@ -14,7 +14,7 @@ It does not start anything and never touches an existing setup.
 Works on Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER Hostname
-DNS name users and agents use (required).
+DNS name users and agents use (asked for in a terminal).
 
 .PARAMETER ImageTag
 Image tag to run, for example 0.0.0 or sha-1a2b3c4 (required). main and
@@ -26,6 +26,12 @@ PEM certificate, full chain (use with -TlsKey).
 .PARAMETER TlsKey
 PEM private key.
 
+.PARAMETER Sso
+Also run scripts\configure-sso.ps1 (guided SSO setup).
+
+.PARAMETER NoSso
+Do not offer SSO setup (otherwise it is offered when the script is interactive).
+
 .PARAMETER AllowMovingTag
 Accept a moving tag such as main.
 
@@ -33,20 +39,33 @@ Accept a moving tag such as main.
 Only write files; do not look for Docker.
 
 .EXAMPLE
-.\scripts\install-production.ps1 -Hostname patchwright.example.com -ImageTag 0.0.0 -TlsCert C:\certs\fullchain.pem -TlsKey C:\certs\privkey.pem
+.\scripts\install-production.ps1 -Hostname patchwright.example.com -ImageTag 0.1.0 -TlsCert C:\certs\fullchain.pem -TlsKey C:\certs\privkey.pem
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Hostname,
-    [Parameter(Mandatory = $true)][string]$ImageTag,
+    [string]$Hostname = '',
+    [string]$ImageTag = '',
     [string]$TlsCert = '',
     [string]$TlsKey = '',
+    [switch]$Sso,
+    [switch]$NoSso,
     [switch]$AllowMovingTag,
     [switch]$SkipDockerCheck
 )
 
 . (Join-Path $PSScriptRoot 'lib.ps1')
 
+# Anything not given as a parameter is asked for in a terminal.
+if ([Environment]::UserInteractive) {
+    if (-not $Hostname) { $Hostname = Read-Host 'DNS name of this server (users and agents use it)' }
+    if (-not $ImageTag) { $ImageTag = Read-Host 'Image tag to run (a version such as 0.1.0 or sha-1a2b3c4; see the repository Packages page)' }
+    if (-not $TlsCert -and -not $TlsKey) {
+        $TlsCert = Read-Host 'TLS certificate file, PEM full chain (Enter to use a self-signed one for now)'
+        if ($TlsCert) { $TlsKey = Read-Host 'TLS private key file' }
+    }
+}
+if (-not $Hostname) { Stop-Pw '-Hostname is required (the DNS name of this server)' }
+if (-not $ImageTag) { Stop-Pw '-ImageTag is required (pin a version, e.g. 0.1.0 or sha-1a2b3c4)' }
 if ($Hostname -notmatch '^[A-Za-z0-9.-]+$') { Stop-Pw '-Hostname must be a bare DNS name, not a URL' }
 if (-not $AllowMovingTag -and ($ImageTag -eq 'main' -or $ImageTag -eq 'latest')) {
     Stop-Pw "'$ImageTag' moves with every build. Pin a version or sha-xxxxxxx tag, or pass -AllowMovingTag."
@@ -115,6 +134,19 @@ Write-PwInfo 'Wrote deploy\compose.production.yaml'
 # Make a plain `docker compose` in deploy\ include the production file.
 $envPath = $script:EnvFile
 [System.IO.File]::AppendAllText($envPath, "COMPOSE_FILE=compose.yaml$([System.IO.Path]::PathSeparator)compose.production.yaml`n", $script:PwUtf8NoBom)
+
+# 4. Optional guided SSO setup (writes files only; nothing is started yet).
+$doSso = [bool]$Sso
+if (-not $Sso -and -not $NoSso -and [Environment]::UserInteractive) {
+    $a = Read-Host 'Configure single sign-on (OIDC) now? [y/N]'
+    $doSso = ($a -match '^[yY]')
+}
+if ($doSso) {
+    & (Join-Path $PSScriptRoot 'configure-sso.ps1') -NoRestart
+}
+else {
+    Write-Host 'Single sign-on can be set up later with scripts\configure-sso.ps1.'
+}
 
 $cmd = 'cd deploy; docker compose'
 Write-Host @"

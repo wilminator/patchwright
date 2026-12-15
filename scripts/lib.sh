@@ -68,6 +68,10 @@ compose() {
   if [[ -f "$DEPLOY_DIR/compose.production.yaml" ]]; then
     args+=(-f "$DEPLOY_DIR/compose.production.yaml")
   fi
+  # Single sign-on (scripts/configure-sso.sh) is on once its secret exists.
+  if [[ -s "$SECRETS_DIR/patchwright_oidc_client_secret" ]]; then
+    args+=(-f "$DEPLOY_DIR/compose.sso.yaml")
+  fi
   for f in ${PW_COMPOSE_FILES:-}; do
     args+=(-f "$REPO_ROOT/$f")
   done

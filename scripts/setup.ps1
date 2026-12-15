@@ -23,13 +23,13 @@ already exists.
 Works on Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER PublicUrl
-URL users browse to (default https://localhost:8444).
+URL users browse to (asked for in a terminal; default https://localhost:8444).
 
 .PARAMETER GatewayAddr
 host:port that agents dial (default <host of PublicUrl>:8443).
 
 .PARAMETER ImageTag
-Image tag to run (default main).
+Image tag to run (asked for in a terminal; default main).
 
 .PARAMETER Force
 Overwrite existing secrets and .env. DANGEROUS on a deployment with data: a
@@ -54,9 +54,9 @@ Shows what would be created; changes nothing.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$PublicUrl = 'https://localhost:8444',
+    [string]$PublicUrl = '',
     [string]$GatewayAddr = '',
-    [string]$ImageTag = 'main',
+    [string]$ImageTag = '',
     [switch]$Force,
     [switch]$CI,
     [switch]$SkipDockerCheck
@@ -65,6 +65,20 @@ param(
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $script:PwDryRun = [bool]$WhatIfPreference
 if ($script:PwDryRun) { Write-PwInfo 'DRY RUN (-WhatIf): nothing will be changed' }
+
+# Anything not given as a parameter is asked for in a terminal.
+if (-not $CI -and [Environment]::UserInteractive) {
+    if (-not $PublicUrl) {
+        $a = Read-Host 'DNS name (or IP) users and agents use to reach this server [localhost]'
+        if (-not $a) { $a = 'localhost' }
+        $PublicUrl = "https://${a}:8444"
+    }
+    if (-not $ImageTag) {
+        $ImageTag = Read-Host 'Image tag to run (a version such as 0.1.0, or main for the newest) [main]'
+    }
+}
+if (-not $PublicUrl) { $PublicUrl = 'https://localhost:8444' }
+if (-not $ImageTag) { $ImageTag = 'main' }
 
 # Default gateway address: same host as the public URL, port 8443.
 if (-not $GatewayAddr) {
