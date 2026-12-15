@@ -2,7 +2,7 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
+import { catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
@@ -216,6 +216,28 @@ export const SHOTS = [
   },
   { name: "agent-install-command", path: "/agents", step: click("Get install command") },
   { name: "agent-remove", path: "/agents", step: click(/^Remove/) },
+  { name: "import-sources", path: "/import", height: 700, step: then(mock("**/api/v1/import-sources", importSources), (p) => p.reload(), (p) => p.getByText("corp-test.example.com servers").waitFor()) },
+  {
+    name: "import-source-ad", path: "/import", height: 1500,
+    step: then(mock("**/api/v1/import-sources", importSources), (p) => p.reload(), click("Add source"), (p) => p.getByRole("dialog").waitFor(),
+      (p) => p.getByLabel("Name", { exact: true }).fill("corp-prod.example.com Linux servers"),
+      (p) => p.getByLabel("Domain controller URL").fill("ldaps://dc1.example.com"),
+      (p) => p.getByLabel("Search base (DN)").fill("DC=example,DC=com"),
+      (p) => p.getByLabel(/Computers with no recognisable/).selectOption("linux"),
+      (p) => p.getByLabel(/Suggest a group/).selectOption("leaf")),
+  },
+  {
+    name: "import-preview", path: "/import", height: 1500,
+    step: then(mock("**/api/v1/import-sources", importSources), mock("**/api/v1/import-sources/1/preview", importPreview), (p) => p.reload(),
+      click("Preview"), (p) => p.getByRole("cell", { name: "tlnx01", exact: true }).waitFor()),
+  },
+  {
+    name: "import-applied", path: "/import", height: 900,
+    step: then(mock("**/api/v1/import-sources", importSources), mock("**/api/v1/import-sources/1/preview", importPreview),
+      (p) => p.route("**/api/v1/import-sources/1/apply", (r) => { const keys = r.request().postDataJSON().candidates; r.fulfill({ json: { ...importApplied, items: importApplied.items.filter((i) => keys.includes(i.key)) } }); }), (p) => p.reload(), click("Preview"), (p) => p.getByRole("cell", { name: "tlnx01", exact: true }).waitFor(),
+      click(/^Apply \d+ servers?$/), (p) => p.getByText("Done.").waitFor()),
+  },
+  { name: "import-csv", path: "/import", height: 600, step: tab("CSV file") },
   { name: "snapshot-providers", path: "/snapshot-providers" },
   { name: "snapshot-provider-add", path: "/snapshot-providers", step: click(/Add/) },
   { name: "users", path: "/users" },

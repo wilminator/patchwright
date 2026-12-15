@@ -319,3 +319,8 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .script-settings-box summary { cursor: pointer; font-weight: 500; }
 .script-settings { display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.5rem; }
 .pick-list { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; padding: 0.3rem 0.5rem; border: 1px solid var(--border, #ccd); border-radius: 4px; }
+
+/* Import servers page */
+.pad-top { padding-top: 12px; }
+.apply-panel { margin-top: 12px; max-width: none; }
+.apply-panel .row > label { min-width: 260px; }

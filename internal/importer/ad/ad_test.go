@@ -136,7 +136,7 @@ func TestHelpers(t *testing.T) {
 	if g := GUIDString(b); g != "01020304-0506-0708-090a-0b0c0d0e0f10" {
 		t.Errorf("GUID %s", g)
 	}
-	for os, want := range map[string]string{"Windows Server 2025 Datacenter": "windows", "Ubuntu": "linux", "SUSE Linux Enterprise": "linux", "macOS": "", "": ""} {
+	for os, want := range map[string]string{"Windows Server 2025 Datacenter": "windows", "Ubuntu": "linux", "SUSE Linux Enterprise": "linux", "Samba": "linux", "macOS": "", "": ""} {
 		if OSFamily(os) != want {
 			t.Errorf("OSFamily(%q)", os)
 		}
@@ -176,5 +176,39 @@ func TestBuildValidation(t *testing.T) {
 	}
 	if err := build(ok, nil); err == nil {
 		t.Error("accepted missing credential")
+	}
+}
+
+// Samba/winbind joins report operatingSystem "Samba" or leave it blank; the
+// first must read as Linux, the second needs assume_os.
+func TestWinbindJoinedComputers(t *testing.T) {
+	mk := func(settings Settings, os string) importer.Candidate {
+		s := New(settings, nil, nil)
+		e := Entry{DN: "CN=lnx02,OU=Linux,DC=corp,DC=com", Attrs: map[string][]string{"name": {"LNX02"}, "dnshostname": {"lnx02.corp.com"}}}
+		if os != "" {
+			e.Attrs["operatingsystem"] = []string{os}
+		}
+		c, ok := s.Map(e)
+		if !ok {
+			t.Fatal("skipped")
+		}
+		return c
+	}
+	if c := mk(Settings{}, "Samba"); c.OSFamily != "linux" || strings.Join(c.Transports, ",") != "ssh" {
+		t.Errorf("Samba: %+v", c)
+	}
+	if c := mk(Settings{}, ""); c.OSFamily != "" || len(c.Transports) != 0 {
+		t.Errorf("blank without assume_os: %+v", c)
+	}
+	if c := mk(Settings{AssumeOS: "linux"}, ""); c.OSFamily != "linux" || strings.Join(c.Transports, ",") != "ssh" {
+		t.Errorf("blank with assume_os: %+v", c)
+	}
+	// A recognised OS wins over the assumption.
+	if c := mk(Settings{AssumeOS: "linux"}, "Windows Server 2022"); c.OSFamily != "windows" {
+		t.Errorf("windows kept: %+v", c)
+	}
+	bad := Settings{URL: "ldaps://dc", BaseDN: "DC=x", AssumeOS: "macos"}
+	if err := bad.validate(); err == nil {
+		t.Error("assume_os macos accepted")
 	}
 }

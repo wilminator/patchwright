@@ -73,6 +73,11 @@ type Settings struct {
 	OUGroups       string   `json:"ou_groups,omitempty"`
 	OUTags         bool     `json:"ou_tags,omitempty"`
 	Tags           []string `json:"tags,omitempty"`
+	// AssumeOS ("linux" or "windows") is the OS family for computers whose
+	// operatingSystem attribute is blank or unrecognised. Samba/winbind
+	// joins often leave it empty; combine with a filter (or an OU) so only
+	// the machines you mean get the assumption.
+	AssumeOS string `json:"assume_os,omitempty"`
 }
 
 // Entry is one search result, already reduced to what mapping needs.
@@ -156,6 +161,9 @@ func (s *Settings) validate() error {
 	}
 	if u.Scheme == "ldap" && !s.StartTLS && !s.AllowPlaintext {
 		return errors.New("ad: ldap:// without start_tls sends the bind password in clear text; use ldaps://, start_tls, or allow_plaintext (lab only)")
+	}
+	if s.AssumeOS != "" && s.AssumeOS != "linux" && s.AssumeOS != "windows" {
+		return fmt.Errorf("ad: assume_os %q must be \"linux\", \"windows\" or empty", s.AssumeOS)
 	}
 	if s.BaseDN == "" && len(s.OUs) == 0 {
 		return errors.New("ad: settings.base_dn is required")
@@ -278,6 +286,9 @@ func (s *Source) Map(e Entry) (importer.Candidate, bool) {
 	osName := strings.TrimSpace(e.get("operatingSystem") + " " + e.get("operatingSystemVersion"))
 	c.OSName = osName
 	c.OSFamily = OSFamily(e.get("operatingSystem"))
+	if c.OSFamily == "" {
+		c.OSFamily = s.settings.AssumeOS
+	}
 	if c.OSFamily != "" {
 		c.Transports = importer.DefaultTransports(c.OSFamily)
 	}
@@ -301,8 +312,8 @@ func (s *Source) Map(e Entry) (importer.Candidate, bool) {
 }
 
 // linuxWords identify AD-joined Linux machines (SSSD/realmd/Centrify set
-// operatingSystem to the distribution name).
-var linuxWords = []string{"linux", "ubuntu", "debian", "red hat", "rhel", "centos", "rocky", "alma", "oracle", "suse", "sles", "fedora", "amazon"}
+// operatingSystem to the distribution name; Samba/winbind joins say "Samba").
+var linuxWords = []string{"linux", "ubuntu", "debian", "red hat", "rhel", "centos", "rocky", "alma", "oracle", "suse", "sles", "fedora", "amazon", "samba"}
 
 // OSFamily maps AD's operatingSystem to linux / windows / "" (unknown,
 // e.g. macOS or a NAS appliance).

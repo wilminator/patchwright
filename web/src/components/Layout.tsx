@@ -43,6 +43,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     title: "Administration",
     items: [
       { to: "/agents", label: "Agents" },
+      { to: "/import", label: "Import servers", min: "admin" },
       { to: "/credentials", label: "Credentials", min: "admin" },
       { to: "/snapshot-providers", label: "Snapshot providers", min: "admin" },
       { to: "/groups", label: "Groups" },
