@@ -41,8 +41,17 @@ Invoke-Stage 'sso' 'single sign-on against a real Keycloak (test\sso\keycloak)' 
     $outLog = Join-Path $logDir "sso-$stamp.log"
     $errLog = Join-Path $logDir "sso-$stamp.err.log"
     $started = Get-Date
+    # Every image here is public, so the child gets an empty Docker config:
+    # the saved-credential helper fails in the scheduled task's logon session
+    # ("A specified logon session does not exist") and stops the build.
+    $dockerConfig = Join-Path $env:TEMP 'pwlab-docker-config'
+    New-Item -ItemType Directory -Force $dockerConfig | Out-Null
+    [IO.File]::WriteAllText((Join-Path $dockerConfig 'config.json'), '{}')
+    $oldDockerConfig = $env:DOCKER_CONFIG
+    $env:DOCKER_CONFIG = $dockerConfig
     $p = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`"" `
         -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    $env:DOCKER_CONFIG = $oldDockerConfig   # the child has its own copy
     $null = $p.Handle   # without this ExitCode stays empty
     $finished = $p.WaitForExit($timeoutMin * 60000)
     if (-not $finished) {
