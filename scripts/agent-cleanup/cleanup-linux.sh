@@ -72,7 +72,8 @@ rm -rf /usr/local/lib/patchwright-agent
 say "sudo rules and shims removed"
 
 # 3. Binary.
-rm -f /usr/local/bin/patchwright-agent /usr/local/bin/patchwright-agent.new
+rm -f /usr/local/bin/patchwright-agent /usr/local/bin/patchwright-agent.new \
+    /usr/local/bin/patchwright-agent.update
 say "binary removed"
 
 # 4. Account.

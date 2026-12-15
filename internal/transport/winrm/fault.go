@@ -13,8 +13,9 @@ import (
 
 // faultError is a WS-Management fault: Windows refused a request.
 type faultError struct {
-	code string // WSManFault code, "" if the server gave none
-	text string
+	code     string // WSManFault code, "" if the server gave none
+	provider string // the WinRM plugin that failed, "" if none is named
+	text     string
 }
 
 func (f *faultError) Error() string {
@@ -29,47 +30,80 @@ func (f *faultError) Error() string {
 // profile from the previous session is being unloaded. It passes in seconds.
 const faultProfileUnloading = "2147943418"
 
-// faultClassMissing (0x80040154, "Class not registered") is what Windows
-// answers in the first seconds after it booted: WinRM listens already, but
-// cannot start a session yet.
-const faultClassMissing = "2147746132"
+// faultClassMissing (0x80040154, "Class not registered") from the winrs
+// shell plugin is what Windows can answer in the first seconds after it
+// booted: WinRM listens already, but cannot start a shell or command yet.
+const (
+	faultClassMissing = "2147746132"
+	shellPlugin       = "Shell cmd plugin"
+)
 
-var profileRetryDelay = 3 * time.Second // a variable so tests need not wait
+// How often a start is tried again for each of the faults above.
+const (
+	profileRetries      = 10
+	classMissingRetries = 3
+)
 
-// retryProfile calls start again, up to ten times, while the account's
-// profile is being unloaded or Windows is still starting. start must not have run any command when it
-// returns that fault.
-func retryProfile(ctx context.Context, start func() error) error {
+var startRetryDelay = 3 * time.Second // a variable so tests need not wait
+
+// retryStart calls start again while Windows is not ready for it: the
+// account's profile is being unloaded, or Windows has only just booted.
+// start may only open a shell and start a command, so that a fault from it
+// means that nothing ran and no input was sent. logf is told of each retry.
+func retryStart(ctx context.Context, logf func(format string, args ...any), start func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := start()
 		var f *faultError
-		if attempt == 10 || !errors.As(err, &f) || (f.code != faultProfileUnloading && f.code != faultClassMissing) {
+		if !errors.As(err, &f) {
 			return err
 		}
+		var limit int
+		var why string
+		switch {
+		case f.code == faultProfileUnloading:
+			limit, why = profileRetries, "the account's profile is being unloaded"
+		case f.code == faultClassMissing && f.provider == shellPlugin:
+			limit, why = classMissingRetries, "Class not registered, as just after a boot"
+		}
+		if attempt >= limit || ctx.Err() != nil {
+			return err
+		}
+		logf("winrm: Windows could not start the command (%s); trying again in %s (retry %d of %d)", why, startRetryDelay, attempt+1, limit)
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(profileRetryDelay):
+		case <-time.After(startRetryDelay):
+		}
+		if ctx.Err() != nil {
+			return err
 		}
 	}
 }
 
 // withFault adds the reason Windows gave to err. The library reports a
-// WS-Management fault only as "received error response" and keeps the
-// server's answer, which says what was wrong, in the error's Body.
+// WS-Management fault as "received error response" and keeps the server's
+// answer, which says what was wrong, in the error's Body. Its Kerberos
+// transport instead puts the answer in the error's text.
 func withFault(err error) error {
-	var ce *winrm.ExecuteCommandError
-	if !errors.As(err, &ce) {
-		return err
+	if err == nil {
+		return nil
 	}
-	if f := parseFault(ce.Body); f != nil {
+	var body string
+	var ce *winrm.ExecuteCommandError
+	if errors.As(err, &ce) {
+		body = ce.Body
+	} else if i := strings.IndexByte(err.Error(), '<'); i >= 0 {
+		body = err.Error()[i:]
+	}
+	if f := parseFault(body); f != nil {
 		return fmt.Errorf("%w: %w", err, f)
 	}
 	return err
 }
 
 // parseFault returns the fault in a SOAP answer, nil if there is none. The
-// parts used are <f:WSManFault Code="..."> and <s:Reason><s:Text>.
+// parts used are <f:WSManFault Code="...">, <f:ProviderFault provider="...">
+// and <s:Reason><s:Text>.
 func parseFault(body string) *faultError {
 	dec := xml.NewDecoder(strings.NewReader(body))
 	var f *faultError
@@ -93,6 +127,12 @@ func parseFault(body string) *faultError {
 			for _, a := range el.Attr {
 				if a.Name.Local == "Code" {
 					f.code = a.Value
+				}
+			}
+		case "ProviderFault":
+			for _, a := range el.Attr {
+				if a.Name.Local == "provider" {
+					f.provider = a.Value
 				}
 			}
 		case "Text":

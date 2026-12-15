@@ -56,6 +56,19 @@ func TestWindowsScript(t *testing.T) {
 	}
 }
 
+func TestWindowsScriptTokenFile(t *testing.T) {
+	s := Script(Params{OS: "windows", Server: "s", CAFingerprint: "f", Token: "pwe_secret", TokenFile: `C:/Windows/Temp/it's.token`})
+	if strings.Contains(s, "pwe_secret") {
+		t.Fatalf("token in the script:\n%s", s)
+	}
+	read := strings.Index(s, "$env:PATCHWRIGHT_ENROLL_TOKEN = [IO.File]::ReadAllText('C:/Windows/Temp/it''s.token').Trim()\n")
+	del := strings.Index(s, "Remove-Item -Force -LiteralPath 'C:/Windows/Temp/it''s.token'\n")
+	download := strings.Index(s, "Invoke-WebRequest -UseBasicParsing")
+	if read < 0 || del < read || download < del {
+		t.Fatalf("the token file must be read, then deleted, before the download:\n%s", s)
+	}
+}
+
 func TestUnknownOSFails(t *testing.T) {
 	if s := InstallScript("plan9", "u", "s", "t", "f"); !strings.Contains(s, "exit 1") {
 		t.Fatal(s)

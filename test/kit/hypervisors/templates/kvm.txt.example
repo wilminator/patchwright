@@ -1,0 +1,28 @@
+# Patchwright hypervisor test kit: KVM / libvirt
+# Copy to kvm.txt in your settings folder (outside any repository) and fill in.
+# KEY=value lines; lines starting with # are ignored; no quotes; a value
+# cannot start or end with a space. Restrict the file to your own account:
+# it holds a password.
+#
+# The kit takes and deletes a snapshot of ONE VM. Use a disposable one.
+VM_NAME=CHANGE_ME
+# Optional exact id, needed when two VMs share the name. KVM: the domain UUID.
+#VM_ID=
+# REVERT=yes also rolls that VM back to the snapshot: everything written to
+# it since is lost and it restarts.
+REVERT=no
+
+# Way 1 (preferred): the name of a server in Patchwright that IS the KVM host.
+HOST_SERVER=CHANGE_ME
+# Way 2: direct SSH (remove HOST_SERVER).
+#ADDRESS=kvm01.example.com
+#PORT=22
+# ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+#HOST_KEY_FINGERPRINT=SHA256:...
+#USERNAME=root
+# PASSWORD or PRIVATE_KEY_FILE (a path on this computer), plus PASSPHRASE.
+#PASSWORD=
+#PRIVATE_KEY_FILE=
+#PASSPHRASE=
+#SUDO=no
+#URI=qemu:///system

@@ -23,6 +23,11 @@ const (
 	// backups are never loaded). We rely on that for the temp file below.
 	LinuxSudoersFile = LinuxSudoersDir + "/patchwright"
 	linuxSudoersTmp  = LinuxSudoersDir + "/.patchwright.tmp"
+
+	// LinuxUpdaterBinary is the short-lived copy of a new agent that
+	// performs a self-update (agent.ScheduleUpdate).
+	LinuxUpdaterBinary = LinuxBinary + LinuxUpdaterSuffix
+	LinuxUpdaterSuffix = ".update"
 )
 
 // LinuxOptions configures a Linux install. The zero value of every field

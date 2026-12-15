@@ -9,8 +9,61 @@ can import them from three kinds of places:
 | Active Directory | every domain-joined Windows (and AD-joined Linux) server | `objectGUID` |
 | Cloud / hypervisor: AWS EC2, Azure, VMware vSphere, Nutanix AHV | VMs, with snapshot targets filled in | instance id / resource id / instance UUID / extId |
 
-Only global admins can import (through the API in
-`docs/api.md`, "Discovery").
+Only global admins can import. Everything below is done on the **Import
+servers** page (Administration > Import servers); the same steps are
+available through the API (`docs/api.md`, "Discovery").
+
+## The Import servers page
+
+![The Import servers page with one saved Active Directory source](images/import-sources.png)
+
+The page has two tabs. **Directory and cloud sources** lists the saved
+sources: each remembers where to look (a domain, a cloud account) and the
+defaults to apply. **CSV file** imports a spreadsheet you upload once.
+
+Both end in the same review panel:
+
+1. **Preview** searches the source (or reads your file). Nothing is created.
+2. The review lists every machine found with its status (new, update,
+   unchanged, conflict, invalid; see below). New and update rows are ticked;
+   conflict and invalid rows cannot be ticked. Filter by status or by
+   operating system, then use Select shown / Clear shown.
+3. **Apply** adds the ticked machines.
+
+![Preview of an Active Directory source: Windows servers, Linux servers joined with Samba, and one machine with no operating system](images/import-preview.png)
+
+### One credential per operating system
+
+The apply panel under the table asks for a credential for each kind of
+server that is ticked: **Linux servers**, **Windows servers** and
+**Unknown OS**. The Linux list offers SSH credentials, the Windows list
+WinRM credentials. This is how one domain, with Windows and Linux servers
+side by side, becomes servers with the right credential each. For a
+second environment (say test and prod, each with its own domain), add one
+source per domain; each remembers its own defaults.
+
+Machines of unknown operating system need a decision too: **Connect with**
+SSH or WinRM, or leave it empty and set the transport on the server later.
+Existing servers never get their credential or transports changed by an
+import.
+
+Other options in the panel: **Add to group**, **Tags**, and **Create the
+suggested groups that do not exist yet** (OU paths, CSV groups; off by
+default so a typo does not quietly create a new access scope).
+
+![Result after applying: six servers added, one updated](images/import-applied.png)
+
+### Adding a source
+
+Press **Add source**, choose the kind and fill in the form.
+
+![The Active Directory source form](images/import-source-ad.png)
+
+The form has the settings described under each kind below, **Defaults for
+imported servers** (credential, group, tags, create groups; they pre-fill
+the apply panel) and **Re-check on a schedule** (see Scheduled re-sync).
+**Settings** on a saved source reopens the form; **Remove** deletes the
+source but never the servers it imported.
 
 ## How an import works
 
@@ -73,13 +126,14 @@ import. Tags and groups are only ever added.
 | `create_groups` | create suggested groups that do not exist yet (CSV `groups`, AD OU paths, cloud group tags). Off by default so a typo does not quietly create a new access scope. |
 | `snapshot_targets` | cloud sources: map each server to its VM for snapshots (see `docs/snapshots.md`) unless a target is already set |
 
-Saved sources have `defaults` with the same fields, used by scheduled runs
-and when an apply request sends no options.
+Saved sources have `defaults` with the same fields, used by scheduled runs.
 
 ## CSV
 
-Download the template (`GET /api/v1/import/csv/template`), fill it in with a
-spreadsheet, export as CSV and upload it.
+On the **CSV file** tab, download the template, fill it in with a
+spreadsheet, export as CSV, choose the file and press Preview.
+
+![The CSV tab](images/import-csv.png)
 
 ```
 name,address,port,os_family,transports,credential,groups,tags
@@ -105,7 +159,8 @@ sql01,sql01.corp.example.com,5986,windows,winrm,corp-admin,db,imported;tier1
 Create a credential for the bind account first (any kind with a password;
 username as `CORP\svc-patchwright`, `svc-patchwright@corp.example.com` or a
 DN). Any domain user can read computer objects, so use a plain, low-privilege
-account. Then create a source of kind `ad`:
+account. Then add a source of kind Active Directory. Through the API the
+same source looks like this:
 
 ```json
 {
@@ -135,15 +190,36 @@ account. Then create a source of kind `ad`:
 | `filter` | enabled computers | LDAP filter. The default is `(&(objectCategory=computer)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))`: computer objects whose ACCOUNTDISABLE bit is not set. To import only servers add `(operatingSystem=*Server*)`. |
 | `stale_days` | 0 (off) | skip computers whose `lastLogonTimestamp` is older than this, or missing. AD updates that attribute only every 9-14 days, so use at least 30. |
 | `name_format` | `short` | server name: `short` (the CN, lower-case) or `fqdn` |
+| `assume_os` | | `linux` or `windows`: the OS for computers whose `operatingSystem` is blank or not recognised (next section) |
 | `ou_groups` | `none` | suggest a group from the OU: `path` (`Servers/Web`) or `leaf` (`Web`) |
 | `ou_tags` | false | add tag `ou:Servers/Web` |
 | `tags` | | tags added to every candidate |
 
 Mapping: address = `dNSHostName` (falls back to the name); OS from
 `operatingSystem`: Windows -> transports `winrm`, Linux distributions (joined
-with SSSD/realmd) -> `ssh`; anything else (macOS, appliances) gets no OS
-hint. Searches are paged (1000 per page, AD's maximum), so large domains
+with SSSD/realmd) and `Samba` -> `ssh`; anything else (macOS, appliances)
+gets no OS hint unless `assume_os` is set. Searches are paged (1000 per page, AD's maximum), so large domains
 work.
+
+### Linux servers joined with Samba/winbind
+
+A Linux server joined with `net ads join` (winbind) has a computer object
+like any other, so it is found by the same search. Its `operatingSystem`
+attribute is `Samba`, or empty, so it does not say "Linux". `Samba` is
+recognised as Linux. For empty ones, set **Computers with no recognisable
+operating system are** to Linux (`assume_os`) and keep Windows machines
+out of the search so they are not mislabelled: a recognised Windows name
+always wins, but a Mac or an appliance with no name would also become
+Linux. Narrow the search with **Only these OUs** or an LDAP filter, for
+example `(&(objectCategory=computer)(operatingSystem=Samba*))`, or
+`(&(objectCategory=computer)(!(operatingSystem=*)))` for the blank ones.
+
+Winbind lets people sign in over SSH with their AD accounts, but a Patchwright
+credential still has to be an SSH credential that works on the server. A
+domain account works when its name is entered as the server expects it
+(`CORP\svc-patchwright` or `svc-patchwright@corp.example.com`, depending on
+`winbind use default domain`); use a password credential, or an SSH key
+installed for that account, and give it sudo rights.
 
 ## Cloud and hypervisors
 
@@ -157,7 +233,7 @@ configured once. The import source only says *what* to import:
  "defaults": {"snapshot_targets": true, "credential_id": 5}}
 ```
 
-The provider's credentials need read access to the inventory as well (AWS
+On the form, pick the provider and put the JSON settings in the text box. The provider's credentials need read access to the inventory as well (AWS
 `ec2:DescribeInstances`; Azure `Reader` for VMs and network interfaces).
 
 **AWS** (`aws`): `regions` (default: the provider's region),

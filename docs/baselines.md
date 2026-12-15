@@ -6,13 +6,14 @@ servers. A deployment plan that applies baselines installs exactly those
 versions and nothing else, so the version you tested in the lab is the version
 that reaches production. A **hold** keeps one package where it is.
 
-There are three kinds of baseline:
+There are four kinds of baseline:
 
 | Kind | Entries | Meaning |
 |---|---|---|
 | **Standard** | exact versions | install exactly these |
 | **Minimum** | the lowest acceptable version | never below this; a plan installs the version the repositories offer when it meets the floor |
 | **Do not install** | version patterns or ranges | never let these in, and alert when one is installed |
+| **Tracking** | exact versions, taken from source servers | keep other servers at what the sources run; see [Tracking baselines](#tracking-baselines) |
 
 When several rules reach one package, the order is **do not install, then
 minimum, then hold, then standard**: a denied version is never installed (even
@@ -82,6 +83,67 @@ versions box, where you can still edit it before you create the baseline.
 The proposal only fills the dialog. Nothing is saved until you choose
 **Create**, and servers must have been scanned for the first three sources to
 find anything.
+
+## Tracking baselines
+
+A tracking baseline follows a set of **source servers**, normally your test
+servers, and nobody types or edits its versions. The usual round:
+
+1. **Baselines → New baseline**, kind **Tracking**, and pick the source
+   servers, source groups, or both. Revision 1 is what they have now. The
+   sources must have been scanned.
+2. Assign it to the servers that should follow (normally production). A
+   follower that matches the sources has nothing to report; the baseline shows
+   "4 of 4 at revision 1".
+3. Patch the test servers with a deployment.
+4. When that deployment succeeds, the baseline publishes the next revision
+   from the sources' new scans and followers that are behind start
+   downloading what they need.
+5. Patch production with **Apply version baselines** turned on. Versions the
+   repositories no longer offer come from the patch cache.
+
+**Sources are chosen once.** A source group counts with the members it has at
+that moment; servers that join the group later are not sources. You can remove
+a source (on the **Sources** tab), and deleting a server removes it too, but
+none can be added: create a new baseline instead. With no source left the
+baseline stays at its last revision.
+
+**When it publishes.** After every deployment that succeeds and patched at
+least one source, however the deployment named it. A failed, incomplete or
+cancelled deployment publishes nothing, and neither does a level identical to
+the newest revision. Changes made outside a deployment (a person running `apt`
+on a source) are picked up by the next such deployment. You can require
+approval for each later revision; it is off unless you turn it on.
+
+**What a revision holds.** Every package the sources have installed, the
+highest version per release. Each entry records the release it was taken from
+(`@ubuntu-24.04`, `@ol-9`), and a follower only gets the entries of its own
+release. A follower whose release no source runs gets nothing and is reported
+as a mismatch. On Windows the level is the installed updates (KB numbers), not
+other software.
+
+**What a follower is held to.**
+
+- A package the follower does not have, and is not offered at that version, is
+  ignored: it is not installed, does not block a plan and is not a finding.
+- A follower with a newer version is shown as *newer* (and as *ahead* on the
+  **Servers** tab). Plans never downgrade, and it is not a finding.
+- A follower with an older version installs the tracked one. If neither its
+  repositories nor the patch cache can supply that version, the plan fails that
+  server before changing anything, as with a standard baseline.
+- Holds, minimum and do-not-install baselines work as usual.
+
+Only what a follower is behind on, or is offered and lacks, is downloaded, not
+the whole level.
+
+Windows does not list every update as installed (some definition and component
+updates are missing). Those a deployment installed on a source are added to the
+level; ones installed before the baseline was created, or outside a deployment,
+may be missing.
+
+A standard baseline's [source group](#publish-revisions-automatically) is a
+different thing: it saves only what one deployment installed, and you can edit
+it.
 
 ## Change a baseline
 
@@ -272,6 +334,16 @@ baseline keep using the previous revision until then, and an assignment cannot
 be pinned to a revision that has not been approved.
 
 ![Publishing settings with a revision waiting for approval](images/baseline-publishing.png)
+
+## Which servers are at the newest revision
+
+For standard and tracking baselines, the Baselines list shows **Servers at
+newest revision** ("3 of 5 at revision 4"), and a baseline's **Servers** tab
+lists each follower as *current*, *ahead*, *behind*, *unscanned* or *not
+applicable*, with the number of packages behind and ahead. It compares the
+newest approved revision with each server's last scan; holds and other
+baselines are not considered, and servers outside the baseline's scope or
+release are not counted.
 
 ## Holds
 

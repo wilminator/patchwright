@@ -38,7 +38,7 @@ if ($WslDistro) { $arg += " -WslDistro $WslDistro" }
 # when Windows Terminal is the default console.
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe $arg" -WorkingDirectory $PSScriptRoot
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$settings = New-ScheduledTaskSettingsSet -Priority 4 -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings -Force `
     -Description 'Patchwright Hyper-V lab: runs the lab scripts named in C:\PatchwrightLab\unattended\request.txt, elevated, on demand. Remove with Register-LabRunner.ps1 -Unregister.' | Out-Null
 Write-Host "Registered $name. Start it with: schtasks /run /tn $name"

@@ -1,0 +1,28 @@
+# Patchwright hypervisor test kit: Amazon EC2 (EBS snapshots)
+# Copy to aws.txt in your settings folder (outside any repository) and fill in.
+# KEY=value lines; lines starting with # are ignored; no quotes; a value
+# cannot start or end with a space. Restrict the file to your own account:
+# it holds a password.
+#
+# The kit takes and deletes a snapshot of ONE VM. Use a disposable one.
+VM_NAME=CHANGE_ME
+# Optional exact id, needed when two VMs share the name. AWS: the instance id, i-0123456789abcdef0.
+#VM_ID=
+# REVERT=yes also rolls that VM back to the snapshot: everything written to
+# it since is lost and it restarts.
+REVERT=no
+
+# VM_NAME is the instance's Name tag.
+REGION=us-east-1
+# Leave all three unset to use the credentials Patchwright itself has (its
+# instance role); the kit then cannot check directly. The direct check needs
+# keys here and the AWS CLI on this computer.
+ACCESS_KEY_ID=CHANGE_ME
+SECRET_ACCESS_KEY=CHANGE_ME
+#SESSION_TOKEN=
+# Custom API endpoint (VPC endpoint, LocalStack).
+#ENDPOINT=
+# Only with REVERT=yes. A revert keeps the replaced EBS volumes, which you pay
+# for until you delete them by hand. DELETE_REPLACED_VOLUMES=yes deletes them.
+#SKIP_DATA_VOLUMES=no
+DELETE_REPLACED_VOLUMES=no

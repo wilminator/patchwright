@@ -26,8 +26,10 @@
                       offline so the server falls back, force + manual uninstall), each
                       checked over ssh.exe / PowerShell Direct, not through Patchwright
     windows-update-source  update source per server/group (device, windows_update,
-                      microsoft_update), WSUS bypass, MU registration, catalog import
-                      + deploy, over every transport (skips until the feature exists)
+                      microsoft_update), WSUS bypass (against pw-wsus with client
+                      pw-win2022 once the wsus stage set it up, else a dead WSUS URL),
+                      MU registration, catalog import + deploy, over every transport
+                      (skips until the feature exists)
     older-windows     Server 2022/2019/2012 R2 if built: scan (WinRM, SSH, RPC), install,
                       reboot, agent + remote removal; 2012 R2 must refuse the agent
     ha-groups         HA cluster group over the Linux VMs: one node down at a time, drain,
@@ -38,7 +40,11 @@
                       pw-win2025, removes it, tears the gMSA down
     patching          install updates, reboot (boot id changes), update history
     os-snapshots      os provider: capabilities, snapshot, change, revert, delete
-    hyperv-snapshots  hyperv provider on the nested host pw-hv: import, snapshot, revert
+    hyperv-snapshots  the hypervisor test kit (test\kit\hypervisors) on the nested host pw-hv:
+                      snapshot, revert checked on the VM's disk, delete, asked on the host
+                      too; then the Hyper-V import source and its snapshot target
+    hypervisor-kit    the same kit against your own hypervisors and clouds, one settings file
+                      each in <LabRoot>\hypervisors (skipped without any)
     host-checks       built-in capture/validate scripts and the lab's own, side by side, through real reboots
     deployments       validation scripts (versioned), reboot ordering, a plan
                       that succeeds, one that fails validation and reverts, schedules
@@ -48,8 +54,27 @@
     ad-import         Active Directory import over LDAPS from pw-dc
     linux-distros     the scale profile's other Linux distros, if built: scan, patch,
                       reboot; RHEL subscription check
-    reports           every report, JSON and CSV
+    agent-update      one-click agent update on pw-ubuntu, pw-rocky and pw-win2025: the swap
+                      under systemd / the Windows service manager, refused pushes, and the
+                      rollback from a build that never reconnects and one that exits at once,
+                      checked on the host (stages\05-agent-update.ps1)
+    script-settings   typed script settings, Test on host and Pick from host on pw-win2025
+                      (WinRM, SSH) and pw-ubuntu: values arrive exactly, injection
+                      attempts do not run, checked on the host (stages\06-script-settings.ps1)
+    group-admin       an admin of one group gets 403 editing a server's address, port, transport,
+                      credential or TLS checking (API and browser) and keeps name, tags, scan and
+                      host key pin (stages\08-group-admin.ps1)
+    password-logout   a password change ends the user's sessions (API, headless Edge) and
+                      command-line login; API keys keep working (stages\09-password-logout.ps1)
+    reports          every report, JSON and CSV
     audit             audit log and user-activity report
+
+  Only when named with -Stage (it deletes and builds 16 VMs of its own and
+  needs about 32 GB of memory):
+
+    enterprise        test and production forests, each with HA pairs of DCs, DB and
+                      web stand-ins: test patched first, baselines from it,
+                      production patched from them (stages\50-enterprise.ps1)
 
   Before each transport stage the VMs it uses go back to their lab-baseline
   checkpoint (Reset-PatchwrightLab.ps1), so every transport is tested on a
@@ -62,6 +87,11 @@
 
   Results: a table at the end, and $LabRoot\test-results\<time>.json.
   Exit code 0 = no FAIL.
+
+  The stages leave the configuration they made (groups, HA settings, plans,
+  scripts, baselines, a disabled schedule, users, sources) in Patchwright, to
+  look at afterwards. Each stage removes what it needs gone when it starts;
+  'setup' removes all of it.
 .EXAMPLE
   .\Invoke-LabTests.ps1
 .EXAMPLE
@@ -73,7 +103,7 @@ param(
     [string]$AdminPasswordFile = '',   # default: deploy\secrets\patchwright_admin_password in this checkout
     [string]$LabRoot = 'C:\PatchwrightLab',
     [ValidateSet('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-        'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit')]
+        'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'group-admin', 'password-logout', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'enterprise', 'reports', 'audit')]
     [string[]]$Stage,
     [switch]$NoReset,
     [switch]$IncludeWindowsUpdates,
@@ -93,15 +123,16 @@ Import-Module (Join-Path $PSScriptRoot 'PatchwrightLab.psm1') -Force
 # The scheduled task runs at below-normal priority, which the headless browser
 # used for screenshots inherits.
 try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
+# Without 'enterprise', which runs only when named.
 $AllStages = @('health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal', 'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress',
-    'patching', 'os-snapshots', 'hyperv-snapshots', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit')
+    'patching', 'os-snapshots', 'hyperv-snapshots', 'hypervisor-kit', 'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'ad-import', 'linux-distros', 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'group-admin', 'password-logout', 'sso', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit')
 if (-not $Stage) { $Stage = $AllStages }
 
 $KeyPath = Join-Path $LabRoot 'keys\patchwright_lab_ed25519'
 $LabPassword = [IO.File]::ReadAllText((Join-Path $LabRoot 'keys\lab-password.txt')).Trim()
 $Gateway = "$SubnetPrefix.1:18443"
 $Download = "https://$SubnetPrefix.1:18444"
-$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25"; 'pw-win2016' = "$SubnetPrefix.26"; 'pw-win10' = "$SubnetPrefix.27" }
+$Ip = @{ 'pw-ubuntu' = "$SubnetPrefix.11"; 'pw-rocky' = "$SubnetPrefix.12"; 'pw-dc' = "$SubnetPrefix.20"; 'pw-win2025' = "$SubnetPrefix.21"; 'pw-win11' = "$SubnetPrefix.22"; 'pw-hv' = "$SubnetPrefix.30"; 'pw-win2022' = "$SubnetPrefix.23"; 'pw-win2019' = "$SubnetPrefix.24"; 'pw-win2012r2' = "$SubnetPrefix.25"; 'pw-win2016' = "$SubnetPrefix.26"; 'pw-win10' = "$SubnetPrefix.27"; 'pw-dc2' = "$SubnetPrefix.28"; 'pw-wsus' = "$SubnetPrefix.29" }
 
 # ---------------------------------------------------------------------------
 # Tiny test harness: every check is one result row; a failed check does not
@@ -161,6 +192,13 @@ function Assert-True($cond, [string]$message) { if (-not $cond) { throw $message
 # Lab helpers
 # ---------------------------------------------------------------------------
 $script:CanReset = $null
+# A host reboot leaves the VMs off, and some stages skip what does not answer:
+# those start the ones that are built first.
+function Reset-LabBuiltVM([string[]]$names) {
+    $built = @($names | Where-Object { Get-VM -Name $_ -ErrorAction SilentlyContinue })
+    if ($built) { Reset-LabVM $built }
+}
+
 function Reset-LabVM([string[]]$names) {
     if ($NoReset) { return }
     if ($null -eq $script:CanReset) {
@@ -183,6 +221,12 @@ function Reset-LabVM([string[]]$names) {
         return
     }
     Write-Host "  .... resetting $($names -join ', ') to lab-baseline" -ForegroundColor DarkGray
+    # pw-win2025 and pw-win11 are domain members: their DNS is pw-dc, and without
+    # it Windows Update cannot resolve anything (0x8024402C).
+    if ($names -notcontains 'pw-dc' -and @($names | Where-Object { $_ -in 'pw-win2025', 'pw-win11' }).Count) {
+        $dc = Get-VM -Name pw-dc -ErrorAction SilentlyContinue
+        if ($dc -and $dc.State -eq 'Off') { Start-VM -Name pw-dc; Wait-LabDomain }
+    }
     & (Join-Path $PSScriptRoot 'Reset-PatchwrightLab.ps1') -Name $names -SubnetPrefix $SubnetPrefix | Out-Null
     # SSH and WinRM answer before every service is up; give them a moment.
     Start-Sleep -Seconds 20
@@ -227,6 +271,26 @@ function Get-ServerId([string]$name) {
     $script:Srv[$name].id
 }
 
+# After a failed step on a Windows server, keeps its recent warnings and errors:
+# a later reset to the checkpoint would lose them.
+function Save-WindowsEvents([string]$name) {
+    try {
+        $code = @"
+`$ProgressPreference='SilentlyContinue'
+foreach(`$l in 'System','Application','Microsoft-Windows-WinRM/Operational'){
+  "--- `$l"
+  Get-WinEvent -FilterHashtable @{LogName=`$l;StartTime=(Get-Date).AddMinutes(-20);Level=1,2,3} -ErrorAction SilentlyContinue |
+    Select-Object -First 100 TimeCreated,Id,ProviderName,Message | Format-List | Out-String -Width 200
+}
+"@
+        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+        $ErrorActionPreference = 'Continue'
+        $out = & ssh.exe -n -F NUL -i $KeyPath -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o LogLevel=ERROR "pwremote@$($Ip[$name])" "powershell -NoProfile -EncodedCommand $enc" 2>&1
+        $file = Join-Path $LabRoot "unattended\$(Get-Date -Format yyyyMMdd-HHmmss)-$name-events.txt"
+        @($out | ForEach-Object { [string]$_ }) | Set-Content -Path $file -Encoding utf8
+        Write-Host "  .... $name events saved to $file (ssh exit $LASTEXITCODE)"
+    } catch { Write-Warning "could not collect the events of ${name}: $($_.Exception.Message)" }
+}
 # Points a server at one transport + credential, scans it and checks what
 # Patchwright found. Returns the server.
 function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [string]$family, [string]$driver, [string]$osId = '') {
@@ -234,7 +298,10 @@ function Test-ScanVia([string]$name, [string[]]$transports, [string]$cred, [stri
     if (-not $script:Cred.ContainsKey($cred)) { Update-CredMap }
     $null = Set-PwServer $id @{ transports = @($transports); credential_id = $script:Cred[$cred].id; winrm_insecure = $true }
     $label = "$name via $($transports -join '+') ($cred)"
-    if (-not (Test-Step "$label`: scan job succeeds" { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" })) { return $null }
+    if (-not (Test-Step "$label`: scan job succeeds" { $r = Start-PwScan $id; if (-not ($r -and $r.PSObject.Properties['id'])) { throw "scan request returned no job: $(($r | ConvertTo-Json -Compress -Depth 3))" }; $j = Wait-PwJob -Id $r.id -TimeoutSec 1500; "job $($j.id)" })) {
+        if ($family -eq 'windows') { Save-WindowsEvents $name }
+        return $null
+    }
     $s = Get-PwServer -Id $id
     $null = Test-Step "$label`: os_family $family, driver $driver" {
         Assert-True ($s.os_family -eq $family -and $s.driver -eq $driver) "got os_family '$($s.os_family)', driver '$($s.driver)'"
@@ -266,13 +333,38 @@ function Wait-PwDeployment([long]$id, [int]$timeoutSec = 5400) {
     }
 }
 
-# Stages can run again without 'setup' (which starts from an empty lab), so
-# remove what an earlier run of the same stage left, whatever it got to.
+# Stages leave their configuration in Patchwright when they end. They can also
+# run again without 'setup' (which starts from an empty lab), so each one first
+# removes what an earlier run of it left, whatever it got to.
 function Remove-LabLeftovers([string]$path, [string]$namePattern) {
     foreach ($x in @((Invoke-PwApi GET $path).items)) {
         if ($namePattern -and $x.name -notlike $namePattern) { continue }
         try { $null = Invoke-PwApi DELETE "$path/$($x.id)" } catch { Write-Warning "cleanup $path/$($x.id): $($_.Exception.Message)" }
     }
+}
+
+# Removes server -> server reboot rules: those between two of $serverIds, or
+# all of them without it.
+function Remove-LabServerRebootRules([long[]]$serverIds) {
+    foreach ($e in @((Invoke-PwApi GET /reboot-dependencies).items)) {
+        if (-not ($e.PSObject.Properties['before_server_id'] -and $e.before_server_id -and $e.PSObject.Properties['after_server_id'] -and $e.after_server_id)) { continue }
+        if ($serverIds -and ($serverIds -notcontains $e.before_server_id -or $serverIds -notcontains $e.after_server_id)) { continue }
+        try { $null = Invoke-PwApi DELETE /reboot-dependencies @{ before_server_id = $e.before_server_id; after_server_id = $e.after_server_id } }
+        catch { Write-Warning "cleanup reboot rule: $($_.Exception.Message)" }
+    }
+}
+
+# Before a stage deploys to some servers: what other stages left must not hold
+# them back. A lab-* HA cluster holding one of them stays, as a plain group (a
+# server in two clusters needs room in both), and reboot rules between two of
+# them go (they would put them in separate waves).
+function Clear-LabRolloutLimits([long[]]$serverIds) {
+    foreach ($g in @((Invoke-PwApi GET /groups).items)) {
+        if ($g.name -notlike 'lab-*' -or -not $g.ha_cluster) { continue }
+        if (-not @(@($g.server_ids) | Where-Object { $serverIds -contains $_ }).Count) { continue }
+        try { $null = Invoke-PwApi PATCH "/groups/$($g.id)" @{ ha_cluster = $false } } catch { Write-Warning "cleanup cluster $($g.name): $($_.Exception.Message)" }
+    }
+    Remove-LabServerRebootRules $serverIds
 }
 
 # UI screenshots into one folder per run ($LabRoot\screenshots\<time>).
@@ -384,6 +476,21 @@ function Install-LabAgent([string]$vm, [string[]]$transports, [string]$cred, [ha
     throw "no connected agent on $vm"
 }
 
+# Central removal through the tunnel only asks the agent to remove itself: the
+# job succeeds at once and a detached uninstaller starts 3 s later. So the host
+# is polled until $Done says it is in its final state (at most 2 minutes), and
+# the last footprint is returned. Without this a check can run before the
+# uninstaller, and a redeploy made right after is torn down by it.
+function Wait-AgentFootprint([string]$vm, [string]$sid, [scriptblock]$Done) {
+    $deadline = (Get-Date).AddMinutes(2)
+    do {
+        $f = Get-AgentFootprint $vm $sid
+        if (& $Done $f) { break }
+        Start-Sleep -Seconds 5
+    } while ((Get-Date) -lt $deadline)
+    $f
+}
+
 # The API side after a removal: agent removed/revoked, agent transport gone.
 function Assert-AgentRemovedInApi([string]$vm, $agent) {
     $after = Get-PwAgent -Id $agent.id
@@ -430,9 +537,13 @@ Invoke-Stage 'setup' 'clean up an earlier run, create the lab credentials' {
         try { $null = Invoke-PwApi DELETE "/servers/$($s.id)" } catch { Write-Warning "server $($s.name): $($_.Exception.Message)" }
     }
     foreach ($p in @((Invoke-PwApi GET /snapshot-providers).items) | Where-Object { $_.name -like 'lab-*' }) { try { $null = Invoke-PwApi DELETE "/snapshot-providers/$($p.id)" } catch { Write-Warning $_.Exception.Message } }
+    # Before the groups; their assignments go with them, holds go with servers and groups.
+    try { Remove-LabLeftovers /baselines 'lab-*' } catch { Write-Warning "baselines: $($_.Exception.Message)" }
     foreach ($g in (Get-PwItems /groups) | Where-Object { $_.name -like 'lab-*' -or $_.name -eq 'hyperv-lab' }) { $null = Invoke-PwApi DELETE "/groups/$($g.id)" }
     foreach ($u in (Get-PwItems /users) | Where-Object { $_.username -like 'lab-*' }) { $null = Invoke-PwApi DELETE "/users/$($u.id)" }
     foreach ($a in (Get-PwItems /artifacts) | Where-Object { $_.name -like 'lab-*' }) { foreach ($v in @($a.versions)) { try { $null = Invoke-PwApi DELETE "/artifacts/$($v.id)" } catch { } } }
+    # The Microsoft Update Catalog imports have the catalog's names, not lab-*.
+    try { foreach ($i in (Get-PwItems /microsoft-catalog/imports) | Where-Object { $_.artifact_id }) { try { $null = Invoke-PwApi DELETE "/artifacts/$($i.artifact_id)" } catch { } } } catch { }
     # A run that stopped in the gmsa stage leaves a profile that uses lab-gmsa-ad.
     foreach ($g in @((Invoke-PwApi GET /gmsa).items) | Where-Object { $_.name -eq 'pwlabagent' }) {
         if ($g.state -eq 'provisioned') { try { $null = Invoke-PwApi POST "/gmsa/$($g.id)/teardown" @{ force = $true } } catch { Write-Warning "gMSA teardown: $($_.Exception.Message)" } }
@@ -520,6 +631,8 @@ Invoke-Stage 'winrm-kerberos' 'agentless WinRM with a domain account (Kerberos)'
     $null = Test-ScanVia 'pw-win2025-kerberos' @('winrm') 'lab-kerberos' 'windows' 'windows'
     $null = Test-ScanVia 'pw-dc' @('winrm') 'lab-kerberos' 'windows' 'windows'
     $null = Test-Step 'Kerberos to an IP address fails with a hint (no SPN for an IP)' {
+        $old = Get-PwServer -Name 'lab-kerberos-by-ip'
+        if ($old) { Remove-PwServer -Id $old.id }
         $ipSrv = New-PwServer -Name 'lab-kerberos-by-ip' -Address $Ip['pw-win2025'] -Transports winrm -CredentialId $script:Cred['lab-kerberos'].id -WinRMInsecure -Tags lab
         $j = Start-PwScan $ipSrv.id | Wait-PwJob -AllowFailure -TimeoutSec 300
         Remove-PwServer -Id $ipSrv.id
@@ -981,7 +1094,10 @@ Invoke-Stage 'agent-removal' 'remote agent removal in every mode, checked on the
                 }
             }
             $null = Test-Step "$label`: connecting directly, the host is clean" {
-                $f = Get-AgentFootprint $vm $sid
+                $f = Wait-AgentFootprint $vm $sid {
+                    param($x)
+                    -not ($x.Service -or $x.Binary -or $x.Elevation -or $x.Process -or $x.Connection) -and $x.Account -eq $c.Keep -and $x.Config -eq (-not $c.Purge)
+                }
                 $left = @()
                 foreach ($k in 'Service', 'Binary', 'Elevation', 'Process', 'Connection') { if ($f.$k) { $left += $k } }
                 if ($c.Keep) { if (-not $f.Account) { $left += 'account DELETED although keep_account' } } elseif ($f.Account) { $left += 'Account' }
@@ -1091,7 +1207,7 @@ Invoke-Stage 'gmsa' 'Patchwright creates a gMSA in AD and runs the Windows agent
         Assert-AgentRemovedInApi 'pw-win2025' $agent
     }
     $null = Test-Step 'connecting directly: agent gone, gMSA rights removed' {
-        $f = Get-AgentFootprint 'pw-win2025' $sid
+        $f = Wait-AgentFootprint 'pw-win2025' $sid { param($x) -not ($x.Service -or $x.Binary -or $x.Elevation -or $x.Config -or $x.Process) }
         Assert-True (-not ($f.Service -or $f.Binary -or $f.Elevation -or $f.Config -or $f.Process)) "left: $($f.Raw)"; $true
     }
     $null = Test-Step 'on pw-dc: host taken out of the group, the gMSA itself kept' {
@@ -1128,6 +1244,77 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
     }
     $setServer = { param($id, $src) $null = Invoke-PwApi PUT "/servers/$id/windows-update" @{ source = $src } }
     $setGroup = { param($g, $src) $null = Invoke-PwApi PUT "/groups/$($g.id)/windows-update" @{ source = $src } }
+    foreach ($g in $grp.Values) { & $setGroup $g 'inherit' }   # the groups are kept between runs
+
+    # PowerShell Direct with a timeout (Invoke-Direct would wait forever).
+    $timed = {
+        param([string]$vm, [int]$sec, [scriptblock]$code, [object[]]$arguments = @())
+        $job = Invoke-Command -VMName $vm -Credential (Get-VmCred $vm) -ScriptBlock $code -ArgumentList $arguments -AsJob -ErrorAction Stop
+        try {
+            if (-not (Wait-Job $job -Timeout $sec)) { throw "$vm`: no answer from the command within ${sec}s" }
+            Receive-Job $job -ErrorAction Stop
+        } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
+    }
+    # The service can refuse to stop for a while after a scan.
+    $restartWU = {
+        for ($i = 1; $i -le 12; $i++) {
+            try { Restart-Service wuauserv -Force -ErrorAction Stop; return } catch { $err = $_; Start-Sleep -Seconds 10 }
+        }
+        throw $err
+    }
+    # Points a VM at a WSUS URL by policy. What it had before is saved in the
+    # guest once, so a repeated call or run cannot overwrite it.
+    $setPolicy = {
+        param([string]$vm, [string]$url)
+        $null = & $timed $vm 600 {
+            param($url)
+            $ErrorActionPreference = 'Stop'
+            $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+            New-Item -ItemType Directory -Force C:\Lab | Out-Null
+            if (-not (Test-Path C:\Lab\wus-source.json)) {
+                $had = Test-Path $key
+                if ($had) {
+                    & reg.exe export 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' C:\Lab\wus-source-policy.reg /y | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw 'could not save the Windows Update policy' }
+                }
+                @{ HadPolicy = $had } | ConvertTo-Json | Set-Content C:\Lab\wus-source.json
+            }
+            New-Item -Path "$key\AU" -Force | Out-Null
+            Set-ItemProperty $key WUServer $url
+            Set-ItemProperty $key WUStatusServer $url
+            Set-ItemProperty "$key\AU" UseWUServer 1 -Type DWord
+            # Nothing may install behind the test's back.
+            Set-ItemProperty "$key\AU" NoAutoUpdate 1 -Type DWord
+        } @($url)
+        $null = & $timed $vm 600 $restartWU
+    }
+    # Undoes $setPolicy (and anything added to the policy key since). Does
+    # nothing on a VM with nothing saved.
+    $restorePolicy = {
+        param([string]$vm)
+        $restored = & $timed $vm 600 {
+            if (-not (Test-Path C:\Lab\wus-source.json)) { return $false }
+            $saved = Get-Content C:\Lab\wus-source.json -Raw | ConvertFrom-Json
+            $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+            if (Test-Path $key) { Remove-Item $key -Recurse -Force }
+            if ($saved.HadPolicy) {
+                $ErrorActionPreference = 'Continue'   # reg.exe reports success on stderr
+                & reg.exe import C:\Lab\wus-source-policy.reg 2>$null
+                if ($LASTEXITCODE -ne 0) { throw 'could not restore the Windows Update policy' }
+            }
+            Remove-Item C:\Lab\wus-source.json, C:\Lab\wus-source-policy.reg -Force -ErrorAction SilentlyContinue
+            $true
+        }
+        if ($restored) { $null = & $timed $vm 600 $restartWU }
+    }
+    # What a cut-off run left (the reset above undoes it too, unless -NoReset).
+    foreach ($n in 'pw-win2025', 'pw-win2022') {
+        if (@(Get-VM -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Running' }).Count) {
+            try { & $restorePolicy $n } catch { Write-Warning "cleanup update policy of $n`: $($_.Exception.Message)" }
+        }
+    }
+    if (Get-PwServer -Name 'pw-win2022') { & $setServer (Get-ServerId 'pw-win2022') 'inherit' }
+
     $scanLog = {
         param($id)
         $j = Start-PwScan $id | Wait-PwJob -TimeoutSec 2400 -AllowFailure
@@ -1180,42 +1367,152 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "registered before: $($before.MU -ge 1); AU default '$($after.Default)'; card default_service '$($v.detected.default_service)'"
     }
 
-    # ---- 3. WSUS policy to a dead server, then "no internet locations"
-    # The service can refuse to stop for a while after a scan.
-    $restartWU = {
-        for ($i = 1; $i -le 12; $i++) {
-            try { Restart-Service wuauserv -Force -ErrorAction Stop; return } catch { $err = $_; Start-Sleep -Seconds 10 }
+    # ---- 3. The lab's real WSUS, then "no internet locations"
+    # The wsus stage (stages\30-wsus.ps1) installs, synchronizes and approves;
+    # here WSUS is only read. It synchronizes Server 2022 and Defender only, so
+    # its client is pw-win2022.
+    $wsus = @{ Url = "http://$($Ip['pw-wsus']):8530"; Why = ''; Approved = @(); Ready = @() }
+    try {
+        $wsusVm = Get-VM -Name pw-wsus -ErrorAction SilentlyContinue
+        # Started, not reset: its baseline has no synchronized WSUS.
+        if ($wsusVm -and $wsusVm.State -eq 'Off') {
+            Start-VM -Name pw-wsus
+            $until = (Get-Date).AddMinutes(8)
+            do {
+                Start-Sleep -Seconds 10
+                $tc = New-Object System.Net.Sockets.TcpClient
+                try { $ok = $tc.BeginConnect($Ip['pw-wsus'], 8530, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
+                $tc.Close()
+            } until ($ok -or (Get-Date) -gt $until)
+            $wsusVm = Get-VM -Name pw-wsus
         }
-        throw $err
-    }
-    $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
-        Invoke-Direct 'pw-win2025' {
-            $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; New-Item -Path "$k\AU" -Force | Out-Null
-            Set-ItemProperty $k WUServer 'http://192.0.2.1:8530'; Set-ItemProperty $k WUStatusServer 'http://192.0.2.1:8530'
-            Set-ItemProperty "$k\AU" UseWUServer 1 -Type DWord
+        if (-not $wsusVm) { $wsus.Why = 'pw-wsus is not built' }
+        elseif ($wsusVm.State -ne 'Running') { $wsus.Why = "pw-wsus is not running ($($wsusVm.State))" }
+        else {
+            $p = & $timed 'pw-wsus' 600 {
+                try {
+                    $w = Get-WsusServer -ErrorAction Stop
+                    $scope = New-Object Microsoft.UpdateServices.Administration.UpdateScope
+                    $scope.ApprovedStates = [Microsoft.UpdateServices.Administration.ApprovedStates]'LatestRevisionApproved, HasStaleUpdateApprovals'
+                    $u = @($w.GetUpdates($scope) | Where-Object { -not $_.IsDeclined })
+                    [pscustomobject]@{
+                        Why = ''
+                        Approved = @($u | ForEach-Object { $_.Title.Trim() })
+                        Ready = @($u | Where-Object { [string]$_.State -eq 'Ready' } | ForEach-Object { $_.Title.Trim() })
+                    }
+                } catch { [pscustomobject]@{ Why = "WSUS is not set up or does not answer: $($_.Exception.Message)"; Approved = @(); Ready = @() } }
+            }
+            $wsus.Why = [string]$p.Why
+            $wsus.Approved = @($p.Approved)
+            $wsus.Ready = @($p.Ready)
+            if (-not $wsus.Why -and -not $wsus.Ready.Count) { $wsus.Why = 'WSUS has no approved update with downloaded content' }
         }
-        Invoke-Direct 'pw-win2025' $restartWU
-        & $setServer $id 'device'
-        $d = & $scanLog $id
-        Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
-        & $setServer $id 'microsoft_update'
-        $m = & $scanLog $id
-        Assert-True ($m.Job.status -eq 'succeeded') "microsoft_update scan $($m.Job.status): $($m.Job.error)"
-        $v = Invoke-PwApi GET "/servers/$id/windows-update"
-        Assert-True ($v.detected.wsus_server -like '*192.0.2.1*') "card wsus_server '$($v.detected.wsus_server)'"
-        "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
+    } catch { $wsus.Why = "pw-wsus could not be checked: $($_.Exception.Message -replace '\s+', ' ')" }
+
+    $realWsusClient = $false
+    if ($wsus.Why) { Add-Result SKIP 'real WSUS: device sees approved updates only, bypass sources see more' "$($wsus.Why) (the wsus stage sets it up); checking with a dead WSUS URL instead" }
+    elseif (-not (Get-VM -Name pw-win2022 -ErrorAction SilentlyContinue)) { Add-Result SKIP 'real WSUS: device sees approved updates only, bypass sources see more' 'pw-win2022 is not built (New-PatchwrightLab.ps1 -VM win2022); checking with a dead WSUS URL instead' }
+    else {
+        $realWsusClient = $true
+        $ctx = @{ Up = $false; Id = $null }
+        Reset-LabVM @('pw-win2022')
+        try {
+            $ok = Test-Step 'pw-win2022 is running and in Patchwright, over WinRM' {
+                if ((Get-VM -Name pw-win2022).State -ne 'Running') { Start-VM -Name pw-win2022 }
+                $deadline = (Get-Date).AddMinutes(10)
+                while ($true) {
+                    try { $null = & $timed 'pw-win2022' 60 { $env:COMPUTERNAME }; break }
+                    catch { if ((Get-Date) -gt $deadline) { throw }; Start-Sleep -Seconds 10 }
+                }
+                $ctx.Up = $true
+                if (-not (Get-PwServer -Name pw-win2022)) {
+                    $null = New-PwServer -Name pw-win2022 -Address $Ip['pw-win2022'] -Transports winrm -CredentialId $script:Cred['lab-windows'].id -WinRMInsecure -Tags lab
+                }
+                Update-ServerMap
+                $ctx.Id = Get-ServerId 'pw-win2022'
+                $null = Set-PwServer $ctx.Id @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
+                $true
+            }
+            if ($ok) {
+                $ok = Test-Step "pw-win2022 points at the real WSUS ($($wsus.Url)) by policy" {
+                    & $setPolicy 'pw-win2022' $wsus.Url
+                    $code = & $timed 'pw-win2022' 300 { param($url) (Invoke-WebRequest "$url/ClientWebService/client.asmx" -UseBasicParsing -TimeoutSec 120).StatusCode } @($wsus.Url)
+                    Assert-True ($code -eq 200) "WSUS client web service answered $code"
+                    $true
+                }
+            }
+            if ($ok) {
+                $null = Test-Step 'real WSUS, source device: the scan offers only approved updates' {
+                    & $setServer $ctx.Id 'device'
+                    $d = & $scanLog $ctx.Id
+                    Assert-True ($d.Job.status -eq 'succeeded') "scan $($d.Job.status): $($d.Job.error)"
+                    Assert-True ($d.Line -match 'Windows update source: device') "log: '$($d.Line)'"
+                    Assert-True ([string]$d.Job.output -match [regex]::Escape("device update configuration: wsus:$($wsus.Url)")) 'the log does not name the WSUS server'
+                    $titles = @((Invoke-PwApi GET "/servers/$($ctx.Id)/updates").items | ForEach-Object { $_.title })
+                    $extra = @($titles | Where-Object { $wsus.Approved -notcontains $_ })
+                    Assert-True ($extra.Count -eq 0) "offered but not approved: $($extra -join '; ')"
+                    $dotnet = @($wsus.Ready | Where-Object { $_ -like '*Cumulative Update for .NET Framework*x64*' })
+                    if ($dotnet) { Assert-True (@($titles | Where-Object { $dotnet -contains $_ }).Count) "the approved .NET update is not offered; offered: $($titles -join '; ')" }
+                    $v = Invoke-PwApi GET "/servers/$($ctx.Id)/windows-update"
+                    Assert-True ($v.detected.wsus_server -eq $wsus.Url -and $v.detected.use_wsus) "card wsus_server '$($v.detected.wsus_server)', use_wsus $($v.detected.use_wsus)"
+                    "$($titles.Count) offered, all approved ($($wsus.Approved.Count) approved in WSUS)"
+                }
+                foreach ($src in 'microsoft_update', 'windows_update') {
+                    $null = Test-Step "real WSUS, source $src bypasses it: updates it did not approve are offered" {
+                        & $setServer $ctx.Id $src
+                        $m = & $scanLog $ctx.Id
+                        Assert-True ($m.Job.status -eq 'succeeded') "scan $($m.Job.status): $($m.Job.error)"
+                        Assert-True ($m.Line -match "Windows update source: $src") "log: '$($m.Line)'"
+                        $titles = @((Invoke-PwApi GET "/servers/$($ctx.Id)/updates").items | ForEach-Object { $_.title })
+                        $extra = @($titles | Where-Object { $wsus.Approved -notcontains $_ })
+                        Assert-True ($extra.Count -gt 0) "nothing beyond the approved updates among $($titles.Count)"
+                        $v = Invoke-PwApi GET "/servers/$($ctx.Id)/windows-update"
+                        Assert-True ($v.detected.wsus_server -eq $wsus.Url) 'the machine policy changed'
+                        "$($titles.Count) offered, $($extra.Count) not approved in WSUS"
+                    }
+                }
+            }
+        } finally {
+            if ($ctx.Id) { try { & $setServer $ctx.Id 'inherit' } catch { Write-Warning "update source of pw-win2022: $($_.Exception.Message)" } }
+            if ($ctx.Up) { $null = Test-Step 'pw-win2022 has its earlier update policy back' { & $restorePolicy 'pw-win2022'; $true } }
+            try { Reset-LabVM @('pw-win2022') } catch { Write-Warning "reset pw-win2022: $($_.Exception.Message)" }
+        }
     }
-    $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
-        Invoke-Direct 'pw-win2025' { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord }
-        Invoke-Direct 'pw-win2025' $restartWU
-        & $setServer $id 'device'; $null = & $scanLog $id   # inventory picks up the policy
-        & $setServer $id 'windows_update'
-        $v = Invoke-PwApi GET "/servers/$id/windows-update"
-        Assert-True ($v.detected.no_internet) 'policy not detected'
-        Assert-True ($v.warning) 'no warning on the card'
-        $w = & $scanLog $id
-        Assert-True ($w.Job.status -eq 'failed') "bypass scan $($w.Job.status)"
-        "warning: $($v.warning); scan error: $($w.Job.error)"
+
+    try {
+        if (-not $realWsusClient) {
+            $null = Test-Step 'WSUS policy to a dead URL: device scan fails or finds nothing, microsoft_update still works' {
+                & $setPolicy 'pw-win2025' 'http://192.0.2.1:8530'
+                & $setServer $id 'device'
+                $d = & $scanLog $id
+                Assert-True ($d.Job.status -ne 'succeeded' -or $d.Updates -eq 0) "device scan $($d.Job.status) with $($d.Updates) updates"
+                & $setServer $id 'microsoft_update'
+                $m = & $scanLog $id
+                Assert-True ($m.Job.status -eq 'succeeded') "microsoft_update scan $($m.Job.status): $($m.Job.error)"
+                $v = Invoke-PwApi GET "/servers/$id/windows-update"
+                Assert-True ($v.detected.wsus_server -like '*192.0.2.1*') "card wsus_server '$($v.detected.wsus_server)'"
+                "device: $($d.Job.status)/$($d.Updates); microsoft_update: $($m.Updates) updates"
+            }
+        }
+        $null = Test-Step 'DoNotConnectToWindowsUpdateInternetLocations: card warns, bypass scan fails clearly' {
+            $url = if ($wsus.Why) { 'http://192.0.2.1:8530' } else { $wsus.Url }
+            & $setPolicy 'pw-win2025' $url
+            $null = & $timed 'pw-win2025' 120 { Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' DoNotConnectToWindowsUpdateInternetLocations 1 -Type DWord }
+            $null = & $timed 'pw-win2025' 600 $restartWU
+            & $setServer $id 'device'
+            $d = & $scanLog $id   # inventory picks up the policy
+            # The policy blocks Microsoft's services, not WSUS.
+            if (-not $wsus.Why) { Assert-True ($d.Job.status -eq 'succeeded') "device scan through WSUS $($d.Job.status): $($d.Job.error)" }
+            & $setServer $id 'windows_update'
+            $v = Invoke-PwApi GET "/servers/$id/windows-update"
+            Assert-True ($v.detected.no_internet) 'policy not detected'
+            Assert-True ($v.warning) 'no warning on the card'
+            $w = & $scanLog $id
+            Assert-True ($w.Job.status -eq 'failed') "bypass scan $($w.Job.status)"
+            "WSUS policy $url; warning: $($v.warning); scan error: $($w.Job.error)"
+        }
+    } finally {
+        $null = Test-Step 'pw-win2025 has its earlier update policy back' { & $restorePolicy 'pw-win2025'; $true }
     }
     Reset-LabVM @('pw-win2025')
 
@@ -1303,13 +1600,13 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
         "$($r.Updates) updates"
     }
     & $setServer $id 'inherit'
-    foreach ($g in $grp.Values) { try { $null = Invoke-PwApi DELETE "/groups/$($g.id)" } catch { } }
 }
 
 # ===========================================================================
 Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, install, reboot, agent, removal, RPC' {
     # Opt-in VMs (New-PatchwrightLab.ps1 -VM win2022,win2019,win2012r2). Each is
     # a workgroup machine reached with its local .\pwremote account.
+    Reset-LabBuiltVM 'pw-win2022', 'pw-win2019', 'pw-win2016', 'pw-win10', 'pw-win2012r2'
     $olds = @('pw-win2022', 'pw-win2019', 'pw-win2016', 'pw-win10', 'pw-win2012r2') | Where-Object {
         $tc = New-Object System.Net.Sockets.TcpClient
         try { $ok = $tc.BeginConnect($Ip[$_], 5986, $null, $null).AsyncWaitHandle.WaitOne(1500) -and $tc.Connected } catch { $ok = $false }
@@ -1395,11 +1692,16 @@ Invoke-Stage 'older-windows' 'older Windows Server (2022, 2019, 2012 R2): scan, 
 # ===========================================================================
 Invoke-Stage 'ha-groups' 'HA cluster groups (one node at a time, drain/settle/resume), group dependencies, shared group credentials' {
     # docs/groups.md. Linux VMs only, except the group -> group dependency.
+    # What an earlier run left (deleting a group also deletes its reboot rules).
+    Remove-LabLeftovers /deployment-plans 'lab-plan-ha'
+    foreach ($n in 'lab-ha-probe', 'lab-linux-shared', 'lab-ha', 'lab-g-dc', 'lab-g-members') { Remove-LabLeftovers /groups $n }
+    foreach ($n in 'lab-ha-drain', 'lab-ha-resume', 'lab-ha-validate') { Remove-LabLeftovers /validation-scripts $n }
     try { $probe = Invoke-PwApi POST /groups @{ name = 'lab-ha-probe'; ha_cluster = $true; redundancy = 'N+1'; settle_seconds = 30 } } catch { Add-Result SKIP 'HA cluster groups' "not in this Patchwright build: $($_.Exception.Message)"; return }
     if (-not $probe.PSObject.Properties['ha_cluster']) { $null = Invoke-PwApi DELETE "/groups/$($probe.id)"; Add-Result SKIP 'HA cluster groups' 'groups have no ha_cluster field in this build'; return }
     $null = Invoke-PwApi DELETE "/groups/$($probe.id)"
     Reset-LabVM @('pw-ubuntu', 'pw-rocky')
     $ubuntu = Get-ServerId 'pw-ubuntu'; $rocky = Get-ServerId 'pw-rocky'
+    Clear-LabRolloutLimits @($ubuntu, $rocky)
     if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
     $settle = 60
     $log = '/var/log/pw-lab-ha.log'
@@ -1694,72 +1996,8 @@ Invoke-Stage 'os-snapshots' 'os provider: snapshots taken by the OS itself' {
 }
 
 # ===========================================================================
-Invoke-Stage 'hyperv-snapshots' 'hyperv provider on the nested host pw-hv' {
-    if (-not (Get-PwServer -Name 'pw-hv')) { Add-Result SKIP 'Hyper-V provider' 'pw-hv is not in the lab (build with -VM ...,hv)'; return }
-    $hv = Get-ServerId 'pw-hv'
-    $null = Set-PwServer $hv @{ transports = @('winrm'); credential_id = $script:Cred['lab-windows'].id; winrm_insecure = $true }
-    $null = Start-PwScan $hv | Wait-PwJob -TimeoutSec 1200
-    $prov = $null
-    if (-not (Test-Step 'provider lab-hyperv (host_server_id = pw-hv) passes Test' {
-        $script:prov = Invoke-PwApi POST /snapshot-providers @{ name = 'lab-hyperv'; kind = 'hyperv'; retention_hours = 24
-            settings = @{ host_server_id = $hv; skip_heartbeat = $true } }
-        $t = Invoke-PwApi POST "/snapshot-providers/$($script:prov.id)/test"
-        Assert-True $t.ok $t.error; $true
-    })) { return }
-    $src = $null
-    $null = Test-Step 'import source lab-hyperv lists pw-nested and links its snapshot target' {
-        $script:src = Invoke-PwApi POST /import-sources @{ name = 'lab-hyperv'; kind = 'hyperv'; provider_id = $script:prov.id; settings = @{ include_powered_off = $true } }
-        $run = Invoke-PwApi POST "/import-sources/$($script:src.id)/preview"
-        $c = @($run.items | Where-Object { $_.name -eq 'pw-nested' })
-        Assert-True ($c.Count -eq 1) ('candidates: ' + (($run.items | ForEach-Object { $_.name }) -join ', '))
-        $applied = Invoke-PwApi POST "/import-sources/$($script:src.id)/apply" @{ run_id = $run.id; candidates = @($c[0].key); options = @{ snapshot_targets = $true; tags = @('lab') } }
-        Assert-True ($applied.status -eq 'ok' -and -not @($applied.items | Where-Object { $_.status -in 'conflict', 'invalid', 'error' })) "apply status $($applied.status)"
-        $true
-    }
-    Update-ServerMap
-    $nid = Get-ServerId 'pw-nested'
-    $null = Test-Step 'pw-nested: snapshot target points at lab-hyperv and locates the VM' {
-        $t = Invoke-PwApi GET "/servers/$nid/snapshot-target"
-        Assert-True ($t.provider_id -eq $script:prov.id) "provider $($t.provider_id)"
-        $ref = Invoke-PwApi POST "/servers/$nid/snapshot-target/locate"
-        "vm $($ref.name) $($ref.id)"
-    }
-    # A file on the VM's disk is changed after the snapshot, and the revert
-    # must bring the old text back. The VM has no OS, so it is turned off and
-    # its disk mounted on pw-hv to reach the file. PowerShell Direct into
-    # pw-hv, then Hyper-V cmdlets there. (Hyper-V keeps a VM's Notes out of a
-    # revert, so they prove nothing.)
-    $hvCred = New-Object System.Management.Automation.PSCredential('pw-hv\Administrator', (ConvertTo-SecureString $LabPassword -AsPlainText -Force))
-    # Writes $text to the disk if given; returns what the file says.
-    $mark = { param([string]$text) Invoke-Command -VMName pw-hv -Credential $hvCred -ArgumentList $text -ScriptBlock {
-        param([string]$text)
-        $ErrorActionPreference = 'Stop'
-        if ((Get-VM -Name pw-nested).State -ne 'Off') { Stop-VM -Name pw-nested -TurnOff -Force }
-        $vhd = (Get-VMHardDiskDrive -VMName pw-nested)[0].Path
-        $disk = Mount-VHD -Path $vhd -Passthru | Get-Disk
-        try {
-            if ($disk.PartitionStyle -eq 'RAW') { $null = $disk | Initialize-Disk -PartitionStyle MBR -PassThru | New-Partition -UseMaximumSize | Format-Volume -FileSystem NTFS -Confirm:$false }
-            $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1
-            if (-not ([string]$part.DriveLetter).Trim([char]0, ' ')) { $part | Add-PartitionAccessPath -AssignDriveLetter; $part = Get-Partition -DiskNumber $disk.Number | Select-Object -First 1 }
-            $file = "$($part.DriveLetter):\mark.txt"
-            if ($text) { [IO.File]::WriteAllText($file, $text) }
-            [IO.File]::ReadAllText($file)
-        } finally { Dismount-VHD -Path $vhd; Start-VM -Name pw-nested }
-    } }
-    $canDirect = $true
-    try { $null = & $mark 'before snapshot' } catch { $canDirect = $false; $noDirect = $_.Exception.Message }
-    $snap = $null
-    if (Test-Step 'pw-nested: Hyper-V checkpoint taken' { $script:snap = New-PwSnapshot $nid -Label 'lab hyperv'; "checkpoint $($script:snap.ref.name)" }) {
-        if ($canDirect) { $null = & $mark 'after snapshot' }
-        $null = Test-Step 'pw-nested: revert restores the VM as it was at the snapshot' {
-            $null = Restore-PwSnapshot $script:snap.id
-            if (-not $canDirect) { return "reverted (VM contents not checked: $noDirect)" }
-            $n = & $mark
-            Assert-True ($n -eq 'before snapshot') "the file on its disk says '$n'"; "file on its disk back to '$n'"
-        }
-        $null = Test-Step 'pw-nested: checkpoint deleted' { $null = Remove-PwSnapshot $script:snap.id; $true }
-    }
-}
+# 'hyperv-snapshots' and 'hypervisor-kit' (the hypervisor test kit).
+. (Join-Path $PSScriptRoot 'kit-stages.ps1')
 
 # ===========================================================================
 Invoke-Stage 'host-checks' 'built-in capture/validate scripts and the lab''s own host checks, side by side, through real reboots' {
@@ -1931,9 +2169,11 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
     foreach ($id in @($ubuntu, $rocky)) { $null = Set-PwServer $id @{ transports = @('ssh'); credential_id = $script:Cred['lab-ssh-key'].id } }
     foreach ($id in @($ubuntu, $rocky)) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1200 }
     $null = Get-OrCreateOsProvider
-    Remove-LabLeftovers /deployment-plans 'lab-plan-*'
+    # Not lab-plan-*: lab-plan-ha belongs to ha-groups. Schedules go with their plan.
+    foreach ($n in 'lab-plan-ok', 'lab-plan-revert', 'lab-plan-win') { Remove-LabLeftovers /deployment-plans $n }
     Remove-LabLeftovers /validation-scripts 'lab-val-*'
-    Remove-LabLeftovers /reboot-dependencies
+    Remove-LabServerRebootRules
+    Clear-LabRolloutLimits @($ubuntu, $rocky)
 
     $ok = $null; $bad = $null
     $null = Test-Step 'validation scripts are versioned (PUT makes version 2)' {
@@ -1995,11 +2235,15 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
             $stages
         }
         $null = Test-Step 'schedule on lab-plan-ok gets a next_run_at, can be disabled and deleted' {
-            $s = Invoke-PwApi POST /schedules @{ plan_id = $script:plan.id; name = 'lab-schedule'; cron = '0 3 1 1 *'; tz = 'America/Los_Angeles'; enabled = $true
+            $new = @{ plan_id = $script:plan.id; name = 'lab-schedule'; cron = '0 3 1 1 *'; tz = 'America/Los_Angeles'; enabled = $true
                 maintenance_window = @{ weekdays = @(); start = '01:00'; end = '05:00'; tz = 'America/Los_Angeles' } }
+            $s = Invoke-PwApi POST /schedules $new
             Assert-True ($s.next_run_at) 'no next_run_at'
             $s2 = Invoke-PwApi PATCH "/schedules/$($s.id)" @{ enabled = $false }
             $null = Invoke-PwApi DELETE "/schedules/$($s.id)"
+            # Made again to look at, disabled so that it never starts a deployment.
+            $new.enabled = $false
+            $null = Invoke-PwApi POST /schedules $new
             "next run $($s.next_run_at)"
         }
     }
@@ -2134,6 +2378,8 @@ Invoke-Stage 'apps' 'third-party application check' {
 # ===========================================================================
 Invoke-Stage 'rbac' 'group-scoped users see and do only what their group allows' {
     $ubuntu = Get-ServerId 'pw-ubuntu'; $rocky = Get-ServerId 'pw-rocky'
+    foreach ($u in (Get-PwItems /users) | Where-Object { $_.username -eq 'lab-viewer' -or $_.username -eq 'lab-operator' }) { $null = Invoke-PwApi DELETE "/users/$($u.id)" }
+    Remove-LabLeftovers /groups 'lab-ubuntu-only'
     $g = Invoke-PwApi POST /groups @{ name = 'lab-ubuntu-only'; description = 'lab RBAC test'; server_ids = @($ubuntu) }
     $pw = 'Lab-' + [Guid]::NewGuid().ToString('N').Substring(0, 16) + '!a1'
     $null = Invoke-PwApi POST /users @{ username = 'lab-viewer'; display_name = 'Lab viewer'; email = 'lab-viewer@pwlab.test'; password = $pw; roles = @()
@@ -2166,6 +2412,7 @@ Invoke-Stage 'rbac' 'group-scoped users see and do only what their group allows'
 # ===========================================================================
 Invoke-Stage 'ad-import' 'Active Directory import (LDAPS) from pw-dc' {
     if (-not (Get-PwServer -Name 'pw-dc')) { Add-Result SKIP 'AD import' 'pw-dc is not in the lab'; return }
+    Remove-LabLeftovers /import-sources 'lab-ad'
     $null = Test-Step 'AD source previews the domain computers' {
         $src = Invoke-PwApi POST /import-sources @{ name = 'lab-ad'; kind = 'ad'; credential_id = $script:Cred['lab-ldap'].id
             settings = @{ url = "ldaps://pw-dc.$DomainName"; base_dn = 'DC=' + ($DomainName -replace '\.', ',DC='); insecure = $true; ou_tags = $true } }
@@ -2206,6 +2453,16 @@ Invoke-Stage 'linux-distros' 'one VM per other supported Linux distro (scale pro
         @{ Vm = 'pw-rhel9'; Octet = 59; Id = 'rhel'; Driver = 'dnf' }
         @{ Vm = 'pw-rhel10'; Octet = 60; Id = 'rhel'; Driver = 'dnf' }
     )
+    # To retest only some of them, put their names (al2027,debian12) in this
+    # file; it is used once.
+    $only = Join-Path $LabRoot 'distros-only.txt'
+    if (Test-Path $only) {
+        $want = @((Get-Content $only -Raw) -split '[,\s]+' | Where-Object { $_ })
+        Remove-Item $only
+        $distros = @($distros | Where-Object { $want -contains ($_.Vm -replace '^pw-', '') })
+        Write-Host "  .... only $($want -join ', ') (distros-only.txt)"
+    }
+    Reset-LabBuiltVM @($distros | ForEach-Object { $_.Vm })
     if (-not $script:Cred.ContainsKey('lab-ssh-key')) { Update-CredMap }
     $tested = 0
     foreach ($d in $distros) {
@@ -2314,35 +2571,30 @@ Invoke-Stage 'release-lock' 'Amazon Linux 2023 held on a release: notice, move t
     }
     Remove-LabLeftovers /deployment-plans 'lab-pin-*'
     Remove-LabLeftovers /baselines 'lab-pin*'
-    $made = @()
-    try {
-        $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
-            $x = & $new 'lab-pin-future' '2023.99.20990101'; $script:pinned = $x
-            $d = & $run 'lab-pin-future-plan'
+    $null = Test-Step "$vm`: a pin newer than the newest release is blocked" {
+        $x = & $new 'lab-pin-future' '2023.99.20990101'; $script:pinned = $x
+        $d = & $run 'lab-pin-future-plan'
+        $err = @($d.servers)[0].error
+        Assert-True ($d.status -eq 'failed' -and $err -match 'newer than the newest') "$($d.status): $err"
+        $err
+    }
+    if ($script:pinned) { $null = Invoke-PwApi DELETE "/baselines/$($script:pinned.Baseline)" }
+    $null = & $new 'lab-pin' $pin
+    $null = Test-Step "$vm`: two baselines with different pins are blocked" {
+        $other = & $new 'lab-pin-other' '2023.6.20241001'
+        try {
+            $d = & $run 'lab-pin-conflict-plan'
             $err = @($d.servers)[0].error
-            Assert-True ($d.status -eq 'failed' -and $err -match 'newer than the newest') "$($d.status): $err"
+            Assert-True ($d.status -eq 'failed' -and $err -match 'different release') "$($d.status): $err"
             $err
-        }
-        if ($script:pinned) { $null = Invoke-PwApi DELETE "/baselines/$($script:pinned.Baseline)" }
-        $first = & $new 'lab-pin' $pin; $made += $first.Baseline
-        $null = Test-Step "$vm`: two baselines with different pins are blocked" {
-            $other = & $new 'lab-pin-other' '2023.6.20241001'
-            try {
-                $d = & $run 'lab-pin-conflict-plan'
-                $err = @($d.servers)[0].error
-                Assert-True ($d.status -eq 'failed' -and $err -match 'different release') "$($d.status): $err"
-                $err
-            } finally { $null = Invoke-PwApi DELETE "/baselines/$($other.Baseline)" }
-        }
-        $null = Test-Step "$vm`: the plan moves the server to the pinned release $pin" {
-            $d = & $run 'lab-pin-plan'
-            Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
-            $rec = (Invoke-PwApi GET "/deployments/$($d.id)/baselines" | ConvertTo-Json -Depth 8 -Compress)
-            Assert-True ($rec -match [regex]::Escape($pin)) "the run's baseline record does not name $pin"
-            "deployment $($d.id)"
-        }
-    } finally {
-        foreach ($b in $made) { try { $null = Invoke-PwApi DELETE "/baselines/$b" } catch { } }
+        } finally { $null = Invoke-PwApi DELETE "/baselines/$($other.Baseline)" }
+    }
+    $null = Test-Step "$vm`: the plan moves the server to the pinned release $pin" {
+        $d = & $run 'lab-pin-plan'
+        Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
+        $rec = (Invoke-PwApi GET "/deployments/$($d.id)/baselines" | ConvertTo-Json -Depth 8 -Compress)
+        Assert-True ($rec -match [regex]::Escape($pin)) "the run's baseline record does not name $pin"
+        "deployment $($d.id)"
     }
     $null = Test-Step "$vm`: 'Move to' installs the newest release" {
         Set-LabReleasever $addr $old
@@ -2389,64 +2641,61 @@ Invoke-Stage 'baselines' 'baselines: staging, install from the patch cache, auto
         Remove-LabLeftovers /deployment-plans "lab-bl-plan-$vm"
         Remove-LabLeftovers /baselines "lab-std-$vm"
         Remove-LabLeftovers /groups "lab-bl-$vm"
+        # The hold of a run that was cut off, and HA clusters other stages left.
+        foreach ($h in @((Invoke-PwApi GET "/servers/$id/holds").items) | Where-Object { $_.reason -eq 'lab' }) { try { $null = Invoke-PwApi DELETE "/holds/$($h.id)" } catch { } }
+        Clear-LabRolloutLimits @($id)
         $group = Invoke-PwApi POST /groups @{ name = "lab-bl-$vm"; server_ids = @($id) }
-        $made = $null
-        try {
-            $updates = @((Invoke-PwApi GET "/servers/$id/updates").items)
-            if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
-            # Two updates are enough; the whole list takes hours on Windows.
-            $pick = @($updates | Select-Object -First 2)
-            $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
-            $null = Test-Step "$vm`: standard baseline from two pending updates" {
-                $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = $(if ($x.Family -eq 'linux') { 'cache_only' } else { 'repo_first' }); entries = $entries }
-                $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
-                "baseline $($script:bl.id)"
+        $updates = @((Invoke-PwApi GET "/servers/$id/updates").items)
+        if ($updates.Count -lt 1) { Add-Result SKIP "$vm`: baselines" 'nothing pending'; continue }
+        # Two updates are enough; the whole list takes hours on Windows.
+        $pick = @($updates | Select-Object -First 2)
+        $entries = @($pick | ForEach-Object { @{ name = $(if ($_.kb) { $_.kb } else { $_.name }); version = $(if ($_.new_version) { $_.new_version } else { $_.kb }) } })   # a Windows update has no version: its KB stands for it
+        $null = Test-Step "$vm`: standard baseline from two pending updates" {
+            $script:bl = Invoke-PwApi POST /baselines @{ name = "lab-std-$vm"; os_family = $x.Family; kind = 'standard'; cache_mode = $(if ($x.Family -eq 'linux') { 'cache_only' } else { 'repo_first' }); entries = $entries }
+            $null = Invoke-PwApi PUT "/baselines/$($script:bl.id)/assignments" @{ group_id = $group.id }
+            "baseline $($script:bl.id)"
+        }
+        $made = $script:bl.id
+        $null = Test-Step "$vm`: staging downloads every entry" {
+            $null = Invoke-PwApi POST "/baselines/$made/stage" @{}
+            $until = (Get-Date).AddMinutes(60)
+            do {
+                Start-Sleep -Seconds 20
+                $row = @((Invoke-PwApi GET "/baselines/$made/staging").items | Where-Object { $_.server_id -eq $id })[0]
+            } until (($row -and $row.total -gt 0 -and $row.done -ge $row.total) -or (Get-Date) -gt $until)
+            Assert-True ($row -and $row.done -ge $row.total) "staged $($row.done) of $($row.total): $($row.failures)"
+            "$($row.done) of $($row.total)"
+        }
+        if ($x.Family -eq 'linux') {
+            $null = Test-Step "$vm`: the patch cache holds the files" {
+                $c = Invoke-PwApi GET /patch-cache
+                Assert-True ($c.files -gt 0) "cache has $($c.files) files"
+                "$($c.files) files"
             }
-            $made = $script:bl.id
-            $null = Test-Step "$vm`: staging downloads every entry" {
-                $null = Invoke-PwApi POST "/baselines/$made/stage" @{}
-                $until = (Get-Date).AddMinutes(60)
-                do {
-                    Start-Sleep -Seconds 20
-                    $row = @((Invoke-PwApi GET "/baselines/$made/staging").items | Where-Object { $_.server_id -eq $id })[0]
-                } until (($row -and $row.total -gt 0 -and $row.done -ge $row.total) -or (Get-Date) -gt $until)
-                Assert-True ($row -and $row.done -ge $row.total) "staged $($row.done) of $($row.total): $($row.failures)"
-                "$($row.done) of $($row.total)"
-            }
-            if ($x.Family -eq 'linux') {
-                $null = Test-Step "$vm`: the patch cache holds the files" {
-                    $c = Invoke-PwApi GET /patch-cache
-                    Assert-True ($c.files -gt 0) "cache has $($c.files) files"
-                    "$($c.files) files"
-                }
-            }
-            $null = Test-Step "$vm`: publishing is turned on for the group" {
-                $null = Invoke-PwApi PATCH "/baselines/$made" @{ auto_publish = @{ source_group_id = $group.id; require_approval = $false } }
-                $true
-            }
-            $null = Test-Step "$vm`: the plan installs exactly the baseline and publishes a revision" {
-                $rev0 = (Invoke-PwApi GET "/baselines/$made").latest_rev
-                $d = Invoke-LabPlanRun @{ name = "lab-bl-plan-$vm"; target_server_ids = @(); target_group_ids = @($group.id); snapshot = $false; snapshot_required = $false
-                    apply_baselines = $true; install = @{}; reboot = 'if_required'; max_parallel = 1; health_check_timeout_sec = 3600 }
-                Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
-                $rev1 = (Invoke-PwApi GET "/baselines/$made").latest_rev
-                Assert-True ($rev1 -gt $rev0) "revision stayed $rev0"
-                "deployment $($d.id), revision $rev1"
-            }
-            $null = Test-Step "$vm`: a native hold is locked in the package manager and released" {
-                $name = if ($x.Family -eq 'windows') { @((Invoke-PwApi GET "/servers/$id/updates").items | Where-Object { $_.kb })[0].kb } else { 'bash' }
-                Assert-True $name 'no update with a KB left to hide'
-                $hold = Invoke-PwApi POST "/servers/$id/holds" @{ name = $name; reason = 'lab'; native = $true }
-                $locks = { Start-Sleep -Seconds 60; @((Invoke-PwApi GET "/servers/$id/native-locks").applied).Count }
-                $set = & $locks
-                $null = Invoke-PwApi DELETE "/holds/$($hold.id)"
-                $left = & $locks
-                Assert-True ($set -ge 1 -and $left -eq 0) "locks after hold: $set, after release: $left"
-                "locked $name, then released"
-            }
-        } finally {
-            if ($made) { try { $null = Invoke-PwApi DELETE "/baselines/$made" } catch { } }
-            try { $null = Invoke-PwApi DELETE "/groups/$($group.id)" } catch { }
+        }
+        $null = Test-Step "$vm`: publishing is turned on for the group" {
+            $null = Invoke-PwApi PATCH "/baselines/$made" @{ auto_publish = @{ source_group_id = $group.id; require_approval = $false } }
+            $true
+        }
+        $null = Test-Step "$vm`: the plan installs exactly the baseline and publishes a revision" {
+            $rev0 = (Invoke-PwApi GET "/baselines/$made").latest_rev
+            $d = Invoke-LabPlanRun @{ name = "lab-bl-plan-$vm"; target_server_ids = @(); target_group_ids = @($group.id); snapshot = $false; snapshot_required = $false
+                apply_baselines = $true; install = @{}; reboot = 'if_required'; max_parallel = 1; health_check_timeout_sec = 3600 }
+            Assert-True ($d.status -eq 'succeeded') "$($d.status): $(@($d.servers)[0].error)"
+            $rev1 = (Invoke-PwApi GET "/baselines/$made").latest_rev
+            Assert-True ($rev1 -gt $rev0) "revision stayed $rev0"
+            "deployment $($d.id), revision $rev1"
+        }
+        $null = Test-Step "$vm`: a native hold is locked in the package manager and released" {
+            $name = if ($x.Family -eq 'windows') { @((Invoke-PwApi GET "/servers/$id/updates").items | Where-Object { $_.kb })[0].kb } else { 'bash' }
+            Assert-True $name 'no update with a KB left to hide'
+            $hold = Invoke-PwApi POST "/servers/$id/holds" @{ name = $name; reason = 'lab'; native = $true }
+            $locks = { Start-Sleep -Seconds 60; @((Invoke-PwApi GET "/servers/$id/native-locks").applied).Count }
+            $set = & $locks
+            $null = Invoke-PwApi DELETE "/holds/$($hold.id)"
+            $left = & $locks
+            Assert-True ($set -ge 1 -and $left -eq 0) "locks after hold: $set, after release: $left"
+            "locked $name, then released"
         }
     }
 }
@@ -2538,6 +2787,10 @@ Invoke-Stage 'reboot-callback' 'opt-in reboot callback: reports, removes itself,
 }
 
 # ===========================================================================
+# The bigger setup: one file per stage, each with its own Invoke-Stage.
+foreach ($f in (Get-ChildItem (Join-Path $PSScriptRoot 'stages') -Filter *.ps1 -ErrorAction SilentlyContinue | Sort-Object Name)) { . $f.FullName }
+
+# ===========================================================================
 Invoke-Stage 'reports' 'every report in JSON and CSV' {
     $reports = @('software', 'software/summary', 'update-history', 'available-updates', 'jobs', 'jobs/summary', 'deployments',
         'user-activity', 'user-activity/summary', 'compliance')
@@ -2575,8 +2828,9 @@ Invoke-Stage 'audit' 'audit log records who did what' {
 # ===========================================================================
 Write-Host ''
 Write-Host '=== Summary' -ForegroundColor Cyan
-# The main pages as the run leaves them.
-Save-Shots @(@{ Name = '90-servers'; Path = '/servers' }, @{ Name = '91-agents'; Path = '/agents' }, @{ Name = '92-jobs'; Path = '/jobs' }, @{ Name = '93-reports'; Path = '/reports' }, @{ Name = '94-audit'; Path = '/audit' }, @{ Name = '95-dependencies-final'; Path = '/dependencies?view=servers&all=1'; Wait = 6 })
+# The main pages as the run leaves them. Only after a whole run: a few stages
+# do not change these pages enough to be worth minutes of screenshots.
+if ($Stage.Count -ge 10) { Save-Shots @(@{ Name = '90-servers'; Path = '/servers' }, @{ Name = '91-agents'; Path = '/agents' }, @{ Name = '92-jobs'; Path = '/jobs' }, @{ Name = '93-reports'; Path = '/reports' }, @{ Name = '94-audit'; Path = '/audit' }, @{ Name = '95-dependencies-final'; Path = '/dependencies?view=servers&all=1'; Wait = 6 }) }
 
 $Results | Group-Object Stage | ForEach-Object {
     $p = @($_.Group | Where-Object Status -eq 'PASS').Count

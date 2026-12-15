@@ -192,13 +192,14 @@ machine) if you want agent-only.
    A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
    curl -fsSL -o /tmp/patchwright-agent https://patchwright.example.com/agent/v1/download/linux/$A && \
    chmod 0755 /tmp/patchwright-agent && \
-   sudo env PATCHWRIGHT_ENROLL_TOKEN='pwe_...' /tmp/patchwright-agent install \
+   printf '%s' 'pwe_...' | sudo /tmp/patchwright-agent install --token-file - \
        --server 'patchwright.example.com:8443' --ca-fingerprint 'SHA256:...' && \
    rm -f /tmp/patchwright-agent
    ```
 
-   The token goes in an environment variable so it does not appear in
-   `ps`. `--ca-fingerprint` pins your gateway's CA: the agent refuses a
+   The token is piped in so that it does not appear in
+   `ps` or in the log `sudo` keeps of its command lines.
+   `--ca-fingerprint` pins your gateway's CA: the agent refuses a
    gateway that cannot prove it holds that CA.
 
    For a checksum-verified download, also fetch

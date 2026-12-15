@@ -75,7 +75,7 @@ Optional VMs, added with `-VM`:
 | pw-win2019 (`win2019`) | .24 | Windows Server 2019, workgroup |
 | pw-win2012r2 (`win2012r2`) | .25 | Windows Server 2012 R2, workgroup, WinRM and RPC only |
 
-More Linux distributions, one VM each, are also available with `-VM`: Debian, Ubuntu 22.04, AlmaLinux 8, 9 and 10, Rocky Linux 8, CentOS 7 and Stream 9 and 10, Fedora, openSUSE Leap 15.6 (end of life, for the warning) and 16.0, Oracle Linux 8 to 10, Amazon Linux (2, 2023 and the 2027 preview; download the 2027 KVM image yourself from the AL2027 guide, `linux-image.sh` looks for `al2027-kvm-*.qcow2`) and RHEL (RHEL images need a Red Hat sign-in, so download them yourself).
+More Linux distributions, one VM each, are also available with `-VM`: Debian, Ubuntu 22.04, AlmaLinux 8, 9 and 10, Rocky Linux 8, CentOS 7 and Stream 9 and 10, Fedora, openSUSE Leap 15.6 (end of life, for the warning) and 16.0, Oracle Linux 8 to 10, Amazon Linux (2, 2023 and the 2027 preview; download the 2027 KVM image yourself from the AL2027 guide, `linux-image.sh` looks for `al2027*-kvm-*.qcow2`) and RHEL (RHEL images need a Red Hat sign-in, so download them yourself).
 
 Oracle Linux 8's cloud image has no Hyper-V disk or network driver. While preparing it, the build adds Oracle's `kernel-uek-modules` package to the image as the WSL root user, which needs no password. It also repairs the image's `cloud-init` (23.4-7.0.4 calls a function it does not have, so network setup fails).
 
@@ -168,16 +168,88 @@ The stages are `health`, `setup`, `import`, `ssh-linux`, `ssh-windows`,
 `winrm-ntlm`, `winrm-kerberos`, `winrm-https`, `rpc`, `agent`, `agent-removal`,
 `gmsa`, `windows-update-source`, `older-windows`, `ha-groups`,
 `win-install-progress`, `patching`, `os-snapshots`,
-`hyperv-snapshots`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
+`hyperv-snapshots`, `hypervisor-kit`, `host-checks`, `deployments`, `artifacts`, `apps`, `rbac`, `ad-import`,
 `linux-distros`, `release-lock`, `catch-up`, `baselines`, `reboot-callback`,
+`agent-update`, `script-settings`, `group-admin`, `password-logout`,
 `reports` and `audit`. Most stages need `health`, `setup` and `import` first.
 The comment at the top of `Invoke-LabTests.ps1` lists what each stage checks.
+
+`hyperv-snapshots` runs the
+[hypervisor test kit](../../test/kit/hypervisors/README.md) against the nested
+host pw-hv with settings the stage makes itself, including a revert that is
+checked on the VM's disk, then tests the Hyper-V import source.
+`hypervisor-kit` runs the same kit against your own hypervisors and clouds:
+put `vmware.txt`, `nutanix.txt`, `aws.txt` and so on (templates in
+`test\kit\hypervisors\templates\`) in `C:\PatchwrightLab\hypervisors\`.
+Without any file the stage is skipped.
 
 `host-checks` runs Patchwright's built-in capture and validation scripts and the
 lab's own scripts in `test\lab\hyperv\host-checks\` against the same reboots of
 pw-ubuntu, pw-rocky, pw-win11 and pw-win2025. After a clean reboot every
 script must pass. After a reboot that loses a service (cron on Linux, Spooler on
 Windows), every script must fail and name that service.
+
+`agent-update` tests the [one-click agent update](../agent.md#updating-agents)
+on pw-ubuntu and pw-rocky (systemd) and pw-win2025 (Windows service). It builds
+three more agents from a copy of your checkout with a `golang:1.24` container;
+the checkout is mounted read-only and the product has no test hooks:
+
+| Version | Build | Expected |
+|---|---|---|
+| `v99.0.1` | unchanged | updated: new process, new binary, old one kept as `.old` |
+| `v99.0.2` | `run` never dials the gateway | rolled back after the 5 minute confirmation timeout |
+| `v99.0.3` | `run` exits at once | rolled back (at once on Windows, after the timeout under systemd) |
+
+The new binary performs the swap (`apply-update`), which none of the edits
+touch. The stage also checks that a push is refused for a wrong `.sha256` and
+for a binary that is not the announced version. Every result is checked in the
+API and on the host.
+
+Each build is copied into `/opt/patchwright/agents` of the lab's own
+patchwright container. The originals are saved in
+`C:\PatchwrightLab\agent-update\original` and put back when the stage ends. If
+a run is killed, the next run of the stage puts them back first; recreating the
+container does too. Until then, every agent install from the lab gets a test
+build, so this stage runs alone. It takes about 20 minutes plus the VM reset
+(an estimate).
+
+`script-settings` tests [script settings](../builtin-scripts.md), **Test on
+host** and **Pick from host** through the API on pw-win2025 (WinRM, and a
+subset over SSH) and pw-ubuntu (SSH). It needs `setup` and `import` first.
+
+- Every setting type (services, ports, number, text, bool) must arrive in the
+  script exactly: quotes (also the typographic ones PowerShell reads as
+  quotes), `$`, backticks, shell characters, unicode, empty values, lists and
+  a 2048 byte text. The script prints what it got as base64.
+- Hostile values try to create a file in a canary directory on the host, which
+  is then checked without Patchwright. A control script first shows that the
+  account can write there.
+- Newlines and other values that do not fit their type must be refused.
+- Values saved on the server win over the form's; drain and resume scripts are
+  not run.
+- Pick from host must list what the host runs, and the picked services and
+  ports must pass the built-in check.
+- The lab and admin passwords must be in no output, audit entry, credential
+  list or server log. There is no secret setting type: setting values are
+  shown in job output and the audit log.
+
+Not covered: settings saved on a group or a plan taking effect in a deployment,
+and the agent and RPC transports.
+
+`group-admin` and `password-logout` check two fixes from the
+[security review](../security-review.md), through the API and in a real browser
+session (headless Microsoft Edge, on debugging ports 9335 and 9334; the
+screenshots use 9333). Both need the Patchwright under test to include those
+fixes: rebuild it with `Start-LabStack.ps1` first.
+
+- `group-admin` makes a group, its admin and a server record of its own that
+  points at pw-ubuntu. The group admin must get 403 editing the address, port,
+  transports, credential or TLS checking, and deploying an agent from a download
+  URL of their own, and must still be able to rename, tag, scan and pin the host
+  key. It needs `setup` first.
+- `password-logout` changes the password of a throw-away user. Its API sessions,
+  browser session and command-line login must end, while an API key and the
+  administrator's session keep working.
 
 Options:
 

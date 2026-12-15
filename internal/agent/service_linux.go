@@ -109,7 +109,7 @@ func linuxRemove(o UninstallOptions, rec *install.Record) error {
 	if err := install.UninstallLinux(install.OSLinuxHost{Warnf: o.Warnf}, rec); err != nil {
 		errs = append(errs, err)
 	}
-	for _, p := range []string{InstalledBinary, InstalledBinary + ".new"} {
+	for _, p := range []string{InstalledBinary, InstalledBinary + ".new", install.LinuxUpdaterBinary} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}

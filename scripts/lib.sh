@@ -63,6 +63,11 @@ run() {
 compose() {
   local args=(-f "$DEPLOY_DIR/compose.yaml")
   local f
+  # A production install (scripts/install-production.sh) adds TLS mounts and
+  # log rotation here; leaving it out would silently drop them on restart.
+  if [[ -f "$DEPLOY_DIR/compose.production.yaml" ]]; then
+    args+=(-f "$DEPLOY_DIR/compose.production.yaml")
+  fi
   for f in ${PW_COMPOSE_FILES:-}; do
     args+=(-f "$REPO_ROOT/$f")
   done

@@ -333,6 +333,10 @@ func (v *Validator) runScript(ctx context.Context, serverID int64, s ValidationS
 	shell := transport.POSIX
 	if s.Shell == ShellPowerShell {
 		shell = transport.PowerShell
+	} else {
+		// sh cannot read Windows line endings ("do\r" is not "do"), and a
+		// script written or uploaded on Windows may have them.
+		script = strings.ReplaceAll(script, "\r\n", "\n")
 	}
 	out, err := v.run(ctx, serverID, timeout, func(string) (transport.Shell, string, error) {
 		return shell, script, nil

@@ -256,6 +256,37 @@ func TestApplyUpdateRollsBackWhenTheNewAgentNeverReconnects(t *testing.T) {
 	}
 }
 
+// The restored agent reads result.json when it connects, which can be at
+// once: the outcome has to be there before the service starts.
+func TestApplyUpdateRecordsTheOutcomeBeforeStartingTheOldAgent(t *testing.T) {
+	for name, c := range map[string]struct {
+		host      fakeHost
+		lastStart int // which StartService call brings the old agent back
+		status    string
+	}{
+		"rolled back":   {fakeHost{}, 1, agentproto.UpdateRolledBack},
+		"swap failed":   {fakeHost{failSwap: true}, 0, agentproto.UpdateFailed},
+		"would not run": {fakeHost{failStart: []bool{true}}, 1, agentproto.UpdateRolledBack},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, _ := applyFixture(t)
+			h := c.host
+			var seen *agentproto.UpdateReport
+			h.onStart = func(n int) {
+				if n == c.lastStart {
+					seen = ReadUpdateReport(o.ConfigDir)
+				}
+			}
+			if _, err := ApplyUpdate(&h, o); err != nil {
+				t.Fatal(err)
+			}
+			if seen == nil || seen.Status != c.status || seen.Target != "v2" {
+				t.Fatalf("report when the old agent started = %+v, want %s", seen, c.status)
+			}
+		})
+	}
+}
+
 func TestApplyUpdateRollsBackWhenTheServiceWillNotStart(t *testing.T) {
 	o, installed := applyFixture(t)
 	h := &fakeHost{failStart: []bool{true, false}}

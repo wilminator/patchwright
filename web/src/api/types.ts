@@ -843,13 +843,15 @@ export interface BaselineEntry {
   name: string;
   arch?: string;
   version: string;
+  /** Release the version is for, such as "ubuntu-24.04"; absent = any. */
+  os?: string;
 }
 
 export interface Baseline {
   id: number;
   name: string;
   description: string;
-  kind: "standard" | "minimum" | "deny";
+  kind: "standard" | "minimum" | "deny" | "tracking";
   os_family: "" | "linux" | "windows";
   os_release: string;
   native_enforce: boolean;
@@ -859,8 +861,26 @@ export interface Baseline {
   source_group_id: number | null;
   require_approval: boolean;
   assigned: number;
+  /** Source servers a tracking baseline still has. */
+  sources: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface BaselineLevel {
+  baseline_id: number;
+  rev: number;
+  current: number;
+  ahead: number;
+  behind: number;
+  total: number;
+  servers: {
+    server_id: number;
+    state: "current" | "ahead" | "behind" | "unscanned" | "not_applicable";
+    pinned: boolean;
+    behind: number;
+    ahead: number;
+  }[];
 }
 
 export interface BaselineDraft {

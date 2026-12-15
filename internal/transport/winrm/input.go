@@ -32,7 +32,7 @@ func (l libRemote) runInput(ctx context.Context, line string, next func() ([]byt
 	p := &l.c.Parameters
 	var shell, cmd string
 	closeShell := func() { _, _ = l.post(winrm.NewDeleteShellRequest(u, shell, p)) }
-	err := retryProfile(ctx, func() error {
+	err := retryStart(ctx, l.notices(ctx), func() error {
 		resp, err := l.post(winrm.NewOpenShellRequest(u, p))
 		if err == nil {
 			shell, err = winrm.ParseOpenShellResponse(resp)

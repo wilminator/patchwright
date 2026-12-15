@@ -31,17 +31,22 @@ $out.Add('')
 $out.Add('## Latest test results')
 $out.Add('')
 $rd = Join-Path $LabRoot 'test-results'
-$latest = Get-ChildItem $rd -Filter *.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if ($latest) {
-    $res = @(Get-Content $latest.FullName -Raw | ConvertFrom-Json | ForEach-Object { $_ })
-    $out.Add("From $($latest.Name) ($($latest.LastWriteTime.ToString('HH:mm'))).")
-    $out.Add('')
-    $out.Add('| Stage | Pass | Fail | Skip |')
-    $out.Add('|---|---|---|---|')
+# Jobs running side by side each write their own results file: take every
+# stage from the newest file that has it.
+$seen = @{}; $rows = @(); $fails = @()
+foreach ($file in (Get-ChildItem $rd -Filter *.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 60)) {
+    try { $res = @(Get-Content $file.FullName -Raw | ConvertFrom-Json | ForEach-Object { $_ }) } catch { continue }
     foreach ($g in ($res | Group-Object Stage)) {
-        $out.Add("| $($g.Name) | $(@($g.Group | Where-Object Status -eq 'PASS').Count) | $(@($g.Group | Where-Object Status -eq 'FAIL').Count) | $(@($g.Group | Where-Object Status -eq 'SKIP').Count) |")
+        if (-not $g.Name -or $seen.ContainsKey($g.Name)) { continue }
+        $seen[$g.Name] = $true
+        $rows += "| $($g.Name) | $(@($g.Group | Where-Object Status -eq 'PASS').Count) | $(@($g.Group | Where-Object Status -eq 'FAIL').Count) | $(@($g.Group | Where-Object Status -eq 'SKIP').Count) | $($file.LastWriteTime.ToString('MM-dd HH:mm')) |"
+        $fails += @($g.Group | Where-Object Status -eq 'FAIL')
     }
-    $fails = @($res | Where-Object Status -eq 'FAIL')
+}
+if ($rows) {
+    $out.Add('| Stage | Pass | Fail | Skip | Run |')
+    $out.Add('|---|---|---|---|---|')
+    foreach ($r in $rows) { $out.Add($r) }
     if ($fails) {
         $out.Add('')
         $out.Add('Failures:')
@@ -80,5 +85,5 @@ $out.Add('')
 $out.Add('Unattended: one step per line in `C:\PatchwrightLab\queue.txt` (for example `test`), then `schtasks /run /tn PatchwrightLab-Queue`. Create `C:\PatchwrightLab\pause` to stop a run after its current stage.')
 $out.Add('')
 $out.Add('Logs: `C:\PatchwrightLab\unattended\<time>-<action>.log`. Results: `C:\PatchwrightLab\test-results\`. Screenshots: `C:\PatchwrightLab\screenshots\`.')
-$out.Add('The elevated task `PatchwrightLab-Elevated` runs one action at a time. Remove the lab tasks when done: `.\Register-LabRunner.ps1 -Unregister` (elevated).')
+$out.Add('The elevated task `PatchwrightLab-Elevated` runs jobs side by side where they share no VM (`.\Invoke-LabElevated.ps1 list`). Remove the lab tasks when done: `.\Register-LabRunner.ps1 -Unregister` (elevated).')
 [IO.File]::WriteAllLines((Join-Path $LabRoot 'STATUS.md'), $out)

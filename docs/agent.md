@@ -704,6 +704,10 @@ The job:
 2. detects Linux vs Windows (scan result, else `uname -s`);
 3. creates a one-time token bound to the server (30-minute life);
 4. runs the install script (`internal/agent/deploy`) with sudo on Linux.
+   The token must not reach the host's logs: on Linux the script is fed to
+   `sh` on standard input (`sudo` logs command lines), and on Windows the
+   token is uploaded to `C:\Windows\Temp`, where the script reads and
+   deletes it (script block logging records script text).
    The script text is never logged and every output line is filtered, so
    the token shows as `[REDACTED]` in the job log;
 5. waits (default 5 minutes) until the agent that used the token has
@@ -722,15 +726,19 @@ it returns, as root or from an elevated PowerShell. On Linux:
 A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
 curl -fsSL -o /tmp/patchwright-agent https://pw.example.com/agent/v1/download/linux/$A && \
 chmod 0755 /tmp/patchwright-agent && \
-sudo env PATCHWRIGHT_ENROLL_TOKEN='pwe_...' /tmp/patchwright-agent install \
+printf '%s' 'pwe_...' | sudo /tmp/patchwright-agent install --token-file - \
     --server 'pw.example.com:8443' --server '10.0.0.5:8443' --ca-fingerprint 'SHA256:...'
 ```
 
 There is one `--server` per configured gateway address.
 
-The token goes in an environment variable so it does not appear in
-`ps`. Bind the token to a server (`server_id`) so the new agent is linked
-to it automatically. Otherwise an admin links it later.
+`sudo` logs every command line it runs, so the token is piped in and not
+part of it (`--token-file` also takes a file name). On Windows the pasted
+command is kept in your PowerShell history, and in the event log when
+script block logging is on; the token works once.
+
+Bind the token to a server (`server_id`) so the new agent is linked to it
+automatically. Otherwise an admin links it later.
 
 ## Updating agents
 
@@ -777,7 +785,10 @@ from ...** for a day.
    agent keeps running.
 3. The agent starts a detached helper (the new binary, as
    `patchwright-agent apply-update`, as root or in a separate process on
-   Windows). The helper stops the service, keeps the old binary next to the
+   Windows). On Linux the helper runs from a temporary root-owned copy,
+   `/usr/local/bin/patchwright-agent.update`, which it deletes when done:
+   SELinux would not let a binary started from the config directory replace
+   the installed one. SELinux stays enforcing. The helper stops the service, keeps the old binary next to the
    installed one as `patchwright-agent.old`, puts the new binary in place and
    starts the service.
 4. The new agent confirms by reconnecting to the gateway. If it has not
@@ -788,6 +799,11 @@ from ...** for a day.
 
 The helper writes its log and result to `update/apply.log` and
 `update/result.json` in the config directory.
+
+Linux agents older than this copy step cannot update themselves where
+SELinux is enforcing (RHEL, Rocky, Fedora and the like): the row shows
+**failed** with `move the old binary aside: ... permission denied`, and the
+old agent keeps running. **Redeploy agent** once; later updates work.
 
 If the helper itself cannot put the old binary back, it leaves the files
 alone and says so in `apply.log`: copy `patchwright-agent.old` over the
@@ -929,6 +945,11 @@ run more than once safely.
 2. **Over SSH/WinRM**, if the agent is offline, too old to know the op, or
    refused: the server runs the cleanup script below (the same text,
    embedded) with sudo / as an administrator.
+
+The job succeeds as soon as the agent has accepted the request; the host
+is clean a few seconds later. `patchwright-agent install` first stops an
+uninstaller that is still waiting or running, so a redeploy made at once is
+not removed by it.
 
 Afterwards, **always** (also in `force` mode, and also when cleaning up
 the host failed): the agent and its certificate serial are revoked, the

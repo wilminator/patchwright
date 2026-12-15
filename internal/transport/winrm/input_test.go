@@ -14,8 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masterzen/winrm"
+	"github.com/masterzen/winrm/soap"
 )
 
 const (
@@ -26,6 +28,11 @@ const (
 
 func soapFault(code, text string) string {
 	return soapOpen + `<s:Body><s:Fault><s:Reason><s:Text xml:lang="en-US">` + text + `</s:Text></s:Reason><s:Detail><f:WSManFault Code="` + code + `"/></s:Detail></s:Fault></s:Body></s:Envelope>`
+}
+
+// bootFault is what Windows answers just after a boot.
+func bootFault(provider string) string {
+	return soapOpen + `<s:Body><s:Fault><s:Reason><s:Text xml:lang="en-US">Class not registered</s:Text></s:Reason><s:Detail><f:WSManFault Code="` + faultClassMissing + `"><f:Message><f:ProviderFault provider="` + provider + `" path="%systemroot%\system32\winrscmd.dll">Class not registered</f:ProviderFault></f:Message></f:WSManFault></s:Detail></s:Fault></s:Body></s:Envelope>`
 }
 
 func soapDone(code int, stderr string) string {
@@ -40,6 +47,7 @@ type wsman struct {
 	sendErr  string   // answer to every Send, when set
 	receives []string // answers to Receive, in order
 	cmdFault []string // faults for the first Command requests
+	recvErr  string   // answer to every Receive, when set
 }
 
 var reStdin = regexp.MustCompile(`Name="stdin"[^>]*>([^<]*)<`)
@@ -72,7 +80,11 @@ func (s *wsman) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				out = s.sendErr
 			}
 		case "receive":
-			out, s.receives = s.receives[0], s.receives[1:]
+			if s.recvErr != "" {
+				out = s.recvErr
+			} else {
+				out, s.receives = s.receives[0], s.receives[1:]
+			}
 		}
 	}
 	w.Header().Set("Content-Type", "application/soap+xml;charset=UTF-8")
@@ -152,12 +164,10 @@ func TestRunInputFault(t *testing.T) {
 // Windows refuses to start a command while the account's old profile is
 // being unloaded. Nothing ran yet, so both ways to run a command try again.
 func TestProfileUnloading(t *testing.T) {
-	old := profileRetryDelay
-	profileRetryDelay = 0
-	t.Cleanup(func() { profileRetryDelay = old })
+	noDelay(t)
 	busy := soapFault(faultProfileUnloading, "marked for deletion")
 
-	s := &wsman{cmdFault: []string{busy, soapFault(faultClassMissing, "Class not registered")}, receives: []string{soapDone(0, "")}}
+	s := &wsman{cmdFault: []string{busy, bootFault(shellPlugin)}, receives: []string{soapDone(0, "")}}
 	if code, err := s.remote(t).runInput(context.Background(), "x", pieces("ab"), io.Discard, io.Discard); err != nil || code != 0 {
 		t.Fatalf("runInput: code %d, err %v", code, err)
 	}
@@ -171,6 +181,107 @@ func TestProfileUnloading(t *testing.T) {
 	s = &wsman{cmdFault: slices.Repeat([]string{busy}, 11)} // the first try and all ten retries
 	if _, err := s.remote(t).run(context.Background(), "x", io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "marked for deletion") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func noDelay(t *testing.T) {
+	old := startRetryDelay
+	startRetryDelay = 0
+	t.Cleanup(func() { startRetryDelay = old })
+}
+
+// kerberosErrors answers like the library's Kerberos transport, which
+// reports a fault as an error holding the answer, not as an answer.
+type kerberosErrors struct{ winrm.Transporter }
+
+func (k kerberosErrors) Post(c *winrm.Client, m *soap.SoapMessage) (string, error) {
+	resp, err := k.Transporter.Post(c, m)
+	if err == nil && strings.Contains(resp, "<s:Fault>") {
+		return "", errors.New("kerberos request returned HTTP 500: " + resp)
+	}
+	return resp, err
+}
+
+// Just after a boot Windows can fail to start a shell's command. Both ways
+// to run a command try again a few times, with either authentication, and
+// say so.
+func TestClassNotRegistered(t *testing.T) {
+	noDelay(t)
+	boot := bootFault(shellPlugin)
+	for _, kerberos := range []bool{false, true} {
+		for _, input := range []bool{false, true} {
+			t.Run(fmt.Sprintf("kerberos=%v input=%v", kerberos, input), func(t *testing.T) {
+				start := func(s *wsman) ([]string, error) {
+					var notes []string
+					l := s.remote(t)
+					l.logf = func(format string, args ...any) { notes = append(notes, fmt.Sprintf(format, args...)) }
+					if kerberos {
+						p := l.c.Parameters
+						tr := kerberosErrors{l.tr}
+						p.TransportDecorator = func() winrm.Transporter { return tr }
+						c, err := winrm.NewClientWithParameters(l.ep, "u", "p", &p)
+						if err != nil {
+							t.Fatal(err)
+						}
+						l.c, l.tr = c, tr
+					}
+					// The library's run keeps asking for output after a fault
+					// it gets with NTLM, until the context ends.
+					ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+					defer cancel()
+					var err error
+					if input {
+						_, err = l.runInput(ctx, "x", pieces("ab"), io.Discard, io.Discard)
+					} else {
+						_, err = l.run(ctx, "x", io.Discard, io.Discard)
+						if err == nil {
+							err = ctx.Err() // as Client.exec does
+						}
+					}
+					return notes, err
+				}
+				commands := func(s *wsman) int {
+					return strings.Count(" "+strings.Join(s.log, " ")+" ", " command ")
+				}
+
+				s := &wsman{cmdFault: []string{boot, boot}, receives: []string{soapDone(0, "")}}
+				notes, err := start(s)
+				if err != nil || commands(s) != 3 {
+					t.Fatalf("err %v, requests %q", err, s.log)
+				}
+				if len(notes) != 2 || !strings.Contains(notes[0], "Class not registered") {
+					t.Errorf("notes %q", notes)
+				}
+
+				s = &wsman{cmdFault: slices.Repeat([]string{boot}, 5)}
+				if _, err := start(s); err == nil || !strings.Contains(err.Error(), "Class not registered") || commands(s) != 1+classMissingRetries {
+					t.Errorf("gave up: err %v, requests %q", err, s.log)
+				}
+
+				// The same code from anything else is not retried.
+				s = &wsman{cmdFault: []string{bootFault("WMI Provider")}}
+				if _, err := start(s); err == nil || commands(s) != 1 {
+					t.Errorf("other provider: err %v, requests %q", err, s.log)
+				}
+
+				// Once the command has started, nothing runs it again.
+				s = &wsman{recvErr: boot}
+				if _, err := start(s); err == nil || commands(s) != 1 {
+					t.Errorf("fault after start: err %v, requests %q", err, s.log)
+				}
+			})
+		}
+	}
+}
+
+func TestRetryStartDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	calls := 0
+	want := &faultError{code: faultClassMissing, provider: shellPlugin, text: "Class not registered"}
+	err := retryStart(ctx, func(string, ...any) {}, func() error { calls++; return want })
+	if err != want || calls != 1 {
+		t.Fatalf("calls %d, err %v", calls, err)
 	}
 }
 

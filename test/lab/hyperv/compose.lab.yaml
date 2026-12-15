@@ -15,6 +15,9 @@ services:
       PATCHWRIGHT_GATEWAY_PUBLIC_ADDR: 192.168.250.1:18443
       # Kerberos for WinRM against the lab domain (docs/deployment/kerberos.md).
       PATCHWRIGHT_KRB5_CONF: /etc/patchwright/krb5.conf
+      # The lab builds its own agents, which are not signed; agents refuse
+      # to update to an unsigned binary unless the server says so.
+      PATCHWRIGHT_ALLOW_UNSIGNED_AGENTS: "true"
     volumes:
       - ../test/lab/hyperv/krb5.conf:/etc/patchwright/krb5.conf:ro
     # Kerberos needs the servers' DNS names. Docker Desktop's resolver does
@@ -25,3 +28,4 @@ services:
       - "pw-dc.pwlab.test:192.168.250.20"
       - "pw-win2025.pwlab.test:192.168.250.21"
       - "pw-win11.pwlab.test:192.168.250.22"
+      - "pw-dc2.pwlab.test:192.168.250.28"

@@ -39,6 +39,10 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.Handle("POST "+p+"/baselines/from-deployment", admin(a.fromDeployment))
 	mux.Handle("POST "+p+"/baselines/draft", admin(a.draft))
 	mux.Handle("GET "+p+"/baselines/alerts", view(a.alerts))
+	mux.Handle("GET "+p+"/baselines/levels", view(a.levels))
+	mux.Handle("GET "+p+"/baselines/{id}/levels", view(a.levels))
+	mux.Handle("GET "+p+"/baselines/{id}/sources", view(a.sources))
+	mux.Handle("DELETE "+p+"/baselines/{id}/sources/{server}", admin(a.removeSource))
 	mux.Handle("GET "+p+"/baselines/{id}", view(a.get))
 	mux.Handle("GET "+p+"/baselines/{id}/alerts", view(a.alerts))
 	mux.Handle("PATCH "+p+"/baselines/{id}", admin(a.patch))
@@ -77,6 +81,11 @@ type createReq struct {
 	NativeEnforce bool    `json:"native_enforce"`
 	CacheMode     string  `json:"cache_mode"`
 	Entries       []Entry `json:"entries"`
+	// A tracking baseline takes its sources here, once, and no entries.
+	// Groups are expanded to their members now.
+	SourceServerIDs []int64 `json:"source_server_ids"`
+	SourceGroupIDs  []int64 `json:"source_group_ids"`
+	RequireApproval bool    `json:"require_approval"`
 }
 
 func checkMeta(name string, kind Kind, osFamily string) error {
@@ -84,7 +93,7 @@ func checkMeta(name string, kind Kind, osFamily string) error {
 		return err
 	}
 	if !kind.Valid() {
-		return errors.New("kind must be standard, minimum or deny")
+		return errors.New("kind must be standard, minimum, deny or tracking")
 	}
 	if osFamily != "" && osFamily != "linux" && osFamily != "windows" {
 		return errors.New("os_family must be empty, linux or windows")
@@ -133,9 +142,20 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		badReq(w, errors.New("cache_mode must be repo_first or cache_only"))
 		return
 	}
-	if err := ValidateEntries(in.Kind, in.Entries); err != nil {
-		badReq(w, err)
-		return
+	if in.Kind == KindTracking {
+		if len(in.Entries) > 0 {
+			badReq(w, errors.New("a tracking baseline takes its versions from its source servers, not from entries"))
+			return
+		}
+	} else {
+		if len(in.SourceServerIDs)+len(in.SourceGroupIDs) > 0 || in.RequireApproval {
+			badReq(w, errors.New("source servers and require_approval belong to a tracking baseline"))
+			return
+		}
+		if err := ValidateEntries(in.Kind, in.Entries); err != nil {
+			badReq(w, err)
+			return
+		}
 	}
 	if err := ValidateOSRelease(in.OSRelease); err != nil {
 		badReq(w, err)
@@ -145,9 +165,20 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		badReq(w, errors.New("only a do-not-install baseline can be enforced natively"))
 		return
 	}
-	b, err := a.Svc.Store.CreateBaseline(r.Context(), Baseline{Name: strings.TrimSpace(in.Name),
+	nb := Baseline{Name: strings.TrimSpace(in.Name),
 		Description: in.Description, Kind: in.Kind, OSFamily: in.OSFamily, OSRelease: strings.TrimSpace(in.OSRelease),
-		NativeEnforce: in.NativeEnforce, CacheMode: in.CacheMode}, in.Entries, actor(r))
+		NativeEnforce: in.NativeEnforce, CacheMode: in.CacheMode, RequireApproval: in.RequireApproval}
+	var b Baseline
+	var err error
+	if in.Kind == KindTracking {
+		b, err = a.Svc.CreateTracking(r.Context(), nb, in.SourceServerIDs, in.SourceGroupIDs, actor(r))
+		if errors.Is(err, errNoLevel) {
+			badReq(w, err)
+			return
+		}
+	} else {
+		b, err = a.Svc.Store.CreateBaseline(r.Context(), nb, in.Entries, actor(r))
+	}
 	if err != nil {
 		storeError(w, err)
 		return
@@ -195,6 +226,10 @@ func (a *API) fromDeployment(w http.ResponseWriter, r *http.Request) {
 	if in.BaselineID > 0 {
 		if b, err = a.Svc.Store.GetBaseline(ctx, in.BaselineID); err != nil {
 			storeError(w, err)
+			return
+		}
+		if b.Kind == KindTracking {
+			auth.WriteError(w, http.StatusConflict, "conflict", errTrackingEdit.Error())
 			return
 		}
 		if _, err = a.Svc.Store.AddRevision(ctx, b.ID, entries, note, actor(r), &dep); err != nil {
@@ -282,6 +317,8 @@ type patchReq struct {
 		SourceGroupID   *int64 `json:"source_group_id"`
 		RequireApproval bool   `json:"require_approval"`
 	} `json:"auto_publish"`
+	// RequireApproval switches the approval gate of a tracking baseline.
+	RequireApproval *bool `json:"require_approval"`
 }
 
 func (a *API) patch(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +328,14 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	var in patchReq
 	if !decode(w, r, &in) {
+		return
+	}
+	if b.Kind == KindTracking && in.AutoPublish != nil {
+		badReq(w, errors.New("a tracking baseline publishes from the source servers chosen when it was created"))
+		return
+	}
+	if b.Kind != KindTracking && in.RequireApproval != nil {
+		badReq(w, errors.New("require_approval belongs to a tracking baseline; use auto_publish"))
 		return
 	}
 	if in.Name != nil {
@@ -350,6 +395,12 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if out, err = a.Svc.Store.SetPublishing(r.Context(), b.ID, ap.SourceGroupID, ap.RequireApproval && ap.SourceGroupID != nil); err != nil {
+			storeError(w, err)
+			return
+		}
+	}
+	if in.RequireApproval != nil {
+		if out, err = a.Svc.Store.SetPublishing(r.Context(), b.ID, nil, *in.RequireApproval); err != nil {
 			storeError(w, err)
 			return
 		}
@@ -419,6 +470,10 @@ func (a *API) addRevision(w http.ResponseWriter, r *http.Request) {
 	}
 	var in revisionReq
 	if !decode(w, r, &in) {
+		return
+	}
+	if b.Kind == KindTracking {
+		auth.WriteError(w, http.StatusConflict, "conflict", errTrackingEdit.Error())
 		return
 	}
 	if err := ValidateEntries(b.Kind, in.Entries); err != nil {
@@ -804,6 +859,65 @@ func (a *API) cacheGC(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit(r, "patchcache.gc", "patchcache", map[string]any{"files": files, "bytes": bytes})
 	writeJSON(w, http.StatusOK, map[string]any{"files": files, "bytes": bytes})
+}
+
+// levels reports, per exact-version baseline (or one), how many of its
+// followers match the newest revision.
+func (a *API) levels(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("id") != "" {
+		b, ok := a.load(w, r)
+		if !ok {
+			return
+		}
+		if !b.Kind.Exact() {
+			badReq(w, errors.New("only standard and tracking baselines have a level"))
+			return
+		}
+		l, err := a.Svc.Level(r.Context(), b)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, l)
+		return
+	}
+	ls, err := a.Svc.Levels(r.Context())
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": ls})
+}
+
+func (a *API) sources(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	ids, err := a.Svc.Store.ListSources(r.Context(), b.ID)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": ids})
+}
+
+func (a *API) removeSource(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	sid, err := strconv.ParseInt(r.PathValue("server"), 10, 64)
+	if err != nil {
+		badReq(w, errors.New("invalid server id"))
+		return
+	}
+	if err := a.Svc.Store.RemoveSource(r.Context(), b.ID, sid); err != nil {
+		storeError(w, err)
+		return
+	}
+	a.audit(r, "baseline.source.remove", "baseline:"+strconv.FormatInt(b.ID, 10), map[string]any{"server_id": sid})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // draft proposes entries from servers, a rule, a screening or an import.
