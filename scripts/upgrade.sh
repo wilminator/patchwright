@@ -60,7 +60,7 @@ cp "$ENV_FILE" "$ENV_FILE.before-upgrade"
 cat "$tmp" >"$ENV_FILE"; rm -f "$tmp"
 if ! compose pull patchwright; then
   cp "$ENV_FILE.before-upgrade" "$ENV_FILE"
-  die "could not pull tag $TAG; deploy/.env is unchanged"
+  die "could not pull tag $TAG; deploy/.env is unchanged. \"unauthorized\" can also mean the tag is not published yet or the image package is private"
 fi
 echo "To go back: copy deploy/.env.before-upgrade over deploy/.env, then: cd deploy && docker compose up -d"
 info "Restarting"
