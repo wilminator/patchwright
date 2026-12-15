@@ -35,6 +35,10 @@ itself comes as the container image `ghcr.io/wilminator/patchwright:<tag>`.
 ./scripts/setup.sh
 ```
 
+It asks for the DNS name of this server and the image tag to run; give them as
+`--public-url https://patchwright.lab.example:8444` and `--image-tag <tag>`
+to skip the questions.
+
 This creates:
 
 | File | What it is |
@@ -69,19 +73,13 @@ chmod 700 deploy/secrets && chmod 644 deploy/secrets/*
 (a password manager is fine). Without it, a database backup cannot be used
 to recover credentials. See [Backup and restore](../maintenance/backup-restore.md).
 
-## 3. Review the settings
+## 3. Check the settings
 
-Open `deploy/.env`. For a lab, set at least:
-
-```sh
-# The URL people (and agent install scripts) use to reach the UI.
-PATCHWRIGHT_PUBLIC_URL=https://patchwright.lab.example:8444
-# host:port agents dial. Must be reachable from the machines you patch.
-PATCHWRIGHT_GATEWAY_PUBLIC_ADDR=patchwright.lab.example:8443
-```
-
-Everything else has working defaults. The full list is in the
-[configuration reference](configuration.md).
+`setup.sh` wrote the public URL (`PATCHWRIGHT_PUBLIC_URL`) and the agent
+gateway address (`PATCHWRIGHT_GATEWAY_PUBLIC_ADDR`, host:port agents dial,
+reachable from the machines you patch) into `deploy/.env` from your answers.
+To change them later, run `scripts/setup.sh --force` on a fresh install,
+or see the [configuration reference](configuration.md) for every setting.
 
 ## 4. Start it
 

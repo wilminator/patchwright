@@ -14,9 +14,11 @@
 #   scripts/setup.sh [options]
 #
 # Options:
-#   --public-url URL        URL users browse to (default https://localhost:8444)
+#   --public-url URL        URL users browse to (asked for in a terminal;
+#                           default https://localhost:8444)
 #   --gateway-addr H:P      address agents dial (default <host of URL>:8443)
-#   --image-tag TAG         image tag to run (default main)
+#   --image-tag TAG         image tag to run (asked for in a terminal;
+#                           default main)
 #   --force                 overwrite existing secrets and .env. DANGEROUS on a
 #                           deployment with data: a new master key makes every
 #                           stored credential unreadable. Use rotate-keys.sh.
@@ -32,9 +34,9 @@
 
 usage() { sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-PUBLIC_URL="https://localhost:8444"
+PUBLIC_URL=""
 GATEWAY_ADDR=""
-IMAGE_TAG="main"
+IMAGE_TAG=""
 FORCE=0
 CI_MODE=0
 CHECK_DOCKER=1
@@ -51,6 +53,17 @@ while [[ $# -gt 0 ]]; do
     *) warn "unknown option: $1"; usage 1 ;;
   esac
 done
+
+# Anything not given on the command line is asked for when run in a terminal.
+if [[ -z "$PUBLIC_URL" && "$CI_MODE" != 1 && -t 0 && -t 1 ]]; then
+  read -r -p "DNS name (or IP) users and agents use to reach this server [localhost]: " ans
+  PUBLIC_URL="https://${ans:-localhost}:8444"
+fi
+if [[ -z "$IMAGE_TAG" && "$CI_MODE" != 1 && -t 0 && -t 1 ]]; then
+  read -r -p "Image tag to run (a version such as 0.1.0, or main for the newest) [main]: " IMAGE_TAG
+fi
+PUBLIC_URL="${PUBLIC_URL:-https://localhost:8444}"
+IMAGE_TAG="${IMAGE_TAG:-main}"
 
 # Default gateway address: same host as the public URL, port 8443.
 if [[ -z "$GATEWAY_ADDR" ]]; then
