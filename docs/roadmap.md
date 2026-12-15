@@ -13,7 +13,6 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 | Agent | Updating agents on a schedule or by group policy; an update path for Linux restricted sudo mode | Updates are started by an operator and need a way to replace the installed binary (decisions 125, 129) |
 | Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
 | Authentication | TOTP second factor for local accounts | |
-| Web UI | A page for device import (CSV, Active Directory, cloud) | Import works through the API ([importing-servers.md](importing-servers.md)) |
 | Deployment | Helm chart for the split-role (server, worker, gateway) setup | Compose files exist ([production.md](deployment/production.md)) |
 | Key storage | GCP KMS and PKCS#11 providers | Vault/OpenBao, AWS KMS and Azure Key Vault exist (decision 32) |
 | OS support | Image-based Linux: SLE Micro, openSUSE MicroOS / Leap Micro, Fedora CoreOS / Silverblue / IoT | Refused with `ErrImageBased` ([supported-platforms.md](supported-platforms.md)) |

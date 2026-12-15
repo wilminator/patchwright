@@ -73,3 +73,40 @@ export function scriptTestFailed() {
     output: "settings in effect:\n  SERVICES = \"nginx sshd\"\n  TCP_PORTS = \"22 443 8443\"\nservice nginx.service is not active\ntcp port 8443 is not listening\n",
   };
 }
+
+// Import page: the demo stack has no domain controller to ask, so the saved
+// source and its preview are canned. The mix mirrors a real domain: Windows
+// servers, Linux servers joined with Samba/winbind ("Samba" or no operating
+// system at all) and one machine that cannot be told apart.
+export const importSources = {
+  kinds: ["ad", "aws", "azure", "hyperv", "kvm", "nutanix", "truenas", "vmware"],
+  items: [
+    {
+      id: 1, name: "corp-test.example.com servers", kind: "ad", settings: { url: "ldaps://dc1.test.example.com", base_dn: "DC=test,DC=example,DC=com", assume_os: "linux" },
+      credential_id: 1, provider_id: null, defaults: { tags: ["imported", "test"], create_groups: true }, interval_minutes: 0, auto_add: false,
+      last_run: { id: 7, mode: "preview", status: "ok", summary: { new: 6, update: 0 }, started_at: new Date(Date.now() - 3600e3).toISOString() },
+    },
+  ],
+};
+const cand = (name, os_family, os_name, status, extra = {}) => ({
+  key: `guid-${name}`, name, address: `${name}.test.example.com`, os_family, os_name, status,
+  transports: os_family === "windows" ? ["winrm"] : os_family === "linux" ? ["ssh"] : [], groups: ["Servers/" + (os_family === "windows" ? "Windows" : "Linux")], ...extra,
+});
+export const importPreview = {
+  id: 7, source_id: 1, mode: "preview", status: "ok", summary: { new: 6, update: 1, unchanged: 1 }, started_at: new Date().toISOString(),
+  items: [
+    cand("tdc01", "windows", "Windows Server 2022 Standard 10.0 (20348)", "new"),
+    cand("tweb01", "windows", "Windows Server 2019 Datacenter 10.0 (17763)", "new"),
+    cand("tsql01", "windows", "Windows Server 2016 Standard 10.0 (14393)", "update", { changes: [{ field: "groups", to: "Servers/Windows" }] }),
+    cand("tlnx01", "linux", "Samba", "new"),
+    cand("tlnx02", "linux", "Samba", "new"),
+    cand("tlnx03", "linux", "", "new"),
+    cand("tnas01", "", "", "new", { groups: ["Servers/Other"] }),
+    cand("tapp01", "windows", "Windows Server 2019 Standard 10.0 (17763)", "unchanged"),
+  ],
+  missing: [],
+};
+export const importApplied = {
+  id: 8, source_id: 1, mode: "apply", status: "ok", summary: {}, started_at: new Date().toISOString(),
+  items: importPreview.items.filter((i) => i.status !== "unchanged").map((i) => ({ ...i, applied: i.status === "new" ? "created" : "updated" })),
+};
