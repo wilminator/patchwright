@@ -27,6 +27,10 @@ At every SSO login Patchwright:
    they had before. Removing someone from the IdP group removes their
    role at their next login.
 
+A mapping can also grant `service_admin` (who may manage service accounts
+and API keys). Only a service admin can add, change or remove such a mapping;
+a plain admin can still edit the others.
+
 A user with no matching mapping can log in but sees nothing. That is
 deliberate: membership in your IdP alone grants no access.
 
