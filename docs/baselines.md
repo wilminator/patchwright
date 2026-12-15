@@ -120,7 +120,8 @@ highest version per release. Each entry records the release it was taken from
 (`@ubuntu-24.04`, `@ol-9`), and a follower only gets the entries of its own
 release. A follower whose release no source runs gets nothing and is reported
 as a mismatch. On Windows the level is the installed updates (KB numbers), not
-other software.
+other software, and leaves out Microsoft Defender's definition updates, which
+change several times a day and cannot be installed to reach a level.
 
 **What a follower is held to.**
 

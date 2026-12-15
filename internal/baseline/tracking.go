@@ -148,6 +148,19 @@ func (s *Service) PublishTracking(ctx context.Context, deploymentID int64, insta
 	return out, errors.Join(errs...)
 }
 
+// isDefinitionUpdate: Defender's malware definitions come out several times a
+// day under one KB number, are never listed as an installed hotfix, and are not
+// something a patch run can bring a follower to. In a level they would leave
+// every follower "behind" for good.
+func isDefinitionUpdate(kb, title string) bool {
+	switch strings.ToUpper(kb) {
+	case "KB2267602", "KB915597", "KB2310138", "KB2461484":
+		return true
+	}
+	t := strings.ToLower(title)
+	return strings.Contains(t, "security intelligence update") || strings.Contains(t, "definition update")
+}
+
 // windowsUpdates adds the Windows updates the scan cannot show: not every
 // update is listed as an installed hotfix. Those a source was seen to
 // install stay in the level from then on.
@@ -170,7 +183,7 @@ func windowsUpdates(level, last []Entry, srvs []model.Server, installed map[int6
 		tags[OSTag(srv)] = true
 		var kbs []model.Update
 		for _, u := range installed[srv.ID] {
-			if u.KB != "" {
+			if u.KB != "" && !isDefinitionUpdate(u.KB, u.Title) {
 				kbs = append(kbs, u)
 			}
 		}
@@ -180,7 +193,7 @@ func windowsUpdates(level, last []Entry, srvs []model.Server, installed map[int6
 		}
 	}
 	for _, e := range last {
-		if tags[e.OS] && e.Arch == "" && strings.HasPrefix(e.Name, "KB") {
+		if tags[e.OS] && e.Arch == "" && strings.HasPrefix(e.Name, "KB") && !isDefinitionUpdate(e.Name, "") {
 			add(e)
 		}
 	}
