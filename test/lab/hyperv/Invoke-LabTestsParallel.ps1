@@ -21,10 +21,17 @@ $tests = Join-Path $PSScriptRoot 'Invoke-LabTests.ps1'
 if (-not $Stage) {
     $Stage = (Get-Command $tests).Parameters['Stage'].Attributes |
         Where-Object { $_ -is [Management.Automation.ValidateSetAttribute] } | ForEach-Object { $_.ValidValues }
+    $Stage = @($Stage | Where-Object { $_ -ne 'enterprise' })   # only when named
 }
 $first = 'health', 'setup', 'import'
 $laneB = 'older-windows', 'linux-distros'
-$last = 'release-lock', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit'
+# Stages of the bigger setup with VMs of their own: one lane each.
+$alone = 'second-dc', 'wsus'
+# windows-update-source uses pw-win2022, which older-windows (lane B) and wsus
+# (its own lane) reset too.
+# agent-update serves test builds of the agent from the lab container: no other
+# lane may deploy an agent meanwhile.
+$last = 'windows-update-source', 'release-lock','catch-up', 'baselines', 'reboot-callback', 'agent-update', 'enterprise', 'reports', 'audit'
 $dir = Join-Path $LabRoot 'unattended'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -58,7 +65,7 @@ function Wait-Lanes($lanes) {
 $p1 = @($Stage | Where-Object { $first -contains $_ })
 $pb = @($Stage | Where-Object { $laneB -contains $_ })
 $p3 = @($Stage | Where-Object { $last -contains $_ })
-$pa = @($Stage | Where-Object { $first -notcontains $_ -and $laneB -notcontains $_ -and $last -notcontains $_ })
+$pa = @($Stage | Where-Object { $first -notcontains $_ -and $laneB -notcontains $_ -and $alone -notcontains $_ -and $last -notcontains $_ })
 if ($p1) { Wait-Lanes @(Start-Lane 'start' $p1) }
 $lanes = @()
 if ($pa) { $lanes += Start-Lane 'a' $pa }
@@ -66,6 +73,10 @@ if ($pb) {
     # Two runs starting in the same second would share a results file.
     Start-Sleep -Seconds 3
     $lanes += Start-Lane 'b' $pb -NoScreenshots
+}
+foreach ($s in @($Stage | Where-Object { $alone -contains $_ })) {
+    Start-Sleep -Seconds 3
+    $lanes += Start-Lane $s @($s) -NoScreenshots
 }
 if ($lanes) { Wait-Lanes $lanes }
 if ($p3) { Wait-Lanes @(Start-Lane 'end' $p3) }

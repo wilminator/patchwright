@@ -137,7 +137,7 @@ func (e *Env) Connect(ctx context.Context, srv model.Server) (transport.Transpor
 		}
 		cred, secret = &c, s
 	}
-	t, err := cfg.Dial(ctx, srv, cred, secret, PinHostKey(ctx, e.Store, srv, e.Logf))
+	t, err := cfg.Dial(transport.WithNotice(ctx, e.Logf), srv, cred, secret, PinHostKey(ctx, e.Store, srv, e.Logf))
 	if err != nil && cfg.IsAgentErr != nil && cfg.AgentTransport != nil && cfg.IsAgentErr(err) {
 		e.Logf("using agent tunnel")
 		return cfg.AgentTransport(srv.ID)

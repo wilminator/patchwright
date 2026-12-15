@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/wilminator/patchwright/internal/agent/install"
 )
 
 // spawnDetached starts exe with args as root, detached from the service.
@@ -60,6 +62,12 @@ func spawnDetached(exe string, args []string, elev Elevation, unitPrefix string)
 		return fmt.Errorf("start uninstaller: %w", err)
 	}
 	return cmd.Process.Release()
+}
+
+// CancelPendingUninstall stops a removal the server scheduled that has not
+// finished, so it cannot undo the install that follows.
+func CancelPendingUninstall(warnf func(format string, args ...any)) {
+	install.CancelLinuxPendingUninstall(install.OSLinuxHost{Warnf: warnf})
 }
 
 // ScheduleOwnDeletion is a no-op on Linux: a running binary can simply be

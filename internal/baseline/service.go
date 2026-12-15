@@ -82,14 +82,16 @@ func (s *Service) resolve(ctx context.Context, srv model.Server, pins map[int64]
 			via = fmt.Sprintf("group:%d", *a.GroupID)
 		}
 		src := Source{BaselineID: b.ID, Name: b.Name, Rev: r.Rev, Kind: b.Kind, CacheMode: b.CacheMode, NativeEnforce: b.NativeEnforce}
-		for _, e := range r.Entries {
+		mine := EntriesFor(r.Entries, srv)
+		src.Foreign = len(r.Entries) > 0 && len(mine) == 0
+		for _, e := range mine {
 			if e.Name == ReleaseEntry {
 				src.Release = e.Version
 			} else {
 				src.Entries = append(src.Entries, e)
 			}
 		}
-		if b.Kind == KindStandard {
+		if b.Kind.Exact() {
 			if src.Cached, err = s.Store.CacheForRevision(ctx, b.ID, r.Rev); err != nil {
 				return nil, err
 			}
@@ -352,7 +354,11 @@ func (s *Service) Alerts(ctx context.Context, baselineID int64) ([]Alert, error)
 			if !ok {
 				continue
 			}
-			for _, p := range Problems(b, a.Entries, srv) {
+			ps := Problems(b, a.Entries, srv)
+			if a.Foreign && b.AppliesTo(srv) {
+				ps = append(ps, foreignProblem(b, srv))
+			}
+			for _, p := range ps {
 				out = append(out, Alert{ServerID: id, Baseline: fmt.Sprintf("%s rev %d", a.Name, a.Rev), Decision: Decision{
 					Name: "(whole baseline)", Baseline: fmt.Sprintf("%s rev %d", a.Name, a.Rev),
 					Action: ActionMismatch, Reason: p.Message, Alert: true}})
@@ -380,8 +386,8 @@ func (s *Service) Stage(ctx context.Context, baselineID int64, only []int64, req
 	if err != nil {
 		return res, err
 	}
-	if b.Kind != KindStandard {
-		return res, errors.New("only standard baselines are staged")
+	if !b.Kind.Exact() {
+		return res, errors.New("only standard and tracking baselines are staged")
 	}
 	rev, err := s.Store.GetRevision(ctx, baselineID, 0)
 	if err != nil {
@@ -417,14 +423,24 @@ func (s *Service) Stage(ctx context.Context, baselineID int64, only []int64, req
 			continue
 		}
 		var items []osdriver.StageItem
-		for _, e := range rev.Entries {
-			if e.Name == ReleaseEntry {
+		if b.Kind == KindTracking {
+			// A full package level: fetch only what this server will install.
+			ups, err := s.Servers.ListUpdates(ctx, id)
+			if err != nil {
 				continue
 			}
-			if inst, ok := findInstalled(pk, e); ok && inst.Version == e.Version {
-				continue
+			holds, err := s.Store.ServerHolds(ctx, id, srv.GroupIDs)
+			if err != nil {
+				return res, err
 			}
-			items = append(items, osdriver.StageItem{Name: e.Name, Arch: e.Arch, Version: e.Version})
+			items = trackedStageItems(EntriesFor(rev.Entries, srv), pk, ups, holds)
+		} else {
+			for _, e := range EntriesFor(rev.Entries, srv) {
+				if inst, ok := findInstalled(pk, e); ok && inst.Version == e.Version {
+					continue
+				}
+				items = append(items, osdriver.StageItem{Name: e.Name, Arch: e.Arch, Version: e.Version})
+			}
 		}
 		if len(items) == 0 {
 			if err := s.recordStaged(ctx, id, baselineID, rev.Rev, 0, 0); err != nil {

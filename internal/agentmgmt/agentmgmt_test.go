@@ -188,12 +188,21 @@ type scriptedTransport struct {
 	mu   sync.Mutex
 	cmds []transport.Command
 	fn   func(transport.Command) (transport.Result, error)
+	// files is what Put uploaded, by path.
+	files map[string]string
 }
 
 func (s *scriptedTransport) Kind() transport.Kind { return s.kind }
 func (s *scriptedTransport) Close() error         { return nil }
-func (s *scriptedTransport) Put(context.Context, string, io.Reader, fs.FileMode) error {
-	return nil
+func (s *scriptedTransport) Put(_ context.Context, path string, r io.Reader, _ fs.FileMode) error {
+	b, err := io.ReadAll(r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.files == nil {
+		s.files = map[string]string{}
+	}
+	s.files[path] = string(b)
+	return err
 }
 func (s *scriptedTransport) Run(_ context.Context, c transport.Command) (transport.Result, error) {
 	s.mu.Lock()
@@ -294,8 +303,8 @@ func TestDeployJob(t *testing.T) {
 			return transport.Result{Stdout: []byte("Linux\n")}, nil
 		}
 		tok := tokenRE.FindString(c.Script)
-		if tok == "" || !c.Sudo || c.Shell != transport.POSIX {
-			t.Errorf("install command: sudo=%v shell=%v token found=%v", c.Sudo, c.Shell, tok != "")
+		if tok == "" || !c.Sudo || !c.Private || c.Shell != transport.POSIX {
+			t.Errorf("install command: sudo=%v private=%v shell=%v token found=%v", c.Sudo, c.Private, c.Shell, tok != "")
 		}
 		// The "host" echoes the token back, split across two writes.
 		_, _ = io.WriteString(c.Stdout, "enrolling with "+tok[:10])
@@ -344,6 +353,38 @@ func TestDeployJob(t *testing.T) {
 	}
 	if o, _ := pg.Get(ctx, old.ID); o.Status != StatusRemoved || o.RevokedAt == nil {
 		t.Fatalf("old agent %+v", o)
+	}
+}
+
+// On Windows the token is uploaded as a file: script block logging records
+// script text. A failed deploy removes the file.
+func TestDeployJobWindowsTokenFile(t *testing.T) {
+	pg, core := setup(t)
+	ctx := context.Background()
+	srv := mkServer(t, core, "win1", "winrm")
+	tr := &scriptedTransport{kind: transport.WinRM}
+	tr.fn = func(transport.Command) (transport.Result, error) { return transport.Result{ExitCode: 1}, nil }
+	m := New(Config{Store: pg, Core: core, GatewayAddrs: []string{"g:1"}, DownloadBaseURL: "https://d"})
+	_, err := m.deployJob(ctx, model.Job{ServerID: srv.ID, Params: json.RawMessage(`{"ca_fingerprint":"SHA256:x"}`)},
+		jobCtx{out: io.Discard, connect: func(context.Context, model.Server) (transport.Transport, error) { return tr, nil }})
+	if err == nil || !strings.Contains(err.Error(), "install script") {
+		t.Fatalf("got %v", err)
+	}
+	if len(tr.files) != 1 || len(tr.cmds) != 2 {
+		t.Fatalf("files %d, commands %d", len(tr.files), len(tr.cmds))
+	}
+	for path, content := range tr.files {
+		if !tokenRE.MatchString(content) || !strings.HasPrefix(path, "C:/Windows/Temp/patchwright-enroll-") {
+			t.Fatalf("token file %q", path)
+		}
+		for i, c := range tr.cmds {
+			if tokenRE.MatchString(c.Script) || !strings.Contains(c.Script, path) {
+				t.Errorf("command %d must name the token file and not hold the token:\n%s", i, c.Script)
+			}
+		}
+		if !strings.Contains(tr.cmds[1].Script, "Remove-Item") {
+			t.Errorf("the token file is not removed after the failure: %s", tr.cmds[1].Script)
+		}
 	}
 }
 
@@ -522,6 +563,10 @@ func TestInstallCommand(t *testing.T) {
 		if !strings.Contains(lin, want) {
 			t.Errorf("linux command lacks %q: %s", want, lin)
 		}
+	}
+	// sudo logs its command line, so the token is piped in.
+	if !strings.Contains(lin, "| sudo /tmp/patchwright-agent install --token-file - ") || strings.Contains(lin, "sudo env") {
+		t.Errorf("linux command puts the token on the sudo command line: %s", lin)
 	}
 	win, _ := m.InstallCommand(ctx, "windows", "pwe_abc", InstallOptions{})
 	if !strings.Contains(win, "'pwe_abc'") || !strings.Contains(win, "windows/amd64") {

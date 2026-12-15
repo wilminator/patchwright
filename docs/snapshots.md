@@ -5,6 +5,19 @@ revert to that snapshot if post-patch validation fails. Code:
 [`internal/snapshot`](../internal/snapshot) (core, store, REST, service)
 and one subpackage per provider kind.
 
+> **Tested only against simulators and mocks.** VMware, Nutanix, AWS and Azure
+> snapshot support has never been run against a real environment (VMware: the
+> `vcsim` simulator; Nutanix, AWS and Azure: fakes of their APIs). Do not rely
+> on it before you have tried it on a disposable VM, for example with the kit
+> below.
+
+## Test a provider against your own environment
+
+The [hypervisor test kit](../test/kit/hypervisors/README.md) is one script and
+a settings file per provider. Through a running Patchwright it takes a real
+snapshot of one disposable VM you name, checks it, deletes it and removes what
+it created. Revert is off unless you turn it on.
+
 ## In the UI
 
 **Administration > Snapshot providers** (admin) lists the providers; **Add**

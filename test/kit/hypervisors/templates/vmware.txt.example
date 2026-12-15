@@ -1,0 +1,27 @@
+# Patchwright hypervisor test kit: VMware vSphere (vCenter or ESXi)
+# Copy to vmware.txt in your settings folder (outside any repository) and fill in.
+# KEY=value lines; lines starting with # are ignored; no quotes; a value
+# cannot start or end with a space. Restrict the file to your own account:
+# it holds a password.
+#
+# The kit takes and deletes a snapshot of ONE VM. Use a disposable one.
+VM_NAME=CHANGE_ME
+# Optional exact id, needed when two VMs share the name. vSphere: the MoRef, e.g. vm-42.
+#VM_ID=
+# REVERT=yes also rolls that VM back to the snapshot: everything written to
+# it since is lost and it restarts.
+REVERT=no
+
+# vCenter or ESXi host name, or https://host/sdk, as Patchwright reaches it.
+ENDPOINT=vcenter.example.com
+# Needs: create, revert to and remove snapshot, power on, read the inventory.
+USERNAME=CHANGE_ME
+PASSWORD=CHANGE_ME
+#DATACENTER=DC1
+# yes = do not verify the TLS certificate.
+INSECURE=no
+# yes = VMware Tools quiesces the guest first.
+QUIESCE=no
+# Only if this computer reaches vCenter under another address than Patchwright
+# does: used for the direct check.
+#CHECK_ENDPOINT=

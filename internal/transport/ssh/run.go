@@ -44,9 +44,16 @@ func (c *Client) Run(ctx context.Context, cmd transport.Command) (transport.Resu
 	}
 
 	var line string
+	var stdin io.Reader
 	switch cmd.Shell {
 	case transport.POSIX, "":
-		line = posixCommandLine(cmd.Script, c.useSudo(cmd))
+		script := cmd.Script
+		if cmd.Private {
+			// Read the whole script, then run it: a command in it that
+			// reads standard input finds it at its end.
+			script, stdin = `eval "$(cat)"`, strings.NewReader(cmd.Script)
+		}
+		line = posixCommandLine(script, c.useSudo(cmd))
 	case transport.PowerShell:
 		script := transport.PreparePowerShell(cmd.Script)
 		line = transport.PowerShellCommandLine(script)
@@ -65,7 +72,7 @@ func (c *Client) Run(ctx context.Context, cmd transport.Command) (transport.Resu
 	default:
 		return transport.Result{}, fmt.Errorf("ssh: unsupported shell %q", cmd.Shell)
 	}
-	return c.exec(ctx, line, cmd.Stdout, cmd.Stderr)
+	return c.exec(ctx, line, stdin, cmd.Stdout, cmd.Stderr)
 }
 
 // useSudo decides whether to prefix sudo. All three must hold: the command
@@ -95,8 +102,8 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// exec runs one command line in a new session.
-func (c *Client) exec(ctx context.Context, line string, stdout, stderr io.Writer) (transport.Result, error) {
+// exec runs one command line in a new session. stdin may be nil.
+func (c *Client) exec(ctx context.Context, line string, stdin io.Reader, stdout, stderr io.Writer) (transport.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return transport.Result{}, fmt.Errorf("ssh: %w", err)
 	}
@@ -107,6 +114,7 @@ func (c *Client) exec(ctx context.Context, line string, stdout, stderr io.Writer
 	defer sess.Close()
 
 	var outBuf, errBuf bytes.Buffer
+	sess.Stdin = stdin
 	sess.Stdout = &teeWriter{buf: &outBuf, w: stdout}
 	sess.Stderr = &teeWriter{buf: &errBuf, w: stderr}
 

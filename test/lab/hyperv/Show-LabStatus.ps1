@@ -55,6 +55,59 @@ function Write-Mark([string]$mark, [string]$text, [int]$indent = 0) {
 }
 function Format-Age([datetime]$t) { $s = [int]((Get-Date) - $t).TotalSeconds; if ($s -ge 3600) { '{0}h{1:00}m' -f [int][math]::Floor($s / 3600), [int](($s % 3600) / 60) } else { '{0}m{1:00}s' -f [int][math]::Floor($s / 60), ($s % 60) } }
 
+# How many checks each stage had the last times it ran, to estimate what is left.
+$script:expected = @{}; $script:expectedAt = $null
+function Get-ExpectedChecks {
+    $files = @(Get-ChildItem (Join-Path $LabRoot 'test-results') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 40)
+    if ($files -and $files[-1].LastWriteTime -ne $script:expectedAt) {
+        $script:expectedAt = $files[-1].LastWriteTime; $script:expected = @{}
+        foreach ($f in $files) {
+            $rows = (Read-Shared $f.FullName) -join "`n" | ConvertFrom-Json
+            foreach ($g in (@($rows | ForEach-Object { $_ }) | Group-Object Stage)) {
+                if ($g.Count -gt $script:expected[$g.Name]) { $script:expected[$g.Name] = $g.Count }
+            }
+        }
+    }
+    $script:expected
+}
+# One line: the test groups and checks still to run, over all jobs.
+function Get-Remaining([object[]]$running, [object[]]$waiting) {
+    $expected = Get-ExpectedChecks
+    $groups = 0; $checks = 0; $unknown = 0; $other = 0; $finishing = 0
+    foreach ($f in $running) {
+        $r = (Read-Shared $f.FullName) -join "`n" | ConvertFrom-Json
+        if (-not $r) { continue }
+        if ($r.Action -ne 'test') { $other++; continue }
+        $seen = @{}; $cur = ''
+        foreach ($l in (Read-Shared $r.Log)) {
+            if ($l -match '^=== (\S+) : ') { $cur = $Matches[1]; $seen[$cur] = 0 }
+            elseif ($cur -and $l -match '^\s+(PASS|FAIL|SKIP) ') { $seen[$cur]++ }
+        }
+        $left = 0
+        foreach ($s in @($r.Items)) {
+            if (-not $seen.ContainsKey($s)) { $groups++; $left++; if ($expected[$s]) { $checks += $expected[$s] } else { $unknown++ } }
+            elseif ($s -eq $cur) {
+                $more = [int]$expected[$s] - $seen[$s]
+                if ($more -gt 0) { $groups++; $left++; $checks += $more }
+            }
+        }
+        if (-not $left) { $finishing++ }
+    }
+    foreach ($f in $waiting) {
+        $words = @(((Read-Shared $f.FullName) -join ' ').Trim() -split '[\s,]+' | Where-Object { $_ })
+        if (-not $words -or $words[0] -ne 'test') { $other++; continue }
+        foreach ($s in ($words | Select-Object -Skip 1)) {
+            if ($s -eq 'parallel') { continue }
+            $groups++; if ($expected[$s]) { $checks += $expected[$s] } else { $unknown++ }
+        }
+    }
+    if (-not ($running.Count + $waiting.Count)) { return 'Still to do: nothing, all jobs have finished.' }
+    $text = "Still to do: $groups test group(s), about $checks check(s)"
+    if ($unknown) { $text += " plus $unknown group(s) never run before" }
+    if ($other) { $text += "; $other build or other job(s)" }
+    if ($finishing) { $text += "; $finishing job(s) done testing, now taking screenshots and resetting VMs" }
+    $text
+}
 # Milestones inside one action's log (build, test, reset...).
 function Show-ActionMilestones([string]$logPath, [bool]$running) {
     $lines = @(Read-Shared $logPath | Where-Object { $_ -notmatch '^(>> |PS>|\*{5}|Windows PowerShell transcript|Start time|End time|Username|RunAs|Configuration|Machine|Host Application|Process ID|PS\w+Version|PSEdition|PSCompatible|BuildVersion|CLRVersion|WSManStack|PSRemoting|Serialization)' })
@@ -96,8 +149,9 @@ do {
     Clear-Host
     Write-Host "Patchwright lab status   $(Get-Date -Format 'HH:mm:ss')   (verbosity $Verbosity; close this window any time, the run goes on)" -ForegroundColor White
     Write-Host ''
-    if ($startIdx -lt 0) { Write-Host 'No queue has run yet.' }
-    else {
+    # A finished queue is only history: show this section while one runs.
+    $finished = $startIdx -ge 0 -and @($q[$startIdx..($q.Count - 1)] -match ' queue done$').Count -gt 0
+    if ($startIdx -ge 0 -and -not $finished) {
         $steps = @(($q[$startIdx] -replace '^.* queue start: ', '') -split ' \| ')
         $body = @($q[($startIdx + 1)..($q.Count - 1)] | Where-Object { $_ })
         $done = $body -match ' queue done$'
@@ -114,7 +168,16 @@ do {
             elseif ($stepAt.ContainsKey($i) -and -not $done) { $mark = '[~]'; $age = "  running $(Format-Age $stepAt[$i])" }
             else { $mark = '[ ]'; $age = '' }
             Write-Mark $mark ("$label$age") 2
-            if ($Verbosity -ge 1 -and $mark -eq '[~]' -and $label -notmatch '^(download|wait-file)') {
+            $jobs = @(Get-ChildItem (Join-Path $LabRoot 'unattended\jobs\running') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name)
+            if ($Verbosity -ge 1 -and $mark -eq '[~]' -and $label -notmatch '^(download|wait-file)' -and $jobs) {
+                # The runner does several jobs at once: show each.
+                foreach ($f in $jobs) {
+                    $r = (Read-Shared $f.FullName) -join "`n" | ConvertFrom-Json
+                    if (-not $r) { continue }
+                    Write-Mark '[~]' "job: $($r.Action) $($r.Items -join ',')" 4
+                    Show-ActionMilestones $r.Log $true
+                }
+            } elseif ($Verbosity -ge 1 -and $mark -eq '[~]' -and $label -notmatch '^(download|wait-file)') {
                 $st = @(Read-Shared $statusTxt)
                 $cur = @($st | Where-Object { $_ -match ' start .* -> ' }) | Select-Object -Last 1
                 if ($cur -and $cur -match ' -> (.+\.log)$') {
@@ -133,8 +196,23 @@ do {
                 }
             }
         }
-        if ($done) { Write-Host ''; Write-Host 'Queue finished.' -ForegroundColor Green }
     }
+    # Jobs added to the scheduler directly (Invoke-LabElevated.ps1 -NoWait)
+    # are in no queue: list every running and waiting job here too.
+    $jobsDir = Join-Path $LabRoot 'unattended\jobs'
+    $active = @(Get-ChildItem (Join-Path $jobsDir 'running') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name)
+    $waiting = @(Get-ChildItem (Join-Path $jobsDir 'queue') -Filter *.job -ErrorAction SilentlyContinue | Sort-Object Name)
+    Write-Host ''
+    Write-Host "Lab jobs: $($active.Count) running, $($waiting.Count) waiting" -ForegroundColor White
+    Write-Host (Get-Remaining $active $waiting) -ForegroundColor Yellow
+    foreach ($f in $active) {
+        $r = (Read-Shared $f.FullName) -join "`n" | ConvertFrom-Json
+        if (-not $r) { continue }
+        Write-Mark '[~]' "$($r.Action) $($r.Items -join ',')" 2
+        # The queue section above already shows these while a queue runs.
+        if ($Verbosity -ge 1 -and ($startIdx -lt 0 -or $finished)) { Show-ActionMilestones $r.Log $true }
+    }
+    foreach ($f in $waiting) { Write-Mark '[ ]' (((Read-Shared $f.FullName) -join ' ').Trim()) 2 }
     Write-Host ''
     Write-Host "Details: $LabRoot\STATUS.md   Logs: $LabRoot\unattended\" -ForegroundColor DarkGray
     if ($Once) { break }

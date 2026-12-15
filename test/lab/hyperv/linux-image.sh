@@ -161,7 +161,7 @@ cmd_image() {
     al2023)     base=https://cdn.amazonlinux.com/al2023/os-images/latest/kvm; file=$(cd "$dl" 2>/dev/null && ls al2023-kvm-*.qcow2 2>/dev/null | tail -n1) ;;
     # Preview: download the KVM qcow2 from https://cdn-al2027.amazonlinux.com/os-images/latest/
     # (see "Download Amazon Linux 2027 images" in the AL2027 user guide) into $dl by hand.
-    al2027)     base=; file=$(cd "$dl" 2>/dev/null && ls al2027-kvm-*.qcow2 2>/dev/null | tail -n1) ;;
+    al2027)     base=; file=$(cd "$dl" 2>/dev/null && ls al2027*-kvm-*.qcow2 2>/dev/null | tail -n1) ;;
     al2)        base=https://cdn.amazonlinux.com/os-images/latest/kvm; file=$(cd "$dl" 2>/dev/null && ls amzn2-kvm-*.qcow2 2>/dev/null | tail -n1) ;;
     # RHEL needs a Red Hat sign-in: put the "KVM Guest Image" files here by hand.
     rhel8)      base=; file=rhel-8.10-x86_64-kvm.qcow2 ;;

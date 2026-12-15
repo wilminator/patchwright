@@ -66,6 +66,11 @@ reboot (exit code 3010); run it again afterwards. It skips what exists.
 Administrators* group, so resets and the suite work without elevation
 (after you sign out and in).
 
+To have the suite also snapshot a disposable VM on your own hypervisor or
+cloud, put a settings file per provider in `C:\PatchwrightLab\hypervisors\`
+(stage `hypervisor-kit`; see the
+[test kit](../../kit/hypervisors/README.md)). Without one it is skipped.
+
 ## Accounts
 
 The lab password is random, in `C:\PatchwrightLab\keys\lab-password.txt`;

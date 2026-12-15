@@ -70,6 +70,8 @@ type Source struct {
 	Release string `json:"release,omitempty"`
 	// Cached lists the patch cache files of this revision.
 	Cached []CacheFile `json:"-"`
+	// Foreign: the revision has entries, none of them for this server's release.
+	Foreign bool `json:"-"`
 }
 
 func (s Source) label() string { return fmt.Sprintf("%s rev %d", s.Name, s.Rev) }
@@ -110,6 +112,9 @@ type target struct {
 	floor      string
 	floorSrc   Source
 	conflict   string
+	// optional: only tracking baselines name the version, so a server
+	// without the package is left alone.
+	optional bool
 }
 
 // Evaluate compares a server's baselines with what it has and what its
@@ -133,8 +138,13 @@ func Evaluate(sources []Source, installed []model.Package, updates []model.Updat
 	for _, s := range sources {
 		for _, e := range s.Entries {
 			switch s.Kind {
-			case KindStandard:
+			case KindStandard, KindTracking:
 				t := get(e)
+				if t.exact == "" {
+					t.optional = s.Kind == KindTracking
+				} else if s.Kind == KindStandard {
+					t.optional = false
+				}
 				if t.exact != "" && t.exact != e.Version {
 					t.conflict = fmt.Sprintf("%s wants %s but %s wants %s", t.exactSrc.label(), t.exact, s.label(), e.Version)
 				} else if t.exact == "" {
@@ -152,10 +162,15 @@ func Evaluate(sources []Source, installed []model.Package, updates []model.Updat
 
 	var out []Decision
 	covered := map[string]bool{}
+	byName := indexPackages(installed)
 	for _, k := range order {
 		t := targets[k]
+		have := byName[strings.ToLower(t.name)]
+		if t.optional && t.floor == "" && absent(Entry{Name: t.name, Arch: t.arch, Version: t.exact}, have, updates) {
+			continue
+		}
 		covered[strings.ToLower(t.name)] = true
-		out = append(out, evaluateOne(t, denies, installed, updates, holds, sources))
+		out = append(out, evaluateOne(t, denies, have, updates, holds))
 	}
 	// Denied versions that no other entry mentions: alert when installed.
 	seen := map[string]bool{}
@@ -176,7 +191,29 @@ func Evaluate(sources []Source, installed []model.Package, updates []model.Updat
 	return out
 }
 
-func evaluateOne(t *target, denies []denyRule, installed []model.Package, updates []model.Update, holds []Hold, sources []Source) Decision {
+// indexPackages groups packages by lower-case name, so that evaluating a
+// full package level does not scan the whole inventory for every entry.
+func indexPackages(ps []model.Package) map[string][]model.Package {
+	out := make(map[string][]model.Package, len(ps))
+	for _, p := range ps {
+		k := strings.ToLower(p.Name)
+		out[k] = append(out[k], p)
+	}
+	return out
+}
+
+// absent reports whether a tracked entry does not concern a server: the
+// package is not installed and that version is not offered to it either (a
+// Windows update that is still to be installed is offered, not installed).
+func absent(e Entry, installed []model.Package, updates []model.Update) bool {
+	if _, ok := findInstalled(installed, e); ok {
+		return false
+	}
+	up, ok := findUpdate(updates, e)
+	return !ok || up.NewVersion != e.Version
+}
+
+func evaluateOne(t *target, denies []denyRule, installed []model.Package, updates []model.Update, holds []Hold) Decision {
 	e := Entry{Name: t.name, Arch: t.arch}
 	d := Decision{Name: t.name, Arch: t.arch}
 	switch {
@@ -246,6 +283,12 @@ func evaluateOne(t *target, denies []denyRule, installed []model.Package, update
 		default:
 			return block(fmt.Sprintf("not installed and no update is offered (the minimum is %s)", t.floor), true)
 		}
+	}
+
+	// A follower ahead of the sources is only reported, held or not.
+	if t.optional && !floorUnmet && haveInst && store.CompareVersions(inst.Version, want) > 0 {
+		d.Action, d.Reason = ActionNewer, "installed version is newer; plans do not downgrade"
+		return d
 	}
 
 	if h := heldBy(holds, t.name, d.Installed, d.Offered); h != nil {

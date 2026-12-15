@@ -1,0 +1,21 @@
+# Patchwright hypervisor test kit: TrueNAS
+# Copy to truenas.txt in your settings folder (outside any repository) and fill in.
+# KEY=value lines; lines starting with # are ignored; no quotes; a value
+# cannot start or end with a space. Restrict the file to your own account:
+# it holds a password.
+#
+# The kit takes and deletes a snapshot of ONE VM. Use a disposable one.
+VM_NAME=CHANGE_ME
+# Optional exact id, needed when two VMs share the name. TrueNAS: the numeric VM id, UUID or a NIC MAC.
+#VM_ID=
+# REVERT=yes also rolls that VM back to the snapshot: everything written to
+# it since is lost and it restarts.
+REVERT=no
+
+# Host or host:port of the web UI (HTTPS).
+ADDRESS=truenas.example.com
+# The user the API key belongs to.
+USERNAME=truenas_admin
+API_KEY=CHANGE_ME
+INSECURE=no
+#SUSPEND_VM=no

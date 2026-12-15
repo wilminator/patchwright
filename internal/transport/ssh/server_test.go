@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -145,10 +146,18 @@ func (s *testServer) runExec(ch ssh.Channel, reqs <-chan *ssh.Request, command s
 	cmd.Env = append(os.Environ(), "PATH="+s.binDir+":"+os.Getenv("PATH"))
 	cmd.Stdout = ch
 	cmd.Stderr = ch.Stderr()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return
 	}
+	go func() {
+		_, _ = io.Copy(stdin, ch)
+		_ = stdin.Close()
+	}()
 	go func() {
 		for req := range reqs {
 			if req.WantReply {
@@ -161,7 +170,7 @@ func (s *testServer) runExec(ch ssh.Channel, reqs <-chan *ssh.Request, command s
 		// Channel closed by the client.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}()
-	err := cmd.Wait()
+	err = cmd.Wait()
 	code := 0
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

@@ -12,6 +12,15 @@ import (
 	"github.com/wilminator/patchwright/internal/agent/install"
 )
 
+// prepareUpdater: on Windows the staged binary runs as it is (spawnDetached
+// makes its own copy).
+func prepareUpdater(staged, _ string, _ Elevation) (string, func(), error) {
+	return staged, func() {}, nil
+}
+
+// removeUpdater: see ScheduleOwnDeletion, which the updater's copy uses.
+func removeUpdater(string) {}
+
 // NewUpdateHost returns the Service Control Manager-backed UpdateHost.
 func NewUpdateHost() UpdateHost { return windowsUpdateHost{} }
 

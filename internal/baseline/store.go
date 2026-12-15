@@ -56,11 +56,12 @@ const baselineCols = `b.id, b.name, b.description, b.kind, b.os_family, b.os_rel
 	(SELECT count(*) FROM baseline_revisions r WHERE r.baseline_id = b.id AND NOT r.approved),
 	b.source_group_id, b.require_approval,
 	(SELECT count(*) FROM baseline_assignments a WHERE a.baseline_id = b.id),
+	(SELECT count(*) FROM baseline_sources x WHERE x.baseline_id = b.id),
 	b.created_at, b.updated_at`
 
 func scanBaseline(row pgx.Row) (Baseline, error) {
 	var b Baseline
-	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.OSRelease, &b.NativeEnforce, &b.CacheMode, &b.LatestRev, &b.PendingRevs, &b.SourceGroupID, &b.RequireApproval, &b.Assigned, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Description, &b.Kind, &b.OSFamily, &b.OSRelease, &b.NativeEnforce, &b.CacheMode, &b.LatestRev, &b.PendingRevs, &b.SourceGroupID, &b.RequireApproval, &b.Assigned, &b.Sources, &b.CreatedAt, &b.UpdatedAt)
 	return b, mapErr(err)
 }
 
@@ -83,6 +84,11 @@ func (s *Store) CreateBaseline(ctx context.Context, b Baseline, entries []Entry,
 	if _, err := tx.Exec(ctx, `INSERT INTO baseline_revisions (baseline_id, rev, entries, note, created_by)
 		VALUES ($1, 1, $2, 'first revision', $3)`, id, raw, by); err != nil {
 		return Baseline{}, mapErr(err)
+	}
+	for _, sid := range b.SourceIDs {
+		if _, err := tx.Exec(ctx, `INSERT INTO baseline_sources (baseline_id, server_id) VALUES ($1, $2)`, id, sid); err != nil {
+			return Baseline{}, mapErr(err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Baseline{}, err
@@ -253,6 +259,96 @@ func (s *Store) SourcedFromGroups(ctx context.Context, groupIDs []int64) ([]Base
 		out = append(out, b)
 	}
 	return out, rows.Err()
+}
+
+// --- tracking baselines ---
+
+// ListSources returns the source servers of a tracking baseline.
+func (s *Store) ListSources(ctx context.Context, id int64) ([]int64, error) {
+	rows, err := s.DB.Query(ctx, `SELECT server_id FROM baseline_sources WHERE baseline_id = $1 ORDER BY server_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int64{}
+	for rows.Next() {
+		var sid int64
+		if err := rows.Scan(&sid); err != nil {
+			return nil, err
+		}
+		out = append(out, sid)
+	}
+	return out, rows.Err()
+}
+
+// RemoveSource takes a server out of a tracking baseline's sources. There is
+// deliberately no way to add one after creation.
+func (s *Store) RemoveSource(ctx context.Context, id, server int64) error {
+	tag, err := s.DB.Exec(ctx, `DELETE FROM baseline_sources WHERE baseline_id = $1 AND server_id = $2`, id, server)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+// TrackingSources returns the tracking baselines with any of the servers as a source.
+func (s *Store) TrackingSources(ctx context.Context, serverIDs []int64) ([]Baseline, error) {
+	rows, err := s.DB.Query(ctx, `SELECT `+baselineCols+` FROM baselines b
+		WHERE b.kind = 'tracking' AND EXISTS (SELECT 1 FROM baseline_sources y WHERE y.baseline_id = b.id AND y.server_id = ANY($1))
+		ORDER BY b.name`, serverIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Baseline
+	for rows.Next() {
+		b, err := scanBaseline(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// LastRevision returns the highest numbered revision, approved or not.
+func (s *Store) LastRevision(ctx context.Context, id int64) (Revision, error) {
+	return scanRevision(s.DB.QueryRow(ctx, `SELECT `+revCols+` FROM baseline_revisions
+		WHERE baseline_id = $1 ORDER BY rev DESC LIMIT 1`, id))
+}
+
+// CarryCacheRefs keeps, for a new revision, the cached files of earlier
+// revisions whose version it still names. Without it a version the
+// repositories no longer offer would drop out of reach with the next revision.
+func (s *Store) CarryCacheRefs(ctx context.Context, id int64, rev int, entries []Entry) error {
+	rows, err := s.DB.Query(ctx, `SELECT DISTINCT f.sha256, f.package, f.version, f.arch
+		FROM baseline_cache_refs r JOIN baseline_cache_files f USING (sha256) WHERE r.baseline_id = $1`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var files []CacheFile
+	for rows.Next() {
+		var f CacheFile
+		if err := rows.Scan(&f.SHA256, &f.Package, &f.Version, &f.Arch); err != nil {
+			return err
+		}
+		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, f := range namedFiles(files, entries) {
+		if _, err := s.DB.Exec(ctx, `INSERT INTO baseline_cache_refs (baseline_id, rev, sha256)
+			VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, id, rev, f.SHA256); err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
 }
 
 // ListRevisions returns a baseline's revisions, newest first.

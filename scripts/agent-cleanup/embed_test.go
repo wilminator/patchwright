@@ -37,7 +37,7 @@ func TestWindowsScriptWrapsParamBlock(t *testing.T) {
 
 func TestScriptsCoverInstallArtifacts(t *testing.T) {
 	// Paths and names from internal/agent/install; keep the scripts in step.
-	for _, want := range []string{"/etc/sudoers.d/patchwright", "/usr/local/bin/patchwright-agent",
+	for _, want := range []string{"/etc/sudoers.d/patchwright", "/usr/local/bin/patchwright-agent", "/usr/local/bin/patchwright-agent.update",
 		"/usr/local/lib/patchwright-agent", "/var/lib/patchwright-agent", "/etc/patchwright-agent", "patchwright-agent.service"} {
 		if !strings.Contains(Linux, want) {
 			t.Errorf("linux script misses %s", want)

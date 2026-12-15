@@ -104,6 +104,9 @@ type WindowsHost interface {
 	RemoveService(name string) error
 	// CreateService registers, configures restart-on-failure and starts it.
 	CreateService(c ServiceConfig) error
+	// StopProcesses ends every process whose executable name starts with
+	// prefix. It is no error when there is none.
+	StopProcesses(prefix string) error
 	Warn(msg string)
 }
 

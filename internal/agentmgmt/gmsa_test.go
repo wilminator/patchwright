@@ -64,7 +64,11 @@ func windowsDeploy(t *testing.T, g *fakeGMSA, params string, succeed bool) (*scr
 		if !succeed {
 			return transport.Result{ExitCode: 1}, nil
 		}
-		tok := tokenRE.FindString(c.Script)
+		// The token reaches a Windows host as an uploaded file.
+		var tok string
+		for _, content := range tr.files {
+			tok = content
+		}
 		go func() {
 			time.Sleep(30 * time.Millisecond)
 			enroll(t, pg, tok, time.Now())

@@ -31,7 +31,9 @@ import (
 //     and leaves it in <config-dir>/update/. It writes pending.json.
 //  2. ScheduleUpdate starts the NEW binary as `apply-update` in a detached,
 //     elevated process (the same trick as self-uninstall: the process that
-//     swaps the binary must outlive the service it stops).
+//     swaps the binary must outlive the service it stops). On Linux it runs
+//     from a root-owned copy next to the installed binary, not from the
+//     config directory (prepareUpdater says why).
 //  3. ApplyUpdate (in that process): stop the service, keep the old binary
 //     as <binary>.old, put the new one in place, start the service, then
 //     wait for the new agent to confirm. Confirmation is the agent
@@ -223,7 +225,15 @@ func checkVersionLine(out, wantVersion, goos, goarch string) error {
 func ScheduleUpdate(configDir, staged string, elev Elevation, timeout time.Duration) error {
 	args := []string{"apply-update", "--config-dir", configDir, "--delay", SelfUninstallDelay.String(),
 		"--confirm-timeout", timeout.String()}
-	return spawnDetached(staged, args, elev, "patchwright-agent-update")
+	exe, discard, err := prepareUpdater(staged, InstalledBinary, elev)
+	if err != nil {
+		return err
+	}
+	if err := spawnDetached(exe, args, elev, "patchwright-agent-update"); err != nil {
+		discard()
+		return err
+	}
+	return nil
 }
 
 // ReadUpdateReport returns the last update outcome recorded in configDir,
@@ -337,21 +347,26 @@ func ApplyUpdate(h UpdateHost, o ApplyOptions) (agentproto.UpdateReport, error) 
 	backup := o.Installed + ".old"
 	confirmed := filepath.Join(updateDir(o.ConfigDir), confirmedFile)
 
+	// Every outcome is written BEFORE the service is started again: the old
+	// agent reads result.json when it connects, and it can connect before
+	// this process runs another line. A report written afterwards would miss
+	// that Hello, and the server would only hear of it at the next reconnect.
 	o.logf("stopping the service")
 	if err := h.StopService(); err != nil {
 		// Nothing was changed; the old agent may even still be running.
+		r := report(agentproto.UpdateFailed, "could not stop the service: "+err.Error())
 		_ = h.StartService()
-		return report(agentproto.UpdateFailed, "could not stop the service: "+err.Error()), nil
+		return r, nil
 	}
 	o.logf("replacing %s (old binary kept as %s)", o.Installed, backup)
 	if err := h.Swap(o.Staged, o.Installed, backup); err != nil {
 		// Swap undoes its own partial work; bring the old agent back.
-		restartErr := h.StartService()
 		msg := "could not replace the binary: " + err.Error()
-		if restartErr != nil {
-			return report(agentproto.UpdateFailed, msg), fmt.Errorf("%s; and the service did not start again: %w", msg, restartErr)
+		r := report(agentproto.UpdateFailed, msg)
+		if restartErr := h.StartService(); restartErr != nil {
+			return r, fmt.Errorf("%s; and the service did not start again: %w", msg, restartErr)
 		}
-		return report(agentproto.UpdateFailed, msg), nil
+		return r, nil
 	}
 	o.logf("starting the service on version %s", pend.Target)
 	startErr := h.StartService()
@@ -379,11 +394,12 @@ func ApplyUpdate(h UpdateHost, o ApplyOptions) (agentproto.UpdateReport, error) 
 		report(agentproto.UpdateFailed, why+"; rollback failed: "+err.Error())
 		return agentproto.UpdateReport{}, fmt.Errorf("%s, and putting %s back failed: %w (restore it by hand, then start the service)", why, backup, err)
 	}
+	r := report(agentproto.UpdateRolledBack, why)
 	if err := h.StartService(); err != nil {
 		report(agentproto.UpdateFailed, why+"; the old agent did not start: "+err.Error())
 		return agentproto.UpdateReport{}, fmt.Errorf("%s; the old binary is back but the service did not start: %w", why, err)
 	}
-	return report(agentproto.UpdateRolledBack, why), nil
+	return r, nil
 }
 
 // swapFiles is the shared Swap: installed -> backup, staged copied to
@@ -485,6 +501,7 @@ func runsFromInstalledBinary() bool {
 // detached updater). It is separate from ApplyUpdate so the command can
 // supply the real host and paths.
 func RunApplyUpdate(configDir string, confirmTimeout time.Duration, logf func(string, ...any)) error {
+	defer removeUpdater(InstalledBinary)
 	r, err := ApplyUpdate(NewUpdateHost(), ApplyOptions{
 		ConfigDir:      configDir,
 		Staged:         filepath.Join(updateDir(configDir), stagedName()),

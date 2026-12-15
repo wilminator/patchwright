@@ -6,9 +6,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Baseline, BaselineAlert, BaselineDraft, BaselineAssignment, BaselineRevision, BaselineStaging, List, PatchCacheStats } from "../api/types";
+import type { Baseline, BaselineAlert, BaselineDraft, BaselineAssignment, BaselineLevel, BaselineRevision, BaselineStaging, List, PatchCacheStats } from "../api/types";
 import { useServerNames, useServers, useGroups } from "../api/queries";
 import { useAuth } from "../auth";
+import { MultiSelect } from "../components/MultiSelect";
 import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
 import { entriesText, parseEntries } from "../lib/baselineEntries";
 import { ACTION_TONE, AssignWarnings, useAlerts, useBaselines } from "../components/BaselineTargetPanel";
@@ -16,10 +17,17 @@ import { ACTION_TONE, AssignWarnings, useAlerts, useBaselines } from "../compone
 const ENTRY_HELP: Record<string, string> = {
   standard: "One entry per line: package (or KB number), exact version, and optionally the architecture. A line like @release 2023.6.20241010 pins an Amazon Linux 2023 release.",
   minimum: "One entry per line: package (or KB number), the lowest acceptable version, and optionally the architecture.",
+  tracking: "Taken from the source servers; nobody edits these. @ubuntu-24.04 is the release a version is for.",
   deny: "One entry per line: package (or KB number), the versions to keep out (1.24.* or >=1.2,<1.5; * means every version), and optionally the architecture.",
 };
 
-const KIND_LABEL: Record<string, string> = { standard: "Standard", minimum: "Minimum", deny: "Do not install" };
+const KIND_LABEL: Record<string, string> = { standard: "Standard", minimum: "Minimum", deny: "Do not install", tracking: "Tracking" };
+
+const LEVEL_TONE = { current: "ok", ahead: "info", behind: "warn", unscanned: "neutral", not_applicable: "neutral" } as const;
+
+function levelText(l: BaselineLevel) {
+  return `${l.current} of ${l.total} at revision ${l.rev}` + (l.ahead ? `, ${l.ahead} ahead` : "");
+}
 
 export default function BaselinesPage() {
   const { can } = useAuth();
@@ -28,6 +36,11 @@ export default function BaselinesPage() {
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const alerts = useAlerts();
+  const levels = useQuery({
+    queryKey: ["baseline-levels"],
+    queryFn: async () => (await api.get<List<BaselineLevel>>("/baselines/levels")).items ?? [],
+  });
+  const level = (id: number) => levels.data?.find((l) => l.baseline_id === id);
   const named = new Map((list.data ?? []).map((b) => [b.name, b.id]));
   const mine = (id: number) => (alerts.data ?? []).filter((a) => named.get(a.baseline.split(" rev ")[0]) === id);
   const alertCount = (id: number) => mine(id).length;
@@ -45,7 +58,8 @@ export default function BaselinesPage() {
       <div className="muted intro">
         A <b>standard</b> baseline lists the exact versions a set of servers should have, a <b>minimum</b> baseline the
         lowest versions they may run, and a <b>do not install</b> baseline the versions to keep out. Saving a change adds a
-        numbered revision; earlier revisions never change. Assign baselines to groups and servers, then turn on{" "}
+        numbered revision; earlier revisions never change. A <b>tracking</b> baseline takes its versions from source servers
+        by itself. Assign baselines to groups and servers, then turn on{" "}
         <b>Apply version baselines</b> in a deployment plan.
       </div>
       <QueryState query={list}>
@@ -60,6 +74,7 @@ export default function BaselinesPage() {
                 <th>OS</th>
                 <th>Newest revision</th>
                 <th>Assigned to</th>
+                <th>Servers at newest revision</th>
                 <th>Needs attention</th>
                 <th>Changed</th>
               </tr>
@@ -80,6 +95,7 @@ export default function BaselinesPage() {
                     {b.pending_revs > 0 && <> <Badge tone="warn">{b.pending_revs} waiting for approval</Badge></>}
                   </td>
                   <td>{b.assigned}</td>
+                  <td>{level(b.id) ? levelText(level(b.id)!) : <span className="muted">-</span>}</td>
                   <td>
                     {alertCount(b.id) > 0 ? <Badge tone="danger">{alertServers(b.id)} server(s), {alertCount(b.id)} finding(s)</Badge> : <span className="muted">none</span>}
                   </td>
@@ -105,9 +121,20 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [release, setRelease] = useState("");
   const [native, setNative] = useState(false);
   const [text, setText] = useState("");
+  const [sourceServers, setSourceServers] = useState<number[]>([]);
+  const [sourceGroups, setSourceGroups] = useState<number[]>([]);
+  const [approval, setApproval] = useState(false);
+  const servers = useServers();
+  const groups = useGroups();
+  const tracking = kind === "tracking";
   const create = useMutation({
     mutationFn: () =>
-      api.post<Baseline>("/baselines", { name, description, os_family: os, os_release: release, native_enforce: kind === "deny" && native, kind, entries: parseEntries(text) }),
+      api.post<Baseline>("/baselines", {
+        name, description, os_family: os, os_release: release, native_enforce: kind === "deny" && native, kind,
+        ...(tracking
+          ? { source_server_ids: sourceServers, source_group_ids: sourceGroups, require_approval: approval }
+          : { entries: parseEntries(text) }),
+      }),
     onSuccess: (b) => {
       qc.invalidateQueries({ queryKey: ["baselines"] });
       onCreated(b.id);
@@ -130,6 +157,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
             <option value="standard">Standard: install exactly these versions</option>
             <option value="minimum">Minimum: never below these versions</option>
             <option value="deny">Do not install: keep these versions out</option>
+            <option value="tracking">Tracking: follow what source servers have</option>
           </select>
         </label>
         <label>
@@ -151,24 +179,43 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
             Also block these versions in the servers' package managers
           </label>
         )}
-        <DraftPanel
-          onDraft={(d) => {
-            setText(entriesText(d.entries));
-            setKind(d.kind);
-            if (d.os_family) setOs(d.os_family);
-          }}
-        />
-        <label>
-          Versions
-          <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "deny" ? "nginx 1.24.*\nopenssl >=3.0.0,<3.0.5" : "curl 8.6.0-1 amd64\nnginx 1.26.0-1"} required />
-          <span className="hint">{ENTRY_HELP[kind]}</span>
-        </label>
+        {tracking ? (
+          <>
+            <p className="muted">
+              The baseline takes what these servers have now, and again after every successful deployment that patches one of
+              them. Sources are fixed now (a group counts with its members of today): later you can only remove one.
+            </p>
+            <MultiSelect label="Source servers" value={sourceServers} onChange={setSourceServers}
+              options={(servers.data ?? []).map((s) => ({ id: s.id, label: s.name }))} />
+            <MultiSelect label="Source groups (members as of now)" value={sourceGroups} onChange={setSourceGroups}
+              options={(groups.data ?? []).map((g) => ({ id: g.id, label: g.name }))} />
+            <label className="check">
+              <input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} />
+              Require approval before a later revision is used
+            </label>
+          </>
+        ) : (
+          <>
+            <DraftPanel
+              onDraft={(d) => {
+                setText(entriesText(d.entries));
+                setKind(d.kind);
+                if (d.os_family) setOs(d.os_family);
+              }}
+            />
+            <label>
+              Versions
+              <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "deny" ? "nginx 1.24.*\nopenssl >=3.0.0,<3.0.5" : "curl 8.6.0-1 amd64\nnginx 1.26.0-1"} required />
+              <span className="hint">{ENTRY_HELP[kind]}</span>
+            </label>
+          </>
+        )}
         <ErrorBox error={create.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={create.isPending}>
+          <button className="btn btn-primary" disabled={create.isPending || (tracking && sourceServers.length + sourceGroups.length === 0)}>
             Create
           </button>
         </div>
@@ -177,7 +224,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-type DetailTab = "entries" | "revisions" | "assigned" | "scope" | "findings" | "staging" | "publishing";
+type DetailTab = "entries" | "sources" | "levels" | "revisions" | "assigned" | "scope" | "findings" | "staging" | "publishing";
 
 function BaselineDialog({ id, onClose, admin }: { id: number; onClose: () => void; admin: boolean }) {
   const qc = useQueryClient();
@@ -233,18 +280,20 @@ function DialogBody({
           { id: "entries", label: "Versions" },
           { id: "revisions", label: `Revisions (${revs.length})` },
           { id: "assigned", label: `Assigned to (${baseline.assigned})` },
+          ...(baseline.kind === "tracking" ? [{ id: "sources" as DetailTab, label: `Sources (${baseline.sources})` }] : []),
+          ...(baseline.kind === "standard" || baseline.kind === "tracking" ? [{ id: "levels" as DetailTab, label: "Servers" }] : []),
           { id: "scope", label: "Scope" },
           { id: "findings", label: "Needs attention" },
           ...(baseline.kind === "standard"
-            ? [
-                { id: "publishing" as DetailTab, label: baseline.pending_revs > 0 ? `Publishing (${baseline.pending_revs} waiting)` : "Publishing" },
-                { id: "staging" as DetailTab, label: "Staging and cache" },
-              ]
+            ? [{ id: "publishing" as DetailTab, label: baseline.pending_revs > 0 ? `Publishing (${baseline.pending_revs} waiting)` : "Publishing" }]
             : []),
+          ...(baseline.kind === "standard" || baseline.kind === "tracking" ? [{ id: "staging" as DetailTab, label: "Staging and cache" }] : []),
         ]}
       />
       <div className="tab-panel">
-        {tab === "entries" && <EntriesTab id={baseline.id} kind={baseline.kind} newest={revs.find((r) => r.approved) ?? revs[0]} admin={admin} />}
+        {tab === "entries" && <EntriesTab key={(revs.find((r) => r.approved) ?? revs[0]).rev} id={baseline.id} kind={baseline.kind} newest={revs.find((r) => r.approved) ?? revs[0]} admin={admin && baseline.kind !== "tracking"} />}
+        {tab === "sources" && <SourcesTab baseline={baseline} admin={admin} />}
+        {tab === "levels" && <LevelsTab id={baseline.id} />}
         {tab === "revisions" && <RevisionsTab baselineId={baseline.id} revs={revs} admin={admin} />}
         {tab === "scope" && <ScopeTab baseline={baseline} admin={admin} />}
         {tab === "publishing" && <PublishingTab baseline={baseline} revs={revs} admin={admin} />}
@@ -304,6 +353,103 @@ function EntriesTab({ id, kind, newest, admin }: { id: number; kind: string; new
         </>
       )}
     </div>
+  );
+}
+
+function SourcesTab({ baseline, admin }: { baseline: Baseline; admin: boolean }) {
+  const qc = useQueryClient();
+  const names = useServerNames();
+  const q = useQuery({
+    queryKey: ["baseline-sources", baseline.id],
+    queryFn: async () => (await api.get<List<number>>(`/baselines/${baseline.id}/sources`)).items ?? [],
+  });
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["baseline-sources", baseline.id] });
+    qc.invalidateQueries({ queryKey: ["baselines"] });
+  };
+  const remove = useMutation({ mutationFn: (id: number) => api.del(`/baselines/${baseline.id}/sources/${id}`), onSuccess: done });
+  const approval = useMutation({
+    mutationFn: (on: boolean) => api.patch(`/baselines/${baseline.id}`, { require_approval: on }),
+    onSuccess: done,
+  });
+  return (
+    <QueryState query={q}>
+      <p className="muted">
+        A successful deployment that patches one of these servers saves their versions as the next revision. No source can be
+        added; to change sources, create a new baseline.
+      </p>
+      {(q.data ?? []).length === 0 ? (
+        <div className="muted">No sources left: the baseline stays at its last revision.</div>
+      ) : (
+        <table className="table">
+          <tbody>
+            {q.data!.map((id) => (
+              <tr key={id}>
+                <td>{names.get(id) ?? `server ${id}`}</td>
+                <td className="row-right">
+                  {admin && (
+                    <ConfirmButton
+                      label="Remove"
+                      title="Remove source"
+                      message={`Stop taking versions from ${names.get(id) ?? `server ${id}`}? It cannot be added back.`}
+                      confirmLabel="Remove"
+                      danger
+                      onConfirm={() => remove.mutateAsync(id)}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={baseline.require_approval} disabled={!admin || approval.isPending} onChange={(e) => approval.mutate(e.target.checked)} />
+        Require approval before a published revision is used
+      </label>
+      <ErrorBox error={remove.error ?? approval.error} />
+    </QueryState>
+  );
+}
+
+function LevelsTab({ id }: { id: number }) {
+  const names = useServerNames();
+  const q = useQuery({ queryKey: ["baseline-levels", id], queryFn: () => api.get<BaselineLevel>(`/baselines/${id}/levels`) });
+  return (
+    <QueryState query={q}>
+      {q.data && q.data.servers.length > 0 ? (
+        <>
+          <p>{levelText(q.data)}</p>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Server</th>
+                <th>State</th>
+                <th>Packages behind</th>
+                <th>Packages ahead</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.servers.map((s) => (
+                <tr key={s.server_id}>
+                  <td>
+                    {names.get(s.server_id) ?? `server ${s.server_id}`}
+                    {s.pinned && <span className="muted"> (pinned to another revision)</span>}
+                  </td>
+                  <td>
+                    <Badge tone={LEVEL_TONE[s.state]}>{s.state.replace("_", " ")}</Badge>
+                  </td>
+                  <td>{s.behind}</td>
+                  <td>{s.ahead}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : (
+        <div className="muted">No server follows this baseline yet.</div>
+      )}
+    </QueryState>
   );
 }
 

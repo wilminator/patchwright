@@ -378,20 +378,47 @@ func (d deploymentInstalls) InstalledByDeployment(ctx context.Context, id int64)
 	}
 	var out []model.Update
 	for _, sr := range dep.Servers {
-		if sr.InstallJobID == nil {
+		if sr.InstallJobID != nil {
+			out = append(out, d.jobInstalls(ctx, *sr.InstallJobID)...)
+		}
+	}
+	return out, nil
+}
+
+// jobInstalls is what one successful install job installed.
+func (d deploymentInstalls) jobInstalls(ctx context.Context, id int64) []model.Update {
+	j, err := d.st.GetJob(ctx, id)
+	if err != nil || j.Status != model.JobSucceeded {
+		return nil
+	}
+	var res struct {
+		Install struct {
+			Installed []model.Update `json:"installed"`
+		} `json:"install"`
+	}
+	if json.Unmarshal(j.Result, &res) != nil {
+		return nil
+	}
+	return res.Install.Installed
+}
+
+// patched returns, per server a deployment finished, what it installed there
+// (nothing, for a server that was only rebooted or already up to date).
+func (d deploymentInstalls) patched(ctx context.Context, id int64) (map[int64][]model.Update, error) {
+	dep, err := d.repo.GetDeployment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]model.Update{}
+	for _, sr := range dep.Servers {
+		if sr.Stage != deploy.StageDone {
 			continue
 		}
-		j, err := d.st.GetJob(ctx, *sr.InstallJobID)
-		if err != nil || j.Status != model.JobSucceeded {
-			continue
-		}
-		var res struct {
-			Install struct {
-				Installed []model.Update `json:"installed"`
-			} `json:"install"`
-		}
-		if json.Unmarshal(j.Result, &res) == nil {
-			out = append(out, res.Install.Installed...)
+		out[sr.ServerID] = nil
+		for _, job := range []*int64{sr.InstallJobID, sr.CatchUpJobID} {
+			if job != nil {
+				out[sr.ServerID] = append(out[sr.ServerID], d.jobInstalls(ctx, *job)...)
+			}
 		}
 	}
 	return out, nil
@@ -424,8 +451,9 @@ func toCacheFile(f jobs.CacheFile) baseline.CacheFile {
 	return baseline.CacheFile{SHA256: f.SHA256, Name: f.Name, Package: f.Package, Version: f.Version, Arch: f.Arch, Size: f.Size}
 }
 
-// deploymentPublisher publishes what a successful deployment installed to
-// the baselines that name the deployment's groups as their source.
+// deploymentPublisher publishes after a successful deployment: to tracking
+// baselines the level of their sources when one of them was patched, and to
+// baselines that name a target group as their source what was installed.
 type deploymentPublisher struct {
 	inst deploymentInstalls
 	svc  *baseline.Service
@@ -433,19 +461,27 @@ type deploymentPublisher struct {
 }
 
 func (p deploymentPublisher) Succeeded(ctx context.Context, d deploy.Deployment) {
-	if len(d.Plan.TargetGroupIDs) == 0 {
-		return
-	}
 	ctx = context.WithoutCancel(ctx)
-	ups, err := p.inst.InstalledByDeployment(ctx, d.ID)
+	patched, err := p.inst.patched(ctx, d.ID)
 	if err != nil {
-		p.log.Warn("baseline publish: reading installs", "deployment", d.ID, "err", err)
+		p.log.Warn("baseline publish: reading the deployment", "deployment", d.ID, "err", err)
 		return
 	}
-	pub, err := p.svc.PublishFromDeployment(ctx, d.ID, d.Plan.TargetGroupIDs, ups)
+	pub, err := p.svc.PublishTracking(ctx, d.ID, patched)
 	if err != nil {
-		p.log.Warn("baseline publish", "deployment", d.ID, "err", err)
-		return
+		p.log.Warn("baseline publish: tracking", "deployment", d.ID, "err", err)
+	}
+	if len(d.Plan.TargetGroupIDs) > 0 {
+		ups, err := p.inst.InstalledByDeployment(ctx, d.ID)
+		if err != nil {
+			p.log.Warn("baseline publish: reading installs", "deployment", d.ID, "err", err)
+			return
+		}
+		more, err := p.svc.PublishFromDeployment(ctx, d.ID, d.Plan.TargetGroupIDs, ups)
+		if err != nil {
+			p.log.Warn("baseline publish", "deployment", d.ID, "err", err)
+		}
+		pub = append(pub, more...)
 	}
 	for _, x := range pub {
 		p.log.Info("baseline revision published", "deployment", d.ID, "baseline", x.BaselineID, "rev", x.Rev, "approved", x.Approved)
