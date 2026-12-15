@@ -736,7 +736,10 @@ while ($true) {
                 foreach ($vm in $r.Test) { $have[$vm] = @((Invoke-PwApi GET "/servers/$(Get-ServerId $vm)/packages").items) }
                 $new = @($entries | Where-Object { $names -contains $_.name })
                 if ($role -ne 'dc') {
-                    $missing = @($names | Where-Object { $n = $_; -not @($new | Where-Object { $_.name -eq $n }).Count })
+                    # An update can replace a package (rsyslog takes over
+                    # rsyslog-logrotate): what no server has is not part of a level.
+                    $present = @($names | Where-Object { $n = $_; @($r.Test | Where-Object { @($have[$_] | Where-Object { $_.name -eq $n }).Count }).Count })
+                    $missing = @($present | Where-Object { $n = $_; -not @($new | Where-Object { $_.name -eq $n }).Count })
                     Assert-True (-not $missing.Count) "installed on test but not in revision $rev`: $(($missing | Select-Object -First 8) -join ' ')"
                     $off = @($new | Where-Object { $e = $_; -not @($r.Test | Where-Object { Test-EntHas $have[$_] $e }).Count })
                     Assert-True (-not $off.Count) "revision $rev names versions no test server has: $(($off | Select-Object -First 8 | ForEach-Object { "$($_.name) $($_.version)" }) -join '; ')"
