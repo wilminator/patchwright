@@ -49,7 +49,13 @@ Invoke-Stage 'sso' 'single sign-on against a real Keycloak (test\sso\keycloak)' 
     [IO.File]::WriteAllText((Join-Path $dockerConfig 'config.json'), '{}')
     $oldDockerConfig = $env:DOCKER_CONFIG
     $env:DOCKER_CONFIG = $dockerConfig
-    $p = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`"" `
+    # Building here needs the Docker credential helper, which the scheduled task's
+    # logon session cannot use even with an empty Docker config, so the run uses
+    # the image Start-LabStack.ps1 built from this checkout, tagged for the test.
+    $noBuild = ''
+    $null = & docker tag ghcr.io/wilminator/patchwright:main ghcr.io/wilminator/patchwright:ssotest 2>&1
+    if ($LASTEXITCODE -eq 0) { $noBuild = ' -NoBuild' }
+    $p = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`"$noBuild" `
         -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
     $env:DOCKER_CONFIG = $oldDockerConfig   # the child has its own copy
     $null = $p.Handle   # without this ExitCode stays empty
