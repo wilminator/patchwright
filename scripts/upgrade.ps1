@@ -71,7 +71,7 @@ if (-not $done) { $lines.Add("PATCHWRIGHT_IMAGE_TAG=$ImageTag") }
 [System.IO.File]::WriteAllBytes($script:EnvFile, $script:PwUtf8NoBom.GetBytes((($lines.ToArray()) -join "`n") + "`n"))
 if (-not (Invoke-PwComposeChange @('pull', 'patchwright') -AllowFailure)) {
     Copy-Item -LiteralPath "$($script:EnvFile).before-upgrade" -Destination $script:EnvFile -Force
-    Stop-Pw "could not pull tag $ImageTag; deploy\.env is unchanged"
+    Stop-Pw "could not pull tag $ImageTag; deploy\.env is unchanged. `"unauthorized`" can also mean the tag is not published yet or the image package is private"
 }
 Write-Host 'To go back: copy deploy\.env.before-upgrade over deploy\.env, then: cd deploy; docker compose up -d'
 Write-PwInfo 'Restarting'

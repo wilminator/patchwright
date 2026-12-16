@@ -216,6 +216,37 @@ sign in at all.
    PATCHWRIGHT_OIDC_DISPLAY_NAME=Keycloak
    ```
 
+## PortalGuard (BIO-key)
+
+1. The issuer is `https://<portalguard host>` with no path and no
+   trailing slash. Check it with
+   `curl https://<host>/.well-known/openid-configuration`: the `issuer`
+   value in the answer is what `configure-sso` needs, character for
+   character.
+2. Create a relying party for Patchwright. On the *Grants / Flows* tab:
+   **Authorization Code Grant** on, **Allow PKCE** *off*. PortalGuard
+   compares the callback URL again when it redeems a code that was issued
+   with PKCE and rejects it (`invalid_grant`, "Invalid authorization
+   code"), even when the URLs are identical. Patchwright still sends a
+   PKCE challenge; PortalGuard ignores it while the box is unchecked.
+   Restart PortalGuard after changing the setting.
+3. Signing: RSA SHA-256. Callback URL: exactly
+   `<PATCHWRIGHT_PUBLIC_URL>/api/v1/auth/oidc/callback`, lower case.
+4. Identity claims (the relying party defines what the generic discovery
+   document does not list):
+
+   | Claim | Source | Used for |
+   |---|---|---|
+   | `sub` | a stable, never-empty identifier such as `employeeId` | Account key. Empty means login is refused. |
+   | `preferred_username` | `samAccountName` | User name |
+   | `email` | `mail` | Fallback user name |
+   | `name` | `displayName` | Display name |
+   | `groups` | Groups (unqualified names) | Role mappings |
+
+   Make sure the groups claim is released in the ID token, not only from
+   the userinfo endpoint.
+5. Role mappings use the group names exactly as PortalGuard sends them.
+
 ## Testing and troubleshooting
 
 1. Restart the server role and check `GET /api/v1/auth/providers`: it
@@ -229,7 +260,8 @@ sign in at all.
 | Symptom | Cause |
 |---|---|
 | `oidc discovery` error in the log | Issuer URL wrong, or the server cannot reach the IdP on 443 (proxy, firewall, DNS). Patchwright fetches `<issuer>/.well-known/openid-configuration`. |
-| IdP says "redirect URI mismatch" | The registered URI must be exactly `<PATCHWRIGHT_PUBLIC_URL>/api/v1/auth/oidc/callback`, same scheme, host and port. |
+| IdP says "redirect URI mismatch" | The registered URI must be exactly `<PATCHWRIGHT_PUBLIC_URL>/api/v1/auth/oidc/callback`, same scheme, host and port. Patchwright lower-cases the host of `PATCHWRIGHT_PUBLIC_URL`, so register the callback with a lower-case host. |
 | "state mismatch" / login loop | Cookie key differs between replicas, the login took over 10 minutes, or the proxy changes the host name. |
 | Logged in, no servers visible | No role mapping matched; see above. Entra: group overage. |
 | Worked yesterday, fails today | Client secret expired (Entra, Okta), or the IdP signing keys rotated and the IdP is unreachable. |
+| Login fails with `invalid_grant` / "Invalid authorization code" in the log (`sso login failed`) | The IdP rejected the code exchange. PortalGuard: turn *Allow PKCE* off in the relying party. Otherwise check that the registered callback URL matches the public URL exactly. |

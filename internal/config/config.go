@@ -447,7 +447,7 @@ func (c *Config) applyDefaults() {
 	if c.Workers <= 0 {
 		c.Workers = 10
 	}
-	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
+	c.PublicURL = lowerURLAuthority(strings.TrimRight(c.PublicURL, "/"))
 	if c.Gateway.PublicAddr == "" {
 		if u, err := url.Parse(c.PublicURL); err == nil && u.Hostname() != "" {
 			_, port, _ := net.SplitHostPort(c.Gateway.Listen)
@@ -457,6 +457,23 @@ func (c *Config) applyDefaults() {
 			c.Gateway.PublicAddr = net.JoinHostPort(u.Hostname(), port)
 		}
 	}
+}
+
+// lowerURLAuthority lower-cases the scheme and host of u (host names are
+// case-insensitive, but an identity provider may compare the redirect URI
+// built from PATCHWRIGHT_PUBLIC_URL as plain text against what a browser
+// sends, and browsers lower-case the host). The path is left as written.
+func lowerURLAuthority(u string) string {
+	i := strings.Index(u, "://")
+	if i < 0 {
+		return u
+	}
+	rest := u[i+3:]
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	return strings.ToLower(u[:i]) + "://" + strings.ToLower(rest[:end]) + rest[end:]
 }
 
 // DSN returns the database connection string: PATCHWRIGHT_DATABASE_URL if
