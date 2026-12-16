@@ -138,3 +138,21 @@ func TestValidateTLSHTTPSOnly(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestPublicURLHostIsLowerCased(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(empty, nil, 0o600)
+	c, err := LoadFrom(envMap(map[string]string{
+		"PATCHWRIGHT_CONFIG":     empty,
+		"PATCHWRIGHT_PUBLIC_URL": "HTTPS://PATCHWRIGHT.Avc.edu:8444/",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PublicURL != "https://patchwright.avc.edu:8444" {
+		t.Fatalf("public URL %q", c.PublicURL)
+	}
+	if got := lowerURLAuthority("https://Host.example/Path/X"); got != "https://host.example/Path/X" {
+		t.Fatalf("path changed: %q", got)
+	}
+}
