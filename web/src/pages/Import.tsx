@@ -311,6 +311,8 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
   const [startTLS, setStartTLS] = useState(!!s.start_tls);
   const [caPEM, setCaPEM] = useState((s.ca_cert_pem as string) ?? "");
   const [insecureTLS, setInsecureTLS] = useState(!!s.insecure);
+  const [discover, setDiscover] = useState(!!s.discover_dcs);
+  const [site, setSite] = useState((s.site as string) ?? "");
   // Cloud
   const [providerId, setProviderId] = useState<number | "">(source?.provider_id ?? "");
   const [cloudJSON, setCloudJSON] = useState(source && source.kind !== "ad" ? JSON.stringify(s, null, 2) : "");
@@ -333,6 +335,8 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
         if (startTLS) settings.start_tls = true;
         if (caPEM.trim()) settings.ca_cert_pem = caPEM;
         if (insecureTLS) settings.insecure = true;
+        if (discover) settings.discover_dcs = true;
+        if (discover && site.trim()) settings.site = site.trim();
         if (!settings.ous || (settings.ous as string[]).length === 0) delete settings.ous;
       } else {
         try {
@@ -401,6 +405,17 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
               Domain controller URL
               <input value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="ldaps://dc1.corp.example.com" />
             </label>
+            <label className="check">
+              <input type="checkbox" checked={discover} onChange={(e) => setDiscover(e.target.checked)} />
+              The URL is the domain name (ldaps://corp.example.com): find its domain controllers in DNS and use the first
+              one that answers
+            </label>
+            {discover && (
+              <label>
+                AD site (optional, prefers controllers in that site)
+                <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="Default-First-Site-Name" />
+              </label>
+            )}
             <label>
               Search base (DN)
               <input value={baseDN} onChange={(e) => setBaseDN(e.target.value)} placeholder="DC=corp,DC=example,DC=com" />

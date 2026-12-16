@@ -181,6 +181,8 @@ same source looks like this:
 | Setting | Default | Meaning |
 |---|---|---|
 | `url` | required | `ldaps://host[:636]`, or `ldap://host[:389]` with `start_tls` |
+| `discover_dcs` | false | the `url` host is the domain name (`ldaps://avc.edu`): look up the controllers in DNS (`_ldap._tcp.dc._msdcs.<domain>`) and try up to five in DNS priority order, each verified under its own name, until one connects and binds |
+| `site` | | with `discover_dcs`, look up the controllers of this AD site (`_ldap._tcp.<site>._sites.dc._msdcs.<domain>`) |
 | `start_tls` | false | upgrade an `ldap://` connection to TLS |
 | `ca_cert_pem` | | your internal CA, if the DC certificate is not publicly trusted. The certificate must also list the host name in `url`: a domain name (`avc.edu`) is not on a controller's certificate, so use a controller's name (`ldaps://dc1.avc.edu`). |
 | `insecure` | false | skip certificate checks, the name check included. The "Do not verify the certificate" box on the source form. Without verification the bind password can be read by anyone who can sit between the server and the domain controller, so prefer `ca_cert_pem` and a controller's own name. |

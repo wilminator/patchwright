@@ -33,6 +33,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -60,10 +61,16 @@ var Attributes = []string{"name", "dNSHostName", "operatingSystem", "operatingSy
 
 // Settings is the source's settings JSON.
 type Settings struct {
-	URL            string   `json:"url"`
-	StartTLS       bool     `json:"start_tls,omitempty"`
-	CACertPEM      string   `json:"ca_cert_pem,omitempty"`
-	Insecure       bool     `json:"insecure,omitempty"`
+	URL       string `json:"url"`
+	StartTLS  bool   `json:"start_tls,omitempty"`
+	CACertPEM string `json:"ca_cert_pem,omitempty"`
+	Insecure  bool   `json:"insecure,omitempty"`
+	// DiscoverDCs treats the URL host as a domain name: the domain
+	// controllers are looked up in DNS (_ldap._tcp.dc._msdcs.<domain>, or
+	// the _sites record when Site is set) and tried one by one, each
+	// verified under its own name.
+	DiscoverDCs    bool     `json:"discover_dcs,omitempty"`
+	Site           string   `json:"site,omitempty"`
 	AllowPlaintext bool     `json:"allow_plaintext,omitempty"`
 	BaseDN         string   `json:"base_dn"`
 	OUs            []string `json:"ous,omitempty"`
@@ -388,7 +395,71 @@ type ldapSearcher struct {
 
 // dialLDAP connects, upgrades with StartTLS when asked, and binds.
 func dialLDAP(ctx context.Context, s Settings, username, password string) (Searcher, error) {
-	u, _ := url.Parse(s.URL)
+	if !s.DiscoverDCs {
+		return dialOne(ctx, s, s.URL, username, password)
+	}
+	urls, err := discoverDCs(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, u := range urls {
+		sr, err := dialOne(ctx, s, u, username, password)
+		if err == nil {
+			return sr, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, errors.Join(errs...)
+}
+
+// maxDCAttempts bounds how many discovered controllers one run tries.
+const maxDCAttempts = 5
+
+// lookupSRV is replaced in tests.
+var lookupSRV = net.DefaultResolver.LookupSRV
+
+// discoverDCs returns ldaps/ldap URLs for the domain's controllers, in
+// DNS priority/weight order. The port is the URL's, or 636 (389 with
+// StartTLS or ldap://).
+func discoverDCs(ctx context.Context, s Settings) ([]string, error) {
+	u, err := url.Parse(s.URL)
+	if err != nil || u.Hostname() == "" {
+		return nil, fmt.Errorf("ad: bad url %q", s.URL)
+	}
+	domain := u.Hostname()
+	name := "dc._msdcs." + domain
+	if s.Site != "" {
+		name = s.Site + "._sites.dc._msdcs." + domain
+	}
+	_, recs, err := lookupSRV(ctx, "ldap", "tcp", name)
+	if err != nil || len(recs) == 0 {
+		return nil, fmt.Errorf("ad: no domain controllers found in DNS (_ldap._tcp.%s): %v", name, err)
+	}
+	port := u.Port()
+	if port == "" {
+		port = "636"
+		if u.Scheme == "ldap" {
+			port = "389"
+		}
+	}
+	var out []string
+	for _, r := range recs {
+		host := strings.TrimSuffix(r.Target, ".")
+		out = append(out, u.Scheme+"://"+net.JoinHostPort(host, port))
+		if len(out) == maxDCAttempts {
+			break
+		}
+	}
+	return out, nil
+}
+
+// dialOne connects to one URL.
+func dialOne(ctx context.Context, s Settings, rawURL, username, password string) (Searcher, error) {
+	u, _ := url.Parse(rawURL)
 	tlsCfg := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
 	if s.Insecure {
 		tlsCfg.InsecureSkipVerify = true //nolint:gosec // admin opted in, lab only
@@ -401,7 +472,7 @@ func dialLDAP(ctx context.Context, s Settings, username, password string) (Searc
 		pool.AppendCertsFromPEM([]byte(s.CACertPEM))
 		tlsCfg.RootCAs = pool
 	}
-	conn, err := ldap.DialURL(s.URL, ldap.DialWithTLSConfig(tlsCfg))
+	conn, err := ldap.DialURL(rawURL, ldap.DialWithTLSConfig(tlsCfg))
 	if err != nil {
 		return nil, fmt.Errorf("ad: connect %s: %w", u.Host, err)
 	}
