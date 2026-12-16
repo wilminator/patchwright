@@ -182,8 +182,8 @@ same source looks like this:
 |---|---|---|
 | `url` | required | `ldaps://host[:636]`, or `ldap://host[:389]` with `start_tls` |
 | `start_tls` | false | upgrade an `ldap://` connection to TLS |
-| `ca_cert_pem` | | your internal CA, if the DC certificate is not publicly trusted |
-| `insecure` | false | skip certificate checks (lab only) |
+| `ca_cert_pem` | | your internal CA, if the DC certificate is not publicly trusted. The certificate must also list the host name in `url`: a domain name (`avc.edu`) is not on a controller's certificate, so use a controller's name (`ldaps://dc1.avc.edu`). |
+| `insecure` | false | skip certificate checks, the name check included. The "Do not verify the certificate" box on the source form. Without verification the bind password can be read by anyone who can sit between the server and the domain controller, so prefer `ca_cert_pem` and a controller's own name. |
 | `allow_plaintext` | false | allow `ldap://` without TLS. The password crosses the network in clear text and current AD hardening rejects it anyway; lab only. |
 | `base_dn` | required unless `ous` | where to search |
 | `ous` | | search only these containers (each searched separately) |

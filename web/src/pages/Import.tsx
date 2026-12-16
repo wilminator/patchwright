@@ -310,6 +310,7 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
   const [staleDays, setStaleDays] = useState(String((s.stale_days as number) ?? 0));
   const [startTLS, setStartTLS] = useState(!!s.start_tls);
   const [caPEM, setCaPEM] = useState((s.ca_cert_pem as string) ?? "");
+  const [insecureTLS, setInsecureTLS] = useState(!!s.insecure);
   // Cloud
   const [providerId, setProviderId] = useState<number | "">(source?.provider_id ?? "");
   const [cloudJSON, setCloudJSON] = useState(source && source.kind !== "ad" ? JSON.stringify(s, null, 2) : "");
@@ -331,6 +332,7 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
         if (filter.trim()) settings.filter = filter.trim();
         if (startTLS) settings.start_tls = true;
         if (caPEM.trim()) settings.ca_cert_pem = caPEM;
+        if (insecureTLS) settings.insecure = true;
         if (!settings.ous || (settings.ous as string[]).length === 0) delete settings.ous;
       } else {
         try {
@@ -454,6 +456,15 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
             <label>
               CA certificate (PEM, only if your internal CA is not already trusted)
               <textarea rows={3} className="mono" value={caPEM} onChange={(e) => setCaPEM(e.target.value)} />
+              <span className="hint">
+                The certificate must also cover the name in the URL. A domain name such as avc.edu is not on a domain
+                controller&rsquo;s certificate: use a controller&rsquo;s own name (ldaps://dc1.avc.edu).
+              </span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={insecureTLS} onChange={(e) => setInsecureTLS(e.target.checked)} />
+              Do not verify the certificate (anyone on the network path could impersonate the domain controller and
+              read the bind password)
             </label>
           </fieldset>
         ) : (
