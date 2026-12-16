@@ -856,7 +856,7 @@ Invoke-Stage 'rpc' 'RPC over SMB (TCP 445) with WinRM switched off' {
         $j = Start-PwScan $id
         $deadline = (Get-Date).AddSeconds(120)
         do { Start-Sleep -Seconds 3; $s = (Invoke-PwApi GET "/jobs/$($j.id)").status } while ($s -eq 'queued' -and (Get-Date) -lt $deadline)
-        Start-Sleep -Seconds 8   # let the remote PowerShell start
+        Start-Sleep -Seconds 3   # let the remote PowerShell start, but cancel before a fast scan ends
         $null = Invoke-PwApi POST "/jobs/$($j.id)/cancel" -ExpectStatus 200, 202, 409
         $r = Wait-PwJob $j.id -AllowFailure -TimeoutSec 300
         if ($r.status -eq 'succeeded') { return 'the scan finished before the cancel arrived; nothing to check' }
