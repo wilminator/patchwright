@@ -3,11 +3,18 @@
 # that). It replaces only what depends on Hyper-V or on Windows VMs, which the
 # KVM lab does not have.
 
-# Checks that need a Windows VM become SKIP rows.
+# Checks that need a Windows VM the KVM lab does not have become SKIP rows.
+# A check names its VM first ("pw-win2025: ..."); the others ("Windows ...",
+# "... refused for a Windows server") need any Windows VM.
+$script:LabVMNames = @(Get-VM | ForEach-Object Name)
 $script:WindowsCheck = '^(pw-win|pw-dc|pw-hv)|^Windows |refused for a Windows server'
 $script:HyperVTestStep = ${function:Test-Step}
 function Test-Step([string]$check, [scriptblock]$block) {
-    if ($check -match $script:WindowsCheck) { Add-Result SKIP $check 'needs a Windows VM; the KVM lab has none'; return $false }
+    if ($check -match $script:WindowsCheck) {
+        $named = [regex]::Match($check, '^(pw-[a-z0-9]+)').Groups[1].Value
+        $have = if ($named) { $script:LabVMNames -contains $named } else { @($script:LabVMNames | Where-Object { $_ -match '^pw-(win|dc|hv|wsus)' }).Count -gt 0 }
+        if (-not $have) { Add-Result SKIP $check 'needs a Windows VM the KVM lab does not have'; return $false }
+    }
     & $script:HyperVTestStep $check $block
 }
 
@@ -27,7 +34,30 @@ function Invoke-PwApi {
     PatchwrightLab\Invoke-PwApi @args
 }
 
-function Invoke-Direct([string]$vm, [scriptblock]$block, [object[]]$arguments = @()) { throw "${vm}: the KVM lab has no Windows VMs" }
+# PowerShell Direct becomes SSH (LabVM-libvirt.psm1), as the account the credential names.
+function Invoke-Direct([string]$vm, [scriptblock]$block, [object[]]$arguments = @()) {
+    LabVM-libvirt\Invoke-Direct $vm $block $arguments -User (Get-VmCred $vm).UserName
+}
+$script:KvmModule = (Get-Module LabVM-libvirt).Path
+# Invoke-Command -VMName (PowerShell Direct) does not exist on Linux.
+function Invoke-Command {
+    [CmdletBinding()]
+    param([string]$VMName, [pscredential]$Credential, [scriptblock]$ScriptBlock, [object[]]$ArgumentList, [switch]$AsJob,
+        [Parameter(ValueFromRemainingArguments)]$Rest)
+    if (-not $VMName) {
+        $real = Get-Command Invoke-Command -CommandType Cmdlet
+        return & $real @PSBoundParameters
+    }
+    $user = if ($Credential) { $Credential.UserName } else { 'Administrator' }
+    if ($AsJob) {
+        return Start-Job -ArgumentList $script:KvmModule, $VMName, $ScriptBlock.ToString(), $ArgumentList, $user -ScriptBlock {
+            param($module, $vm, $code, $arguments, $user)
+            Import-Module $module
+            LabVM-libvirt\Invoke-Direct $vm ([scriptblock]::Create($code)) $arguments -User $user
+        }
+    }
+    LabVM-libvirt\Invoke-Direct $VMName $ScriptBlock $ArgumentList -User $user
+}
 
 # The original asks Windows whether it runs elevated.
 function Reset-LabVM([string[]]$names) {

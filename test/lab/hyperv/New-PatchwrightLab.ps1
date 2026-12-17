@@ -131,7 +131,7 @@ $Defs = [ordered]@{
     rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
     # Opt-in (-VM kvmhost): one Ubuntu with Docker and nested KVM, which runs the Linux half of the
     # suite in test\lab\kvm (Invoke-KvmHostRun.ps1). Standalone: not in the import list, no baseline.
-    kvmhost   = @{ Name = 'pw-kvmhost'; Kind = 'linux'; Distro = 'ubuntu'; Octet = 70; Cpu = 12; Start = 24GB; Disk = 160GB; Os = 'Ubuntu 24.04 LTS (Docker and nested KVM)'; NestedVirt = $true; Docker = $true; Standalone = $true }
+    kvmhost   = @{ Name = 'pw-kvmhost'; Kind = 'linux'; Distro = 'ubuntu'; Octet = 70; Cpu = 14; Start = 48GB; Disk = 160GB; Os = 'Ubuntu 24.04 LTS (Docker and nested KVM)'; NestedVirt = $true; Docker = $true; Standalone = $true }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Bigger setup: a second domain controller and a WSUS server. Both are built as
@@ -1163,6 +1163,15 @@ foreach ($d in $want) {
     Write-Step "$($d.Name): $($d.Os)"
     $have = Get-VM -Name $d.Name -ErrorAction SilentlyContinue
     if ($have -and $have.Notes -notlike 'patchwright-lab:*') { throw "A VM named $($d.Name) exists that is not a lab VM; rename or remove it yourself." }
+    if ($have -and $d.Standalone -and $d.NestedVirt -and ((Get-VMMemory -VMName $d.Name).Startup -ne $d.Start -or (Get-VMProcessor -VMName $d.Name).Count -ne $d.Cpu)) {
+        # The VM that hosts the KVM lab holds guests of its own: a change of its size in the
+        # definition above is applied to the VM that exists (it restarts, and so do its guests).
+        Write-Note ('Resizing to {0} CPUs and {1:N0} GB (it restarts).' -f $d.Cpu, ($d.Start / 1GB))
+        if ($have.State -ne 'Off') { Stop-VM -Name $d.Name -Force }
+        Set-VMProcessor -VMName $d.Name -Count $d.Cpu
+        Set-VMMemory -VMName $d.Name -StartupBytes $d.Start
+        $have = Get-VM -Name $d.Name
+    }
     if ($have) {
         # Off after a host reboot (the lab VMs never auto-start): start it, so this run can finish its setup.
         if ($have.State -ne 'Running') { Start-VM -Name $d.Name; Write-Note 'Exists already; started.' } else { Write-Note 'Exists already; skipped.' }

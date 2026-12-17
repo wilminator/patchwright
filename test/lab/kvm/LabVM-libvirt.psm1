@@ -130,9 +130,19 @@ function Invoke-GuestProcess([string]$vm, [string]$path, [string[]]$argument, [i
     }
 }
 
+# A guest's address: the last byte of its MAC address is the last octet of the
+# lab address (Get-LabMac in ..\hyperv\New-PatchwrightLab.ps1).
+function Get-GuestAddress([string]$vm) {
+    $mac = (Get-VMNetworkAdapter -VMName $vm | Select-Object -First 1).MacAddress
+    '192.168.250.{0}' -f [Convert]::ToInt32($mac.Substring($mac.Length - 2), 16)
+}
+
 # Invoke-Direct runs a script block in a Windows guest and returns objects, as
-# Invoke-Command -VMName does: arguments and results travel as CliXml.
-function Invoke-Direct([string]$vm, [scriptblock]$block, [object[]]$arguments = @()) {
+# Invoke-Command -VMName does: arguments and results travel as CliXml. The
+# guests have OpenSSH with the lab key for administrators (windows-setup.ps1),
+# so the script goes over SSH; $User is the account named in the credential
+# the Hyper-V lab would have used (the key logs in as any administrator).
+function Invoke-Direct([string]$vm, [scriptblock]$block, [object[]]$arguments = @(), [string]$User = 'Administrator') {
     $b64 = { param($s) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
     $code = & $b64 $block.ToString()
     $argXml = & $b64 ([Management.Automation.PSSerializer]::Serialize([object[]]$arguments))
@@ -146,13 +156,27 @@ try {
 } catch { `$o = @{ ok = `$false; error = "`$_" } }
 [Console]::Out.Write('<<PW>>' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json `$o -Compress))))
 "@
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapper))
-    $r = Invoke-GuestProcess $vm 'powershell.exe' @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
-    $at = $r.Stdout.LastIndexOf('<<PW>>')
-    if ($at -lt 0) { throw "$vm`: no result (exit $($r.Code)): $($r.Stderr)" }
-    $o = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($r.Stdout.Substring($at + 6).Trim())) | ConvertFrom-Json
+    # The script goes in on standard input: a command line (cmd.exe takes 8191
+    # characters) is too short for some of them. One line, read with ReadLine:
+    # Windows' sshd does not always pass on the end of the input, so a
+    # ReadToEnd would wait for ever.
+    $stub = '$ErrorActionPreference = ''Stop''; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine())))'
+    $encodedStub = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($stub))
+    $stdin = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($wrapper))
+    $address = Get-GuestAddress $vm
+    # ssh takes no backslash: "pw-win2025\Administrator" is the local account, "PWLAB\x" is x@PWLAB.
+    if ($User -match '^([^\\]+)\\(.+)$') { $User = if ($Matches[1] -eq $vm) { $Matches[2] } else { "$($Matches[2])@$($Matches[1])" } }
+    $sshArgs = @('-T', '-i', '/lab/keys/patchwright_lab_ed25519', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8',
+        '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-l', $User, $address,
+        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encodedStub")
+    $out = ($stdin | & ssh @sshArgs 2>$null) -join "`n"
+    $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    $at = $out.LastIndexOf('<<PW>>')
+    if ($at -lt 0) { throw "$vm`: no result over SSH to $User@$address (exit $code): $($out.Trim())" }
+    $o = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($out.Substring($at + 6).Trim())) | ConvertFrom-Json
     if (-not $o.ok) { throw "$vm`: $($o.error)" }
     [Management.Automation.PSSerializer]::Deserialize($o.data)
 }
 
-Export-ModuleMember -Function Get-VM, Start-VM, Stop-VM, Get-VMSnapshot, Checkpoint-VM, Restore-VMSnapshot, Get-VMNetworkAdapter, Get-VMMemory, Set-VMMemory, Invoke-GuestProcess, Invoke-Direct
+Export-ModuleMember -Function Get-VM, Start-VM, Stop-VM, Get-VMSnapshot, Checkpoint-VM, Restore-VMSnapshot, Get-VMNetworkAdapter, Get-VMMemory, Set-VMMemory, Invoke-GuestProcess, Invoke-Direct, Get-GuestAddress, Invoke-Virsh
