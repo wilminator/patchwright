@@ -396,7 +396,7 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
         & $setSource 'inherit'
         $null = Test-Step 'install from WSUS installs the approved updates' {
             $s = & $scan
-            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Required) 'the required update is not offered after going back to WSUS'
+            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Required) "the required update is not offered after going back to WSUS ($($s.Updates.Count) offered; scan log: $(($s.Log -replace '\s+', ' ').Trim()))"
             $ctx.Since = [string](Invoke-WsusStageVm 'pw-wsus' 120 { [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss') })
             $j = Install-PwUpdates $id | Wait-PwJob -TimeoutSec 5400
             Assert-True ([string]$j.output -match 'Windows update source: device') 'the log does not name the source'

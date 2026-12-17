@@ -84,10 +84,13 @@ For example, the full lab: `.\New-PatchwrightLab.ps1 -VM ubuntu,rocky,dc,winserv
 
 ### The Linux half under KVM
 
-The Linux stages also run without Hyper-V guests, in a KVM lab inside Docker
+The suite also runs without Hyper-V guests, in a KVM lab inside Docker
 (`test\lab\kvm`): a libvirt host container builds `pw-ubuntu` and `pw-rocky` as
-KVM VMs, with Postgres and Patchwright next to them. The Windows-only checks
-are skipped there. Two ways to run it, both on the Windows machine:
+KVM VMs, with Postgres and Patchwright next to them. Checks for a VM that is
+not in the lab are skipped, and so are those that need Hyper-V itself
+(`hyperv-snapshots`, `hypervisor-kit`, the nested `hv` guest), Keycloak, the
+browser screenshots and the enterprise scenario. Two ways to run it, both on
+the Windows machine:
 
 - With Docker Desktop (needs `/dev/kvm`, which its WSL 2 backend provides):
   `.\test\lab\kvm\run-lab.ps1`. `-Stage health,ssh-linux` picks stages.
@@ -96,7 +99,22 @@ are skipped there. Two ways to run it, both on the Windows machine:
   `.\test\lab\kvm\Invoke-KvmHostRun.ps1`. It copies the committed files of the
   checkout to the VM, so what runs is what is committed. `test -Stage ...`
   and `down` work as in `run-lab.ps1`. The VM is not in the import list and
-  has no `lab-baseline` checkpoint.
+  has no `lab-baseline` checkpoint. `test -WindowsUpdates` installs real
+  Windows updates, as `-IncludeWindowsUpdates` does for the Hyper-V suite.
+
+**Windows guests under KVM.** The Windows VMs (`dc`, `winserver`, `win11`,
+`win2022`, `win2019`, `dc2`, `wsus`) are built from the same base disks as the
+Hyper-V lab. Copy the disk of each edition you want to `~/images` on
+`pw-kvmhost` first, for example
+`scp C:\PatchwrightLab\images\server2025-core.vhdx labadmin@192.168.250.70:images/`
+(`server2022-core`, `server2019-core` and `win11-enterprise` the same way), then
+run `Invoke-KvmHostRun.ps1 build -VM winserver,dc,...`. The first build converts
+each disk to qcow2 once; every VM is an overlay of it. The domain `pwlab.test`
+is made on `pw-dc` as in the Hyper-V lab. The guests' answer file, clock zone
+and DNS are set by the lab, and commands reach a guest over SSH with the lab
+password (a key login would not carry network credentials, which Active
+Directory commands need). Windows 11 gets a virtual TPM (swtpm).
+`pw-win2012r2` and the nested `hv` guest are not built under KVM.
 
 A build takes about an hour, mostly downloads. When it finishes, each VM has a
 `lab-baseline` checkpoint, and the lab password and SSH key are in
