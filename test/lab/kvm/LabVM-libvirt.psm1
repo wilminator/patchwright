@@ -166,7 +166,16 @@ try {
     $address = Get-GuestAddress $vm
     # ssh takes no backslash: "pw-win2025\Administrator" is the local account, "PWLAB\x" is x@PWLAB.
     if ($User -match '^([^\\]+)\\(.+)$') { $User = if ($Matches[1] -eq $vm) { $Matches[2] } else { "$($Matches[2])@$($Matches[1])" } }
-    $sshArgs = @('-T', '-i', '/lab/keys/patchwright_lab_ed25519', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8',
+    # Password, not the key: a key login has no credentials of its own, so the session cannot
+    # reach the network as the user (Active Directory cmdlets on a member fail). A password
+    # login is a full logon, as PowerShell Direct is.
+    if (-not (Test-Path /tmp/pw-askpass.sh)) {
+        [IO.File]::WriteAllText('/tmp/pw-askpass.sh', "#!/bin/sh`ncat /lab/keys/lab-password.txt`n")
+        & chmod 700 /tmp/pw-askpass.sh
+    }
+    $env:SSH_ASKPASS = '/tmp/pw-askpass.sh'
+    $env:SSH_ASKPASS_REQUIRE = 'force'
+    $sshArgs = @('-T', '-o', 'PreferredAuthentications=password', '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8',
         '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-l', $User, $address,
         "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encodedStub")
     $out = ($stdin | & ssh @sshArgs 2>$null) -join "`n"

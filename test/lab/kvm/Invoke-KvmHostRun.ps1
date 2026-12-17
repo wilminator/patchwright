@@ -27,6 +27,8 @@ param(
     [string]$Address = '192.168.250.70',
     # sync: copy the working tree (committed, changed and new files) instead of HEAD.
     [switch]$Working,
+    # test: install real Windows updates too (slow).
+    [switch]$WindowsUpdates,
     [string]$KeyPath = 'C:\PatchwrightLab\keys\patchwright_lab_ed25519'
 )
 $ErrorActionPreference = 'Stop'
@@ -82,6 +84,7 @@ if ($Action -in 'all', 'build') {
 }
 if ($Action -in 'all', 'test') {
     $stages = if ($Stage) { " -Stage $($Stage -join ',')" } else { '' }
+    if ($WindowsUpdates) { $stages += ' -IncludeWindowsUpdates' }
     Invoke-Remote "$compose exec -T lab pwsh -NoProfile -File /testlab/kvm/Invoke-KvmLabTests.ps1$stages"
 }
 if ($Action -eq 'down') { Invoke-Remote "$compose down -v --remove-orphans" }

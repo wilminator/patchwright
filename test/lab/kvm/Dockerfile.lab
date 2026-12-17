@@ -6,7 +6,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     libvirt-daemon-system libvirt-clients qemu-system-x86 qemu-utils cloud-image-utils \
     iproute2 iptables openssh-client openssl curl ca-certificates \
-    ovmf swtpm swtpm-tools mtools dosfstools
+    ovmf swtpm swtpm-tools mtools dosfstools dnsmasq-base
 RUN printf '%s\n' 'user = "root"' 'group = "root"' 'security_driver = "none"' 'cgroup_controllers = []' 'namespaces = []' 'remember_owner = 0' 'dynamic_ownership = 0' >> /etc/libvirt/qemu.conf
 # The Hyper-V scripts call ssh.exe and cmd.exe.
 COPY shim-ssh.sh /usr/local/bin/ssh.exe

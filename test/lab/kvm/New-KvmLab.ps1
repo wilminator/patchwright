@@ -229,8 +229,10 @@ function New-WindowsVM($d) {
     $dir = "$LabRoot/vms/$($d.Name)"
     New-Item -ItemType Directory -Force $dir | Out-Null
     $disk = "$dir/$($d.Name).qcow2"
-    & qemu-img convert -f qcow2 -O qcow2 $base $disk
-    if ($LASTEXITCODE) { throw "copying the base disk for $($d.Name) failed" }
+    # A layer on top of the base disk (it stays as it is): the VM holds only what it changes.
+    Remove-Item $disk -ErrorAction SilentlyContinue
+    & qemu-img create -q -f qcow2 -b $base -F qcow2 $disk
+    if ($LASTEXITCODE) { throw "making the disk of $($d.Name) failed" }
     $size = [long]$d.Disk
     if ((Get-VHD $disk).Size -lt $size) { Resize-VHD $disk $size }
     $config = "$dir/config.img"
@@ -255,7 +257,7 @@ function New-WindowsVM($d) {
     <hyperv mode='custom'><relaxed state='on'/><vapic state='on'/><spinlocks state='on' retries='8191'/></hyperv>
   </features>
   <cpu mode='host-passthrough'/>
-  <clock offset='localtime'><timer name='hypervclock' present='yes'/></clock>
+  <clock offset='timezone' timezone='America/Los_Angeles'><timer name='hypervclock' present='yes'/></clock>
   <devices>
     <disk type='file' device='disk'><driver name='qemu' type='qcow2' discard='unmap'/><source file='$disk'/><target dev='sda' bus='sata'/><boot order='1'/></disk>
     <controller type='usb' model='qemu-xhci'/>

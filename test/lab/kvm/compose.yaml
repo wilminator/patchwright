@@ -84,6 +84,8 @@ services:
     volumes:
       - secrets:/run/secrets:ro
       - data:/var/lib/patchwright
+      # The lab host's DNS (lab-init.ps1): the domain controller answers for pwlab.test.
+      - ./patchwright-resolv.conf:/etc/resolv.conf:ro
     stop_grace_period: 30s
     mem_limit: 1g
     cpus: 1
