@@ -53,7 +53,8 @@ function Invoke-Command {
         return Start-Job -ArgumentList $script:KvmModule, $VMName, $ScriptBlock.ToString(), $ArgumentList, $user -ScriptBlock {
             param($module, $vm, $code, $arguments, $user)
             Import-Module $module
-            LabVM-libvirt\Invoke-Direct $vm ([scriptblock]::Create($code)) $arguments -User $user
+            $sb = [scriptblock]::Create($code)
+            LabVM-libvirt\Invoke-Direct -vm $vm -block $sb -arguments @($arguments) -User $user
         }
     }
     LabVM-libvirt\Invoke-Direct $VMName $ScriptBlock $ArgumentList -User $user
@@ -68,4 +69,14 @@ function Reset-LabVM([string[]]$names) {
     Write-Host "  .... resetting $($names -join ', ') to lab-baseline" -ForegroundColor DarkGray
     & (Join-Path $PSScriptRoot 'Reset-PatchwrightLab.ps1') -Name $names -SubnetPrefix $SubnetPrefix -LabRoot $LabRoot | Out-Null
     Start-Sleep -Seconds 10
+    # SSH answers before WinRM does on Windows 11 (the service starts late after a boot); a
+    # check that works on the guest at once would find it stopped.
+    foreach ($n in @($names | Where-Object { $_ -match '^pw-(win|dc|wsus)' })) {
+        for ($i = 0; $i -lt 24; $i++) {
+            # Started by hand if need be: on Windows 11 the service can sit stopped for minutes
+            # after a restore (it is a trigger-start service there).
+            try { if (LabVM-libvirt\Invoke-Direct $n { if ((Get-Service WinRM).Status -ne 'Running') { Start-Service WinRM -ErrorAction SilentlyContinue }; (Get-Service WinRM).Status -eq 'Running' } @() -User 'Administrator') { break } } catch { }
+            Start-Sleep -Seconds 5
+        }
+    }
 }
