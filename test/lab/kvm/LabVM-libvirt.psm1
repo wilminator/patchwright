@@ -178,9 +178,16 @@ try {
     $sshArgs = @('-T', '-o', 'PreferredAuthentications=password', '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8',
         '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-l', $User, $address,
         "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encodedStub")
-    $out = ($stdin | & ssh @sshArgs 2>$null) -join "`n"
-    $code = $LASTEXITCODE
-    $global:LASTEXITCODE = 0
+    # A connection that dies before any result (ssh exit 255: sshd on Windows drops sessions
+    # while a script changes WinRM, firewall or the network) is tried again, up to 3 times;
+    # the commands the suite sends are safe to repeat.
+    for ($try = 1; $try -le 3; $try++) {
+        $out = ($stdin | & ssh @sshArgs 2>$null) -join "`n"
+        $code = $LASTEXITCODE
+        $global:LASTEXITCODE = 0
+        if ($out.Contains('<<PW>>') -or $code -ne 255) { break }
+        Start-Sleep -Seconds (5 * $try)
+    }
     $at = $out.LastIndexOf('<<PW>>')
     if ($at -lt 0) { throw "$vm`: no result over SSH to $User@$address (exit $code): $($out.Trim())" }
     $o = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($out.Substring($at + 6).Trim())) | ConvertFrom-Json
