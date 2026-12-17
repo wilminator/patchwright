@@ -397,8 +397,12 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
         $null = Test-Step 'install from WSUS installs the approved updates' {
             $s = & $scan
             Assert-True (@($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Required) "the required update is not offered after going back to WSUS ($($s.Updates.Count) offered; scan log: $(($s.Log -replace '\s+', ' ').Trim()))"
+            # A fresh restore keeps the servicing stack busy for a while; an install started then
+            # fails with 0x80240016 (another installation in progress). Wait it out.
+            $null = Invoke-WsusStageVm 'pw-win2022' 600 { for ($i = 0; $i -lt 50 -and (Get-Process TiWorker -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 10 }; $true }
             $ctx.Since = [string](Invoke-WsusStageVm 'pw-wsus' 120 { [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss') })
             $j = Install-PwUpdates $id | Wait-PwJob -TimeoutSec 5400
+            $ctx.InstallLog = (([string]$j.output -replace '\s+', ' ').Trim())
             Assert-True ([string]$j.output -match 'Windows update source: device') 'the log does not name the source'
             Assert-True ([string]$j.output -match ([regex]::Escape($ctx.Wsus.Required) + ': installed')) "the log does not show '$($ctx.Wsus.Required): installed'"
             "job $($j.id)"
@@ -413,7 +417,7 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
                         Select-String -SimpleMatch '/Content/' |
                         Where-Object { $_.Line.Length -gt 19 -and $_.Line -like "* $client *" -and [string]::CompareOrdinal($_.Line.Substring(0, 19), $since) -ge 0 }).Count
             } @($Ip['pw-win2022'], $ctx.Since)
-            Assert-True ($hits -gt 0) 'no /Content/ request from pw-win2022 since the install started'
+            Assert-True ($hits -gt 0) "no /Content/ request from pw-win2022 since the install started (install log: $($ctx.InstallLog))"
             "$hits content requests"
         }
         $null = Test-Step 'a new scan no longer offers the installed update' {
