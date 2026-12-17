@@ -25,6 +25,10 @@ param(
     [string[]]$VM = @('ubuntu', 'rocky'),
     [string[]]$Stage,
     [string]$Address = '192.168.250.70',
+    # sync: copy the working tree (committed, changed and new files) instead of HEAD.
+    [switch]$Working,
+    # test: install real Windows updates too (slow).
+    [switch]$WindowsUpdates,
     [string]$KeyPath = 'C:\PatchwrightLab\keys\patchwright_lab_ed25519'
 )
 $ErrorActionPreference = 'Stop'
@@ -48,26 +52,39 @@ function Wait-Host {
 }
 
 $compose = 'cd ~/patchwright && docker compose -f test/lab/kvm/compose.yaml'
-$memory = if ($VM.Count -gt 2) { 'PW_KVM_LAB_MEMORY=10g ' } else { '' }
+# "export": an assignment in front of the compose line would apply to its first command, cd.
+$memory = if ($env:PW_KVM_LAB_MEMORY) { "export PW_KVM_LAB_MEMORY=$($env:PW_KVM_LAB_MEMORY); " } elseif ($VM.Count -gt 2) { 'export PW_KVM_LAB_MEMORY=10g; ' } else { '' }
+if ($env:PW_KVM_LAB_CPUS) { $memory += "export PW_KVM_LAB_CPUS=$($env:PW_KVM_LAB_CPUS); " }
+# Disk images in ~/images on the VM (Windows base disks, cloud images) are mounted read-only into the lab.
+$images = 'export PW_KVM_IMAGES=$HOME/images; '
 
 if ($Action -in 'all', 'sync') {
     Wait-Host
     Write-Host "Copying the committed files of $repo to ${Address}:~/patchwright"
-    Invoke-Remote 'rm -rf ~/patchwright && mkdir -p ~/patchwright'
+    # Extracted over the old copy, not into a new folder: the running lab has bind mounts of it.
+    Invoke-Remote 'mkdir -p ~/patchwright'
     # A pipe through cmd.exe: PowerShell's own pipeline would turn the bytes into text.
     $sshLine = (@('ssh.exe') + ($sshOptions | ForEach-Object { '"' + $_ + '"' }) + $target + 'tar -x -C patchwright') -join ' '
-    & cmd.exe /c "git -C `"$repo`" archive --format=tar HEAD | $sshLine"
+    if ($Working) {
+        $list = Join-Path $env:TEMP 'pw-kvm-sync-list.txt'
+        git -C $repo ls-files -co --exclude-standard | Where-Object { Test-Path -LiteralPath (Join-Path $repo $_) } | Set-Content $list -Encoding ascii
+        & cmd.exe /c "tar -C `"$repo`" -cf - -T `"$list`" | $sshLine"
+        Remove-Item $list -Force -ErrorAction SilentlyContinue
+    } else {
+        & cmd.exe /c "git -C `"$repo`" archive --format=tar HEAD | $sshLine"
+    }
     if ($LASTEXITCODE -ne 0) { throw "Copying the repository failed ($LASTEXITCODE)." }
 }
 if ($Action -in 'all', 'up') {
     Wait-Host
-    Invoke-Remote "$memory$compose up -d --build --wait --wait-timeout 900"
+    Invoke-Remote "mkdir -p ~/images; $images$memory$compose up -d --build --wait --wait-timeout 900"
 }
 if ($Action -in 'all', 'build') {
     Invoke-Remote "$compose exec -T lab pwsh -NoProfile -File /testlab/kvm/New-KvmLab.ps1 -VM $($VM -join ',')"
 }
 if ($Action -in 'all', 'test') {
     $stages = if ($Stage) { " -Stage $($Stage -join ',')" } else { '' }
+    if ($WindowsUpdates) { $stages += ' -IncludeWindowsUpdates' }
     Invoke-Remote "$compose exec -T lab pwsh -NoProfile -File /testlab/kvm/Invoke-KvmLabTests.ps1$stages"
 }
 if ($Action -eq 'down') { Invoke-Remote "$compose down -v --remove-orphans" }

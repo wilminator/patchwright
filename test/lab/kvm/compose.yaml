@@ -32,6 +32,7 @@ services:
       net.ipv4.ip_forward: "1"
     volumes:
       - ..:/testlab:ro
+      - ../../../scripts:/repo-scripts:ro
       - ${PW_KVM_IMAGES:-noimages}:/images:ro
       - lab:/lab
       - libvirt-etc:/etc/libvirt/qemu
@@ -83,6 +84,8 @@ services:
     volumes:
       - secrets:/run/secrets:ro
       - data:/var/lib/patchwright
+      # The lab host's DNS (lab-init.ps1): the domain controller answers for pwlab.test.
+      - ./patchwright-resolv.conf:/etc/resolv.conf:ro
     stop_grace_period: 30s
     mem_limit: 1g
     cpus: 1

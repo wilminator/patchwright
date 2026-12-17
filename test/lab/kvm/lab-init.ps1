@@ -48,6 +48,16 @@ if ($LASTEXITCODE) {
     if ($LASTEXITCODE) { throw 'cannot set up NAT for the lab network' }
 }
 
+# DNS for the lab host and Patchwright (which shares its network): names of the lab
+# domain go to the domain controller, as the Hyper-V lab's laptop does; everything else,
+# including the compose service names, to Docker's own resolver. Kerberos and LDAP
+# lookups of pwlab.test fail without this.
+if (-not (Test-Path /run/pw-dnsmasq.pid)) {
+    & dnsmasq --listen-address=$SubnetPrefix.1 --bind-interfaces --no-resolv --no-hosts --all-servers --server=127.0.0.11 "--server=/pwlab.test/$SubnetPrefix.20" "--server=/pwlab.test/$SubnetPrefix.28" --pid-file=/run/pw-dnsmasq.pid
+    if ($LASTEXITCODE) { throw 'dnsmasq did not start' }
+}
+[IO.File]::WriteAllText('/etc/resolv.conf', "nameserver $SubnetPrefix.1`noptions ndots:0`n")
+
 Remove-Item /run/libvirtd.pid, /run/virtlogd.pid -ErrorAction SilentlyContinue
 & virtlogd -d
 & libvirtd -d
