@@ -33,8 +33,13 @@ $sshOptions = @('-i', $KeyPath, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKno
 $target = "labadmin@$Address"
 
 function Invoke-Remote([string]$command) {
-    & ssh.exe @sshOptions $target $command
-    if ($LASTEXITCODE -ne 0) { throw "On $Address: '$command' failed ($LASTEXITCODE)." }
+    # Windows PowerShell 5.1 mangles quotes in the arguments of native commands, so the
+    # command travels as base64 and the VM decodes it.
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($command))
+    # docker writes its progress to stderr, which Windows PowerShell turns into errors.
+    $ErrorActionPreference = 'Continue'
+    & ssh.exe @sshOptions $target "echo $encoded | base64 -d | bash" 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "On ${Address}: '$command' failed ($LASTEXITCODE)." }
 }
 
 function Wait-Host {
@@ -50,7 +55,7 @@ if ($Action -in 'all', 'sync') {
     Write-Host "Copying the committed files of $repo to ${Address}:~/patchwright"
     Invoke-Remote 'rm -rf ~/patchwright && mkdir -p ~/patchwright'
     # A pipe through cmd.exe: PowerShell's own pipeline would turn the bytes into text.
-    $sshLine = (@('ssh.exe') + ($sshOptions | ForEach-Object { '"' + $_ + '"' }) + $target + '"tar -x -C ~/patchwright"') -join ' '
+    $sshLine = (@('ssh.exe') + ($sshOptions | ForEach-Object { '"' + $_ + '"' }) + $target + 'tar -x -C patchwright') -join ' '
     & cmd.exe /c "git -C `"$repo`" archive --format=tar HEAD | $sshLine"
     if ($LASTEXITCODE -ne 0) { throw "Copying the repository failed ($LASTEXITCODE)." }
 }
