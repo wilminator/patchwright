@@ -83,12 +83,18 @@ Invoke-Stage 'second-dc' 'pw-dc2 as a second DC: replication, Patchwright over K
             foreach ($pair in @(@('pw-dc', 'PW-DC2'), @('pw-dc2', 'PW-DC'))) {
                 $r = Invoke-2dc $pair[0] {
                     param($other)
+                    # The KCC makes the inbound connection from the partner; after a
+                    # restore it can lag by its 15 minute cycle, so run it now.
+                    $null = & repadmin.exe /kcc 2>&1
                     $null = & repadmin.exe /syncall /Ade 2>&1
                     # repadmin, not Get-ADReplicationPartnerMetadata: that goes
                     # through AD Web Services, which refused the request here.
-                    $m = @(& repadmin.exe /showrepl $env:COMPUTERNAME /csv 2>$null | ConvertFrom-Csv |
-                        Where-Object { $_.'Source DSA' -eq $other })
-                    [pscustomobject]@{ Partitions = $m.Count; Errors = @($m | Where-Object { $_.'Number of Failures' -ne '0' } | ForEach-Object { "$($_.'Naming Context')=$($_.'Last Failure Status')" }) -join ' ' }
+                    $raw = @(& repadmin.exe /showrepl $env:COMPUTERNAME /csv 2>&1 | ForEach-Object { "$_" })
+                    $m = @($raw | ConvertFrom-Csv | Where-Object { $_.'Source DSA' -eq $other })
+                    $errors = @($m | Where-Object { $_.'Number of Failures' -ne '0' } | ForEach-Object { "$($_.'Naming Context')=$($_.'Last Failure Status')" }) -join ' '
+                    # No row from the partner says nothing by itself: show what repadmin said.
+                    if (-not $m.Count) { $errors = "repadmin: $((($raw | Select-Object -First 6) -join ' | '))" }
+                    [pscustomobject]@{ Partitions = $m.Count; Errors = $errors }
                 } @($pair[1])
                 if ($r.Partitions -lt 3 -or $r.Errors) { $bad++ }
                 $state += "$($pair[0]): $($r.Partitions) partitions from $($pair[1]) $($r.Errors)"

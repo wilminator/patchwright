@@ -274,6 +274,21 @@ function Set-WsusStageClient([string]$url) {
         Set-ItemProperty "$key\AU" UseWUServer 1 -Type DWord
         # Nothing may install behind the test's back.
         Set-ItemProperty "$key\AU" NoAutoUpdate 1 -Type DWord
+        # The policy alone does not stop the Update Orchestrator, which has been seen to
+        # download and install the approved updates by itself. Patchwright installs through
+        # the Windows Update Agent, which does not need it. The reset at the end undoes this.
+        $ErrorActionPreference = 'Continue'
+        & sc.exe config UsoSvc start= disabled | Out-Null
+        Stop-Service UsoSvc -Force -ErrorAction SilentlyContinue
+        Get-ScheduledTask -TaskPath '\Microsoft\Windows\UpdateOrchestrator\' -ErrorAction SilentlyContinue |
+            Disable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null
+        # An update the guest fetched from Microsoft before this point would be installed
+        # from its cache, and nothing would be asked of WSUS.
+        Stop-Service wuauserv, bits -Force -ErrorAction SilentlyContinue
+        # The whole folder: its database remembers the downloads (deleting only the files gives
+        # 0x80246010 at install). The service makes it again.
+        Remove-Item C:\Windows\SoftwareDistribution -Recurse -Force -ErrorAction SilentlyContinue
+        $ErrorActionPreference = 'Stop'
         try {
             Set-MpPreference -SignatureFallbackOrder 'InternalDefinitionUpdateServer'
         } catch { Write-Warning "Defender: $($_.Exception.Message)" }
@@ -396,13 +411,26 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
         & $setSource 'inherit'
         $null = Test-Step 'install from WSUS installs the approved updates' {
             $s = & $scan
-            Assert-True (@($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Required) "the required update is not offered after going back to WSUS ($($s.Updates.Count) offered; scan log: $(($s.Log -replace '\s+', ' ').Trim()))"
+            $why = ''
+            if (@($s.Updates | ForEach-Object { $_.title }) -notcontains $ctx.Wsus.Required) {
+                $why = [string](Invoke-WsusStageVm 'pw-win2022' 300 {
+                        (Get-WinEvent -FilterHashtable @{ LogName = 'System', 'Setup'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
+                            Where-Object { $_.ProviderName -match 'WindowsUpdateClient|Servicing|User32' } | Sort-Object TimeCreated |
+                            ForEach-Object { '{0:HH:mm:ss} {1} {2}' -f $_.TimeCreated, $_.Id, ($_.Message -replace '\s+', ' ') }) -join ' | '
+                    })
+            }
+            Assert-True (-not $why -and @($s.Updates | ForEach-Object { $_.title }) -contains $ctx.Wsus.Required) "the required update is not offered after going back to WSUS ($($s.Updates.Count) offered; guest events: $why)"
             # A fresh restore keeps the servicing stack busy for a while; an install started then
             # fails with 0x80240016 (another installation in progress). Wait it out.
             $null = Invoke-WsusStageVm 'pw-win2022' 600 { for ($i = 0; $i -lt 50 -and (Get-Process TiWorker -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 10 }; $true }
             $ctx.Since = [string](Invoke-WsusStageVm 'pw-wsus' 120 { [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss') })
             $j = Install-PwUpdates $id | Wait-PwJob -TimeoutSec 5400
             $ctx.InstallLog = (([string]$j.output -replace '\s+', ' ').Trim())
+            # What installed on the guest and who asked for it, for a failure.
+            $ctx.Events = [string](Invoke-WsusStageVm 'pw-win2022' 300 {
+                    (Get-WinEvent -ProviderName Microsoft-Windows-WindowsUpdateClient -MaxEvents 12 -ErrorAction SilentlyContinue |
+                        ForEach-Object { '{0:HH:mm:ss} {1} {2}' -f $_.TimeCreated, $_.Id, ($_.Message -replace '\s+', ' ') }) -join ' | '
+                })
             Assert-True ([string]$j.output -match 'Windows update source: device') 'the log does not name the source'
             Assert-True ([string]$j.output -match ([regex]::Escape($ctx.Wsus.Required) + ': installed')) "the log does not show '$($ctx.Wsus.Required): installed'"
             "job $($j.id)"
@@ -417,7 +445,7 @@ Invoke-Stage 'wsus' 'a real WSUS server: approvals, scan, install, Microsoft Upd
                         Select-String -SimpleMatch '/Content/' |
                         Where-Object { $_.Line.Length -gt 19 -and $_.Line -like "* $client *" -and [string]::CompareOrdinal($_.Line.Substring(0, 19), $since) -ge 0 }).Count
             } @($Ip['pw-win2022'], $ctx.Since)
-            Assert-True ($hits -gt 0) "no /Content/ request from pw-win2022 since the install started (install log: $($ctx.InstallLog))"
+            Assert-True ($hits -gt 0) "no /Content/ request from pw-win2022 since the install started (guest update events: $($ctx.Events))"
             "$hits content requests"
         }
         $null = Test-Step 'a new scan no longer offers the installed update' {
