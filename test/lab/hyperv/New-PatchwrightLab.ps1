@@ -57,7 +57,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'dc2', 'wsus', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10', 'enterprise')]
+    [ValidateSet('ubuntu', 'rocky', 'dc', 'winserver', 'win11', 'hv', 'dc2', 'wsus', 'win2022', 'win2019', 'win2016', 'win10', 'win2012r2', 'debian11', 'debian12', 'debian13', 'ubuntu2204', 'alma8', 'alma9', 'alma10', 'rocky8', 'centos7', 'stream9', 'stream10', 'fedora44', 'fedora45', 'leap156', 'leap160', 'ol8', 'ol9', 'ol10', 'al2023', 'al2027', 'al2', 'rhel8', 'rhel9', 'rhel10', 'enterprise', 'kvmhost')]
     [string[]]$VM = @('ubuntu', 'rocky', 'dc', 'winserver', 'win11'),
     # The lab's Active Directory domain (only used with pw-dc). ".test" is
     # reserved for testing (RFC 2606), so it can never clash with a real one.
@@ -129,6 +129,9 @@ $Defs = [ordered]@{
     rhel8     = @{ Name = 'pw-rhel8'; Kind = 'linux'; Distro = 'rhel8'; Family = 'rhel'; Octet = 58; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 8' }
     rhel9     = @{ Name = 'pw-rhel9'; Kind = 'linux'; Distro = 'rhel9'; Family = 'rhel'; Octet = 59; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 9' }
     rhel10    = @{ Name = 'pw-rhel10'; Kind = 'linux'; Distro = 'rhel10'; Family = 'rhel'; Octet = 60; Cpu = 2; Start = 2GB; Min = 1536MB; Max = 2GB; Disk = 20GB; Os = 'Red Hat Enterprise Linux 10' }
+    # Opt-in (-VM kvmhost): one Ubuntu with Docker and nested KVM, which runs the Linux half of the
+    # suite in test\lab\kvm (Invoke-KvmHostRun.ps1). Standalone: not in the import list, no baseline.
+    kvmhost   = @{ Name = 'pw-kvmhost'; Kind = 'linux'; Distro = 'ubuntu'; Octet = 70; Cpu = 14; Start = 48GB; Disk = 160GB; Os = 'Ubuntu 24.04 LTS (Docker and nested KVM)'; NestedVirt = $true; Docker = $true; Standalone = $true }
     dc        = @{ Name = 'pw-dc';      Kind = 'windows'; Octet = 20; Cpu = 2; Start = 2GB; Min = 1GB; Max = 3GB; Disk = 40GB; Os = 'Windows Server 2025 (domain controller)'
                    IsoPattern = '*SERVER*EVAL*.iso'; IsoFile = 'WindowsServer2025-Eval.iso'; IsoExclude = '2012|2016|2019|2022'; IsoUrl = $WindowsServerIsoUrl; Tpm = $false; Dc = $true }
     # Bigger setup: a second domain controller and a WSUS server. Both are built as
@@ -351,7 +354,7 @@ function New-LabVMShell($d, [string]$vhd, [string]$secureBootTemplate) {
     # Stop action ShutDown: "Save" would reserve a file as big as the RAM.
     Set-VM -VM $v -ProcessorCount $d.Cpu -CheckpointType Production -AutomaticCheckpointsEnabled $false `
         -AutomaticStopAction ShutDown -AutomaticStartAction Nothing -Notes $(if ($d.Enterprise) { "$EnterpriseNote, $($d.Os)" } else { "patchwright-lab: $($d.Os)" })
-    if ($d.NestedHyperV) {
+    if ($d.NestedHyperV -or $d.NestedVirt) {
         # A Hyper-V host inside a VM: the CPU's virtualization extensions are
         # passed through, which only works with static memory, and the nested
         # VMs' traffic leaves with their own MACs (MAC address spoofing).
@@ -415,6 +418,13 @@ function New-LinuxVM($d) {
         $pkgs = '[hyper-v, curl]'; $kvp = 'hv_kvp_daemon'
     } else {
         $pkgs = '[hyperv-daemons, curl]'; $kvp = 'hypervkvpd'
+    }
+    $extraRun = ''
+    if ($d.Docker) {
+        $pkgs = '[linux-cloud-tools-virtual, curl, docker.io, docker-compose-v2, git]'
+        $extraRun = "
+  - [usermod, -aG, docker, labadmin]
+  - [sh, -c, ""modprobe kvm_intel || modprobe kvm_amd || true""]"
     }
     # Amazon Linux 2023 and 2027 have no Hyper-V daemons and ships curl-minimal.
     if ($d.Distro -in 'al2023', 'al2027') { $pkgs = '[]' }
@@ -510,7 +520,7 @@ runcmd:
   - [visudo, -cf, /etc/sudoers.d/pwremote]
   # Rocky ships the daemon as a static unit (started by udev): enable fails there,
   # and a failed runcmd marks the whole first boot as an error.
-  - [sh, -c, "systemctl enable --now $kvp || systemctl start $kvp || true"]
+  - [sh, -c, "systemctl enable --now $kvp || systemctl start $kvp || true"]$extraRun
 "@
     $metaData = "instance-id: $($d.Name)-1`nlocal-hostname: $($d.Name)`n"
     $dns = ($DnsServers | ForEach-Object { $_ }) -join ', '
@@ -1153,6 +1163,15 @@ foreach ($d in $want) {
     Write-Step "$($d.Name): $($d.Os)"
     $have = Get-VM -Name $d.Name -ErrorAction SilentlyContinue
     if ($have -and $have.Notes -notlike 'patchwright-lab:*') { throw "A VM named $($d.Name) exists that is not a lab VM; rename or remove it yourself." }
+    if ($have -and $d.Standalone -and $d.NestedVirt -and ((Get-VMMemory -VMName $d.Name).Startup -ne $d.Start -or (Get-VMProcessor -VMName $d.Name).Count -ne $d.Cpu)) {
+        # The VM that hosts the KVM lab holds guests of its own: a change of its size in the
+        # definition above is applied to the VM that exists (it restarts, and so do its guests).
+        Write-Note ('Resizing to {0} CPUs and {1:N0} GB (it restarts).' -f $d.Cpu, ($d.Start / 1GB))
+        if ($have.State -ne 'Off') { Stop-VM -Name $d.Name -Force }
+        Set-VMProcessor -VMName $d.Name -Count $d.Cpu
+        Set-VMMemory -VMName $d.Name -StartupBytes $d.Start
+        $have = Get-VM -Name $d.Name
+    }
     if ($have) {
         # Off after a host reboot (the lab VMs never auto-start): start it, so this run can finish its setup.
         if ($have.State -ne 'Running') { Start-VM -Name $d.Name; Write-Note 'Exists already; started.' } else { Write-Note 'Exists already; skipped.' }
@@ -1173,14 +1192,14 @@ if ($WaitMinutes -gt 0) {
     if ($hv) { Initialize-NestedHost $hv }
     # Baselines: new VMs get one; after a domain join or a nested-host setup
     # the old one is stale, so it is replaced.
-    foreach ($d in @($ready | Where-Object { -not $_.Enterprise })) {
+    foreach ($d in @($ready | Where-Object { -not $_.Enterprise -and -not $_.Standalone })) {
         $replace = ($created -contains $d) -or ($dc -and ($joiners -contains $d -or $d -eq $dc)) -or ($d -eq $hv)
         Set-LabBaseline $d -Replace:$replace
     }
 }
 # Every lab VM that exists, not only the ones this run built: a later
 # partial build (e.g. -VM rocky) must not drop the others from the import.
-$csv = Write-Inventory @($Defs.Values | Where-Object { -not $_.Enterprise } | Where-Object { $v = Get-VM -Name $_.Name -ErrorAction SilentlyContinue; $v -and $v.Notes -like 'patchwright-lab:*' })
+$csv = Write-Inventory @($Defs.Values | Where-Object { -not $_.Enterprise -and -not $_.Standalone } | Where-Object { $v = Get-VM -Name $_.Name -ErrorAction SilentlyContinue; $v -and $v.Notes -like 'patchwright-lab:*' })
 
 Write-Step 'Done'
 Write-Host @"

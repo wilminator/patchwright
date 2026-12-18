@@ -856,7 +856,7 @@ Invoke-Stage 'rpc' 'RPC over SMB (TCP 445) with WinRM switched off' {
         $j = Start-PwScan $id
         $deadline = (Get-Date).AddSeconds(120)
         do { Start-Sleep -Seconds 3; $s = (Invoke-PwApi GET "/jobs/$($j.id)").status } while ($s -eq 'queued' -and (Get-Date) -lt $deadline)
-        Start-Sleep -Seconds 8   # let the remote PowerShell start
+        Start-Sleep -Seconds 3   # let the remote PowerShell start, but cancel before a fast scan ends
         $null = Invoke-PwApi POST "/jobs/$($j.id)/cancel" -ExpectStatus 200, 202, 409
         $r = Wait-PwJob $j.id -AllowFailure -TimeoutSec 300
         if ($r.status -eq 'succeeded') { return 'the scan finished before the cancel arrived; nothing to check' }
@@ -2280,11 +2280,14 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         Assert-True ($after -eq $before) "$pkg is '$after' after the revert, was '$before'"
         "reverted to $($after -replace '\s+', ' '); validation output captured"
     }
+    # Ask for all updates, then use one that Ubuntu's archive no longer has the
+    # old version of. A freshly built Ubuntu (the KVM lab) may have none.
+    $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @(); security_only = $false }; validations = @(@{ script_id = $script:ok.id; version = 0 }) }
+    $c = Invoke-PwApi POST "/deployment-plans/$($script:revertPlan)/undo-check" @{}
+    if (-not @($c.problems).Count) {
+        Add-Result SKIP 'updates that cannot be undone need the second step before anything is installed' 'no pending Ubuntu update lacks its old version in the archive'
+    } else {
     $null = Test-Step 'updates that cannot be undone need the second step before anything is installed' {
-        # Ask for all updates, then use one that Ubuntu's archive no longer
-        # has the old version of.
-        $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @(); security_only = $false }; validations = @(@{ script_id = $script:ok.id; version = 0 }) }
-        $c = Invoke-PwApi POST "/deployment-plans/$($script:revertPlan)/undo-check" @{}
         Assert-True (@($c.problems).Count -eq 1 -and @($c.problems[0].packages).Count -ge 1) "undo-check: $($c | ConvertTo-Json -Depth 5 -Compress)"
         Save-Shots @(@{ Name = '31-deployment-undo-step'; Path = '/deployments'; Wait = 4
             Js = "(async () => { [...document.querySelectorAll('tr')].find(r => r.textContent.includes('lab-plan-revert')).querySelector('.btn-primary').click(); await new Promise(r => setTimeout(r, 500)); document.querySelector('.modal .btn-primary').click(); for (let i = 0; i < 120 && !document.querySelector('.modal input[type=checkbox]'); i++) await new Promise(r => setTimeout(r, 1000)) })()" })
@@ -2299,6 +2302,7 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         $sv = @($d.servers)[0]
         Assert-True ($d.status -eq 'succeeded' -and -not $sv.snapshot_id -and $sv.snapshot_note -match 'accepted by') "accepted: $($d.status) $($d.error) $($sv.error), note '$($sv.snapshot_note)'"
         "$($pkg): refused, then installed once accepted"
+    }
     }
     $null = Test-Step 'deployments report counts the reverted server' {
         $r = @((Invoke-PwApi GET '/reports/deployments?limit=10').items)

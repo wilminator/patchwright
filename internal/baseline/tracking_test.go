@@ -127,6 +127,26 @@ func TestWindowsUpdatesInLevel(t *testing.T) {
 	}
 }
 
+// Defender's definitions are not part of a level: the followers could never reach it.
+func TestWindowsUpdatesLeaveOutDefinitions(t *testing.T) {
+	win := model.Server{ID: 1, OSFamily: "windows", OSID: "windows", OSVersion: "10.0.26100"}
+	os := "windows-10.0.26100"
+	level := []Entry{{Name: "KB1", Version: "KB1", OS: os}}
+	last := []Entry{{Name: "KB1", Version: "KB1", OS: os}, {Name: "KB2267602", Version: "KB2267602", OS: os}}
+	installed := map[int64][]model.Update{1: {
+		{Name: "KB2267602", KB: "KB2267602", Title: "Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.407.444.0)"},
+		{Name: "KB7", KB: "KB7", Title: "Some other definition update"},
+		{Name: "KB3", KB: "KB3", Title: "2026-12 Cumulative Update for Windows"}}}
+	got := windowsUpdates(level, last, []model.Server{win}, installed)
+	var names []string
+	for _, e := range got {
+		names = append(names, e.Name)
+	}
+	if strings.Join(names, ",") != "KB1,KB3" {
+		t.Errorf("windows level: %v", names)
+	}
+}
+
 func TestPGTracking(t *testing.T) {
 	url := os.Getenv("PATCHWRIGHT_TEST_DATABASE_URL")
 	if url == "" {

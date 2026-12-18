@@ -98,8 +98,16 @@ func killCommandLine(id string) string {
 }
 
 func killScript(id string) string {
+	// The cmd.exe processes go first: if PowerShell died first, its cmd.exe
+	// would still write the .rc file and leave it behind after the cleanup.
+	// The script then removes the run's files itself, because the files the
+	// killed processes still hold open or write late are gone before the
+	// caller's own removal attempts end.
 	return `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*patchwright-rpc-` + id + `*' } | ` +
-		`ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+		`Sort-Object { $_.Name -ne 'cmd.exe' } | ` +
+		`ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; ` +
+		`Start-Sleep -Seconds 2; ` +
+		`Remove-Item -Force -ErrorAction SilentlyContinue ($env:SystemRoot + '\Temp\patchwright-rpc-` + id + `.*')`
 }
 
 // Run executes a PowerShell script as LocalSystem (see commandLine).

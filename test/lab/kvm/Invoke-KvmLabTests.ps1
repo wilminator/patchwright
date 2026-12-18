@@ -18,15 +18,22 @@
 [CmdletBinding()]
 param(
     [string[]]$Stage,
-    [switch]$NoReset
+    [switch]$NoReset,
+    # Install real Windows updates (slow; the Hyper-V suite's switch of the same name).
+    [switch]$IncludeWindowsUpdates
 )
 $ErrorActionPreference = 'Stop'
 $env:TEMP = '/tmp'
 # "pwsh -File x.ps1 -Stage a,b" passes one string.
 $Stage = @($Stage | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if (-not $Stage) {
-    $Stage = 'health', 'setup', 'import', 'ssh-linux', 'agent', 'agent-removal', 'ha-groups', 'patching', 'os-snapshots',
-        'host-checks', 'deployments', 'artifacts', 'apps', 'rbac', 'catch-up', 'baselines', 'reboot-callback', 'reports', 'audit'
+    # The Hyper-V suite's stages, minus those that need Hyper-V itself (hyperv-snapshots,
+    # hypervisor-kit), the other Linux distributions (linux-distros, release-lock), Keycloak
+    # (sso) and the enterprise scenario. Checks whose VMs are not in the lab are SKIP rows.
+    $Stage = 'health', 'setup', 'import', 'ssh-linux', 'ssh-windows', 'winrm-ntlm', 'winrm-kerberos', 'winrm-https', 'rpc', 'agent', 'agent-removal',
+        'gmsa', 'windows-update-source', 'older-windows', 'ha-groups', 'win-install-progress', 'patching', 'os-snapshots', 'host-checks', 'deployments',
+        'artifacts', 'apps', 'rbac', 'ad-import', 'catch-up', 'baselines', 'reboot-callback', 'agent-update', 'script-settings', 'group-admin',
+        'password-logout', 'second-dc', 'wsus', 'ha-cluster', 'reports', 'audit'
 }
 
 Import-Module (Join-Path $PSScriptRoot 'LabVM-libvirt.psm1') -Force -Global
@@ -62,5 +69,5 @@ $null = & update-ca-certificates 2>&1
 if (-not ('PatchwrightLabTls' -as [type])) { Add-Type -TypeDefinition 'public static class PatchwrightLabTls { public static void Enable() { } }' }
 
 & "$suite/Invoke-LabTests.ps1" -BaseUrl 'https://localhost:18444' -AdminPasswordFile /secrets/patchwright_admin_password `
-    -LabRoot /lab -Stage $Stage -NoScreenshots -NoReset:$NoReset
+    -LabRoot /lab -Stage $Stage -NoScreenshots -NoReset:$NoReset -IncludeWindowsUpdates:$IncludeWindowsUpdates
 exit $LASTEXITCODE
