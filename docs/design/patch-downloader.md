@@ -4,8 +4,9 @@ Status: draft for review. Branch: `staging-patch-downloader`.
 
 ## Goal
 Patchwright fetches updates directly from each OS vendor's public repository
-and pushes the files to hosts itself, bypassing the host's own download
-mechanism (apt/dnf/zypper/Windows Update downloads). Hosts then only install.
+and pushes the files to hosts itself. It does not replace the OS updater: it
+is an alternative path for when the OS's own updater is not working correctly
+(broken repo config, stuck Windows Update, no internet on the host).
 
 ## Defaults chosen (change any of these)
 | Question | Default |
@@ -27,6 +28,7 @@ mechanism (apt/dnf/zypper/Windows Update downloads). Hosts then only install.
    existing install-from-cache path is reused.
 5. UI + API + docs (with screenshots), decision rows from 149.
 
-## Open questions
-- Which distros first (suggest Ubuntu/Debian and RHEL family via repomd, then SUSE, Windows via catalog)?
-- Authenticated repos (RHEL subscription, Oracle ULN)? Suggest phase 2.
+## Decisions from Mike (2026-12-18)
+- Authenticated repos (RHEL subscription, Oracle ULN): later.
+- First targets: Windows and Ubuntu. Other distros follow.
+- Complements the OS updater; used as a workaround, not the default path.
