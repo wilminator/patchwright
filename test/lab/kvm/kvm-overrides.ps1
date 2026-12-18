@@ -80,3 +80,15 @@ function Reset-LabVM([string[]]$names) {
         }
     }
 }
+
+# Domain members resolve names through pw-dc, which is still booting just after the lab
+# is started; a scan run then cannot find Windows Update.
+if ($script:LabVMNames -contains 'pw-dc') {
+    if ((Get-VM -Name pw-dc).State -ne 'Running') { Start-VM -Name pw-dc }
+    $resolves = $false
+    for ($i = 0; $i -lt 60 -and -not $resolves; $i++) {
+        try { $resolves = [bool](LabVM-libvirt\Invoke-Direct pw-dc { Resolve-DnsName download.windowsupdate.com -Type A -ErrorAction Stop } @() -User 'Administrator') }
+        catch { Start-Sleep -Seconds 10 }
+    }
+    if (-not $resolves) { Write-Warning 'pw-dc does not resolve public names yet; scans on domain members may fail' }
+}
