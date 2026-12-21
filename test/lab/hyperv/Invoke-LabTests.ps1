@@ -1436,6 +1436,15 @@ Invoke-Stage 'windows-update-source' 'Windows update source (WSUS bypass, Micros
             if ($ok) {
                 $ok = Test-Step "pw-win2022 points at the real WSUS ($($wsus.Url)) by policy" {
                     & $setPolicy 'pw-win2022' $wsus.Url
+                    # NoAutoUpdate alone does not stop the Update Orchestrator, which has been
+                    # seen to install the approved updates before the first scan. The reset
+                    # after these checks undoes this.
+                    $null = & $timed 'pw-win2022' 300 {
+                        & sc.exe config UsoSvc start= disabled | Out-Null
+                        Stop-Service UsoSvc -Force -ErrorAction SilentlyContinue
+                        Get-ScheduledTask -TaskPath '\Microsoft\Windows\UpdateOrchestrator\' -ErrorAction SilentlyContinue |
+                            Disable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null
+                    }
                     $code = & $timed 'pw-win2022' 300 { param($url) (Invoke-WebRequest "$url/ClientWebService/client.asmx" -UseBasicParsing -TimeoutSec 120).StatusCode } @($wsus.Url)
                     Assert-True ($code -eq 200) "WSUS client web service answered $code"
                     $true
@@ -1817,7 +1826,9 @@ Invoke-Stage 'win-install-progress' 'per-device install progress on real Windows
             $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500
             $ups = @((Invoke-PwApi GET "/servers/$id/updates").items)
             Assert-True $ups.Count 'no updates offered'
-            $pick = @($ups | Where-Object { $_.title -match 'Security Intelligence|Defender Antivirus' }) + @($ups | Where-Object { $_.title -match 'Malicious Software Removal' }) + $ups | Select-Object -First 1
+            # Defender fetches its own definitions right after a reset, which can take the
+            # picked update away before the install, so they come last.
+            $pick = @($ups | Where-Object { $_.title -match 'Malicious Software Removal' }) + @($ups | Where-Object { $_.title -match 'antimalware platform' }) + @($ups | Where-Object { $_.title -match '\.NET Framework' }) + @($ups | Where-Object { $_.title -match 'Security Intelligence|Defender Antivirus' }) + $ups | Select-Object -First 1
             $pkg = if ($pick.kb) { $pick.kb } else { $pick.name }
             $j = Install-PwUpdates $id -Packages $pkg
             $samples = New-Object System.Collections.ArrayList
@@ -2280,11 +2291,14 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         Assert-True ($after -eq $before) "$pkg is '$after' after the revert, was '$before'"
         "reverted to $($after -replace '\s+', ' '); validation output captured"
     }
+    # Ask for all updates, then use one that Ubuntu's archive no longer has the
+    # old version of. A freshly built Ubuntu (the KVM lab) may have none.
+    $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @(); security_only = $false }; validations = @(@{ script_id = $script:ok.id; version = 0 }) }
+    $c = Invoke-PwApi POST "/deployment-plans/$($script:revertPlan)/undo-check" @{}
+    if (-not @($c.problems).Count) {
+        Add-Result SKIP 'updates that cannot be undone need the second step before anything is installed' 'no pending Ubuntu update lacks its old version in the archive'
+    } else {
     $null = Test-Step 'updates that cannot be undone need the second step before anything is installed' {
-        # Ask for all updates, then use one that Ubuntu's archive no longer
-        # has the old version of.
-        $null = Invoke-PwApi PATCH "/deployment-plans/$($script:revertPlan)" @{ install = @{ packages = @(); security_only = $false }; validations = @(@{ script_id = $script:ok.id; version = 0 }) }
-        $c = Invoke-PwApi POST "/deployment-plans/$($script:revertPlan)/undo-check" @{}
         Assert-True (@($c.problems).Count -eq 1 -and @($c.problems[0].packages).Count -ge 1) "undo-check: $($c | ConvertTo-Json -Depth 5 -Compress)"
         Save-Shots @(@{ Name = '31-deployment-undo-step'; Path = '/deployments'; Wait = 4
             Js = "(async () => { [...document.querySelectorAll('tr')].find(r => r.textContent.includes('lab-plan-revert')).querySelector('.btn-primary').click(); await new Promise(r => setTimeout(r, 500)); document.querySelector('.modal .btn-primary').click(); for (let i = 0; i < 120 && !document.querySelector('.modal input[type=checkbox]'); i++) await new Promise(r => setTimeout(r, 1000)) })()" })
@@ -2299,6 +2313,7 @@ Invoke-Stage 'deployments' 'validation scripts, reboot ordering, success and aut
         $sv = @($d.servers)[0]
         Assert-True ($d.status -eq 'succeeded' -and -not $sv.snapshot_id -and $sv.snapshot_note -match 'accepted by') "accepted: $($d.status) $($d.error) $($sv.error), note '$($sv.snapshot_note)'"
         "$($pkg): refused, then installed once accepted"
+    }
     }
     $null = Test-Step 'deployments report counts the reverted server' {
         $r = @((Invoke-PwApi GET '/reports/deployments?limit=10').items)

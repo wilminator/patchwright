@@ -131,25 +131,33 @@ try {
             $coll = New-Object -ComObject Microsoft.Update.UpdateColl
             [void]$coll.Add($u)
             if (-not $u.IsDownloaded) {
-                Write-PWLog ($label + ': downloading')
-                $downloader = $session.CreateUpdateDownloader()
-                # An update remembers the service the searcher found it on; the
-                # downloader itself has no ServerSelection property.
-                $downloader.Updates = $coll
-                Write-PWProgress 'downloading' $i $selected.Count $info.title 0
-                # Asynchronous, so the job's percent can be read while it runs.
-                $dj = Start-PWAsync $downloader 'BeginDownload' $label
-                if ($null -eq $dj) {
-                    $dr = $downloader.Download()
-                } else {
-                    Write-PWLog ($label + ': progress: async download')
-                    while (-not $dj.IsCompleted) {
-                        Start-Sleep -Seconds 2
-                        Write-PWProgress 'downloading' $i $selected.Count $info.title ($dj.GetProgress().PercentComplete)
+                # Windows' own update client may be fetching the same update at the same
+                # time. The download then fails (sharing violation) and works a little later.
+                for ($try = 1; $try -le 3; $try++) {
+                    Write-PWLog ($label + ': downloading')
+                    $downloader = $session.CreateUpdateDownloader()
+                    # An update remembers the service the searcher found it on; the
+                    # downloader itself has no ServerSelection property.
+                    $downloader.Updates = $coll
+                    Write-PWProgress 'downloading' $i $selected.Count $info.title 0
+                    # Asynchronous, so the job's percent can be read while it runs.
+                    $dj = Start-PWAsync $downloader 'BeginDownload' $label
+                    if ($null -eq $dj) {
+                        $dr = $downloader.Download()
+                    } else {
+                        Write-PWLog ($label + ': progress: async download')
+                        while (-not $dj.IsCompleted) {
+                            Start-Sleep -Seconds 2
+                            Write-PWProgress 'downloading' $i $selected.Count $info.title ($dj.GetProgress().PercentComplete)
+                        }
+                        $dr = $downloader.EndDownload($dj)
                     }
-                    $dr = $downloader.EndDownload($dj)
+                    $downloaded = $dr.ResultCode -eq 2 -or $dr.ResultCode -eq 3
+                    if ($downloaded -or $try -eq 3) { break }
+                    Write-PWLog ($label + ': download failed, hresult ' + ('0x{0:X8}' -f $dr.HResult) + ', trying again in 90 s')
+                    Start-Sleep -Seconds 90
                 }
-                if ($dr.ResultCode -ne 2 -and $dr.ResultCode -ne 3) {
+                if (-not $downloaded) {
                     $info.error = 'download failed, result code ' + [int]$dr.ResultCode + ', hresult ' + ('0x{0:X8}' -f $dr.HResult)
                     [void]$failed.Add($info)
                     Write-PWLog ($label + ': ' + $info.error)
