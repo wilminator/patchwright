@@ -4,11 +4,11 @@ import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { useServers } from "../api/queries";
-import type { Job, List } from "../api/types";
+import { useCredentials, useGroups, useServers } from "../api/queries";
+import type { Group, Job, List, Server, Transport } from "../api/types";
 import { useAuth } from "../auth";
 import { familyChoices, matchesOS, releaseChoices } from "../lib/osFilter";
-import { Ago, Badge, ErrorBox, PageHeader, QueryState, SearchBox, TriCheckbox } from "../components/ui";
+import { Ago, Badge, ErrorBox, Modal, PageHeader, QueryState, SearchBox, TriCheckbox, splitList } from "../components/ui";
 
 export default function ServersPage() {
   const { can, canOn } = useAuth();
@@ -57,6 +57,7 @@ export default function ServersPage() {
     });
 
   const [notice, setNotice] = useState("");
+  const [tagging, setTagging] = useState(false);
   const scan = useMutation({
     mutationFn: (ids: number[]) => api.post<List<Job>>("/servers/scan", { server_ids: ids }),
     onSuccess: (res) => {
@@ -82,6 +83,11 @@ export default function ServersPage() {
             Scan selected{visibleSelected.length ? ` (${visibleSelected.length})` : ""}
           </button>
         ) : null}
+        {visibleSelected.length > 0 && visibleSelected.every((s) => canOn("admin", s.group_ids)) && (
+          <button className="btn" onClick={() => setTagging(true)}>
+            Edit selected ({visibleSelected.length})
+          </button>
+        )}
         {can("admin") && (
           <Link className="btn btn-primary" to="/servers/new">
             Add server
@@ -205,6 +211,229 @@ export default function ServersPage() {
           </tbody>
         </table>
       </QueryState>
+      {tagging && (
+        <BulkTagsDialog
+          servers={visibleSelected}
+          onClose={(changed) => {
+            setTagging(false);
+            if (changed) {
+              setNotice(`Updated ${changed} server(s).`);
+              qc.invalidateQueries({ queryKey: ["servers"] });
+              qc.invalidateQueries({ queryKey: ["groups"] });
+            }
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** Adds and removes tags on several servers at once. */
+function BulkTagsDialog({ servers, onClose }: { servers: Server[]; onClose: (changed: number) => void }) {
+  const { can } = useAuth();
+  const groups = useGroups();
+  const credentials = useCredentials(can("admin"));
+  // Connection settings (global admins only, as when editing one server).
+  const [transportChoice, setTransportChoice] = useState("");
+  const [credentialChoice, setCredentialChoice] = useState(""); // "" leave, "inherit", or an id
+  // Group membership is stored on the group; only global admins may edit groups.
+  const [addGroups, setAddGroups] = useState<Set<number>>(new Set());
+  const [removeGroups, setRemoveGroups] = useState<Set<number>>(new Set());
+  const [add, setAdd] = useState("");
+  const [remove, setRemove] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [changed, setChanged] = useState(0);
+  const [done, setDone] = useState(false);
+
+  const toAdd = splitList(add);
+  const toRemove = splitList(remove);
+  const newTags = (s: Server) => {
+    const set = new Set([...(s.tags ?? []), ...toAdd]);
+    toRemove.forEach((t) => set.delete(t));
+    return [...set];
+  };
+  const wantTransports = transportChoice ? (transportChoice.split(",") as Transport[]) : null;
+  // The fields to send for one server: only what would change.
+  const patchFor = (s: Server): Record<string, unknown> => {
+    const body: Record<string, unknown> = {};
+    const next = newTags(s);
+    const cur = s.tags ?? [];
+    if (next.length !== cur.length || next.some((t) => !cur.includes(t))) body.tags = next;
+    if (wantTransports && wantTransports.join(",") !== (s.transports ?? []).join(",")) body.transports = wantTransports;
+    if (credentialChoice === "inherit" && s.credential_id !== null) body.credential_id = null;
+    if (credentialChoice && credentialChoice !== "inherit" && s.credential_id !== Number(credentialChoice)) {
+      body.credential_id = Number(credentialChoice);
+    }
+    return body;
+  };
+  const affected = servers.filter((s) => Object.keys(patchFor(s)).length > 0);
+  const groupChanges = addGroups.size + removeGroups.size;
+  const flip = (set: Set<number>, other: Set<number>, setSet: (s: Set<number>) => void, setOther: (s: Set<number>) => void, id: number) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSet(next);
+    if (other.has(id)) {
+      const o = new Set(other);
+      o.delete(id);
+      setOther(o);
+    }
+  };
+
+  // Tags seen on the selection, as one-click choices for the remove box.
+  const counts = new Map<string, number>();
+  servers.forEach((s) => (s.tags ?? []).forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
+
+  const apply = async () => {
+    setBusy(true);
+    setErrors([]);
+    const errs: string[] = [];
+    let ok = 0;
+    // Groups first: read each group fresh so a stale list never drops members.
+    const ids = servers.map((s) => s.id);
+    for (const gid of new Set([...addGroups, ...removeGroups])) {
+      try {
+        const g = await api.get<Group>(`/groups/${gid}`);
+        const members = new Set(g.server_ids ?? []);
+        if (addGroups.has(gid)) ids.forEach((i) => members.add(i));
+        else ids.forEach((i) => members.delete(i));
+        await api.patch(`/groups/${gid}`, { server_ids: [...members] });
+      } catch (e) {
+        errs.push(`group ${(groups.data ?? []).find((x) => x.id === gid)?.name ?? gid}: ${(e as Error).message}`);
+      }
+    }
+    // Five at a time: each server is its own request, so each one is checked
+    // against the caller's rights on that server.
+    for (let i = 0; i < affected.length; i += 5) {
+      await Promise.all(
+        affected.slice(i, i + 5).map(async (s) => {
+          try {
+            await api.patch(`/servers/${s.id}`, patchFor(s));
+            ok++;
+          } catch (e) {
+            errs.push(`${s.name}: ${(e as Error).message}`);
+          }
+        }),
+      );
+    }
+    setChanged(Math.max(ok, groupChanges > 0 ? servers.length : 0));
+    setErrors(errs);
+    setBusy(false);
+    setDone(true);
+  };
+
+  return (
+    <Modal title={`Edit ${servers.length} selected server(s)`} onClose={() => !busy && onClose(changed)}>
+      {!done ? (
+        <div className="form">
+          <label>
+            Add these tags (comma separated)
+            <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="prod, dc" autoFocus />
+          </label>
+          <label>
+            Remove these tags (comma separated)
+            <input value={remove} onChange={(e) => setRemove(e.target.value)} />
+          </label>
+          {counts.size > 0 && (
+            <div className="hint">
+              On the selection:{" "}
+              {[...counts.entries()].map(([t, n]) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="tag"
+                  title="Add to the remove list"
+                  onClick={() => setRemove((r) => (splitList(r).includes(t) ? r : [r.trim(), t].filter(Boolean).join(", ")))}
+                >
+                  {t} ({n})
+                </button>
+              ))}
+            </div>
+          )}
+          {can("admin") && (
+            <fieldset>
+              <legend>Connection</legend>
+              <label>
+                How Patchwright connects (tried in this order)
+                <select value={transportChoice} onChange={(e) => setTransportChoice(e.target.value)}>
+                  <option value="">Leave as it is</option>
+                  <option value="ssh">SSH only</option>
+                  <option value="winrm">WinRM only</option>
+                  <option value="ssh,winrm">SSH, then WinRM</option>
+                  <option value="winrm,ssh">WinRM, then SSH</option>
+                  <option value="rpc">RPC (SMB) only</option>
+                  <option value="agent">Agent only</option>
+                </select>
+              </label>
+              <label>
+                Credential
+                <select value={credentialChoice} onChange={(e) => setCredentialChoice(e.target.value)}>
+                  <option value="">Leave as it is</option>
+                  <option value="inherit">None: use the group&rsquo;s credential</option>
+                  {(credentials.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </fieldset>
+          )}
+          {can("admin") && (groups.data ?? []).length > 0 && (
+            <div className="form-row">
+              <fieldset>
+                <legend>Add to groups</legend>
+                {(groups.data ?? []).map((g) => (
+                  <label key={g.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={addGroups.has(g.id)}
+                      onChange={() => flip(addGroups, removeGroups, setAddGroups, setRemoveGroups, g.id)}
+                    />
+                    {g.name}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset>
+                <legend>Remove from groups</legend>
+                {(groups.data ?? []).map((g) => (
+                  <label key={g.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={removeGroups.has(g.id)}
+                      onChange={() => flip(removeGroups, addGroups, setRemoveGroups, setAddGroups, g.id)}
+                    />
+                    {g.name}
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          )}
+          <p className="hint">
+            {affected.length} of {servers.length} server(s) would change.
+            {groupChanges > 0 && ` ${groupChanges} group(s) change membership.`}
+          </p>
+          <div className="form-actions">
+            <button className="btn btn-primary" disabled={busy || (affected.length === 0 && groupChanges === 0)} onClick={apply}>
+              {busy ? "Updating…" : "Apply to " + servers.length + " server(s)"}
+            </button>
+            <button className="btn" disabled={busy} onClick={() => onClose(changed)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <p>Done for {changed} server(s).</p>
+          {errors.length > 0 && (
+            <ErrorBox error={new Error(`${errors.length} failed:\n${errors.join("\n")}`)} />
+          )}
+          <button className="btn btn-primary" onClick={() => onClose(changed)}>
+            Close
+          </button>
+        </div>
+      )}
+    </Modal>
   );
 }

@@ -49,6 +49,7 @@ of the sidebar.
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
 - Tick servers and click **Scan selected** to check several at once.
+- With servers ticked, **Edit selected** changes them all in one step: add or remove tags, and (global admins) set how Patchwright connects (SSH, WinRM, RPC, agent, in order), set or clear the credential, and add or remove group memberships. The dialog says how many servers would change before you apply, and lists any that failed. Group admins can edit tags only, on servers in their groups.
 - **Add server** opens the form described in
   [Lab deployment](deployment/lab.md#5-add-your-first-machines).
 

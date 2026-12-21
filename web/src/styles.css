@@ -204,6 +204,8 @@ input[type="checkbox"] { min-height: 0; margin: 0; accent-color: var(--accent); 
 .modal-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; }
 .modal-body { padding: 14px; overflow-y: auto; min-height: 0; }
+.modal .form-row { display: flex; gap: 16px; align-items: flex-start; }
+.modal .form-row fieldset { flex: 1; max-height: 220px; overflow-y: auto; }
 
 /* ---- Login ---- */
 .login-wrap { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
