@@ -38,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -155,19 +156,31 @@ func New(s Settings, cred func(context.Context) (string, string, error), dial Di
 	return &Source{settings: s, cred: cred, dial: dial, now: time.Now}
 }
 
+// urlList splits settings.url into its server URLs: one or several,
+// separated by white space or commas (host names contain neither).
+func (s *Settings) urlList() []string {
+	return strings.FieldsFunc(s.URL, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+}
+
 func (s *Settings) validate() error {
-	if s.URL == "" {
+	urls := s.urlList()
+	if len(urls) == 0 {
 		return errors.New("ad: settings.url is required (ldaps://dc.example.com or ldap://dc.example.com)")
 	}
-	u, err := url.Parse(s.URL)
-	if err != nil || (u.Scheme != "ldap" && u.Scheme != "ldaps") || u.Host == "" {
-		return fmt.Errorf("ad: settings.url %q must look like ldaps://host[:port] or ldap://host[:port]", s.URL)
+	if s.DiscoverDCs && len(urls) > 1 {
+		return errors.New("ad: discover_dcs takes one URL, the domain name")
 	}
-	if u.Scheme == "ldaps" && s.StartTLS {
-		return errors.New("ad: start_tls is for ldap:// URLs; ldaps:// is already encrypted")
-	}
-	if u.Scheme == "ldap" && !s.StartTLS && !s.AllowPlaintext {
-		return errors.New("ad: ldap:// without start_tls sends the bind password in clear text; use ldaps://, start_tls, or allow_plaintext (lab only)")
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "ldap" && u.Scheme != "ldaps") || u.Host == "" {
+			return fmt.Errorf("ad: settings.url %q must look like ldaps://host[:port] or ldap://host[:port]", raw)
+		}
+		if u.Scheme == "ldaps" && s.StartTLS {
+			return errors.New("ad: start_tls is for ldap:// URLs; ldaps:// is already encrypted")
+		}
+		if u.Scheme == "ldap" && !s.StartTLS && !s.AllowPlaintext {
+			return errors.New("ad: ldap:// without start_tls sends the bind password in clear text; use ldaps://, start_tls, or allow_plaintext (lab only)")
+		}
 	}
 	if s.AssumeOS != "" && s.AssumeOS != "linux" && s.AssumeOS != "windows" {
 		return fmt.Errorf("ad: assume_os %q must be \"linux\", \"windows\" or empty", s.AssumeOS)
@@ -395,12 +408,12 @@ type ldapSearcher struct {
 
 // dialLDAP connects, upgrades with StartTLS when asked, and binds.
 func dialLDAP(ctx context.Context, s Settings, username, password string) (Searcher, error) {
-	if !s.DiscoverDCs {
-		return dialOne(ctx, s, s.URL, username, password)
-	}
-	urls, err := discoverDCs(ctx, s)
-	if err != nil {
-		return nil, err
+	urls := s.urlList()
+	if s.DiscoverDCs {
+		var err error
+		if urls, err = discoverDCs(ctx, s); err != nil {
+			return nil, err
+		}
 	}
 	var errs []error
 	for _, u := range urls {
@@ -426,7 +439,11 @@ var lookupSRV = net.DefaultResolver.LookupSRV
 // DNS priority/weight order. The port is the URL's, or 636 (389 with
 // StartTLS or ldap://).
 func discoverDCs(ctx context.Context, s Settings) ([]string, error) {
-	u, err := url.Parse(s.URL)
+	first := ""
+	if l := s.urlList(); len(l) > 0 {
+		first = l[0]
+	}
+	u, err := url.Parse(first)
 	if err != nil || u.Hostname() == "" {
 		return nil, fmt.Errorf("ad: bad url %q", s.URL)
 	}
