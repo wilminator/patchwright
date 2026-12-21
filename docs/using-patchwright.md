@@ -49,6 +49,7 @@ of the sidebar.
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
 - Tick servers and click **Scan selected** to check several at once.
+- With servers ticked, **Edit tags and groups** adds or removes tags (and, for global admins, group memberships) on all of them in one step. Tags added to a server that already has them change nothing; the dialog says how many servers would change before you apply. Group admins can edit tags only on servers in their groups; groups are edited by global admins.
 - **Add server** opens the form described in
   [Lab deployment](deployment/lab.md#5-add-your-first-machines).
 
