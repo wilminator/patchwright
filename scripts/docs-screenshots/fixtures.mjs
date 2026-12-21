@@ -110,3 +110,21 @@ export const importApplied = {
   id: 8, source_id: 1, mode: "apply", status: "ok", summary: {}, started_at: new Date().toISOString(),
   items: importPreview.items.filter((i) => i.status !== "unchanged").map((i) => ({ ...i, applied: i.status === "new" ? "created" : "updated" })),
 };
+
+// What "Check" says for an account whose password an admin has just reset
+// (the real answer needs a domain controller).
+export function rotationCheck() {
+  const retry = new Date(Date.now() + 22 * 3600 * 1000).toISOString();
+  return {
+    status: "waiting",
+    message: "Rotation is blocked right now.",
+    findings: [
+      {
+        level: "blocker", code: "min_age",
+        message: "The minimum password age (1 days) has not passed since the password was last set (2 hours ago). Patchwright will try again after the minimum age. To rotate sooner, reset the password in Active Directory with \"User must change password at next logon\" ticked and submit it again.",
+      },
+      { level: "info", code: "history", message: "Password history remembers 24 passwords. Patchwright generates a new random value each time, so reuse cannot happen." },
+    ],
+    next_attempt_at: retry,
+  };
+}

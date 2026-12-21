@@ -141,8 +141,14 @@ expired or revoked key, or a disabled account, gets 401.
 |---|---|---|---|
 | GET | `/credentials` [global admin] | | `{"items": [Credential]}` |
 | POST | `/credentials` [global admin] | `{"name","kind","username","sudo","secret": Secret}` | `Credential` 201 |
-| PATCH | `/credentials/{id}` [global admin] | metadata fields and/or `"secret"` (replaces; required when `kind` changes) | `Credential` |
+| PATCH | `/credentials/{id}` [global admin] | metadata fields and/or `"secret"` (replaces; required when `kind` changes) | `Credential`; when the credential has rotation and a secret was sent, plus `"rotation"` (the outcome) |
 | DELETE | `/credentials/{id}` [global admin] | | 204; 409 if in use |
+| GET | `/credential-rotation` [global admin] | | `{"items": [Rotation]}`: settings and state of every credential with rotation; never a password |
+| GET, PUT, DELETE | `/credentials/{id}/rotation` [global admin] | PUT: `{"auto_rotate","interval_days","rotate_on_submit","ldap":{"url","ca_cert_pem","start_tls","insecure"},"user_dn","rotate_now"}` | `Rotation`; with `rotate_now`, plus `"result"` |
+| POST | `/credentials/{id}/rotation/check` [global admin] | | Outcome (`status`, `message`, `findings`, `next_attempt_at`); changes nothing |
+| POST | `/credentials/{id}/rotation/rotate` [global admin] | | Outcome; rotates now |
+
+Rotation: [credential-rotation.md](credential-rotation.md).
 
 ## Users and role mappings
 | Method | Path | Body | Response |

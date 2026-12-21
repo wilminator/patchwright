@@ -353,6 +353,11 @@ func (h *Handler) misconfigs(ctx context.Context) ([]MisconfigRow, error) {
 			}
 		}
 	}
+	rot, err := h.rotationMisconfigs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, rot...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Severity != out[j].Severity {
 			return out[i].Severity == "error"
@@ -431,4 +436,49 @@ func (h *Handler) misconfiguration(w http.ResponseWriter, r *http.Request, rq *r
 		return rows[offset:min(offset+limit, len(rows))], nil
 	}
 	return respond(h, w, r, rq, "misconfigurations", misconfigCols, fetch, map[string]any{"summary": summary})
+}
+
+// rotationMisconfigs reports credentials whose automatic password rotation
+// is not working: the last attempt failed, is waiting on password policy, or
+// needs a person (the stored password was refused). A database without the
+// rotation table has nothing to report.
+func (h *Handler) rotationMisconfigs(ctx context.Context) ([]MisconfigRow, error) {
+	var have bool
+	chk, err := h.DB.Query(ctx, `SELECT to_regclass('credential_rotation') IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	if chk.Next() {
+		err = chk.Scan(&have)
+	}
+	chk.Close()
+	if err != nil || !have {
+		return nil, err
+	}
+	rows, err := h.DB.Query(ctx, `SELECT c.name, r.last_status, r.last_message
+		FROM credential_rotation r JOIN credentials c ON c.id = r.credential_id
+		WHERE r.last_status IN ('failed', 'waiting', 'needs_attention') ORDER BY c.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MisconfigRow
+	for rows.Next() {
+		var name, status, msg string
+		if err := rows.Scan(&name, &status, &msg); err != nil {
+			return nil, err
+		}
+		r := MisconfigRow{Kind: "credential_rotation_" + status, Severity: "error",
+			Message: fmt.Sprintf("Password rotation of credential %q: %s", name, msg),
+			Fix:     "Open Credentials, check the rotation status, and fix what it names."}
+		switch status {
+		case "waiting":
+			r.Severity = "warning"
+			r.Fix = "Nothing to do: Patchwright retries when the password policy allows it."
+		case "needs_attention":
+			r.Fix = "Reset the account's password in Active Directory and submit it on the Credentials page (Replace secret); Patchwright rotates it again."
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

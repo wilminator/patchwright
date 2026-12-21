@@ -46,6 +46,10 @@ type Deps struct {
 	// (0 = forever). Optional; nil means forever. Read on every request, so
 	// a change in /settings applies at once.
 	BundleRetentionDays func(ctx context.Context) int
+	// AfterSecretSet runs after an admin stores a credential's password
+	// (create or replace). It may change the password again (rotation); its
+	// result, if not nil, is returned to the caller as "rotation".
+	AfterSecretSet func(ctx context.Context, credentialID int64, actor string) any
 }
 
 // API holds the handlers.
@@ -55,7 +59,8 @@ type API struct {
 	jobs   JobQueue
 	log    *slog.Logger
 
-	bundleDays func(ctx context.Context) int
+	bundleDays     func(ctx context.Context) int
+	afterSecretSet func(ctx context.Context, credentialID int64, actor string) any
 }
 
 // New builds the API.
@@ -63,7 +68,7 @@ func New(d Deps) *API {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	return &API{st: d.Store, sealer: d.Sealer, jobs: d.Jobs, log: d.Logger, bundleDays: d.BundleRetentionDays}
+	return &API{st: d.Store, sealer: d.Sealer, jobs: d.Jobs, log: d.Logger, bundleDays: d.BundleRetentionDays, afterSecretSet: d.AfterSecretSet}
 }
 
 // handlerFunc is a handler that returns its error instead of writing it,

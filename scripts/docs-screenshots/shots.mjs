@@ -2,9 +2,10 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
+import { rotationCheck, catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
+const openRotation = (cred) => (p) => p.getByRole("row", { name: new RegExp(cred) }).getByRole("button", { name: "Rotation" }).click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
 
 // Server ids follow the creation order in seed.mjs.
@@ -66,6 +67,12 @@ export const SHOTS = [
   },
   { name: "credentials", path: "/credentials" },
   { name: "credential-add", path: "/credentials", step: click("Add credential") },
+  { name: "credential-rotation", path: "/credentials", height: 960, step: openRotation("windows-admin") },
+  {
+    name: "credential-rotation-check", path: "/credentials", height: 1100,
+    step: then(mock("**/api/v1/credentials/*/rotation/check", rotationCheck), openRotation("domain-patch-account"), click("Check"),
+      (p) => p.getByText("Rotation is blocked right now.").waitFor()),
+  },
   { name: "groups-list", path: "/groups" },
   { name: "new-group", path: "/groups", height: 1000, step: click("Add group") },
   { name: "group-shared-settings", path: "/groups", height: 1000, step: editGroup("Web tier") },

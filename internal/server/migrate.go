@@ -13,6 +13,7 @@ import (
 	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
+	"github.com/wilminator/patchwright/internal/credrotate"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gmsa"
@@ -50,6 +51,7 @@ var packageMigrations = []struct {
 	{"discovery", discovery.Migrations, discovery.MigrationsTable},
 	{"baseline", baseline.Migrations, baseline.MigrationsTable},
 	{"callback", callback.Migrations, callback.MigrationsTable},
+	{"credrotate", credrotate.Migrations, credrotate.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,

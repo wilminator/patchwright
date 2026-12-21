@@ -126,7 +126,7 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 		return err
 	}
 	a.audit(r.Context(), p, "credential.create", credTarget(created.ID), map[string]any{"name": c.Name, "kind": c.Kind, "username": c.Username})
-	WriteJSON(w, http.StatusCreated, created)
+	WriteJSON(w, http.StatusCreated, credentialResponse{Credential: created, Rotation: a.afterSecret(r.Context(), created.ID, p)})
 	return nil
 }
 
@@ -174,8 +174,26 @@ func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	a.audit(r.Context(), p, "credential.update", credTarget(id), map[string]any{
 		"name": c.Name, "kind": c.Kind, "username": c.Username, "sudo": c.Sudo, "secret_replaced": in.Secret != nil,
 	})
-	WriteJSON(w, http.StatusOK, updated)
+	var rotation any
+	if in.Secret != nil {
+		rotation = a.afterSecret(r.Context(), id, p)
+	}
+	WriteJSON(w, http.StatusOK, credentialResponse{Credential: updated, Rotation: rotation})
 	return nil
+}
+
+// credentialResponse is a credential plus, when storing its password
+// triggered a rotation, what that did.
+type credentialResponse struct {
+	model.Credential
+	Rotation any `json:"rotation,omitempty"`
+}
+
+func (a *API) afterSecret(ctx context.Context, id int64, p auth.Principal) any {
+	if a.afterSecretSet == nil {
+		return nil
+	}
+	return a.afterSecretSet(ctx, id, p.Username)
 }
 
 func (a *API) deleteCredential(w http.ResponseWriter, r *http.Request, p auth.Principal) error {

@@ -41,6 +41,13 @@ real system yet. Reports from a real run, good or bad, are welcome.
   service manager; replacing the binary under a real systemd unit and a real
   Windows service, and the rollback after a new agent that cannot reconnect,
   have not been run on a real host.
+- Credential password rotation ([credential-rotation.md](credential-rotation.md)):
+  the rotation steps, retries and policy checks run against a fake domain
+  controller and a real database; the LDAP calls (the delete-and-add
+  `unicodePwd` change, reading the minimum age and the "cannot change
+  password" permission, and the change from an unauthenticated connection for
+  an account that must change its password) have not been run against a real
+  Active Directory.
 
 The Hyper-V lab scripts in the project's shared files are how the Windows
 parts are meant to be checked end to end.
