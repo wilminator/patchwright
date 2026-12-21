@@ -4,8 +4,8 @@ import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { useGroups, useServers } from "../api/queries";
-import type { Group, Job, List, Server } from "../api/types";
+import { useCredentials, useGroups, useServers } from "../api/queries";
+import type { Group, Job, List, Server, Transport } from "../api/types";
 import { useAuth } from "../auth";
 import { familyChoices, matchesOS, releaseChoices } from "../lib/osFilter";
 import { Ago, Badge, ErrorBox, Modal, PageHeader, QueryState, SearchBox, TriCheckbox, splitList } from "../components/ui";
@@ -85,7 +85,7 @@ export default function ServersPage() {
         ) : null}
         {visibleSelected.length > 0 && visibleSelected.every((s) => canOn("admin", s.group_ids)) && (
           <button className="btn" onClick={() => setTagging(true)}>
-            Edit tags{can("admin") ? " and groups" : ""} ({visibleSelected.length})
+            Edit selected ({visibleSelected.length})
           </button>
         )}
         {can("admin") && (
@@ -232,6 +232,10 @@ export default function ServersPage() {
 function BulkTagsDialog({ servers, onClose }: { servers: Server[]; onClose: (changed: number) => void }) {
   const { can } = useAuth();
   const groups = useGroups();
+  const credentials = useCredentials(can("admin"));
+  // Connection settings (global admins only, as when editing one server).
+  const [transportChoice, setTransportChoice] = useState("");
+  const [credentialChoice, setCredentialChoice] = useState(""); // "" leave, "inherit", or an id
   // Group membership is stored on the group; only global admins may edit groups.
   const [addGroups, setAddGroups] = useState<Set<number>>(new Set());
   const [removeGroups, setRemoveGroups] = useState<Set<number>>(new Set());
@@ -249,12 +253,21 @@ function BulkTagsDialog({ servers, onClose }: { servers: Server[]; onClose: (cha
     toRemove.forEach((t) => set.delete(t));
     return [...set];
   };
-  const differs = (s: Server) => {
+  const wantTransports = transportChoice ? (transportChoice.split(",") as Transport[]) : null;
+  // The fields to send for one server: only what would change.
+  const patchFor = (s: Server): Record<string, unknown> => {
+    const body: Record<string, unknown> = {};
     const next = newTags(s);
     const cur = s.tags ?? [];
-    return next.length !== cur.length || next.some((t) => !cur.includes(t));
+    if (next.length !== cur.length || next.some((t) => !cur.includes(t))) body.tags = next;
+    if (wantTransports && wantTransports.join(",") !== (s.transports ?? []).join(",")) body.transports = wantTransports;
+    if (credentialChoice === "inherit" && s.credential_id !== null) body.credential_id = null;
+    if (credentialChoice && credentialChoice !== "inherit" && s.credential_id !== Number(credentialChoice)) {
+      body.credential_id = Number(credentialChoice);
+    }
+    return body;
   };
-  const affected = servers.filter(differs);
+  const affected = servers.filter((s) => Object.keys(patchFor(s)).length > 0);
   const groupChanges = addGroups.size + removeGroups.size;
   const flip = (set: Set<number>, other: Set<number>, setSet: (s: Set<number>) => void, setOther: (s: Set<number>) => void, id: number) => {
     const next = new Set(set);
@@ -296,7 +309,7 @@ function BulkTagsDialog({ servers, onClose }: { servers: Server[]; onClose: (cha
       await Promise.all(
         affected.slice(i, i + 5).map(async (s) => {
           try {
-            await api.patch(`/servers/${s.id}`, { tags: newTags(s) });
+            await api.patch(`/servers/${s.id}`, patchFor(s));
             ok++;
           } catch (e) {
             errs.push(`${s.name}: ${(e as Error).message}`);
@@ -338,6 +351,35 @@ function BulkTagsDialog({ servers, onClose }: { servers: Server[]; onClose: (cha
               ))}
             </div>
           )}
+          {can("admin") && (
+            <fieldset>
+              <legend>Connection</legend>
+              <label>
+                How Patchwright connects (tried in this order)
+                <select value={transportChoice} onChange={(e) => setTransportChoice(e.target.value)}>
+                  <option value="">Leave as it is</option>
+                  <option value="ssh">SSH only</option>
+                  <option value="winrm">WinRM only</option>
+                  <option value="ssh,winrm">SSH, then WinRM</option>
+                  <option value="winrm,ssh">WinRM, then SSH</option>
+                  <option value="rpc">RPC (SMB) only</option>
+                  <option value="agent">Agent only</option>
+                </select>
+              </label>
+              <label>
+                Credential
+                <select value={credentialChoice} onChange={(e) => setCredentialChoice(e.target.value)}>
+                  <option value="">Leave as it is</option>
+                  <option value="inherit">None: use the group&rsquo;s credential</option>
+                  {(credentials.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </fieldset>
+          )}
           {can("admin") && (groups.data ?? []).length > 0 && (
             <div className="form-row">
               <fieldset>
@@ -369,7 +411,7 @@ function BulkTagsDialog({ servers, onClose }: { servers: Server[]; onClose: (cha
             </div>
           )}
           <p className="hint">
-            Tags change on {affected.length} of {servers.length} server(s).
+            {affected.length} of {servers.length} server(s) would change.
             {groupChanges > 0 && ` ${groupChanges} group(s) change membership.`}
           </p>
           <div className="form-actions">
