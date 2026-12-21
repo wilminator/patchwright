@@ -4,10 +4,10 @@
 // what a chosen server is running now, and "Test on host" runs the script
 // there with the values shown (drain and resume scripts are never run).
 
+import { ServerSelect } from "./ServerPicker";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useServers } from "../api/queries";
 import { ErrorBox } from "./ui";
 
 export interface ParamDef {
@@ -56,7 +56,6 @@ export function ScriptSettings({
   /** A server to start from (the server whose page this is). */
   serverId?: number;
 }) {
-  const servers = useServers();
   const [host, setHost] = useState<number | "">(serverId ?? "");
   const [picking, setPicking] = useState<string | null>(null);
   const defs = script.params ?? [];
@@ -163,14 +162,7 @@ export function ScriptSettings({
         );
       })}
       <div className="row">
-        <select value={host} onChange={(e) => setHost(e.target.value ? Number(e.target.value) : "")} aria-label="Host to ask or test on">
-          <option value="">Choose a host...</option>
-          {(servers.data ?? []).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+        <ServerSelect value={String(host)} onChange={(v) => setHost(v ? Number(v) : "")} emptyLabel="Choose a host..." ariaLabel="Host to ask or test on" />
         <button type="button" className="btn" disabled={hostId === null || test.isPending} onClick={() => hostId !== null && test.mutate(hostId)}>
           {dryRun ? "Show values" : "Test on host"}
         </button>

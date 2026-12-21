@@ -5,11 +5,12 @@
 //
 // Each report is described once in pages/reports/defs.tsx.
 
+import { ServerSelect } from "./ServerPicker";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { API_BASE, api, qs } from "../api/client";
-import { useGroups, useServers } from "../api/queries";
+import { useGroups } from "../api/queries";
 import type { List } from "../api/types";
 import { ErrorBox, Loading, SearchBox } from "./ui";
 
@@ -230,7 +231,6 @@ function Filters({
   onClear: () => void;
 }) {
   const groups = useGroups();
-  const servers = useServers();
   if (defs.length === 0) return null;
 
   return (
@@ -273,14 +273,7 @@ function Filters({
             );
           case "server":
             return (
-              <select key="server" aria-label="Server" value={values.server_id ?? ""} onChange={(e) => onChange({ server_id: e.target.value })}>
-                <option value="">All servers</option>
-                {(servers.data ?? []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              <ServerSelect key="server" ariaLabel="Server" value={values.server_id ?? ""} onChange={(v) => onChange({ server_id: v })} emptyLabel="All servers" />
             );
           case "search":
             return <SearchBox key={d.param} value={values[d.param] ?? ""} onChange={(v) => onChange({ [d.param]: v })} placeholder={d.placeholder} />;

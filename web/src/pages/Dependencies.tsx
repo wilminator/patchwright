@@ -10,6 +10,7 @@
 //   ?view=servers|groups  &group=<id> (focus one group)  &server=<id> (selected)
 //   &boxes=0 (don't box by group)  &all=1 (include servers with no dependencies)
 
+import { ServerFilter, useServerSearch } from "../components/ServerPicker";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -666,8 +667,12 @@ function EndPicker(p: {
   onPick: (e: End) => void;
 }) {
   const [v, setV] = useState("");
+  const search = useServerSearch();
+  const allowed = new Set(p.choices.servers.map((o) => o.id));
+  const servers = search.servers.filter((o) => allowed.has(o.id));
   return (
     <div className="row">
+      <ServerFilter search={search} />
       <select value={v} onChange={(e) => setV(e.target.value)} aria-label={p.label}>
         <option value="">{p.label}</option>
         <optgroup label="Groups (every member)">
@@ -679,7 +684,7 @@ function EndPicker(p: {
           ))}
         </optgroup>
         <optgroup label="Servers">
-          {p.choices.servers.map((o) => (
+          {servers.map((o) => (
             <option key={o.id} value={`s${o.id}`}>
               {o.name}
             </option>

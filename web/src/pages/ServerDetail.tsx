@@ -1,6 +1,7 @@
 // One server: summary, actions, and tabs for updates, packages, apps,
 // jobs and reboot dependencies.
 
+import { ServerSelect } from "../components/ServerPicker";
 import BaselineTargetPanel from "../components/BaselineTargetPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -765,11 +766,6 @@ function RebootDepsTab({
     onSuccess: invalidate,
   });
 
-  const candidates = (servers.data ?? []).filter(
-    (o) =>
-      o.id !== server.id && !waitsFor.some((e) => e.before_server_id === o.id),
-  );
-
   return (
     <QueryState query={deps}>
       <p className="muted">
@@ -803,14 +799,7 @@ function RebootDepsTab({
       </ul>
       {canEdit && (
         <div className="toolbar">
-          <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Choose a server…</option>
-            {candidates.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
+          <ServerSelect value={pick} onChange={setPick} exclude={(o) => o.id === server.id || waitsFor.some((e) => e.before_server_id === o.id)} />
           <button
             className="btn"
             disabled={!pick || add.isPending}

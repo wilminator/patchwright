@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useGroups, useServers } from "../api/queries";
+import { ServerChecklist } from "../components/ServerPicker";
 import type { Job, List } from "../api/types";
 import { useAuth } from "../auth";
 import { MultiSelect } from "../components/MultiSelect";
@@ -154,13 +155,7 @@ export default function DiscoveryPage() {
                 value={groupIds}
                 onChange={setGroupIds}
               />
-              <MultiSelect
-                label="On servers"
-                size={9}
-                options={(servers.data ?? []).map((s) => ({ id: s.id, label: s.name }))}
-                value={serverIds}
-                onChange={setServerIds}
-              />
+              <ServerChecklist label="On servers" value={serverIds} onChange={setServerIds} />
             </div>
             {opts && (
               <details>

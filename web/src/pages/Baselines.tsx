@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Baseline, BaselineAlert, BaselineDraft, BaselineAssignment, BaselineLevel, BaselineRevision, BaselineStaging, List, PatchCacheStats } from "../api/types";
 import { useServerNames, useServers, useGroups } from "../api/queries";
+import { ServerChecklist, ServerFilter, useServerSearch } from "../components/ServerPicker";
 import { useAuth } from "../auth";
 import { MultiSelect } from "../components/MultiSelect";
 import { Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState, Tabs, fmtTime } from "../components/ui";
@@ -124,7 +125,6 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [sourceServers, setSourceServers] = useState<number[]>([]);
   const [sourceGroups, setSourceGroups] = useState<number[]>([]);
   const [approval, setApproval] = useState(false);
-  const servers = useServers();
   const groups = useGroups();
   const tracking = kind === "tracking";
   const create = useMutation({
@@ -185,8 +185,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
               The baseline takes what these servers have now, and again after every successful deployment that patches one of
               them. Sources are fixed now (a group counts with its members of today): later you can only remove one.
             </p>
-            <MultiSelect label="Source servers" value={sourceServers} onChange={setSourceServers}
-              options={(servers.data ?? []).map((s) => ({ id: s.id, label: s.name }))} />
+            <ServerChecklist label="Source servers" value={sourceServers} onChange={setSourceServers} />
             <MultiSelect label="Source groups (members as of now)" value={sourceGroups} onChange={setSourceGroups}
               options={(groups.data ?? []).map((g) => ({ id: g.id, label: g.name }))} />
             <label className="check">
@@ -818,10 +817,10 @@ const DRAFT_MODES = [
 
 /** Proposes the entries of a new baseline from servers, a rule, a screening or a file. */
 function DraftPanel({ onDraft }: { onDraft: (d: BaselineDraft) => void }) {
-  const servers = useServers();
   const groups = useGroups();
   const [mode, setMode] = useState("");
   const [targets, setTargets] = useState<string[]>([]);
+  const search = useServerSearch();
   const [rule, setRule] = useState("latest");
   const [packages, setPackages] = useState("");
   const [names, setNames] = useState("");
@@ -861,7 +860,17 @@ function DraftPanel({ onDraft }: { onDraft: (d: BaselineDraft) => void }) {
         <>
           <label>
             Servers and groups
-            <select multiple size={5} value={targets} onChange={(e) => setTargets([...e.target.selectedOptions].map((o) => o.value))}>
+            <ServerFilter search={search} />
+            <select
+              multiple
+              size={5}
+              value={targets}
+              onChange={(e) => {
+                // Picks hidden by the current filter stay picked.
+                const shown = new Set([...e.target.options].map((o) => o.value));
+                setTargets([...targets.filter((t) => !shown.has(t)), ...[...e.target.selectedOptions].map((o) => o.value)]);
+              }}
+            >
               <optgroup label="Groups">
                 {groups.data?.map((g) => (
                   <option key={g.id} value={`g:${g.id}`}>
@@ -870,7 +879,7 @@ function DraftPanel({ onDraft }: { onDraft: (d: BaselineDraft) => void }) {
                 ))}
               </optgroup>
               <optgroup label="Servers">
-                {servers.data?.map((s) => (
+                {search.servers.map((s) => (
                   <option key={s.id} value={`s:${s.id}`}>
                     {s.name}
                   </option>
@@ -981,6 +990,7 @@ function AssignedTab({ baseline, revs, admin }: { baseline: Baseline; revs: Base
     queryFn: async () => (await api.get<List<BaselineAssignment>>(`/baselines/${baseline.id}/assignments`)).items ?? [],
   });
   const [target, setTarget] = useState("");
+  const search = useServerSearch();
   const [pin, setPin] = useState("");
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["baseline-assignments"] });
@@ -1066,6 +1076,7 @@ function AssignedTab({ baseline, revs, admin }: { baseline: Baseline; revs: Base
         )}
         {admin && (
           <div className="row">
+            <ServerFilter search={search} />
             <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Group or server to add">
               <option value="">Add a group or server…</option>
               <optgroup label="Groups">
@@ -1076,7 +1087,7 @@ function AssignedTab({ baseline, revs, admin }: { baseline: Baseline; revs: Base
                 ))}
               </optgroup>
               <optgroup label="Servers">
-                {(servers.data ?? []).map((s) => (
+                {search.servers.map((s) => (
                   <option key={s.id} value={`s:${s.id}`}>
                     {s.name}
                   </option>

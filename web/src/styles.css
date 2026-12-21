@@ -329,3 +329,4 @@ th[aria-sort="ascending"] .sort-ind, th[aria-sort="descending"] .sort-ind { opac
 .rotation-message { max-width: 28em; white-space: normal; font-size: 12px; }
 .rotation-outcome { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
 .rotation-finding { margin: 4px 0; font-size: 13px; }
+.server-select { display: inline-flex; flex-direction: column; gap: 4px; }
