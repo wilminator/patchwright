@@ -240,3 +240,25 @@ func TestDiscoverDCs(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestSeveralURLs(t *testing.T) {
+	s := Settings{URL: "ldaps://dc1.avc.edu\nldaps://dc2.avc.edu:636, ldaps://dc3.avc.edu", BaseDN: "DC=avc,DC=edu"}
+	if got := s.urlList(); len(got) != 3 || got[1] != "ldaps://dc2.avc.edu:636" {
+		t.Fatalf("urlList = %v", got)
+	}
+	if err := s.validate(); err != nil {
+		t.Fatal(err)
+	}
+	s.URL = "ldaps://dc1.avc.edu ldap://dc2.avc.edu"
+	if err := s.validate(); err == nil {
+		t.Fatal("a plain ldap:// entry must be refused")
+	}
+	s = Settings{URL: "ldaps://a.avc.edu ldaps://b.avc.edu", DiscoverDCs: true, BaseDN: "DC=avc,DC=edu"}
+	if err := s.validate(); err == nil {
+		t.Fatal("discover_dcs with two URLs must be refused")
+	}
+	s = Settings{URL: "ldaps://dc1.avc.edu", BaseDN: "DC=avc,DC=edu", OUs: []string{"OU=Servers,OU=Prod,DC=avc,DC=edu"}}
+	if err := s.validate(); err != nil {
+		t.Fatalf("an OU DN with commas must validate: %v", err)
+	}
+}

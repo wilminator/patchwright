@@ -329,7 +329,7 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
     mutationFn: () => {
       let settings: Record<string, unknown>;
       if (kind === "ad") {
-        settings = { url, base_dn: baseDN || undefined, ous: splitList(ous.replace(/\n/g, ",")), ou_groups: ouGroups, stale_days: Number(staleDays) || 0 };
+        settings = { url, base_dn: baseDN || undefined, ous: ous.split("\n").map((x) => x.trim()).filter(Boolean), ou_groups: ouGroups, stale_days: Number(staleDays) || 0 };
         if (assumeOS) settings.assume_os = assumeOS;
         if (filter.trim()) settings.filter = filter.trim();
         if (startTLS) settings.start_tls = true;
@@ -402,8 +402,15 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
           <fieldset>
             <legend>Active Directory</legend>
             <label>
-              Domain controller URL
-              <input value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="ldaps://dc1.corp.example.com" />
+              Domain controller URLs (one per line; tried in order, each checked against its own name)
+              <textarea
+                rows={2}
+                className="mono"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                required
+                placeholder={"ldaps://dc1.corp.example.com\nldaps://dc2.corp.example.com"}
+              />
             </label>
             <label className="check">
               <input type="checkbox" checked={discover} onChange={(e) => setDiscover(e.target.checked)} />
