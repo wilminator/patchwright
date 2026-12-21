@@ -4,7 +4,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api, qs } from "./client";
-import type { Artifact, ArtifactGroup, Credential, Group, List, Server } from "./types";
+import type { Artifact, ArtifactGroup, Credential, CredentialRotation, Group, List, Server } from "./types";
 
 export function useServers(filters: Record<string, string | boolean> = {}) {
   return useQuery({
@@ -17,6 +17,14 @@ export function useCredentials(enabled = true) {
   return useQuery({
     queryKey: ["credentials"],
     queryFn: async () => (await api.get<List<Credential>>("/credentials")).items ?? [],
+    enabled,
+  });
+}
+
+export function useCredentialRotations(enabled = true) {
+  return useQuery({
+    queryKey: ["credential-rotation"],
+    queryFn: async () => (await api.get<List<CredentialRotation>>("/credential-rotation")).items ?? [],
     enabled,
   });
 }

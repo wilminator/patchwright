@@ -49,6 +49,18 @@ const win = await call("POST", "/credentials", {
   secret: { password: "demo-only-not-a-real-password" },
 });
 
+// Password rotation: the account changes its own password, and Patchwright
+// retries when the domain's minimum password age blocks it. (seed.sql sets
+// the "last result" columns; the real thing needs a domain controller.)
+await call("PUT", `/credentials/${win.id}/rotation`, {
+  auto_rotate: true, interval_days: 30, rotate_on_submit: true, ldap: { url: "ldaps://dc-01.lab.example" },
+});
+const kerb = await call("POST", "/credentials", {
+  name: "domain-patch-account", kind: "winrm_kerberos", username: "svc-patch@corp.lab.example",
+  secret: { password: "demo-only-not-a-real-password" },
+});
+await call("PUT", `/credentials/${kerb.id}/rotation`, { auto_rotate: false, interval_days: 14, rotate_on_submit: true, ldap: {} });
+
 // Servers.
 const defs = [
   ["web-01", "10.20.1.11", ["ssh", "agent"], key, ["web", "prod"]],

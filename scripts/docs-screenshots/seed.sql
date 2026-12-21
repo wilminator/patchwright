@@ -298,3 +298,13 @@ SELECT u.id, v.client, 'seed-access-' || v.client, now() + interval '10 minutes'
        now() - v.age, now() - interval '5 minutes', now() + interval '28 days', now() + interval '80 days'
 FROM users u, (VALUES ('pwctl on build-laptop', interval '10 days'), ('pwctl on ops-jump-host', interval '2 days')) AS v(client, age)
 WHERE u.username = 'admin';
+
+-- Password rotation results (a real rotation needs a domain controller).
+UPDATE credential_rotation SET last_status = 'ok', last_message = 'Password rotated.',
+  last_rotated_at = now() - interval '12 days', last_attempt_at = now() - interval '12 days',
+  next_attempt_at = now() + interval '18 days'
+WHERE credential_id = (SELECT id FROM credentials WHERE name = 'windows-admin');
+UPDATE credential_rotation SET last_status = 'waiting', last_attempt_at = now() - interval '2 hours',
+  next_attempt_at = now() + interval '22 hours',
+  last_message = 'The minimum password age (1 days) has not passed since the password was last set. Patchwright will try again later.'
+WHERE credential_id = (SELECT id FROM credentials WHERE name = 'domain-patch-account');

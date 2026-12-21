@@ -280,6 +280,10 @@ write-only: **Replace secret** sets a new one, nothing shows it again.
 
 ![The credential list](images/credentials.png)
 
+A credential for a domain account can have its password rotated
+automatically, without anyone knowing it:
+[Rotating domain passwords](credential-rotation.md).
+
 ## People and access
 
 Admins manage accounts under **Administration**.

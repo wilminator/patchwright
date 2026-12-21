@@ -31,6 +31,7 @@ import (
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
+	"github.com/wilminator/patchwright/internal/credrotate"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
@@ -140,6 +141,7 @@ type App struct {
 	scheduler *deploy.Scheduler
 	snapshots *snapshot.Service
 	importer  *importer.Service
+	credRot   *credrotate.Service
 	muImport  *winupdate.Importer
 	handler   http.Handler
 
@@ -373,6 +375,16 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Audit:     st.Audit,
 		Log:       a.log.With("component", "gmsa"),
 	}
+	// Rotation of stored domain account passwords (the account changes its
+	// own password; see internal/credrotate).
+	a.credRot = &credrotate.Service{
+		Store:         credrotate.NewPG(pool),
+		Sealer:        sealer,
+		GetCredential: st.GetCredential,
+		GetSecret:     st.GetCredentialSecret,
+		Audit:         st.Audit,
+		Log:           a.log.With("component", "credrotate"),
+	}
 	if a.roles.Server {
 		if a.webCert, err = setupWebTLS(cfg); err != nil {
 			return nil, fmt.Errorf("web TLS: %w", err)
@@ -459,6 +471,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		}}).routes(mux)
 	}
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api"),
+		AfterSecretSet: a.credRot.OnSecretSubmitted,
 		BundleRetentionDays: func(ctx context.Context) int {
 			cur, err := appSettings.Get(ctx)
 			if err != nil {
@@ -484,6 +497,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&gmsa.API{S: gmsaSvc}).Routes(mux)
+	(&credrotate.API{S: a.credRot}).Routes(mux)
 	// Agent binaries are also served here, on the publicly trusted HTTPS
 	// port, which is where deploy scripts download them from.
 	mux.Handle("GET "+agentproto.PathDownload+"{os}/{arch}", gateway.DownloadHandler(cfg.AgentDownloadDir))
@@ -564,6 +578,7 @@ func (a *App) Run(ctx context.Context) error {
 		goBG(a.scheduler.Run)
 		goBG(func(c context.Context) { a.snapshots.RunPruner(c, 15*time.Minute) })
 		goBG(func(c context.Context) { a.importer.RunScheduler(c, time.Minute) })
+		goBG(func(c context.Context) { a.credRot.RunScheduler(c, time.Minute) })
 	}
 
 	var gwDone chan struct{}

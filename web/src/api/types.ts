@@ -79,6 +79,37 @@ export interface Credential {
   updated_at: string;
 }
 
+/** Rotation settings and state of a domain credential (no password in it). */
+export interface CredentialRotation {
+  credential_id: number;
+  auto_rotate: boolean;
+  interval_days: number;
+  rotate_on_submit: boolean;
+  ldap: { url: string; start_tls?: boolean; ca_cert_pem?: string; insecure?: boolean };
+  user_dn: string;
+  last_rotated_at: string | null;
+  last_attempt_at: string | null;
+  next_attempt_at: string | null;
+  status: "never" | "ok" | "waiting" | "failed" | "needs_attention";
+  message: string;
+  failures: number;
+  pending_since: string | null;
+}
+
+export interface RotationFinding {
+  level: "blocker" | "warning" | "info";
+  code: string;
+  message: string;
+}
+
+/** What one rotation or check did. */
+export interface RotationOutcome {
+  status: string;
+  message: string;
+  findings?: RotationFinding[];
+  next_attempt_at?: string;
+}
+
 /** Write-only secret material. Never returned by the API. */
 export interface Secret {
   password?: string;
