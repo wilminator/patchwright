@@ -198,12 +198,12 @@ input[type="checkbox"] { min-height: 0; margin: 0; accent-color: var(--accent); 
 }
 
 /* ---- Modal ---- */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px; z-index: 10; overflow-y: auto; }
-.modal { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; width: 100%; max-width: 460px; box-shadow: 0 10px 40px rgba(0,0,0,.25); white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-start; justify-content: center; padding: 4vh 16px; z-index: 10; overflow-y: auto; }
+.modal { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; width: 100%; max-width: 460px; box-shadow: 0 10px 40px rgba(0,0,0,.25); max-height: 92vh; display: flex; flex-direction: column; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .modal-wide { max-width: 720px; }
-.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.modal-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { margin: 0; }
-.modal-body { padding: 14px; }
+.modal-body { padding: 14px; overflow-y: auto; min-height: 0; }
 
 /* ---- Login ---- */
 .login-wrap { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
