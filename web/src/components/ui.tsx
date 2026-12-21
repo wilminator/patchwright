@@ -108,7 +108,11 @@ export function fmtBytes(n: number): string {
   return `${v.toFixed(1)} ${units[i]}`;
 }
 
-/** A modal dialog. Closes on Escape or a click on the backdrop. */
+/**
+ * A modal dialog. Closes on Escape or the close button, never on a click
+ * outside it: the backdrop can scroll, and grabbing its scroll bar is a
+ * mouse press on the backdrop.
+ */
 export function Modal({
   title,
   onClose,
@@ -126,7 +130,7 @@ export function Modal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop">
       <div className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
