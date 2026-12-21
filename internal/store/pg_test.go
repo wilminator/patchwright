@@ -174,6 +174,13 @@ func TestServers(t *testing.T) {
 	check(ServerFilter{}, 2)
 	check(ServerFilter{Query: "web_"}, 1)
 	check(ServerFilter{Query: "EXAMPLE"}, 1)
+	// The search box also matches tags.
+	s.Tags = []string{"prod-dc"}
+	if _, err := p.UpdateServer(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	check(ServerFilter{Query: "PROD-d"}, 1)
+	check(ServerFilter{Query: "no-such-tag"}, 0)
 	check(ServerFilter{OSFamily: "linux"}, 1)
 	check(ServerFilter{RebootRequired: &yes}, 1)
 	check(ServerFilter{HasUpdates: &no}, 1)

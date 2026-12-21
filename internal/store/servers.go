@@ -70,7 +70,7 @@ func (p *PG) ListServers(ctx context.Context, f ServerFilter) ([]model.Server, e
 	}
 	if f.Query != "" {
 		ph := arg("%" + escapeLike(f.Query) + "%")
-		where = append(where, fmt.Sprintf("(s.name ILIKE %s OR s.address ILIKE %s)", ph, ph))
+		where = append(where, fmt.Sprintf("(s.name ILIKE %s OR s.address ILIKE %s OR EXISTS (SELECT 1 FROM unnest(s.tags) AS t(tag) WHERE t.tag ILIKE %s))", ph, ph, ph))
 	}
 	if f.OSFamily != "" {
 		where = append(where, "s.os_family = "+arg(f.OSFamily))
