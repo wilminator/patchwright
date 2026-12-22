@@ -67,19 +67,36 @@ sshd accepts one `TrustedUserCAKeys` file. If the server already trusts
 another CA, the script stops and tells you to run it again with
 `--ca-file <that file>` so Patchwright's keys are added to it.
 
-## Set up many servers from Patchwright
+## Bootstrap access to many servers from Patchwright
 
-If you would rather not run the script on each server, use **Set up servers
-from here** on the same page. Choose servers, the account (or group) that
-gets passwordless sudo, and whether the servers fetch the CA keys every
-hour (needs `PATCHWRIGHT_PUBLIC_URL`). Patchwright signs in to each server
-with **its own credential** (the one you use today, a password or a key),
-answers `sudo` with that credential's password, and runs the script for you.
-If the credential has no password (a key), or sudo needs a different one,
-type it in **Sudo password**: it is used for this run only, never stored and
-never written to the audit log. Up to 50 servers are set up at a time, and
-the result is listed per server. `sshca.setup` in the audit log records who
-ran it, on which servers and whether it worked.
+If you would rather not run anything on each server, use **Bootstrap access
+to servers** on the same page. It sets up Patchwright's own ongoing access on
+Linux **and** Windows servers in one pass:
+
+| OS | What Patchwright does |
+|---|---|
+| Linux | The server trusts the CA; optionally a passwordless sudo rule for the account or group you name; optionally the hourly CA refresh. This is the script above, run for you |
+| Windows | OpenSSH Server is installed and started, the firewall is opened and OpenSSH trusts the CA (the [Remote access](clients/windows-remote-access.md) tool); optionally WinRM too |
+
+Choose the servers (their operating system must be known: scan new servers
+first), then who signs in for the setup:
+
+- **Each server's stored credential** (the default): for Linux the
+  credential's password also answers `sudo`; for Windows it must be an
+  administrator's password. The self-rotating account works.
+- **A one-time login**: a sudo-capable account on Linux or an administrator
+  on Windows. It is used for this run only and is never stored, logged or
+  written to the audit log (only its name is).
+
+If you pick a **certificate credential**, Patchwright then signs in to every
+server with a certificate (and on Linux checks that sudo works) to prove the
+setup, and, with **Switch each server that passes the check**, points the
+server at that credential over SSH. A server that fails the check is left as
+it was. The switch **replaces the server's credential and transports** with
+the certificate credential over SSH, so only switch Windows servers whose
+jobs should run over SSH. Up to 50 servers are handled at a time and each
+result lists what went wrong, if anything. `server.bootstrap` in the audit
+log records who ran it and on which servers.
 
 ## Account names
 
@@ -222,6 +239,7 @@ the Patchwright credential and certificate serial number.
 | GET | `/ssh-ca` [global admin] | Keys (public side only), settings, setup command |
 | PUT | `/ssh-ca/settings` [global admin] | `auto_rotate`, `rotate_days`, `overlap_days`, `cert_minutes`, `source_address` |
 | POST | `/ssh-ca/rotate` [global admin] | `{"immediately": false}` |
+| POST | `/bootstrap` [global admin] | `{"server_ids": [..], "login": {"username","password"} or null, "credential_id", "apply", "account", "group", "refresh", "winrm"}`: bootstraps up to 50 Linux and Windows servers; answers `{"items": [{"server_id","ok","applied","steps":[{"name","status","detail"}]}]}` |
 | POST | `/ssh-ca/setup` [global admin] | `{"server_ids": [..], "account", "group", "refresh", "sudo_password"}`: runs the host setup on up to 50 servers; answers `{"items": [{"server_id","ok","message"}]}` |
 | GET | `/ssh-ca/trusted-keys` | Public: the keys a server trusts |
 | GET | `/ssh-ca/setup.sh` | Public: the guided script, with this server's address filled in |
