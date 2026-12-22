@@ -19,6 +19,14 @@ func TestV5AndMerge(t *testing.T) {
 	}
 }
 
+func TestV5ScoreInADP(t *testing.T) {
+	c, err := ParseV5(strings.NewReader(`{"cveMetadata":{"cveId":"CVE-1"},"containers":{"cna":{"metrics":[{"other":{"content":{}}}]},
+"adp":[{"metrics":[{"cvssV3_1":{"baseScore":10}}]}]}}`))
+	if err != nil || c.CVSS != 10 {
+		t.Fatalf("%+v %v", c, err)
+	}
+}
+
 func TestOSVMatch(t *testing.T) {
 	fx, err := ParseOSV(strings.NewReader(`{"id":"USN-1-1","aliases":["CVE-2024-9"],
 "affected":[{"package":{"name":"openssl"},"ranges":[{"events":[{"introduced":"0"},{"fixed":"3.0.13-0ubuntu3.5"}]}]}]}`))

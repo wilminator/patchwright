@@ -30,14 +30,17 @@ func ParseV5(r io.Reader) (CVE, error) {
 			Published string `json:"datePublished"`
 		} `json:"cveMetadata"`
 		Containers struct {
+			// ADP holds enrichment from other parties (CISA, NVD); real
+			// records often carry their CVSS only there.
+			ADP []struct {
+				Metrics []map[string]json.RawMessage `json:"metrics"`
+			} `json:"adp"`
 			CNA struct {
 				Descriptions []struct {
 					Lang  string `json:"lang"`
 					Value string `json:"value"`
 				} `json:"descriptions"`
-				Metrics []map[string]struct {
-					BaseScore float64 `json:"baseScore"`
-				} `json:"metrics"`
+				Metrics []map[string]json.RawMessage `json:"metrics"`
 			} `json:"cna"`
 		} `json:"containers"`
 	}
@@ -50,9 +53,19 @@ func ParseV5(r io.Reader) (CVE, error) {
 			c.Description = d.Value
 		}
 	}
-	for _, m := range rec.Containers.CNA.Metrics {
-		for _, v := range m {
-			if v.BaseScore > c.CVSS {
+	all := rec.Containers.CNA.Metrics
+	for _, a := range rec.Containers.ADP {
+		all = append(all, a.Metrics...)
+	}
+	for _, m := range all {
+		for k, raw := range m {
+			if !strings.HasPrefix(k, "cvssV") { // skip "other" and similar
+				continue
+			}
+			var v struct {
+				BaseScore float64 `json:"baseScore"`
+			}
+			if json.Unmarshal(raw, &v) == nil && v.BaseScore > c.CVSS {
 				c.CVSS = v.BaseScore
 			}
 		}
