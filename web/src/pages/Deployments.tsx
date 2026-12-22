@@ -11,6 +11,7 @@ import { ScriptSettings, type ScriptWithParams } from "../components/ScriptSetti
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useGroups, useServers } from "../api/queries";
+import { ServerChecklist } from "../components/ServerPicker";
 import type { BuiltinCheck, Deployment, DeploymentPlan, List, Loose, RebootMode, PlanSnapshotMode, TimeWindow } from "../api/types";
 import { useAuth } from "../auth";
 import { MultiSelect } from "../components/MultiSelect";
@@ -206,7 +207,6 @@ const CHECK_KINDS: { kind: BuiltinCheck["kind"]; label: string; arg?: string }[]
 function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: () => void }) {
   const qc = useQueryClient();
   const groups = useGroups();
-  const servers = useServers();
   const scripts = useQuery({
     queryKey: ["validation-scripts"],
     queryFn: async () => (await api.get<List<Loose>>("/validation-scripts")).items ?? [],
@@ -314,12 +314,7 @@ function PlanDialog({ plan, onClose }: { plan: DeploymentPlan | null; onClose: (
             value={groupIds}
             onChange={setGroupIds}
           />
-          <MultiSelect
-            label="Individual servers"
-            options={(servers.data ?? []).map((s) => ({ id: s.id, label: s.name }))}
-            value={serverIds}
-            onChange={setServerIds}
-          />
+          <ServerChecklist label="Individual servers" value={serverIds} onChange={setServerIds} />
           <span className="hint">
             Groups and servers are combined: {selected.size} server{selected.size === 1 ? "" : "s"} in total.
           </span>

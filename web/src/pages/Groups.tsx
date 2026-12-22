@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useCredentials, useGroups, useServers } from "../api/queries";
+import { ServerChecklist } from "../components/ServerPicker";
 import type {
   DeploymentPlan,
   Group,
@@ -28,7 +29,6 @@ import {
   Modal,
   PageHeader,
   QueryState,
-  SearchBox,
 } from "../components/ui";
 import {
   haSummary,
@@ -310,7 +310,6 @@ function GroupDialog({
   const [members, setMembers] = useState<Set<number>>(
     new Set(group?.server_ids ?? []),
   );
-  const [filter, setFilter] = useState("");
   const [cred, setCred] = useState<number | null>(
     group?.default_credential_id ?? null,
   );
@@ -388,9 +387,6 @@ function GroupDialog({
     },
   });
 
-  const visible = (servers.data ?? []).filter((s) =>
-    s.name.toLowerCase().includes(filter.toLowerCase()),
-  );
   const scriptSelect = (
     value: number | null,
     set: (v: number | null) => void,
@@ -458,33 +454,10 @@ function GroupDialog({
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
-        <div className="field">
-          <span className="field-label">Servers ({members.size} selected)</span>
-          <SearchBox
-            value={filter}
-            onChange={setFilter}
-            placeholder="Filter servers…"
-          />
-          <div className="check-grid scroll-box">
-            {visible.map((s) => (
-              <label key={s.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={members.has(s.id)}
-                  onChange={(e) =>
-                    setMembers((p) => {
-                      const n = new Set(p);
-                      if (e.target.checked) n.add(s.id);
-                      else n.delete(s.id);
-                      return n;
-                    })
-                  }
-                />
-                {s.name}
-              </label>
-            ))}
-          </div>
-        </div>
+        <ServerChecklist
+          value={[...members]}
+          onChange={(ids) => setMembers(new Set(ids))}
+        />
 
         <fieldset>
           <legend>Shared settings</legend>

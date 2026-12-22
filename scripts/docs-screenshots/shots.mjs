@@ -123,7 +123,7 @@ export const SHOTS = [
   },
   {
     name: "deployment-plan-new", path: "/deployments", height: 1900,
-    step: then(click(/New plan/), (p) => p.getByRole("listbox").nth(1).selectOption([{ label: "web-01" }, { label: "web-02" }]),
+    step: then(click(/New plan/), (p) => p.getByRole("checkbox", { name: "web-01" }).check(), (p) => p.getByRole("checkbox", { name: "web-02" }).check(),
       (p) => p.getByText("Maintenance windows for the selected servers").waitFor()),
   },
   {
@@ -195,7 +195,7 @@ export const SHOTS = [
     step: then(
       (p) => p.getByLabel("Look for").selectOption([{ label: "Java (JRE/JDK) (Runtime)" }, { label: "Log4j 2 (log4j-core jar) (Java library)" }, { label: "PuTTY (Network tool)" }, { label: "OpenSSL libraries (Crypto library)" }]),
       (p) => p.getByLabel("On groups").selectOption({ index: 0 }),
-      (p) => p.getByLabel("On servers").selectOption({ label: "file-01" }),
+      (p) => p.getByRole("checkbox", { name: "file-01" }).check(),
       (p) => p.getByText("Scan limits and folders").click(),
     ),
   },

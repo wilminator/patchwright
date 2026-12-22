@@ -8,6 +8,7 @@
 // tokens, revoke, cleanup-stale and changing gateway addresses = global
 // admin.
 
+import { ServerSelect } from "../components/ServerPicker";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
@@ -247,7 +248,7 @@ export default function AgentsPage() {
           }}
         />
       )}
-      {dialog === "install" && <InstallCommandDialog servers={servers.data ?? []} onClose={() => setDialog(null)} />}
+      {dialog === "install" && <InstallCommandDialog onClose={() => setDialog(null)} />}
       {dialog === "stale" && <StaleDialog onClose={() => setDialog(null)} />}
       {dialog === "addresses" && addresses.data && (
         <GatewayAddressesDialog current={addresses.data} onClose={() => setDialog(null)} />
@@ -429,7 +430,7 @@ function UpdateAgentsDialog({ initial, outdated, onClose }: { initial: Agent[]; 
   );
 }
 
-function InstallCommandDialog({ servers, onClose }: { servers: Server[]; onClose: () => void }) {
+function InstallCommandDialog({ onClose }: { onClose: () => void }) {
   const { can } = useAuth();
   const isAdmin = can("admin");
   const [os, setOs] = useState<"linux" | "windows">("linux");
@@ -490,14 +491,7 @@ function InstallCommandDialog({ servers, onClose }: { servers: Server[]; onClose
           <>
             <label>
               Link to server (optional)
-              <select value={serverId} onChange={(e) => setServerId(e.target.value)}>
-                <option value="">— none: agent enrolls unlinked —</option>
-                {servers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.address})
-                  </option>
-                ))}
-              </select>
+              <ServerSelect value={serverId} onChange={setServerId} emptyLabel="— none: agent enrolls unlinked —" optionLabel={(s) => `${s.name} (${s.address})`} />
               <span className="hint">A linked agent becomes that server's transport as soon as it enrolls.</span>
             </label>
             <label>

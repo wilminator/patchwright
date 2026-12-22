@@ -70,6 +70,8 @@ The search box on the Servers page understands a small expression language:
 
 NOT is evaluated first, then AND, then OR; parentheses change the order. Matching ignores case and finds the text anywhere in the field. An expression with a missing parenthesis or quote shows an error instead of an empty list.
 
+Every place where you pick servers has the same filter box and understands the same syntax: the group editor, schedules, deployments, discovery, baselines, reports, dependencies, agent enrollment and the rest. In a list of checkboxes, **Select the N shown** ticks every server the filter matches and **Clear the shown** unticks them, so `tag:prod os:linux` followed by one click picks a whole slice of the fleet. Servers you ticked earlier stay ticked when you change the filter.
+
 ## One server: scan, install, reboot
 
 Click a server's name.
