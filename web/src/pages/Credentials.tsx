@@ -18,7 +18,7 @@ import { Ago, Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState } fr
 
 const KIND_LABEL: Record<CredentialKind, string> = {
   ssh_key: "SSH private key",
-  ssh_cert: "SSH certificate (signed by Patchwright, no stored secret)",
+  ssh_cert: "SSH certificate (signed by Patchwright)",
   ssh_password: "SSH password",
   winrm_password: "Windows password (NTLM; WinRM and RPC)",
   winrm_kerberos: "Windows domain account (Kerberos; WinRM and RPC)",
@@ -129,7 +129,7 @@ export default function CredentialsPage() {
                   <button className="btn btn-small" onClick={() => setEditing(c)}>
                     Edit
                   </button>
-                  {c.kind !== "ssh_cert" && (
+                  {(c.kind !== "ssh_cert" || c.sudo_password) && (
                     <button className="btn btn-small" onClick={() => setReplacing(c)}>
                       Replace secret
                     </button>
@@ -162,8 +162,33 @@ export default function CredentialsPage() {
 }
 
 /** The secret inputs differ per credential kind. */
-function SecretFields({ kind, secret, onChange }: { kind: CredentialKind; secret: Secret; onChange: (s: Secret) => void }) {
-  if (kind === "ssh_cert") return null;
+function SudoPasswordField({ secret, onChange }: { secret: Secret; onChange: (s: Secret) => void }) {
+  return (
+    <label>
+      Sudo password
+      <input
+        type="password"
+        autoComplete="new-password"
+        value={secret.sudo_password ?? ""}
+        onChange={(e) => onChange({ ...secret, sudo_password: e.target.value })}
+        required
+      />
+    </label>
+  );
+}
+
+function SecretFields({
+  kind,
+  secret,
+  onChange,
+  sudoPassword,
+}: {
+  kind: CredentialKind;
+  secret: Secret;
+  onChange: (s: Secret) => void;
+  sudoPassword?: boolean;
+}) {
+  if (kind === "ssh_cert") return sudoPassword ? <SudoPasswordField secret={secret} onChange={onChange} /> : null;
   if (kind === "ssh_key") {
     return (
       <>
@@ -189,6 +214,7 @@ function SecretFields({ kind, secret, onChange }: { kind: CredentialKind; secret
             onChange={(e) => onChange({ ...secret, passphrase: e.target.value })}
           />
         </label>
+        {sudoPassword && <SudoPasswordField secret={secret} onChange={onChange} />}
       </>
     );
   }
@@ -212,13 +238,15 @@ function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose:
   const [kind, setKind] = useState<CredentialKind>(cred?.kind ?? "ssh_key");
   const [username, setUsername] = useState(cred?.username ?? "");
   const [sudo, setSudo] = useState(cred?.sudo ?? true);
+  const [sshUsername, setSshUsername] = useState(cred?.ssh_username ?? "");
+  const [sudoPassword, setSudoPassword] = useState(cred?.sudo_password ?? false);
   const [secret, setSecret] = useState<Secret>({});
 
   const save = useMutation({
     mutationFn: () =>
       cred
-        ? api.patch(`/credentials/${cred.id}`, { name, username, sudo })
-        : api.post("/credentials", { name, kind, username, sudo, secret }),
+        ? api.patch(`/credentials/${cred.id}`, { name, username, ssh_username: sshUsername, sudo, sudo_password: sudo && sudoPassword })
+        : api.post("/credentials", { name, kind, username, ssh_username: sshUsername, sudo, sudo_password: sudo && sudoPassword, secret }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["credentials"] });
       onClose();
@@ -258,6 +286,20 @@ function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose:
             required
           />
         </label>
+        {kind !== "ssh_cert" && kind !== "ssh_key" && (
+          <label>
+            SSH login name (only if it differs)
+            <input
+              value={sshUsername}
+              onChange={(e) => setSshUsername(e.target.value)}
+              placeholder={"CORP\\svc-patch"}
+            />
+            <span className="muted small">
+              One account for Kerberos, WinRM and a Linux host: the username above is used everywhere except SSH, which
+              signs in with this name.
+            </span>
+          </label>
+        )}
         {kind === "winrm_kerberos" && (
           <p className="muted">
             Kerberos needs the server&apos;s DNS name (not an IP), DNS that can find the domain controllers, and a clock
@@ -267,17 +309,28 @@ function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose:
         {!isWindowsKind(kind) && (
           <label className="check">
             <input type="checkbox" checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
-            Use sudo for privileged commands (sudo -n)
+            Use sudo for privileged commands
+          </label>
+        )}
+        {!isWindowsKind(kind) && sudo && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={sudoPassword}
+              disabled={!!cred && cred.kind === "ssh_key" && !cred.sudo_password}
+              onChange={(e) => setSudoPassword(e.target.checked)}
+            />
+            Sudo asks for a password: answer it with the stored one (otherwise sudo -n, which needs a NOPASSWD rule)
           </label>
         )}
         {kind === "ssh_cert" && (
           <p className="muted">
-            Nothing is stored for this credential. For each connection Patchwright signs a certificate that is valid for
+            No key or password is stored for signing in. For each connection Patchwright signs a certificate that is valid for
             a few minutes. The server must trust Patchwright&apos;s certificate authority: see Administration &gt; SSH
             certificates.
           </p>
         )}
-        {!cred && <SecretFields kind={kind} secret={secret} onChange={setSecret} />}
+        {!cred && <SecretFields kind={kind} secret={secret} onChange={setSecret} sudoPassword={sudo && sudoPassword} />}
         <ErrorBox error={save.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>
@@ -332,7 +385,7 @@ function ReplaceSecretDialog({ cred, onClose }: { cred: Credential; onClose: () 
           The current secret is overwritten. It cannot be recovered afterwards.
           {canRotate(cred) && " If password rotation is set up for this credential, Patchwright changes the new password to a random one right away."}
         </p>
-        <SecretFields kind={cred.kind} secret={secret} onChange={setSecret} />
+        <SecretFields kind={cred.kind} secret={secret} onChange={setSecret} sudoPassword={cred.sudo && cred.sudo_password} />
         <ErrorBox error={save.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>

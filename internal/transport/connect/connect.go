@@ -207,6 +207,15 @@ func sshUsername(u string) string {
 	return strings.TrimPrefix(u, `.\`)
 }
 
+// sshLogin is the name to sign in with over SSH: the credential's SSH login
+// name when it has one, else its username.
+func sshLogin(c *model.Credential) string {
+	if c.SSHUsername != "" {
+		return c.SSHUsername
+	}
+	return c.Username
+}
+
 // sshConfig maps a credential to SSH settings.
 //
 // winrm_password and winrm_kerberos credentials are accepted too: Windows
@@ -220,7 +229,7 @@ func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 	cfg := ssh.Config{
 		Address:            srv.Address,
 		Port:               port,
-		Username:           sshUsername(cred.Username),
+		Username:           sshUsername(sshLogin(cred)),
 		Sudo:               cred.Sudo,
 		HostKeyFingerprint: srv.HostKeyFingerprint,
 		OnNewHostKey:       onNewHostKey,
@@ -247,6 +256,17 @@ func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 		cfg.Password = secret.Password
 	default:
 		return ssh.Config{}, fmt.Errorf("credential kind %q cannot be used for ssh", cred.Kind)
+	}
+	if cred.Sudo && cred.SudoPassword {
+		// Answer sudo's prompt: the login's own password, or for a key or
+		// certificate login the separate sudo password.
+		cfg.SudoPassword = secret.SudoPassword
+		if cfg.SudoPassword == "" {
+			cfg.SudoPassword = secret.Password
+		}
+		if cfg.SudoPassword == "" {
+			return ssh.Config{}, fmt.Errorf("credential %q uses a sudo password, but none is stored", cred.Name)
+		}
 	}
 	return cfg, nil
 }

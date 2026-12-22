@@ -80,6 +80,10 @@ type Config struct {
 	// comes from the credential: a credential for root, or one without
 	// sudo rights, leaves it false.
 	Sudo bool
+	// SudoPassword, when set, answers sudo's password prompt: privileged
+	// commands run as "sudo -S" with the password on standard input, so
+	// no NOPASSWD rule is needed. It is never part of a command line.
+	SudoPassword string
 
 	// HostKeyFingerprint is the pinned "SHA256:..." fingerprint. Empty
 	// means trust on first use: the key is accepted and reported through

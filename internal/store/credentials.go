@@ -13,11 +13,11 @@ import (
 // Credential reads never select ciphertext/wrapped_key: metadata and
 // secret material travel on separate paths so a careless API handler
 // cannot leak a secret by serializing a Credential.
-const credentialCols = `id, name, kind, username, sudo, created_by, created_at, updated_at`
+const credentialCols = `id, name, kind, username, sudo, sudo_password, ssh_username, created_by, created_at, updated_at`
 
 func scanCredential(row pgx.Row) (model.Credential, error) {
 	var c model.Credential
-	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Username, &c.Sudo, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Username, &c.Sudo, &c.SudoPassword, &c.SSHUsername, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
 	return c, mapErr(err)
 }
 
@@ -56,20 +56,20 @@ func (p *PG) GetCredentialSecret(ctx context.Context, id int64) (ciphertext, wra
 // Duplicate names return ErrConflict.
 func (p *PG) CreateCredential(ctx context.Context, c model.Credential, ciphertext, wrappedKey []byte) (model.Credential, error) {
 	return scanCredential(p.pool.QueryRow(ctx, `
-		INSERT INTO credentials (name, kind, username, sudo, ciphertext, wrapped_key, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO credentials (name, kind, username, sudo, sudo_password, ssh_username, ciphertext, wrapped_key, created_by)
+		VALUES ($1, $2, $3, $4, $8, $9, $5, $6, $7)
 		RETURNING `+credentialCols,
-		c.Name, c.Kind, c.Username, c.Sudo, ciphertext, wrappedKey, c.CreatedBy))
+		c.Name, c.Kind, c.Username, c.Sudo, ciphertext, wrappedKey, c.CreatedBy, c.SudoPassword, c.SSHUsername))
 }
 
 // UpdateCredential replaces name, kind, username and sudo. The secret is
 // changed separately with UpdateCredentialSecret.
 func (p *PG) UpdateCredential(ctx context.Context, c model.Credential) (model.Credential, error) {
 	return scanCredential(p.pool.QueryRow(ctx, `
-		UPDATE credentials SET name = $2, kind = $3, username = $4, sudo = $5, updated_at = now()
+		UPDATE credentials SET name = $2, kind = $3, username = $4, sudo = $5, sudo_password = $6, ssh_username = $7, updated_at = now()
 		WHERE id = $1
 		RETURNING `+credentialCols,
-		c.ID, c.Name, c.Kind, c.Username, c.Sudo))
+		c.ID, c.Name, c.Kind, c.Username, c.Sudo, c.SudoPassword, c.SSHUsername))
 }
 
 // UpdateCredentialSecret replaces the encrypted secret (secrets are
