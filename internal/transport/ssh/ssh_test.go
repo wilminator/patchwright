@@ -352,3 +352,37 @@ func TestNormalizeFingerprint(t *testing.T) {
 		}
 	}
 }
+
+// With a sudo password, privileged commands run as "sudo -S": the password
+// is the first line of standard input and never part of the command line,
+// and a script that follows (Private) is still read by the shell.
+func TestRunSudoPassword(t *testing.T) {
+	dir := t.TempDir()
+	out := dir + "/pw"
+	fake := "#!/bin/sh\n[ \"$1\" = -S ] && [ \"$2\" = -p ] && [ -z \"$3\" ] || { echo \"bad sudo args: $*\" >&2; exit 9; }\nshift 3\nread pw\nprintf '%s' \"$pw\" > " + out + "\nprintf '%s' \"$*\" > " + out + ".args\nexec \"$@\"\n"
+	if err := os.WriteFile(dir+"/sudo", []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	s := newTestServer(t)
+	c, err := dialTest(t, s, func(cfg *Config) { cfg.Sudo, cfg.SudoPassword = true, "pw-for-sudo" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []bool{false, true} {
+		res, err := c.Run(context.Background(), transport.Command{Shell: transport.POSIX, Sudo: true, Private: private,
+			Script: "echo ran; read x; echo \"[$x]\""})
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf("private=%v: %v exit %d stderr %q", private, err, res.ExitCode, res.Stderr)
+		}
+		if string(res.Stdout) != "ran\n[]\n" {
+			t.Errorf("private=%v stdout = %q: the password leaked into the script's input", private, res.Stdout)
+		}
+		got, _ := os.ReadFile(out)
+		args, _ := os.ReadFile(out + ".args")
+		if string(got) != "pw-for-sudo" || strings.Contains(string(args), "pw-for-sudo") {
+			t.Errorf("password %q, command %q", got, args)
+		}
+		os.Remove(out)
+	}
+}

@@ -74,7 +74,7 @@ export const SHOTS = [
   { name: "credentials", path: "/credentials" },
   { name: "credential-add", path: "/credentials", step: click("Add credential") },
   { name: "credential-add-cert", path: "/credentials", step: then(click("Add credential"), (p) => p.getByLabel("Kind").selectOption("ssh_cert")) },
-  { name: "ssh-certificates", path: "/ssh-certificates", height: 1100 },
+  { name: "ssh-certificates", path: "/ssh-certificates", height: 1700 },
   { name: "credential-rotation", path: "/credentials", height: 960, step: openRotation("windows-admin") },
   {
     name: "credential-rotation-check", path: "/credentials", height: 1100,

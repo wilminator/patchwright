@@ -22,6 +22,7 @@ import (
 	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/snapshot/ossnap"
+	"github.com/wilminator/patchwright/internal/sshca"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/connect"
@@ -123,6 +124,12 @@ func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Tran
 // connectServer dials srv as given, which may differ from the stored
 // record (LoginHTTPS tries a transport the server does not use yet).
 func (c *connector) connectServer(ctx context.Context, srv model.Server) (transport.Transport, error) {
+	return c.connectServerAs(ctx, srv, nil)
+}
+
+// connectServerAs is connectServer with a chance to change the credential
+// and its secret in memory (never stored) before dialing.
+func (c *connector) connectServerAs(ctx context.Context, srv model.Server, tweak func(*model.Credential, *model.Secret) error) (transport.Transport, error) {
 	var (
 		cred   *model.Credential
 		secret model.Secret
@@ -153,6 +160,11 @@ func (c *connector) connectServer(ctx context.Context, srv model.Server) (transp
 				Target: fmt.Sprintf("credential:%d", cr.ID), Details: raw})
 		}
 		cred = &cr
+	}
+	if tweak != nil {
+		if err := tweak(cred, &secret); err != nil {
+			return nil, err
+		}
 	}
 	t, err := c.dial(ctx, srv, cred, secret, jobs.PinHostKey(ctx, c.store, srv, nil))
 	if err != nil {
@@ -536,5 +548,44 @@ func (p deploymentPublisher) Succeeded(ctx context.Context, d deploy.Deployment)
 	}
 	for _, x := range pub {
 		p.log.Info("baseline revision published", "deployment", d.ID, "baseline", x.BaselineID, "rev", x.Rev, "approved", x.Approved)
+	}
+}
+
+// sshCASetup implements sshca.API.Setup: sign in to a server over SSH with
+// its own credential, answer sudo with a password (the credential's, or
+// one typed for this run and never stored) and run the host setup script.
+// This is the one step that cannot use a certificate, because the server does
+// not trust the CA yet.
+func (c *connector) sshCASetup(svc *sshca.Service, publicURL, pin string) func(context.Context, int64, sshca.SetupOptions, string) (string, error) {
+	return func(ctx context.Context, serverID int64, o sshca.SetupOptions, sudoPassword string) (string, error) {
+		srv, err := c.store.GetServer(ctx, serverID)
+		if err != nil {
+			return "", err
+		}
+		srv.Transports = []string{string(transport.SSH)}
+		tr, err := c.connectServerAs(ctx, srv, func(cred *model.Credential, sec *model.Secret) error {
+			if cred == nil {
+				return errors.New("the server has no credential to sign in with")
+			}
+			switch cred.Kind {
+			case model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos, model.CredSSHKey, model.CredSSHCert:
+			default:
+				return fmt.Errorf("credential %q cannot sign in over SSH", cred.Name)
+			}
+			cred.Sudo, cred.SudoPassword = true, true
+			if sudoPassword != "" {
+				sec.SudoPassword = sudoPassword
+			}
+			if sec.SudoPassword == "" && sec.Password == "" {
+				return fmt.Errorf("credential %q has no password for sudo: type the sudo password", cred.Name)
+			}
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		defer tr.Close()
+		o.PublicURL, o.TLSPin = publicURL, pin
+		return svc.SetupServer(ctx, tr, o)
 	}
 }

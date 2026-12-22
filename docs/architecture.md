@@ -138,7 +138,7 @@ Windows driver always sends `powershell -NoProfile -EncodedCommand <base64>`.
 Encoding the script avoids every quoting problem between Go, SSH, cmd, and
 PowerShell.
 
-Linux privilege: commands run as the connecting user with `sudo -n` when
+Linux privilege: commands run as the connecting user with `sudo -n` (or `sudo -S` with the credential's password when it is set to answer sudo's prompt) when
 needed. We document the minimal sudoers entry per distro.
 
 ---

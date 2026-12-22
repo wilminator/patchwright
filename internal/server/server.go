@@ -506,7 +506,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&gmsa.API{S: gmsaSvc}).Routes(mux)
 	(&credrotate.API{S: a.credRot}).Routes(mux)
-	(&sshca.API{S: a.sshCA, PublicURL: cfg.PublicURL}).Routes(mux)
+	(&sshca.API{S: a.sshCA, PublicURL: cfg.PublicURL,
+		Setup: (&connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}).sshCASetup(a.sshCA, cfg.PublicURL, webPin(cfg).SPKI)}).Routes(mux)
 	// Agent binaries are also served here, on the publicly trusted HTTPS
 	// port, which is where deploy scripts download them from.
 	mux.Handle("GET "+agentproto.PathDownload+"{os}/{arch}", gateway.DownloadHandler(cfg.AgentDownloadDir))

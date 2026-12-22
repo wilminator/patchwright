@@ -114,14 +114,20 @@ const (
 
 // Credential is credential metadata. The secret is never in this struct.
 type Credential struct {
-	ID        int64          `json:"id"`
-	Name      string         `json:"name"`
-	Kind      CredentialKind `json:"kind"`
-	Username  string         `json:"username"`
-	Sudo      bool           `json:"sudo"` // Linux: prefix privileged commands with sudo -n
-	CreatedBy string         `json:"created_by"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	ID       int64          `json:"id"`
+	Name     string         `json:"name"`
+	Kind     CredentialKind `json:"kind"`
+	Username string         `json:"username"`
+	Sudo     bool           `json:"sudo"` // Linux: prefix privileged commands with sudo
+	// SudoPassword answers sudo's password prompt (sudo -S) with the stored
+	// password instead of requiring a NOPASSWD rule (sudo -n). Needs Sudo.
+	SudoPassword bool `json:"sudo_password"`
+	// SSHUsername is the login name over SSH when it differs from Username,
+	// so one credential can serve Kerberos (user@realm) and a Linux host.
+	SSHUsername string    `json:"ssh_username"`
+	CreatedBy   string    `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Secret is the decrypted secret material, only ever held in memory by
@@ -130,6 +136,10 @@ type Secret struct {
 	Password   string `json:"password,omitempty"`
 	PrivateKey string `json:"private_key,omitempty"` // PEM / OpenSSH format
 	Passphrase string `json:"passphrase,omitempty"`
+	// SudoPassword is the password sudo asks for, for a credential with
+	// SudoPassword set whose login has no password (a key or certificate).
+	// Password credentials use Password.
+	SudoPassword string `json:"sudo_password,omitempty"`
 	// Certificate is the SSH certificate for PrivateKey. It is filled in
 	// in memory for each connection of an ssh_cert credential, and is
 	// never stored or serialized.

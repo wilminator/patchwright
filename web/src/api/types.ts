@@ -101,6 +101,10 @@ export interface Credential {
   kind: CredentialKind;
   username: string;
   sudo: boolean;
+  /** Answer sudo's password prompt with the stored password (sudo -S) instead of needing a NOPASSWD rule. */
+  sudo_password: boolean;
+  /** Login name over SSH when it differs from username (a Kerberos user@realm account on a Linux host). */
+  ssh_username: string;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -142,6 +146,8 @@ export interface Secret {
   password?: string;
   private_key?: string;
   passphrase?: string;
+  /** The password sudo asks for, for a key or certificate login that uses one. */
+  sudo_password?: string;
 }
 
 export interface Package {
