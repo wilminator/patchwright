@@ -407,6 +407,9 @@ type Group struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	ServerIDs   []int64 `json:"server_ids"`
+	// Rule, when set, makes the group dynamic: its members are the servers
+	// this Servers search expression matches, and ServerIDs is read-only.
+	Rule *string `json:"rule"`
 	// DefaultCredentialID is a shared setting: members without a
 	// credential of their own connect with it.
 	DefaultCredentialID *int64 `json:"default_credential_id"`

@@ -149,6 +149,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 	global("POST "+v+"/groups", model.RoleAdmin, a.createGroup)
 	global("PATCH "+v+"/groups/{id}", model.RoleAdmin, a.updateGroup)
 	global("DELETE "+v+"/groups/{id}", model.RoleAdmin, a.deleteGroup)
+	anyScope("GET "+v+"/saved-searches", model.RoleViewer, a.listSavedSearches)
+	anyScope("POST "+v+"/saved-searches", model.RoleViewer, a.createSavedSearch)
+	anyScope("DELETE "+v+"/saved-searches/{id}", model.RoleViewer, a.deleteSavedSearch)
 
 	// Audit
 	global("GET "+v+"/audit", model.RoleAdmin, a.listAudit)

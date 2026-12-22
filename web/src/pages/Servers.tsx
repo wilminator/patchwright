@@ -8,6 +8,7 @@ import { useServers } from "../api/queries";
 import type { Job, List } from "../api/types";
 import { useAuth } from "../auth";
 import { familyChoices, matchesOS, releaseChoices } from "../lib/osFilter";
+import { SavedSearches } from "../components/SavedSearches";
 import { BulkServerEdit } from "../components/BulkServerEdit";
 import { Ago, Badge, ErrorBox, PageHeader, QueryState, SearchBox, TriCheckbox } from "../components/ui";
 
@@ -98,6 +99,7 @@ export default function ServersPage() {
 
       <div className="toolbar">
         <SearchBox value={q} onChange={(v) => setParam("q", v)} placeholder="Search name, address, tag…" />
+        <SavedSearches query={q} onPick={(v) => setParam("q", v)} />
         <select
           aria-label="OS family"
           value={osFamily}

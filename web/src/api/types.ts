@@ -233,6 +233,8 @@ export interface Group {
   name: string;
   description: string;
   server_ids: number[] | null;
+  /** A Servers search expression: members are the servers it matches (read-only list). null = fixed list. */
+  rule: string | null;
   /** Shared setting: members without their own credential connect with it. */
   default_credential_id: number | null;
   /** HA cluster: deployments reboot members rolling while `redundancy` holds. */
@@ -1030,4 +1032,12 @@ export interface CliSession {
   expires_at: string;
   /** The latest it can last. */
   ends_at: string;
+}
+
+/** GET /saved-searches item: a named Servers search expression. */
+export interface SavedSearch {
+  id: number;
+  name: string;
+  query: string;
+  created_by: string;
 }
