@@ -30,7 +30,7 @@ blocks 445 as well has to be set up by hand with the downloaded script.
 
 ## Set up from the UI
 
-Open the server, then **Remote access**.
+Open the server, then **Remote access**. To set up many servers at once, or with a one-time administrator login, use **Bootstrap access to servers** on [SSH certificates](../ssh-certificates.md#bootstrap-access-to-many-servers-from-patchwright).
 
 ![The Remote access tab after OpenSSH was installed and the CA trusted](../images/server-remote-access.png)
 

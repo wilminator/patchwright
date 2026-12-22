@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { SshCaKey, SshCaSettings, SshCaStatus } from "../api/types";
 import { useAuth } from "../auth";
-import { useServers } from "../api/queries";
+import { useCredentials, useServers } from "../api/queries";
 import { ServerChecklist } from "../components/ServerPicker";
 import { Ago, Badge, ConfirmButton, CopyButton, ErrorBox, fmtTime, PageHeader, QueryState } from "../components/ui";
 
@@ -175,36 +175,51 @@ function SettingsForm({ settings }: { settings: SshCaSettings }) {
   );
 }
 
-interface SetupResult {
+interface BootstrapStep {
+  name: string;
+  status: string;
+  detail?: string;
+}
+interface BootstrapResult {
   server_id: number;
   ok: boolean;
-  message: string;
-  output?: string;
+  applied: boolean;
+  steps: BootstrapStep[];
 }
 
-/** Runs the host setup on chosen servers through their own credentials. */
+/** Bootstraps Patchwright's own access to chosen servers, Linux and Windows. */
 function SetupServers() {
   const servers = useServers();
+  const creds = useCredentials(true);
+  const certCreds = (creds.data ?? []).filter((c) => c.kind === "ssh_cert");
   const [ids, setIds] = useState<number[]>([]);
+  const [oneTime, setOneTime] = useState(false);
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
+  const [credId, setCredId] = useState(0);
+  const [apply, setApply] = useState(false);
   const [account, setAccount] = useState("");
   const [group, setGroup] = useState(false);
   const [sudoRule, setSudoRule] = useState(true);
   const [refresh, setRefresh] = useState(true);
-  const [sudoPassword, setSudoPassword] = useState("");
-  const [results, setResults] = useState<SetupResult[] | null>(null);
+  const [winrm, setWinrm] = useState(false);
+  const [results, setResults] = useState<BootstrapResult[] | null>(null);
   const names = new Map((servers.data ?? []).map((s) => [s.id, s.name]));
   const run = useMutation({
     mutationFn: () =>
-      api.post<{ items: SetupResult[] }>("/ssh-ca/setup", {
+      api.post<{ items: BootstrapResult[] }>("/bootstrap", {
         server_ids: ids,
+        login: oneTime ? { username: user, password: pass } : null,
+        credential_id: credId,
+        apply: apply && credId !== 0,
         account: sudoRule ? account : "",
         group,
         refresh,
-        sudo_password: sudoPassword,
+        winrm,
       }),
     onSuccess: (r) => {
       setResults(r.items);
-      setSudoPassword("");
+      setPass("");
     },
   });
   return (
@@ -215,15 +230,32 @@ function SetupServers() {
         run.mutate();
       }}
     >
-      <h3>Set up servers from here</h3>
+      <h3>Bootstrap access to servers</h3>
       <p className="muted">
-        Signs in to each server with its own credential, answers sudo with that credential&apos;s password (or the one
-        typed below, used once and never stored) and runs the setup script. Up to 50 servers at a time.
+        Sets up Patchwright&apos;s own ongoing access on Linux and Windows servers in one pass. Linux servers trust the CA
+        above (and can get a sudo rule); Windows servers get OpenSSH Server, a firewall rule and the CA. Up to 50 servers at
+        a time.
       </p>
       <ServerChecklist value={ids} onChange={setIds} />
       <label className="check">
+        <input type="checkbox" checked={oneTime} onChange={(e) => setOneTime(e.target.checked)} />
+        Use a one-time login instead of each server&apos;s stored credential
+      </label>
+      {oneTime && (
+        <>
+          <label>
+            Login (a sudo-capable account on Linux, an administrator on Windows)
+            <input value={user} onChange={(e) => setUser(e.target.value)} placeholder={"CORP\\admin"} required />
+          </label>
+          <label>
+            Password (used for this run only, never stored)
+            <input type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} required />
+          </label>
+        </>
+      )}
+      <label className="check">
         <input type="checkbox" checked={sudoRule} onChange={(e) => setSudoRule(e.target.checked)} />
-        Let an account use sudo without a password
+        Linux: let an account use sudo without a password
       </label>
       {sudoRule && (
         <>
@@ -239,16 +271,33 @@ function SetupServers() {
       )}
       <label className="check">
         <input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} />
-        Fetch the CA keys every hour
+        Linux: fetch the CA keys every hour
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={winrm} onChange={(e) => setWinrm(e.target.checked)} />
+        Windows: also enable WinRM
       </label>
       <label>
-        Sudo password (optional: only if it differs from the credential&apos;s password)
-        <input type="password" autoComplete="new-password" value={sudoPassword} onChange={(e) => setSudoPassword(e.target.value)} />
+        Then sign in with this certificate credential (checked after the setup)
+        <select value={credId} onChange={(e) => setCredId(Number(e.target.value))}>
+          <option value={0}>None: only set the servers up</option>
+          {certCreds.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({c.username})
+            </option>
+          ))}
+        </select>
       </label>
+      {credId !== 0 && (
+        <label className="check">
+          <input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} />
+          Switch each server that passes the check to this credential over SSH (replaces its credential and transports)
+        </label>
+      )}
       <ErrorBox error={run.error} />
       <div className="row-right">
         <button className="btn btn-primary" disabled={run.isPending || ids.length === 0}>
-          {run.isPending ? "Setting up…" : `Set up ${ids.length} server${ids.length === 1 ? "" : "s"}`}
+          {run.isPending ? "Working…" : `Bootstrap ${ids.length} server${ids.length === 1 ? "" : "s"}`}
         </button>
       </div>
       {results && (
@@ -264,8 +313,14 @@ function SetupServers() {
               <tr key={r.server_id}>
                 <td>{names.get(r.server_id) ?? `#${r.server_id}`}</td>
                 <td>
-                  <Badge tone={r.ok ? "ok" : "danger"}>{r.ok ? "Set up" : "Failed"}</Badge>{" "}
-                  {!r.ok && <span className="muted">{r.message}</span>}
+                  <Badge tone={r.ok ? "ok" : "danger"}>{r.ok ? (r.applied ? "Set up and switched" : "Set up") : "Failed"}</Badge>
+                  {r.steps
+                    .filter((st) => st.status === "failed")
+                    .map((st) => (
+                      <div key={st.name} className="muted">
+                        {st.name}: {st.detail}
+                      </div>
+                    ))}
                 </td>
               </tr>
             ))}

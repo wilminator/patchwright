@@ -8,11 +8,13 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agentmgmt"
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/baseline"
+	"github.com/wilminator/patchwright/internal/bootstrap"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
@@ -27,6 +29,7 @@ import (
 	"github.com/wilminator/patchwright/internal/transport"
 	"github.com/wilminator/patchwright/internal/transport/connect"
 	"github.com/wilminator/patchwright/internal/vault"
+	"github.com/wilminator/patchwright/internal/winaccess"
 )
 
 // This file holds the small adapters that let packages which were written
@@ -162,6 +165,9 @@ func (c *connector) connectServerAs(ctx context.Context, srv model.Server, tweak
 		cred = &cr
 	}
 	if tweak != nil {
+		if cred == nil {
+			cred = &model.Credential{} // the tweak supplies a one-time login
+		}
 		if err := tweak(cred, &secret); err != nil {
 			return nil, err
 		}
@@ -558,34 +564,125 @@ func (p deploymentPublisher) Succeeded(ctx context.Context, d deploy.Deployment)
 // not trust the CA yet.
 func (c *connector) sshCASetup(svc *sshca.Service, publicURL, pin string) func(context.Context, int64, sshca.SetupOptions, string) (string, error) {
 	return func(ctx context.Context, serverID int64, o sshca.SetupOptions, sudoPassword string) (string, error) {
-		srv, err := c.store.GetServer(ctx, serverID)
-		if err != nil {
-			return "", err
-		}
-		srv.Transports = []string{string(transport.SSH)}
-		tr, err := c.connectServerAs(ctx, srv, func(cred *model.Credential, sec *model.Secret) error {
-			if cred == nil {
-				return errors.New("the server has no credential to sign in with")
-			}
-			switch cred.Kind {
-			case model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos, model.CredSSHKey, model.CredSSHCert:
-			default:
-				return fmt.Errorf("credential %q cannot sign in over SSH", cred.Name)
-			}
-			cred.Sudo, cred.SudoPassword = true, true
-			if sudoPassword != "" {
-				sec.SudoPassword = sudoPassword
-			}
-			if sec.SudoPassword == "" && sec.Password == "" {
-				return fmt.Errorf("credential %q has no password for sudo: type the sudo password", cred.Name)
-			}
-			return nil
-		})
-		if err != nil {
-			return "", err
-		}
-		defer tr.Close()
-		o.PublicURL, o.TLSPin = publicURL, pin
-		return svc.SetupServer(ctx, tr, o)
+		return c.setupLinux(ctx, svc, publicURL, pin, serverID, o, sudoPassword, nil)
 	}
+}
+
+// setupLinux runs the host setup script. With login set, that one-time
+// account signs in instead of the server's credential, and its password
+// answers sudo.
+func (c *connector) setupLinux(ctx context.Context, svc *sshca.Service, publicURL, pin string, serverID int64, o sshca.SetupOptions, sudoPassword string, login *bootstrap.Login) (string, error) {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
+	srv.Transports = []string{string(transport.SSH)}
+	tr, err := c.connectServerAs(ctx, srv, func(cred *model.Credential, sec *model.Secret) error {
+		if login != nil {
+			*cred, *sec = model.Credential{Name: "one-time login", Kind: model.CredSSHPassword, Username: login.Username, Sudo: true, SudoPassword: true},
+				model.Secret{Password: login.Password}
+			return nil
+		}
+		if cred.Kind == "" {
+			return errors.New("the server has no credential to sign in with")
+		}
+		switch cred.Kind {
+		case model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos, model.CredSSHKey, model.CredSSHCert:
+		default:
+			return fmt.Errorf("credential %q cannot sign in over SSH", cred.Name)
+		}
+		cred.Sudo, cred.SudoPassword = true, true
+		if sudoPassword != "" {
+			sec.SudoPassword = sudoPassword
+		}
+		if sec.SudoPassword == "" && sec.Password == "" {
+			return fmt.Errorf("credential %q has no password for sudo: type the sudo password", cred.Name)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	defer tr.Close()
+	o.PublicURL, o.TLSPin = publicURL, pin
+	return svc.SetupServer(ctx, tr, o)
+}
+
+// bootstrapWindows runs the remote access tool on a Windows server with a
+// one-time login (or the server's credential), through WinRM, SSH or, when
+// neither works yet, RPC.
+func (c *connector) bootstrapWindows(ctx context.Context, serverID int64, o winaccess.Options, login *bootstrap.Login) (winaccess.Report, error) {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return winaccess.Report{}, err
+	}
+	dial := srv
+	dial.Transports = append([]string(nil), srv.Transports...)
+	if !slices.Contains(dial.Transports, string(transport.RPC)) {
+		dial.Transports = append(dial.Transports, string(transport.RPC))
+	}
+	tr, err := c.connectServerAs(ctx, dial, func(cred *model.Credential, sec *model.Secret) error {
+		if login != nil {
+			*cred, *sec = model.Credential{Name: "one-time login", Kind: model.CredWinRMPassword, Username: login.Username},
+				model.Secret{Password: login.Password}
+		}
+		return nil
+	})
+	if err != nil {
+		return winaccess.Report{}, fmt.Errorf("cannot reach the server by any transport, not even RPC (SMB 445): %w", err)
+	}
+	defer tr.Close()
+	return winaccess.Runner{}.Run(ctx, tr, o)
+}
+
+// certServer is srv as Patchwright would use it with a certificate
+// credential: SSH only, on the default port unless SSH was already first.
+func certServer(srv model.Server, credID int64) model.Server {
+	if len(srv.Transports) == 0 || srv.Transports[0] != string(transport.SSH) {
+		srv.Port = 0
+	}
+	srv.Transports = []string{string(transport.SSH)}
+	srv.CredentialID = &credID
+	return srv
+}
+
+// verifyCert signs in with the certificate credential and, on Linux, checks
+// that sudo works.
+func (c *connector) verifyCert(ctx context.Context, serverID, credID int64) error {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	tr, err := c.connectServer(ctx, certServer(srv, credID))
+	if err != nil {
+		return err
+	}
+	defer tr.Close()
+	if srv.OSFamily != "linux" {
+		return nil
+	}
+	cred, err := c.store.GetCredential(ctx, credID)
+	if err != nil || !cred.Sudo {
+		return err
+	}
+	res, err := tr.Run(ctx, transport.Command{Shell: transport.POSIX, Sudo: true, Script: "id -u", Timeout: time.Minute})
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 || strings.TrimSpace(string(res.Stdout)) != "0" {
+		return fmt.Errorf("signed in, but sudo does not work: %s", strings.TrimSpace(string(res.Stderr)))
+	}
+	return nil
+}
+
+// applyCert points the server at the certificate credential over SSH.
+func (c *connector) applyCert(ctx context.Context, serverID, credID int64) error {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	srv = certServer(srv, credID)
+	srv.GroupIDs = nil // leave group membership alone
+	_, err = c.store.UpdateServer(ctx, srv)
+	return err
 }

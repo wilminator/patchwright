@@ -28,6 +28,7 @@ import (
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/baseline"
+	"github.com/wilminator/patchwright/internal/bootstrap"
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
@@ -501,6 +502,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)
+	bsConn := &connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}
+	(&bootstrap.API{S: &bootstrap.Service{
+		GetServer: st.GetServer, GetCredential: st.GetCredential, CAKeys: a.sshCA.TrustedKeys, Audit: st.Audit,
+		Linux: func(ctx context.Context, id int64, o sshca.SetupOptions, l *bootstrap.Login) (string, error) {
+			return bsConn.setupLinux(ctx, a.sshCA, cfg.PublicURL, webPin(cfg).SPKI, id, o, "", l)
+		},
+		Windows: bsConn.bootstrapWindows, Verify: bsConn.verifyCert, Apply: bsConn.applyCert,
+	}}).Routes(mux)
 	(&winaccess.API{Servers: st, Conn: conn, Audit: st.Audit, CAKeys: a.sshCA.TrustedKeys}).Routes(mux)
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
