@@ -1,0 +1,24 @@
+# live-data.yml - runs the patch downloader's parsers against real vendor
+# data (Ubuntu archive, CVE List V5). Manual or weekly only: it needs the
+# internet and is not part of every pull request's CI.
+name: live-data
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Parsers against live data
+        run: go test -tags live -v ./internal/repoindex/ ./internal/cveindex/
