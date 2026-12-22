@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/wilminator/patchwright/internal/model"
@@ -13,6 +14,7 @@ import (
 
 type rig struct {
 	*Service
+	mu      sync.Mutex // hooks run on several goroutines
 	calls   []string
 	logins  []*Login
 	applied []int64
@@ -23,7 +25,9 @@ func newRig() *rig {
 	r := &rig{failOn: map[int64]string{}}
 	fam := map[int64]string{1: "linux", 2: "windows", 3: "", 4: "linux"}
 	r.Service = &Service{
-		GetServer: func(_ context.Context, id int64) (model.Server, error) { return model.Server{ID: id, OSFamily: fam[id]}, nil },
+		GetServer: func(_ context.Context, id int64) (model.Server, error) {
+			return model.Server{ID: id, OSFamily: fam[id]}, nil
+		},
 		GetCredential: func(_ context.Context, id int64) (model.Credential, error) {
 			if id == 9 {
 				return model.Credential{ID: 9, Name: "cert", Kind: model.CredSSHCert}, nil
@@ -32,28 +36,39 @@ func newRig() *rig {
 		},
 		CAKeys: func(context.Context) (string, error) { return "ssh-ed25519 AAAA ca", nil },
 		Linux: func(_ context.Context, id int64, o sshca.SetupOptions, l *Login) (string, error) {
+			r.mu.Lock()
 			r.calls = append(r.calls, "linux")
 			r.logins = append(r.logins, l)
+			r.mu.Unlock()
 			if r.failOn[id] == "linux" {
 				return "", errors.New("sudo: incorrect password")
 			}
 			return "", nil
 		},
 		Windows: func(_ context.Context, id int64, o winaccess.Options, l *Login) (winaccess.Report, error) {
+			r.mu.Lock()
 			r.calls = append(r.calls, "windows")
+			r.mu.Unlock()
 			if !o.OpenSSH || o.CAKeys == "" || o.Mode != winaccess.ModeConfigure {
 				return winaccess.Report{}, errors.New("wrong options")
 			}
 			return winaccess.Report{}, nil
 		},
 		Verify: func(_ context.Context, id, cred int64) error {
+			r.mu.Lock()
 			r.calls = append(r.calls, "verify")
+			r.mu.Unlock()
 			if r.failOn[id] == "verify" {
 				return errors.New("Permission denied")
 			}
 			return nil
 		},
-		Apply: func(_ context.Context, id, cred int64) error { r.applied = append(r.applied, id); return nil },
+		Apply: func(_ context.Context, id, cred int64) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.applied = append(r.applied, id)
+			return nil
+		},
 	}
 	return r
 }
