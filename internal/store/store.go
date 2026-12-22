@@ -18,7 +18,7 @@ var (
 
 // ServerFilter narrows ListServers.
 type ServerFilter struct {
-	Query          string // matches name or address (ILIKE)
+	Query          string // search expression (internal/search); matches name, address or tag
 	OSFamily       string
 	RebootRequired *bool
 	HasUpdates     *bool

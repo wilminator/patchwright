@@ -181,6 +181,15 @@ func TestServers(t *testing.T) {
 	}
 	check(ServerFilter{Query: "PROD-d"}, 1)
 	check(ServerFilter{Query: "no-such-tag"}, 0)
+	// Expressions: AND, OR, NOT, parentheses, fields.
+	check(ServerFilter{Query: "prod-dc | no-such-tag"}, 1)
+	check(ServerFilter{Query: "prod-dc no-such-tag"}, 0)
+	check(ServerFilter{Query: "(prod-dc | zzz) -zzz"}, 1)
+	check(ServerFilter{Query: "tag:prod"}, 1)
+	check(ServerFilter{Query: "-tag:prod"}, 1)
+	if _, err := p.ListServers(ctx, ServerFilter{Query: "(no-such"}); err == nil {
+		t.Fatal("a malformed expression must be an error")
+	}
 	check(ServerFilter{OSFamily: "linux"}, 1)
 	check(ServerFilter{RebootRequired: &yes}, 1)
 	check(ServerFilter{HasUpdates: &no}, 1)

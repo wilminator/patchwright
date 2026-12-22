@@ -11,6 +11,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/search"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/transport/ssh"
 )
@@ -19,6 +20,9 @@ func (a *API) listServers(w http.ResponseWriter, r *http.Request, p auth.Princip
 	q := r.URL.Query()
 	f := store.ServerFilter{Query: q.Get("q"), OSFamily: q.Get("os_family")}
 	var err error
+	if _, err = search.Parse(f.Query); err != nil {
+		return BadRequest("%s", strings.TrimPrefix(err.Error(), "search: "))
+	}
 	if f.RebootRequired, err = queryBool(r, "reboot_required"); err != nil {
 		return err
 	}
