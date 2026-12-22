@@ -12,7 +12,11 @@ import { TransportsField } from "./TransportsField";
 import { ErrorBox, Modal, splitList } from "./ui";
 
 type Keep = "" | "on" | "off"; // "" leaves the setting as it is
-type GroupChange = "" | "add" | "remove";
+type GroupAction = "add" | "remove";
+interface GroupRow {
+  group: string; // "" until one is picked
+  action: GroupAction;
+}
 
 export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClose: (changed: number) => void }) {
   const { can } = useAuth();
@@ -27,7 +31,12 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
   const [insecure, setInsecure] = useState<Keep>("");
   const [add, setAdd] = useState("");
   const [remove, setRemove] = useState("");
-  const [groupChange, setGroupChange] = useState<Record<number, GroupChange>>({});
+  // One row per group to change; the last row is always an empty chooser.
+  const [groupRows, setGroupRows] = useState<GroupRow[]>([{ group: "", action: "add" }]);
+  // A new group made from the selection, optionally with a default credential
+  // that its members use when they have none of their own.
+  const [newGroup, setNewGroup] = useState("");
+  const [newGroupCred, setNewGroupCred] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -36,7 +45,7 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
 
   const toAdd = splitList(add);
   const toRemove = splitList(remove);
-  const changedGroups = Object.entries(groupChange).filter(([, v]) => v !== "");
+  const changedGroups: [string, GroupAction][] = groupRows.filter((r) => r.group !== "").map((r) => [r.group, r.action]);
 
   // The fields to send for one server: only what would change.
   const patchFor = (s: Server): Record<string, unknown> => {
@@ -57,7 +66,7 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
     return body;
   };
   const affected = servers.filter((s) => Object.keys(patchFor(s)).length > 0);
-  const nothing = affected.length === 0 && changedGroups.length === 0;
+  const nothing = affected.length === 0 && changedGroups.length === 0 && !newGroup.trim();
   const tagsOnSelection = new Map<string, number>();
   servers.forEach((s) => (s.tags ?? []).forEach((t) => tagsOnSelection.set(t, (tagsOnSelection.get(t) ?? 0) + 1)));
 
@@ -67,6 +76,17 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
     let ok = 0;
     // Groups first; read each fresh so a stale list never drops members.
     const ids = servers.map((s) => s.id);
+    if (newGroup.trim()) {
+      try {
+        await api.post("/groups", {
+          name: newGroup.trim(),
+          server_ids: ids,
+          ...(newGroupCred ? { default_credential_id: Number(newGroupCred) } : {}),
+        });
+      } catch (e) {
+        errs.push(`new group ${newGroup.trim()}: ${(e as Error).message}`);
+      }
+    }
     for (const [gid, change] of changedGroups) {
       try {
         const g = await api.get<Group>(`/groups/${gid}`);
@@ -90,7 +110,7 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
         }),
       );
     }
-    setChanged(Math.max(ok, changedGroups.length > 0 ? servers.length : 0));
+    setChanged(Math.max(ok, changedGroups.length > 0 || newGroup.trim() ? servers.length : 0));
     setErrors(errs);
     setBusy(false);
     setDone(true);
@@ -169,29 +189,98 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
                 ))}
               </div>
             )}
+            {admin && (
+              <div className="field">
+                <span className="field-label">New group from the selection</span>
+                <label>
+                  Name (leave empty for none)
+                  <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="e.g. Prod domain controllers" />
+                </label>
+                {newGroup.trim() && (
+                  <label>
+                    Default credential for its members (optional)
+                    <select value={newGroupCred} onChange={(e) => setNewGroupCred(e.target.value)}>
+                      <option value="">None</option>
+                      {(credentials.data ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.kind}, {c.username})
+                        </option>
+                      ))}
+                    </select>
+                    <span className="hint">Members without a credential of their own connect with it.</span>
+                  </label>
+                )}
+              </div>
+            )}
             {admin && (groups.data ?? []).length > 0 && (
               <div className="field">
-                <span className="field-label">Groups</span>
-                {(groups.data ?? []).map((g) => (
-                  <label key={g.id}>
-                    {g.name}
-                    <select
-                      value={groupChange[g.id] ?? ""}
-                      onChange={(e) => setGroupChange((p) => ({ ...p, [g.id]: e.target.value as GroupChange }))}
-                    >
-                      <option value="">Leave as it is</option>
-                      <option value="add">Add the selected servers</option>
-                      <option value="remove">Remove the selected servers</option>
-                    </select>
-                  </label>
-                ))}
+                <span className="field-label">Add to or remove from existing groups</span>
+                {groupRows.map((row, i) => {
+                  const taken = new Set(groupRows.filter((_, j) => j !== i).map((r) => r.group));
+                  const options = (groups.data ?? []).filter((g) => !taken.has(String(g.id)));
+                  return (
+                    <div className="row" key={i}>
+                      <select
+                        aria-label="Group"
+                        value={row.group}
+                        onChange={(e) =>
+                          setGroupRows((rows) => {
+                            const next = rows.map((r, j) => (j === i ? { ...r, group: e.target.value } : r));
+                            // Keep one empty chooser at the end while groups remain.
+                            const used = new Set(next.map((r) => r.group).filter(Boolean));
+                            if (next.every((r) => r.group !== "") && used.size < (groups.data ?? []).length) {
+                              next.push({ group: "", action: "add" });
+                            }
+                            return next.filter((r, j) => r.group !== "" || j === next.length - 1);
+                          })
+                        }
+                      >
+                        <option value="">Choose a group…</option>
+                        {options.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                      {row.group !== "" && (
+                        <>
+                          <select
+                            aria-label="Add or remove"
+                            value={row.action}
+                            onChange={(e) =>
+                              setGroupRows((rows) => rows.map((r, j) => (j === i ? { ...r, action: e.target.value as GroupAction } : r)))
+                            }
+                          >
+                            <option value="add">Add the selected servers</option>
+                            <option value="remove">Remove the selected servers</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            aria-label="Do not change this group"
+                            onClick={() =>
+                              setGroupRows((rows) => {
+                                const next = rows.filter((_, j) => j !== i);
+                                if (next.length === 0 || next[next.length - 1].group !== "") next.push({ group: "", action: "add" });
+                                return next;
+                              })
+                            }
+                          >
+                            ×
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </fieldset>
 
           <p className="hint">
             {affected.length} of {servers.length} server(s) would change
-            {changedGroups.length > 0 && `, and ${changedGroups.length} group(s) change membership`}.
+            {changedGroups.length > 0 && `, and ${changedGroups.length} group(s) change membership`}
+            {newGroup.trim() && `, and group "${newGroup.trim()}" is created`}.
           </p>
           <div className="row">
             <button className="btn btn-primary" disabled={busy || nothing} onClick={apply}>

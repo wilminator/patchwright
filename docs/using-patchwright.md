@@ -49,7 +49,7 @@ of the sidebar.
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
 - Tick servers and click **Scan selected** to check several at once.
-- With servers ticked, **Edit selected** opens a smaller version of the server edit form. Connection (global admins): transport order, credential, WinRM HTTPS and certificate checking, each with "Leave as it is". Organization: tags to add and remove, and (global admins) for each group whether to add or remove the selected servers. The dialog says how many servers would change before you save, and lists any that failed. Group admins can edit tags only, on servers in their groups.
+- With servers ticked, **Edit selected** opens a smaller version of the server edit form. Connection (global admins): transport order, credential, WinRM HTTPS and certificate checking, each with "Leave as it is". Organization: tags to add and remove, and (global admins) pick a group from a dropdown and choose Add or Remove (another dropdown appears while more groups are left, so tens of groups stay manageable), or **New group from the selection** (with an optional default credential that its members use when they have none of their own). The dialog says how many servers would change before you save, and lists any that failed. Group admins can edit tags only, on servers in their groups.
 - **Add server** opens the form described in
   [Lab deployment](deployment/lab.md#5-add-your-first-machines).
 
