@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { SshCaKey, SshCaSettings, SshCaStatus } from "../api/types";
 import { useAuth } from "../auth";
+import { useServers } from "../api/queries";
+import { ServerChecklist } from "../components/ServerPicker";
 import { Ago, Badge, ConfirmButton, CopyButton, ErrorBox, fmtTime, PageHeader, QueryState } from "../components/ui";
 
 const useSshCa = (enabled: boolean) =>
@@ -113,6 +115,7 @@ export default function SshCertificatesPage() {
                 ))}
               </tbody>
             </table>
+            <SetupServers />
             <SettingsForm settings={ca.data.settings} />
           </>
         )}
@@ -168,6 +171,107 @@ function SettingsForm({ settings }: { settings: SshCaSettings }) {
           Save
         </button>
       </div>
+    </form>
+  );
+}
+
+interface SetupResult {
+  server_id: number;
+  ok: boolean;
+  message: string;
+  output?: string;
+}
+
+/** Runs the host setup on chosen servers through their own credentials. */
+function SetupServers() {
+  const servers = useServers();
+  const [ids, setIds] = useState<number[]>([]);
+  const [account, setAccount] = useState("");
+  const [group, setGroup] = useState(false);
+  const [sudoRule, setSudoRule] = useState(true);
+  const [refresh, setRefresh] = useState(true);
+  const [sudoPassword, setSudoPassword] = useState("");
+  const [results, setResults] = useState<SetupResult[] | null>(null);
+  const names = new Map((servers.data ?? []).map((s) => [s.id, s.name]));
+  const run = useMutation({
+    mutationFn: () =>
+      api.post<{ items: SetupResult[] }>("/ssh-ca/setup", {
+        server_ids: ids,
+        account: sudoRule ? account : "",
+        group,
+        refresh,
+        sudo_password: sudoPassword,
+      }),
+    onSuccess: (r) => {
+      setResults(r.items);
+      setSudoPassword("");
+    },
+  });
+  return (
+    <form
+      className="form"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        run.mutate();
+      }}
+    >
+      <h3>Set up servers from here</h3>
+      <p className="muted">
+        Signs in to each server with its own credential, answers sudo with that credential&apos;s password (or the one
+        typed below, used once and never stored) and runs the setup script. Up to 50 servers at a time.
+      </p>
+      <ServerChecklist value={ids} onChange={setIds} />
+      <label className="check">
+        <input type="checkbox" checked={sudoRule} onChange={(e) => setSudoRule(e.target.checked)} />
+        Let an account use sudo without a password
+      </label>
+      {sudoRule && (
+        <>
+          <label>
+            Account or group
+            <input value={account} onChange={(e) => setAccount(e.target.value)} placeholder={"CORP\\svc-patch"} required />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
+            That is a group
+          </label>
+        </>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} />
+        Fetch the CA keys every hour
+      </label>
+      <label>
+        Sudo password (optional: only if it differs from the credential&apos;s password)
+        <input type="password" autoComplete="new-password" value={sudoPassword} onChange={(e) => setSudoPassword(e.target.value)} />
+      </label>
+      <ErrorBox error={run.error} />
+      <div className="row-right">
+        <button className="btn btn-primary" disabled={run.isPending || ids.length === 0}>
+          {run.isPending ? "Setting up…" : `Set up ${ids.length} server${ids.length === 1 ? "" : "s"}`}
+        </button>
+      </div>
+      {results && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Server</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {results.map((r) => (
+              <tr key={r.server_id}>
+                <td>{names.get(r.server_id) ?? `#${r.server_id}`}</td>
+                <td>
+                  <Badge tone={r.ok ? "ok" : "danger"}>{r.ok ? "Set up" : "Failed"}</Badge>{" "}
+                  {!r.ok && <span className="muted">{r.message}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </form>
   );
 }

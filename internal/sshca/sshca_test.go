@@ -266,3 +266,24 @@ func TestSettingsValidation(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestSetupRefusesUnsafeInput(t *testing.T) {
+	clock := time.Now()
+	s, _, _ := newSvc(&clock)
+	for _, bad := range []string{"a b", "x;rm -rf /", "$(id)", "a'b", "", `a"b`} {
+		if bad != "" && ValidAccount(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	for _, good := range []string{"svc-patch", `CORP\svc-patch`, "svc@corp.example.com", "domain_users"} {
+		if !ValidAccount(good) {
+			t.Errorf("%q refused", good)
+		}
+	}
+	if _, err := s.SetupServer(context.Background(), nil, SetupOptions{Account: "a b"}); err == nil {
+		t.Error("a bad account reached the transport")
+	}
+	if _, err := s.SetupServer(context.Background(), nil, SetupOptions{Refresh: true, PublicURL: "ftp://x"}); err == nil {
+		t.Error("a bad public URL reached the transport")
+	}
+}

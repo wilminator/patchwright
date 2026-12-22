@@ -1,9 +1,12 @@
 package sshca
 
 import (
+	"context"
 	_ "embed"
+	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/wilminator/patchwright/internal/api"
 	"github.com/wilminator/patchwright/internal/auth"
@@ -26,6 +29,10 @@ const urlPlaceholder = "__PATCHWRIGHT_URL__"
 type API struct {
 	S         *Service
 	PublicURL string
+	// Setup runs the host setup on one server (see SetupServer), signing
+	// in with the server's own credential. sudoPassword, when not empty,
+	// is used for this run only.
+	Setup func(ctx context.Context, serverID int64, o SetupOptions, sudoPassword string) (string, error)
 }
 
 type handlerFunc func(w http.ResponseWriter, r *http.Request, p auth.Principal) error
@@ -46,6 +53,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	h("GET "+v, a.status)
 	h("PUT "+v+"/settings", a.putSettings)
 	h("POST "+v+"/rotate", a.rotate)
+	h("POST "+v+"/setup", a.setup)
 	mux.HandleFunc("GET "+v+"/trusted-keys", a.trustedKeys)
 	mux.HandleFunc("GET "+v+"/setup.sh", a.script)
 }
@@ -141,4 +149,78 @@ func (a *API) script(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(strings.ReplaceAll(hostScript, urlPlaceholder, base)))
+}
+
+// maxSetupServers bounds one setup request: it runs while the caller waits.
+const maxSetupServers = 50
+
+// SetupResult is what the setup did on one server.
+type SetupResult struct {
+	ServerID int64  `json:"server_id"`
+	OK       bool   `json:"ok"`
+	Message  string `json:"message"`
+	Output   string `json:"output,omitempty"`
+}
+
+func (a *API) setup(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	if a.Setup == nil {
+		return api.BadRequest("server setup is not available here")
+	}
+	var in struct {
+		ServerIDs []int64 `json:"server_ids"`
+		// Account gets passwordless sudo; empty means no sudo rule.
+		Account      string `json:"account"`
+		Group        bool   `json:"group"`
+		Refresh      bool   `json:"refresh"`
+		SudoPassword string `json:"sudo_password"`
+	}
+	if err := api.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if len(in.ServerIDs) == 0 || len(in.ServerIDs) > maxSetupServers {
+		return api.BadRequest("choose between 1 and %d servers", maxSetupServers)
+	}
+	if in.Account != "" && !ValidAccount(in.Account) {
+		return api.BadRequest("the account name may only hold letters, digits and . _ @ \\ -")
+	}
+	if in.Refresh && !urlRE.MatchString(strings.TrimRight(a.PublicURL, "/")) {
+		return api.BadRequest("the hourly refresh needs PATCHWRIGHT_PUBLIC_URL to be set")
+	}
+	if err := a.S.Ensure(r.Context()); err != nil {
+		return err
+	}
+	results := make([]SetupResult, len(in.ServerIDs))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i, id := range in.ServerIDs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			res := SetupResult{ServerID: id}
+			out, err := a.Setup(r.Context(), id, SetupOptions{Account: in.Account, Group: in.Group, Refresh: in.Refresh}, in.SudoPassword)
+			res.Output = out
+			if err != nil {
+				res.Message = err.Error()
+			} else {
+				res.OK, res.Message = true, "set up"
+			}
+			results[i] = res
+		}()
+	}
+	wg.Wait()
+	ok := 0
+	for _, r := range results {
+		if r.OK {
+			ok++
+		}
+	}
+	details, _ := json.Marshal(map[string]any{"servers": in.ServerIDs, "account": in.Account, "group": in.Group,
+		"refresh": in.Refresh, "typed_sudo_password": in.SudoPassword != "", "succeeded": ok, "failed": len(results) - ok})
+	if a.S.Audit != nil {
+		_ = a.S.Audit(context.WithoutCancel(r.Context()), model.AuditEntry{Actor: p.Username, Action: "sshca.setup", Target: "ssh-ca", Details: details})
+	}
+	api.WriteJSON(w, http.StatusOK, map[string]any{"items": results})
+	return nil
 }

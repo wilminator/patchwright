@@ -194,7 +194,7 @@ save_conf() {
 		echo "PW_URL='$PW_URL'"
 		echo "PIN='$PIN'"
 		echo "CACERT='$CACERT'"
-		echo "KEYFILE='$KEYFILE'"
+		echo "KEYFILE=''"  # a key file is read once; refreshes come from the URL
 		echo "CA_FILE='$CA_FILE'"
 	} >"$CONF.new" && chmod 600 "$CONF.new" && mv "$CONF.new" "$CONF"
 }

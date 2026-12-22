@@ -28,7 +28,10 @@ type credentialInput struct {
 	Kind     *model.CredentialKind `json:"kind"`
 	Username *string               `json:"username"`
 	Sudo     *bool                 `json:"sudo"`
-	Secret   *model.Secret         `json:"secret"`
+	// SudoPassword: answer sudo's prompt with the stored password.
+	SSHUsername  *string       `json:"ssh_username"`
+	SudoPassword *bool         `json:"sudo_password"`
+	Secret       *model.Secret `json:"secret"`
 }
 
 func (in credentialInput) apply(c *model.Credential) {
@@ -44,6 +47,12 @@ func (in credentialInput) apply(c *model.Credential) {
 	if in.Sudo != nil {
 		c.Sudo = *in.Sudo
 	}
+	if in.SudoPassword != nil {
+		c.SudoPassword = *in.SudoPassword
+	}
+	if in.SSHUsername != nil {
+		c.SSHUsername = strings.TrimSpace(*in.SSHUsername)
+	}
 }
 
 func validateCredential(c model.Credential) error {
@@ -56,6 +65,9 @@ func validateCredential(c model.Credential) error {
 	if c.Username == "" {
 		return BadRequest("username is required")
 	}
+	if c.SudoPassword && !c.Sudo {
+		return BadRequest("sudo_password needs sudo to be on")
+	}
 	if c.Kind == model.CredWinRMKerberos {
 		// Kerberos needs the realm, which is the DNS domain name; catch a
 		// NetBIOS "CORP\\alice" now rather than at the first job.
@@ -67,14 +79,18 @@ func validateCredential(c model.Credential) error {
 }
 
 // validateSecret checks the secret has what its kind needs.
-func validateSecret(kind model.CredentialKind, s model.Secret) error {
+func validateSecret(kind model.CredentialKind, sudoPassword bool, s model.Secret) error {
+	if sudoPassword && (kind == model.CredSSHKey || kind == model.CredSSHCert) && s.SudoPassword == "" {
+		return BadRequest("secret.sudo_password is required: the login has no password to answer sudo with")
+	}
 	switch kind {
 	case model.CredSSHKey:
 		if strings.TrimSpace(s.PrivateKey) == "" {
 			return BadRequest("secret.private_key is required for ssh_key")
 		}
 	case model.CredSSHCert:
-		// Nothing is stored: the certificate is signed for each connection.
+		// Nothing but an optional sudo password is stored: the certificate
+		// is signed for each connection.
 	default:
 		if s.Password == "" {
 			return BadRequest("secret.password is required for %s", kind)
@@ -113,13 +129,13 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err := validateCredential(c); err != nil {
 		return err
 	}
-	if in.Secret == nil && c.Kind == model.CredSSHCert {
+	if in.Secret == nil && c.Kind == model.CredSSHCert && !c.SudoPassword {
 		in.Secret = &model.Secret{}
 	}
 	if in.Secret == nil {
 		return BadRequest("secret is required")
 	}
-	if err := validateSecret(c.Kind, *in.Secret); err != nil {
+	if err := validateSecret(c.Kind, c.SudoPassword, *in.Secret); err != nil {
 		return err
 	}
 	ct, wk, err := a.seal(r.Context(), *in.Secret)
@@ -149,6 +165,7 @@ func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 		return err
 	}
 	oldKind := c.Kind
+	wasSudoPassword := c.SudoPassword
 	in.apply(&c)
 	if err := validateCredential(c); err != nil {
 		return err
@@ -158,8 +175,12 @@ func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if c.Kind != oldKind && in.Secret == nil {
 		return BadRequest("changing kind requires a new secret")
 	}
+	if in.SudoPassword != nil && *in.SudoPassword && !wasSudoPassword && in.Secret == nil &&
+		(c.Kind == model.CredSSHKey || c.Kind == model.CredSSHCert) {
+		return BadRequest("turning on sudo_password for a key or certificate login needs secret.sudo_password")
+	}
 	if in.Secret != nil {
-		if err := validateSecret(c.Kind, *in.Secret); err != nil {
+		if err := validateSecret(c.Kind, c.SudoPassword, *in.Secret); err != nil {
 			return err
 		}
 	}

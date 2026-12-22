@@ -67,6 +67,20 @@ sshd accepts one `TrustedUserCAKeys` file. If the server already trusts
 another CA, the script stops and tells you to run it again with
 `--ca-file <that file>` so Patchwright's keys are added to it.
 
+## Set up many servers from Patchwright
+
+If you would rather not run the script on each server, use **Set up servers
+from here** on the same page. Choose servers, the account (or group) that
+gets passwordless sudo, and whether the servers fetch the CA keys every
+hour (needs `PATCHWRIGHT_PUBLIC_URL`). Patchwright signs in to each server
+with **its own credential** (the one you use today, a password or a key),
+answers `sudo` with that credential's password, and runs the script for you.
+If the credential has no password (a key), or sudo needs a different one,
+type it in **Sudo password**: it is used for this run only, never stored and
+never written to the audit log. Up to 50 servers are set up at a time, and
+the result is listed per server. `sshca.setup` in the audit log records who
+ran it, on which servers and whether it worked.
+
 ## Account names
 
 sshd compares the certificate's **principals** with the account name the
@@ -103,6 +117,26 @@ them; and the rule works without a terminal, so it is no use from an
 interactive login. You can narrow the rest with the
 [source address setting](#settings). Other `sudo` commands
 (such as `sudo cat /etc/shadow`) are refused.
+
+## Sudo with a password
+
+Passwordless sudo is optional. On a credential, switch on **Sudo asks for a
+password: answer it with the stored one**. Privileged commands then run as
+`sudo -S` and the credential's password answers sudo's prompt, so no
+`NOPASSWD` rule is needed. The password is sent on standard input, never on
+a command line, so sudo's log and the process list do not show it. For a
+password credential it is the login password, which password rotation keeps
+current; for a key or an *SSH certificate* login you enter a separate **Sudo
+password** when you create the credential, and **Replace secret** changes it.
+A wrong password fails the job at once (sudo reports "incorrect password").
+
+## One credential for Kerberos, SSH and rotation
+
+A *Windows domain account (Kerberos)* credential can also sign in over SSH
+with the same password, and password rotation works on it. If the Linux
+hosts expect another spelling of the name (`CORP\svc-patch` rather than
+`svc-patch@corp.example.com`), fill in **SSH login name** on the credential:
+SSH, and certificates, use it, while Kerberos and WinRM keep the username.
 
 ## Rotating the CA
 
@@ -188,5 +222,6 @@ the Patchwright credential and certificate serial number.
 | GET | `/ssh-ca` [global admin] | Keys (public side only), settings, setup command |
 | PUT | `/ssh-ca/settings` [global admin] | `auto_rotate`, `rotate_days`, `overlap_days`, `cert_minutes`, `source_address` |
 | POST | `/ssh-ca/rotate` [global admin] | `{"immediately": false}` |
+| POST | `/ssh-ca/setup` [global admin] | `{"server_ids": [..], "account", "group", "refresh", "sudo_password"}`: runs the host setup on up to 50 servers; answers `{"items": [{"server_id","ok","message"}]}` |
 | GET | `/ssh-ca/trusted-keys` | Public: the keys a server trusts |
 | GET | `/ssh-ca/setup.sh` | Public: the guided script, with this server's address filled in |

@@ -275,3 +275,40 @@ func TestSSHUsernameDropsDotBackslash(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHConfigSudoPassword(t *testing.T) {
+	srv := model.Server{Name: "s", Address: "10.0.0.1"}
+	// A password login answers sudo with the same password.
+	cred := &model.Credential{Name: "c", Kind: model.CredSSHPassword, Username: "svc", Sudo: true, SudoPassword: true}
+	cfg, err := sshConfig(srv, cred, model.Secret{Password: "login"}, 0, nil)
+	if err != nil || cfg.SudoPassword != "login" {
+		t.Fatalf("password login: %v %q", err, cfg.SudoPassword)
+	}
+	// A certificate login needs the separate sudo password.
+	cred = &model.Credential{Name: "c", Kind: model.CredSSHCert, Username: "svc", Sudo: true, SudoPassword: true}
+	if _, err := sshConfig(srv, cred, model.Secret{PrivateKey: "k", Certificate: "c"}, 0, nil); err == nil {
+		t.Fatal("no sudo password stored, but no error")
+	}
+	cfg, err = sshConfig(srv, cred, model.Secret{PrivateKey: "k", Certificate: "c", SudoPassword: "sp"}, 0, nil)
+	if err != nil || cfg.SudoPassword != "sp" {
+		t.Fatalf("cert login: %v %q", err, cfg.SudoPassword)
+	}
+	// Off means sudo -n.
+	cred.SudoPassword = false
+	if cfg, _ = sshConfig(srv, cred, model.Secret{PrivateKey: "k", Certificate: "c", SudoPassword: "sp"}, 0, nil); cfg.SudoPassword != "" {
+		t.Fatal("sudo password used while the option is off")
+	}
+}
+
+func TestSSHConfigUsesTheSSHLoginName(t *testing.T) {
+	srv := model.Server{Name: "s", Address: "10.0.0.1"}
+	cred := &model.Credential{Name: "c", Kind: model.CredWinRMKerberos, Username: "svc@corp.example.com", SSHUsername: `CORP\svc`}
+	cfg, err := sshConfig(srv, cred, model.Secret{Password: "p"}, 0, nil)
+	if err != nil || cfg.Username != `CORP\svc` {
+		t.Fatalf("%v %q", err, cfg.Username)
+	}
+	cred.SSHUsername = ""
+	if cfg, _ = sshConfig(srv, cred, model.Secret{Password: "p"}, 0, nil); cfg.Username != "svc@corp.example.com" {
+		t.Fatalf("default login %q", cfg.Username)
+	}
+}
