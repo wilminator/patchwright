@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/search"
 )
 
 // serverCols is shared by every server read so scanServer always sees the
@@ -69,8 +70,14 @@ func (p *PG) ListServers(ctx context.Context, f ServerFilter) ([]model.Server, e
 		return fmt.Sprintf("$%d", len(args))
 	}
 	if f.Query != "" {
-		ph := arg("%" + escapeLike(f.Query) + "%")
-		where = append(where, fmt.Sprintf("(s.name ILIKE %s OR s.address ILIKE %s OR EXISTS (SELECT 1 FROM unnest(s.tags) AS t(tag) WHERE t.tag ILIKE %s))", ph, ph, ph))
+		// The API validates first; a bad expression here matches nothing.
+		n, err := search.Parse(f.Query)
+		if err != nil {
+			return nil, err
+		}
+		if n != nil {
+			where = append(where, search.Compile(n, arg))
+		}
 	}
 	if f.OSFamily != "" {
 		where = append(where, "s.os_family = "+arg(f.OSFamily))
