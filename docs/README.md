@@ -52,7 +52,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Ubuntu](clients/ubuntu.md) | [Windows Server](clients/windows-server.md) |
 | [Debian](clients/debian.md) | [Windows 10 / 11](clients/windows-client.md) |
 | [RHEL, Rocky, Alma, Oracle Linux, CentOS](clients/rhel.md) | [WinRM over HTTPS: setup and check tool](clients/winrm-https.md) |
-| [Fedora](clients/fedora.md) | |
+| [Fedora](clients/fedora.md) | [Windows remote access: install WinRM or OpenSSH](clients/windows-remote-access.md) |
 | [Amazon Linux](clients/amazon-linux.md) | |
 | [SLES and openSUSE](clients/suse.md) | |
 

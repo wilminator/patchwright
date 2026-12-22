@@ -128,3 +128,33 @@ export function rotationCheck() {
     next_attempt_at: retry,
   };
 }
+
+// What Set up > Preview and Apply answer on Windows remote access
+// (internal/winaccess): a Server 2022 host with neither WinRM nor OpenSSH,
+// reached over RPC.
+export function remoteAccessApplied(serverId, address) {
+  return {
+    server_id: serverId, address, transport_used: "rpc", transports: ["winrm"],
+    winrm: { tested: false, ok: false, error: "", port: 0 },
+    ssh: { tested: true, ok: true, error: "", port: 22 },
+    report: {
+      mode: "Configure", what_if: false, error: "",
+      computer: { name: "DC-01", os: "Windows Server 2022 Datacenter", version: "10.0.20348", ps_version: "5.1.20348.2762", capability_install: true },
+      findings: [
+        { id: "winrm.service", area: "winrm", status: "info", message: "The WinRM service is not running.", fix: "Configure with WinRM selected enables it.", fixable: true },
+        { id: "ssh.installed", area: "ssh", status: "ok", message: "OpenSSH Server is installed (C:\\Windows\\System32\\OpenSSH\\sshd.exe).", fix: "", fixable: false },
+        { id: "ssh.service", area: "ssh", status: "ok", message: "sshd is running and starts automatically.", fix: "", fixable: false },
+        { id: "ssh.firewall", area: "ssh", status: "ok", message: "Windows Firewall allows inbound TCP 22.", fix: "", fixable: false },
+        { id: "ssh.ca", area: "ssh", status: "ok", message: "sshd trusts 1 Patchwright CA key(s).", fix: "", fixable: false },
+      ],
+      actions: [
+        { action: "ssh.install", status: "done", detail: "Install OpenSSH Server" },
+        { action: "ssh.service", status: "done", detail: "Start sshd and set it to start automatically" },
+        { action: "ssh.firewall", status: "done", detail: "Allow inbound TCP 22" },
+        { action: "ssh.ca", status: "done", detail: "Trust the Patchwright SSH CA (TrustedUserCAKeys)" },
+      ],
+      facts: { ssh: { installed: true, ca_keys: 1, port: 22 } },
+      summary: { ok: 4, warn: 0, fail: 0, info: 1 },
+    },
+  };
+}

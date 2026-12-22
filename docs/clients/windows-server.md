@@ -184,7 +184,9 @@ real login works. See [winrm-https.md](winrm-https.md).
 Server 2019 and later include OpenSSH Server (installed but not enabled
 on 2025). Patchwright always sends PowerShell as
 `powershell -NoProfile -EncodedCommand ...`, so the default `cmd.exe`
-shell is fine.
+shell is fine. Patchwright can also install and enable OpenSSH Server (and
+WinRM) for you, and make it trust Patchwright's SSH certificate authority:
+see [windows-remote-access.md](windows-remote-access.md). By hand:
 
 ```powershell
 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0     # not needed on 2025

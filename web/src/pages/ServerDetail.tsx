@@ -28,6 +28,7 @@ import ServerCallbackTab from "./ServerCallback";
 import ServerScriptSettingsTab from "./ServerScriptSettings";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
+import ServerRemoteAccessTab from "./ServerRemoteAccess";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
 import {
   Ago,
@@ -53,7 +54,8 @@ type Tab =
   | "baselines"
   | "callback"
   | "settings"
-  | "winrm";
+  | "winrm"
+  | "access";
 
 export default function ServerDetailPage() {
   const id = Number(useParams().id);
@@ -276,7 +278,10 @@ export default function ServerDetailPage() {
               { id: "settings", label: "Script settings" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
-                ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
+                ? [
+                    { id: "access" as Tab, label: "Remote access" },
+                    { id: "winrm" as Tab, label: "WinRM HTTPS" },
+                  ]
                 : []),
             ]}
           />
@@ -309,6 +314,7 @@ export default function ServerDetailPage() {
             {tab === "callback" && <ServerCallbackTab server={s} />}
             {tab === "settings" && <ServerScriptSettingsTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
+            {tab === "access" && <ServerRemoteAccessTab server={s} />}
           </div>
         </>
       )}

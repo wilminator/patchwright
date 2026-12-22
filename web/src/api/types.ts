@@ -1068,3 +1068,57 @@ export interface SavedSearch {
   query: string;
   created_by: string;
 }
+
+// ---- Windows remote access: WinRM / OpenSSH push install (internal/winaccess) ----
+
+export interface RemoteAccessFinding {
+  id: string;
+  area: "winrm" | "ssh";
+  status: WinRMFindingStatus;
+  message: string;
+  fix: string;
+  fixable: boolean;
+}
+
+export interface RemoteAccessAction {
+  action: string;
+  status: "done" | "whatif" | "unchanged" | "failed";
+  detail: string;
+}
+
+export interface RemoteAccessVerified {
+  tested: boolean;
+  ok: boolean;
+  error: string;
+  port: number;
+}
+
+export interface RemoteAccessResult {
+  server_id: number;
+  address: string;
+  transport_used: string;
+  transports: string[];
+  winrm: RemoteAccessVerified;
+  ssh: RemoteAccessVerified;
+  report: {
+    what_if: boolean;
+    computer: { name: string; os: string; version: string; ps_version: string; capability_install: boolean };
+    findings: RemoteAccessFinding[];
+    actions: RemoteAccessAction[];
+    facts: { ssh: { installed: boolean; ca_keys: number; port: number } };
+    summary: { ok: number; warn: number; fail: number; info: number };
+  };
+}
+
+export interface RemoteAccessInput {
+  winrm?: boolean;
+  openssh?: boolean;
+  open_firewall?: boolean;
+  firewall_remote_address?: string[];
+  trust_ca?: boolean;
+  remove_ca?: boolean;
+  powershell_shell?: boolean;
+  msi_url?: string;
+  msi_sha256?: string;
+  what_if?: boolean;
+}
