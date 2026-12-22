@@ -7,7 +7,7 @@ Each OS has its own guide with exact commands:
 | [Ubuntu](ubuntu.md) | [Windows Server](windows-server.md) |
 | [Debian](debian.md) | [Windows 10 / 11](windows-client.md) |
 | [RHEL, Rocky, Alma, Oracle Linux, CentOS](rhel.md) | [WinRM over HTTPS: setup and check tool](winrm-https.md) |
-| [Fedora](fedora.md) | |
+| [Fedora](fedora.md) | [Windows remote access: install WinRM or OpenSSH](windows-remote-access.md) |
 | [Amazon Linux](amazon-linux.md) | |
 | [SLES and openSUSE](suse.md) | |
 

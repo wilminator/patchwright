@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/wilminator/patchwright/internal/agentmgmt"
@@ -184,6 +185,42 @@ func (c *connector) LoginHTTPS(ctx context.Context, serverID int64, port int, in
 	srv.WinRMHTTPS = true
 	srv.WinRMInsecure = insecure
 	srv.Port = port
+	t, err := c.connectServer(ctx, srv)
+	if err != nil {
+		return err
+	}
+	return t.Close()
+}
+
+// ConnectBootstrap implements winaccess.Connector: the server's own
+// transports first, then RPC (SMB + Service Control Manager) even when it is
+// not in the list, so a host with neither WinRM nor SSH can be set up.
+func (c *connector) ConnectBootstrap(ctx context.Context, serverID int64) (transport.Transport, model.Server, error) {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return nil, srv, err
+	}
+	dial := srv
+	dial.Transports = append([]string(nil), srv.Transports...)
+	if !slices.Contains(dial.Transports, string(transport.RPC)) {
+		dial.Transports = append(dial.Transports, string(transport.RPC))
+	}
+	t, err := c.connectServer(ctx, dial)
+	return t, srv, err
+}
+
+// Probe implements winaccess.Connector: log on over one transport as a job
+// would, without changing the stored server.
+func (c *connector) Probe(ctx context.Context, serverID int64, kind transport.Kind, port int, https bool) error {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	srv.Transports = []string{string(kind)}
+	srv.Port = port
+	if kind == transport.WinRM {
+		srv.WinRMHTTPS = https
+	}
 	t, err := c.connectServer(ctx, srv)
 	if err != nil {
 		return err

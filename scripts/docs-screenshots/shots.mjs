@@ -2,7 +2,7 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { rotationCheck, catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
+import { rotationCheck, catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck, remoteAccessApplied } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
 const openRotation = (cred) => (p) => p.getByRole("row", { name: new RegExp(cred) }).getByRole("button", { name: "Rotation" }).click();
@@ -60,6 +60,11 @@ export const SHOTS = [
     name: "server-winrm-https", path: `/servers/${SERVER["dc-01"]}`, height: 1440,
     step: then(mock("**/api/v1/servers/*/winrm-https*", () => winrmCheck(SERVER["dc-01"], "10.20.5.51")), tab("WinRM HTTPS"), click("Run check"),
       (p) => p.getByText("ran over winrm").waitFor()),
+  },
+  {
+    name: "server-remote-access", path: `/servers/${SERVER["dc-01"]}`, height: 1500,
+    step: then(mock("**/api/v1/servers/*/remote-access/configure", () => remoteAccessApplied(SERVER["dc-01"], "10.20.5.51")), tab("Remote access"),
+      (p) => p.getByRole("button", { name: "Preview (changes nothing)" }).click(), (p) => p.getByText("Changes", { exact: true }).waitFor()),
   },
   {
     name: "server-reboot-callback", path: `/servers/${SERVER["dc-01"]}`, height: 640,

@@ -51,6 +51,7 @@ import (
 	"github.com/wilminator/patchwright/internal/transport/connect"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
+	"github.com/wilminator/patchwright/internal/winaccess"
 	"github.com/wilminator/patchwright/internal/winrmhttps"
 	"github.com/wilminator/patchwright/internal/winupdate"
 	"github.com/wilminator/patchwright/internal/winupdate/mucatalog"
@@ -500,6 +501,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)
+	(&winaccess.API{Servers: st, Conn: conn, Audit: st.Audit, CAKeys: a.sshCA.TrustedKeys}).Routes(mux)
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&gmsa.API{S: gmsaSvc}).Routes(mux)
