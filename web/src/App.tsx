@@ -12,6 +12,7 @@ import ServerFormPage from "./pages/ServerForm";
 import JobsPage from "./pages/Jobs";
 import JobDetailPage from "./pages/JobDetail";
 import CredentialsPage from "./pages/Credentials";
+import SshCertificatesPage from "./pages/SshCertificates";
 import UsersPage from "./pages/Users";
 import GroupsPage from "./pages/Groups";
 import RoleMappingsPage from "./pages/RoleMappings";
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route path="credentials" element={<CredentialsPage />} />
+        <Route path="ssh-certificates" element={<SshCertificatesPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="groups" element={<GroupsPage />} />
         <Route path="role-mappings" element={<RoleMappingsPage />} />

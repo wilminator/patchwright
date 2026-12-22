@@ -106,6 +106,10 @@ const (
 	// CredWinRMKerberos is a domain account (user@corp.example.com +
 	// password) that WinRM authenticates with Kerberos instead of NTLM.
 	CredWinRMKerberos CredentialKind = "winrm_kerberos"
+	// CredSSHCert signs in to Linux with a short-lived SSH certificate
+	// that Patchwright's own CA signs for each connection (internal/sshca).
+	// There is no stored secret: the username is the account to log in as.
+	CredSSHCert CredentialKind = "ssh_cert"
 )
 
 // Credential is credential metadata. The secret is never in this struct.
@@ -126,6 +130,10 @@ type Secret struct {
 	Password   string `json:"password,omitempty"`
 	PrivateKey string `json:"private_key,omitempty"` // PEM / OpenSSH format
 	Passphrase string `json:"passphrase,omitempty"`
+	// Certificate is the SSH certificate for PrivateKey. It is filled in
+	// in memory for each connection of an ssh_cert credential, and is
+	// never stored or serialized.
+	Certificate string `json:"-"`
 }
 
 // Package is one installed package or application on a server.

@@ -11,6 +11,7 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 |---|---|---|
 | Agent | Downgrade protection and signature checks on the first download (the install script) | Updates are signed and verified (decision 138); an older signed agent could still be replayed, and the installer trusts the server it downloads from |
 | Agent | Updating agents on a schedule or by group policy; an update path for Linux restricted sudo mode | Updates are started by an operator and need a way to replace the installed binary (decisions 125, 129) |
+| Authentication | A narrower passwordless sudo rule for SSH certificate sign-in | Jobs run as `sudo -n sh -c`, so the rule allows a root shell (decision 168); a root-owned runner that checks a signature on each script would allow only that runner |
 | Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
 | Authentication | TOTP second factor for local accounts | |
 | Deployment | Helm chart for the split-role (server, worker, gateway) setup | Compose files exist ([production.md](deployment/production.md)) |

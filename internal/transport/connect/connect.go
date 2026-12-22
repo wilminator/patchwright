@@ -180,7 +180,7 @@ func transportOrder(srv model.Server, cred *model.Credential) []transport.Kind {
 		return nil
 	}
 	switch cred.Kind {
-	case model.CredSSHKey, model.CredSSHPassword:
+	case model.CredSSHKey, model.CredSSHPassword, model.CredSSHCert:
 		return []transport.Kind{transport.SSH}
 	case model.CredWinRMPassword, model.CredWinRMKerberos:
 		return []transport.Kind{transport.WinRM}
@@ -232,6 +232,14 @@ func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 		}
 		cfg.PrivateKey = secret.PrivateKey
 		cfg.Passphrase = secret.Passphrase
+	case model.CredSSHCert:
+		// The caller signs a certificate for this connection (see
+		// jobs.Config.CertIssuer) and puts it in the secret.
+		if secret.PrivateKey == "" || secret.Certificate == "" {
+			return ssh.Config{}, fmt.Errorf("credential %q: no certificate was issued (is the SSH certificate authority available?)", cred.Name)
+		}
+		cfg.PrivateKey = secret.PrivateKey
+		cfg.Certificate = secret.Certificate
 	case model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos:
 		if secret.Password == "" {
 			return ssh.Config{}, fmt.Errorf("credential %q has no password", cred.Name)

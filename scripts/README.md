@@ -12,6 +12,14 @@ same files:
 Both need Docker with the Compose v2 plugin (`docker compose`). Run them
 from anywhere; they find the repository themselves.
 
+## Server-side script: SSH certificates
+
+`setup-ssh-ca.sh` is the one script that runs on a **managed Linux server**,
+not on the Patchwright host. Patchwright serves it, with its own address
+filled in, at `/api/v1/ssh-ca/setup.sh` (the source is
+`internal/sshca/host/setup-ssh-ca.sh`). See
+[docs/ssh-certificates.md](../docs/ssh-certificates.md).
+
 ## First deployment
 
 ```sh

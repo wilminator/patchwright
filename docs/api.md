@@ -147,6 +147,10 @@ expired or revoked key, or a disabled account, gets 401.
 | GET, PUT, DELETE | `/credentials/{id}/rotation` [global admin] | PUT: `{"auto_rotate","interval_days","rotate_on_submit","ldap":{"url","ca_cert_pem","start_tls","insecure"},"user_dn","rotate_now"}` | `Rotation`; with `rotate_now`, plus `"result"` |
 | POST | `/credentials/{id}/rotation/check` [global admin] | | Outcome (`status`, `message`, `findings`, `next_attempt_at`); changes nothing |
 | POST | `/credentials/{id}/rotation/rotate` [global admin] | | Outcome; rotates now |
+| GET | `/ssh-ca` [global admin] | | SSH certificate authority: public keys with their state, settings, setup command; never a private key |
+| PUT | `/ssh-ca/settings` [global admin] | `{"auto_rotate","rotate_days","overlap_days","cert_minutes","source_address"}` | the same as GET |
+| POST | `/ssh-ca/rotate` [global admin] | `{"immediately": false}` | the same as GET |
+| GET | `/ssh-ca/trusted-keys`, `/ssh-ca/setup.sh` | public | the keys for `TrustedUserCAKeys`; the guided server script (see [SSH certificates](ssh-certificates.md)) |
 
 Rotation: [credential-rotation.md](credential-rotation.md).
 

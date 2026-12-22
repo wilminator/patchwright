@@ -63,13 +63,20 @@ type DialFunc func(ctx context.Context, srv model.Server, cred *model.Credential
 // DetectWindows, combined by the caller).
 type DetectFunc func(ctx context.Context, t transport.Transport) (osdriver.OSInfo, error)
 
+// CertIssuer makes the key pair and signed certificate for one connection
+// of an ssh_cert credential (sshca.Service.IssueFor).
+type CertIssuer func(ctx context.Context, cred model.Credential) (privateKey, certificate string, detail map[string]any, err error)
+
 // Config holds the Runner's dependencies and tuning knobs.
 type Config struct {
 	Pool   *pgxpool.Pool // River's queue lives in this database
 	Store  store.Store
 	Sealer vault.Sealer // decrypts credentials, only inside a running job
-	Dial   DialFunc
-	Detect DetectFunc
+	// CertIssuer signs a one-time SSH certificate for an ssh_cert
+	// credential. detail goes in the audit entry (serial, principals, CA).
+	CertIssuer CertIssuer
+	Dial       DialFunc
+	Detect     DetectFunc
 
 	// AgentTransport returns the live agent tunnel for a server. It is used
 	// only when Dial fails with an error for which IsAgentErr returns true

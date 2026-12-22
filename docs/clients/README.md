@@ -69,7 +69,7 @@ make your browser send the cookie, but cannot add that header.
      "secret": {"private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\n...", "passphrase": ""}}'
    ```
 
-   Kinds: `ssh_key`, `ssh_password`, `winrm_password` (NTLM),
+   Kinds: `ssh_key`, `ssh_cert` (no secret; [SSH certificates](../ssh-certificates.md)), `ssh_password`, `winrm_password` (NTLM),
    `winrm_kerberos` (domain accounts, [Kerberos](../deployment/kerberos.md)).
    The two `winrm_*` kinds are Windows accounts and also serve the `rpc`
    transport. Secrets are

@@ -32,6 +32,7 @@ who had access to `deploy/secrets/` leaves.
 | Gateway server certificate | gateway TLS | 1 year, reissued at every gateway start | none |
 | Agent certificates | each agent's identity | 90 days, renewed automatically | none |
 | Enrollment tokens | first agent enrollment | single use, 24 h default (max 7 days) | n/a |
+| SSH certificate authority | certificates Patchwright signs for Linux sign-in | 90 days, rotated automatically with an overlap | none, if servers refresh their CA keys ([SSH certificates](../ssh-certificates.md)) |
 | Managed-server credentials | SSH keys, Windows passwords | your policy | update in Patchwright first |
 
 ## Master key (key ring and rewrap)

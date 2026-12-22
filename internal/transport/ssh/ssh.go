@@ -71,6 +71,10 @@ type Config struct {
 	// password when both are set.
 	PrivateKey string
 	Passphrase string // decrypts PrivateKey if it is encrypted
+	// Certificate is an authorized_keys-format OpenSSH user certificate
+	// for PrivateKey. The server accepts it when it trusts the CA that
+	// signed it, so nothing has to be installed on the server per user.
+	Certificate string
 
 	// Sudo allows Commands with Sudo=true to be run through "sudo -n". It
 	// comes from the credential: a credential for root, or one without
@@ -194,6 +198,19 @@ func authMethods(cfg Config) ([]ssh.AuthMethod, error) {
 		if err != nil {
 			// Never include the key in the error.
 			return nil, fmt.Errorf("ssh: parse private key: %w", err)
+		}
+		if cfg.Certificate != "" {
+			pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(cfg.Certificate))
+			if err != nil {
+				return nil, fmt.Errorf("ssh: parse certificate: %w", err)
+			}
+			cert, ok := pub.(*ssh.Certificate)
+			if !ok {
+				return nil, errors.New("ssh: the certificate is a plain public key, not a signed certificate")
+			}
+			if signer, err = ssh.NewCertSigner(cert, signer); err != nil {
+				return nil, fmt.Errorf("ssh: certificate does not belong to the private key: %w", err)
+			}
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
