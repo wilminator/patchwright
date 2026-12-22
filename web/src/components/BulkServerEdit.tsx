@@ -23,6 +23,8 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
   const admin = can("admin"); // connection fields and groups are global-admin only
   const credentials = useCredentials(admin);
   const groups = useGroups();
+  // A dynamic group (one with a rule) takes its members from the rule, so it is not offered here.
+  const fixedGroups = (groups.data ?? []).filter((g) => !g.rule);
 
   const [changeTransports, setChangeTransports] = useState(false);
   const [transports, setTransports] = useState<Transport[]>(["ssh"]);
@@ -212,12 +214,12 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
                 )}
               </div>
             )}
-            {admin && (groups.data ?? []).length > 0 && (
+            {admin && fixedGroups.length > 0 && (
               <div className="field">
                 <span className="field-label">Add to or remove from existing groups</span>
                 {groupRows.map((row, i) => {
                   const taken = new Set(groupRows.filter((_, j) => j !== i).map((r) => r.group));
-                  const options = (groups.data ?? []).filter((g) => !taken.has(String(g.id)));
+                  const options = fixedGroups.filter((g) => !taken.has(String(g.id)));
                   return (
                     <div className="row" key={i}>
                       <select
@@ -228,7 +230,7 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
                             const next = rows.map((r, j) => (j === i ? { ...r, group: e.target.value } : r));
                             // Keep one empty chooser at the end while groups remain.
                             const used = new Set(next.map((r) => r.group).filter(Boolean));
-                            if (next.every((r) => r.group !== "") && used.size < (groups.data ?? []).length) {
+                            if (next.every((r) => r.group !== "") && used.size < fixedGroups.length) {
                               next.push({ group: "", action: "add" });
                             }
                             return next.filter((r, j) => r.group !== "" || j === next.length - 1);

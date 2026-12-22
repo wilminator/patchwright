@@ -52,8 +52,9 @@ dialog shows who matches right now.
   rescanned. A change that comes from a scan can take up to a minute to show.
 - A dynamic group works everywhere a group does: reboot dependencies,
   HA clusters, default credentials, role scopes and deployment targets.
-- Its member list cannot be edited by hand. Bulk **Edit selected** and a
-  server's own group list leave it alone; change the rule instead.
+- Its member list cannot be edited by hand. Bulk **Edit selected** does not offer it, and
+  saving a server never adds it to or removes it from the group; change the
+  rule instead.
 - Switch to **Fixed list** to freeze the group at its current members.
 
 ## Shared settings: the default credential
