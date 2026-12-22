@@ -107,6 +107,7 @@ type connector struct {
 	store  store.Store
 	sealer vault.Sealer
 	dial   jobs.DialFunc
+	certs  jobs.CertIssuer // signs ssh_cert logins; nil when the CA is off
 }
 
 func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Transport, model.Server, error) {
@@ -136,6 +137,19 @@ func (c *connector) connectServer(ctx context.Context, srv model.Server) (transp
 		}
 		if secret, err = vault.OpenSecret(ctx, c.sealer, ct, wk); err != nil {
 			return nil, err
+		}
+		if cr.Kind == model.CredSSHCert {
+			if c.certs == nil {
+				return nil, fmt.Errorf("credential %q signs in with a certificate, but the SSH certificate authority is not available", cr.Name)
+			}
+			key, cert, detail, err := c.certs(ctx, cr)
+			if err != nil {
+				return nil, fmt.Errorf("issue SSH certificate for %q: %w", cr.Name, err)
+			}
+			secret.PrivateKey, secret.Certificate = key, cert
+			raw, _ := json.Marshal(detail)
+			_ = c.store.Audit(context.WithoutCancel(ctx), model.AuditEntry{Actor: "system", Action: "credential.use",
+				Target: fmt.Sprintf("credential:%d", cr.ID), Details: raw})
 		}
 		cred = &cr
 	}

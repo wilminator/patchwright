@@ -21,7 +21,7 @@ import (
 // store. No response ever includes a secret, because model.Credential has
 // no secret field at all.
 
-var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos}
+var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos, model.CredSSHCert}
 
 type credentialInput struct {
 	Name     *string               `json:"name"`
@@ -51,7 +51,7 @@ func validateCredential(c model.Credential) error {
 		return BadRequest("name is required")
 	}
 	if !slices.Contains(credentialKinds, c.Kind) {
-		return BadRequest("kind must be ssh_key, ssh_password, winrm_password or winrm_kerberos")
+		return BadRequest("kind must be ssh_key, ssh_cert, ssh_password, winrm_password or winrm_kerberos")
 	}
 	if c.Username == "" {
 		return BadRequest("username is required")
@@ -73,6 +73,8 @@ func validateSecret(kind model.CredentialKind, s model.Secret) error {
 		if strings.TrimSpace(s.PrivateKey) == "" {
 			return BadRequest("secret.private_key is required for ssh_key")
 		}
+	case model.CredSSHCert:
+		// Nothing is stored: the certificate is signed for each connection.
 	default:
 		if s.Password == "" {
 			return BadRequest("secret.password is required for %s", kind)
@@ -110,6 +112,9 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	in.apply(&c)
 	if err := validateCredential(c); err != nil {
 		return err
+	}
+	if in.Secret == nil && c.Kind == model.CredSSHCert {
+		in.Secret = &model.Secret{}
 	}
 	if in.Secret == nil {
 		return BadRequest("secret is required")

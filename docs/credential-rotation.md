@@ -11,7 +11,9 @@ with the old one. There is no second privileged account, no agent, and
 nothing to install on any server. It works for credentials of kind *Windows
 password (NTLM)*, *Windows domain account (Kerberos)* and *SSH password*
 whose user name is `DOMAIN\user` or `user@domain.example.com`. SSH keys and
-local accounts have nothing to rotate.
+local accounts have nothing to rotate. For Linux, a credential of kind
+*SSH certificate* needs no password at all: see
+[SSH certificates](ssh-certificates.md).
 
 ![The Credentials page with a Password rotation column](images/credentials.png)
 

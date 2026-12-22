@@ -358,6 +358,11 @@ func (h *Handler) misconfigs(ctx context.Context) ([]MisconfigRow, error) {
 		return nil, err
 	}
 	out = append(out, rot...)
+	ca, err := h.sshCAMisconfigs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, ca...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Severity != out[j].Severity {
 			return out[i].Severity == "error"
@@ -481,4 +486,53 @@ func (h *Handler) rotationMisconfigs(ctx context.Context) ([]MisconfigRow, error
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// sshCAMisconfigs reports an SSH certificate authority whose rotation is not
+// happening: the signing key is far older than the schedule allows (automatic
+// rotation is off or failing), or a new key should have taken over and has
+// not (the scheduler is not running). A database without the CA table, or an
+// install that never created a key, has nothing to report.
+func (h *Handler) sshCAMisconfigs(ctx context.Context) ([]MisconfigRow, error) {
+	var have bool
+	chk, err := h.DB.Query(ctx, `SELECT to_regclass('ssh_ca_keys') IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	if chk.Next() {
+		err = chk.Scan(&have)
+	}
+	chk.Close()
+	if err != nil || !have {
+		return nil, err
+	}
+	var out []MisconfigRow
+	var days int
+	var overdue, stuck bool
+	rows, err := h.DB.Query(ctx, `SELECT
+			COALESCE((SELECT extract(day FROM now() - activated_at)::int FROM ssh_ca_keys WHERE state = 'active'), 0),
+			EXISTS (SELECT 1 FROM ssh_ca_keys k, ssh_ca_settings s WHERE k.state = 'active'
+				AND k.activated_at < now() - make_interval(days => s.rotate_days + s.overlap_days)),
+			EXISTS (SELECT 1 FROM ssh_ca_keys WHERE state = 'pending' AND activate_at < now() - interval '1 day')`)
+	if err != nil {
+		return nil, err
+	}
+	if rows.Next() {
+		err = rows.Scan(&days, &overdue, &stuck)
+	}
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if overdue {
+		out = append(out, MisconfigRow{Kind: "ssh_ca_overdue", Severity: "warning",
+			Message: fmt.Sprintf("The SSH certificate authority's signing key is %d days old, past its rotation schedule.", days),
+			Fix:     "Open Administration > SSH certificates: turn on automatic rotation, or press Rotate CA."})
+	}
+	if stuck {
+		out = append(out, MisconfigRow{Kind: "ssh_ca_rotation_stuck", Severity: "error",
+			Message: "A new SSH certificate authority key should have started signing more than a day ago and has not.",
+			Fix:     "Check that a worker process is running (the rotation advances from there), or press Rotate CA on Administration > SSH certificates after the pending key is activated."})
+	}
+	return out, nil
 }

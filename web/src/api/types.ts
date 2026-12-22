@@ -65,8 +65,35 @@ export interface ServerInput {
   host_key_fingerprint?: string; // prefer POST /servers/{id}/host-key/accept and DELETE /servers/{id}/host-key
 }
 
-export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password" | "winrm_kerberos";
-export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password", "winrm_kerberos"];
+export type CredentialKind = "ssh_key" | "ssh_cert" | "ssh_password" | "winrm_password" | "winrm_kerberos";
+export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_cert", "ssh_password", "winrm_password", "winrm_kerberos"];
+
+/** One key of Patchwright's SSH certificate authority (no private half). */
+export interface SshCaKey {
+  id: number;
+  public_key: string;
+  fingerprint: string;
+  state: "pending" | "active" | "previous" | "retired";
+  created_at: string;
+  activate_at: string | null;
+  activated_at: string | null;
+  retire_at: string | null;
+  retired_at: string | null;
+}
+
+export interface SshCaSettings {
+  auto_rotate: boolean;
+  rotate_days: number;
+  overlap_days: number;
+  cert_minutes: number;
+  source_address: string;
+}
+
+export interface SshCaStatus {
+  settings: SshCaSettings;
+  keys: SshCaKey[];
+  setup_command: string;
+}
 
 export interface Credential {
   id: number;

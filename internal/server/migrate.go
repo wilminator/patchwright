@@ -21,6 +21,7 @@ import (
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/sshca"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/winupdate"
@@ -52,6 +53,7 @@ var packageMigrations = []struct {
 	{"baseline", baseline.Migrations, baseline.MigrationsTable},
 	{"callback", callback.Migrations, callback.MigrationsTable},
 	{"credrotate", credrotate.Migrations, credrotate.MigrationsTable},
+	{"sshca", sshca.Migrations, sshca.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,
@@ -88,6 +90,7 @@ var sealedColumns = []struct{ table, idCol, keyCol string }{
 	{"credentials", "id", "wrapped_key"},
 	{"snapshot_providers", "id", "secret_wrapped_key"},
 	{"gateway_ca", "id", "key_wrapped"},
+	{"ssh_ca_keys", "id", "wrapped_key"},
 }
 
 // RewrapSecrets re-wraps every stored data key with the ring's current

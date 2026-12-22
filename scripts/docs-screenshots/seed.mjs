@@ -61,6 +61,11 @@ const kerb = await call("POST", "/credentials", {
 });
 await call("PUT", `/credentials/${kerb.id}/rotation`, { auto_rotate: false, interval_days: 14, rotate_on_submit: true, ldap: {} });
 
+// SSH certificates: no stored secret; Patchwright's CA signs a short-lived
+// certificate per connection. A staged rotation puts a second CA key in view.
+await call("POST", "/credentials", { name: "linux-prod-cert", kind: "ssh_cert", username: "CORP\\svc-patch", sudo: true });
+await call("POST", "/ssh-ca/rotate", {});
+
 // Servers.
 const defs = [
   ["web-01", "10.20.1.11", ["ssh", "agent"], key, ["web", "prod"]],

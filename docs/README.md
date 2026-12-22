@@ -23,6 +23,7 @@ for their OS under **Managing clients**. Day to day, see
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Using the API (service accounts)](api-access.md) | Service accounts and scoped API keys for scripts, calling the REST API with curl |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
+| [SSH certificates](ssh-certificates.md) | Signing in to Linux with short-lived certificates from Patchwright's own CA: no stored password, passwordless sudo, CA rotation, guided server script |
 | [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
 | [Hyper-V lab and end-to-end tests](testing/hyperv-lab.md) | Real VMs on a Windows laptop (Linux, Windows, AD, nested Hyper-V) and a suite that tests every transport and feature |
 | [Contributing and releases](contributing.md) | Branches (`staging`, `main`), how changes land, how a release is cut |

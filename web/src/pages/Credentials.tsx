@@ -18,6 +18,7 @@ import { Ago, Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState } fr
 
 const KIND_LABEL: Record<CredentialKind, string> = {
   ssh_key: "SSH private key",
+  ssh_cert: "SSH certificate (signed by Patchwright, no stored secret)",
   ssh_password: "SSH password",
   winrm_password: "Windows password (NTLM; WinRM and RPC)",
   winrm_kerberos: "Windows domain account (Kerberos; WinRM and RPC)",
@@ -28,6 +29,7 @@ const isWindowsKind = (k: CredentialKind) => k === "winrm_password" || k === "wi
 
 const USERNAME_HINT: Record<CredentialKind, string> = {
   ssh_key: "root or a sudo user",
+  ssh_cert: "svc-patch, CORP\\svc-patch or svc-patch@corp.example.com",
   ssh_password: "root or a sudo user",
   winrm_password: "DOMAIN\\user or user@domain",
   // Kerberos needs the realm, i.e. the DNS domain name, not NetBIOS.
@@ -35,7 +37,7 @@ const USERNAME_HINT: Record<CredentialKind, string> = {
 };
 
 /** Only password credentials for a domain account (DOMAIN\\user or user@domain) can be rotated. */
-const canRotate = (c: Credential) => c.kind !== "ssh_key" && (c.username.includes("\\") || c.username.includes("@"));
+const canRotate = (c: Credential) => c.kind !== "ssh_key" && c.kind !== "ssh_cert" && (c.username.includes("\\") || c.username.includes("@"));
 
 const ROTATION_TONE: Record<string, string> = { ok: "ok", waiting: "warn", failed: "danger", needs_attention: "danger", never: "neutral" };
 const ROTATION_LABEL: Record<string, string> = {
@@ -127,9 +129,11 @@ export default function CredentialsPage() {
                   <button className="btn btn-small" onClick={() => setEditing(c)}>
                     Edit
                   </button>
-                  <button className="btn btn-small" onClick={() => setReplacing(c)}>
-                    Replace secret
-                  </button>
+                  {c.kind !== "ssh_cert" && (
+                    <button className="btn btn-small" onClick={() => setReplacing(c)}>
+                      Replace secret
+                    </button>
+                  )}
                   {canRotate(c) && (
                     <button className="btn btn-small" onClick={() => setRotating(c)}>
                       Rotation
@@ -159,6 +163,7 @@ export default function CredentialsPage() {
 
 /** The secret inputs differ per credential kind. */
 function SecretFields({ kind, secret, onChange }: { kind: CredentialKind; secret: Secret; onChange: (s: Secret) => void }) {
+  if (kind === "ssh_cert") return null;
   if (kind === "ssh_key") {
     return (
       <>
@@ -264,6 +269,13 @@ function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose:
             <input type="checkbox" checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
             Use sudo for privileged commands (sudo -n)
           </label>
+        )}
+        {kind === "ssh_cert" && (
+          <p className="muted">
+            Nothing is stored for this credential. For each connection Patchwright signs a certificate that is valid for
+            a few minutes. The server must trust Patchwright&apos;s certificate authority: see Administration &gt; SSH
+            certificates.
+          </p>
         )}
         {!cred && <SecretFields kind={kind} secret={secret} onChange={setSecret} />}
         <ErrorBox error={save.error} />
