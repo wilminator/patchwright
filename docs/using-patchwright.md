@@ -45,6 +45,12 @@ of the sidebar.
   Ubuntu or `Windows Server 2022`.
 
   ![Servers filtered to Ubuntu 24.04](images/servers-os-filter.png)
+- **Saved searches:** next to the search box, the menu runs a saved search.
+  **Save search** names the expression in the box; **Delete saved search**
+  appears while a saved one is open. Saved searches are shared by everyone who
+  signs in.
+
+  ![A saved search opened on the Servers page](images/servers-saved-search.png)
 - **Pending** is the number of updates found by the last scan, **Security**
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
@@ -68,7 +74,7 @@ The search box on the Servers page understands a small expression language:
 | `tag:prod` `name:web` `addr:10.1` `os:windows` `group:dc` | one field only |
 | `"web server"` | a phrase with spaces; `name:"my host"` works too |
 
-NOT is evaluated first, then AND, then OR; parentheses change the order. Matching ignores case and finds the text anywhere in the field. An expression with a missing parenthesis or quote shows an error instead of an empty list.
+To keep a search as a group that updates itself, see [Dynamic groups](groups.md#dynamic-groups). NOT is evaluated first, then AND, then OR; parentheses change the order. Matching ignores case and finds the text anywhere in the field. An expression with a missing parenthesis or quote shows an error instead of an empty list.
 
 Every place where you pick servers has the same filter box and understands the same syntax: the group editor, schedules, deployments, discovery, baselines, reports, dependencies, agent enrollment and the rest. In a list of checkboxes, **Select the N shown** ticks every server the filter matches and **Clear the shown** unticks them, so `tag:prod os:linux` followed by one click picks a whole slice of the fleet. Servers you ticked earlier stay ticked when you change the filter.
 

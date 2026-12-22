@@ -11,18 +11,21 @@ import (
 const groupCols = `g.id, g.name, g.description,
 	COALESCE((SELECT array_agg(gs.server_id ORDER BY gs.server_id)
 	          FROM group_servers gs WHERE gs.group_id = g.id), '{}'),
-	g.default_credential_id, g.ha_cluster, g.redundancy, g.settle_seconds, g.drain_script_id, g.validation_script_id, g.resume_script_id,
+	g.rule, g.default_credential_id, g.ha_cluster, g.redundancy, g.settle_seconds, g.drain_script_id, g.validation_script_id, g.resume_script_id,
 	g.created_at`
 
 func scanGroup(row pgx.Row) (model.Group, error) {
 	var g model.Group
 	err := row.Scan(&g.ID, &g.Name, &g.Description, &g.ServerIDs,
-		&g.DefaultCredentialID, &g.HACluster, &g.Redundancy, &g.SettleSeconds, &g.DrainScriptID, &g.ValidationScriptID, &g.ResumeScriptID, &g.CreatedAt)
+		&g.Rule, &g.DefaultCredentialID, &g.HACluster, &g.Redundancy, &g.SettleSeconds, &g.DrainScriptID, &g.ValidationScriptID, &g.ResumeScriptID, &g.CreatedAt)
 	return g, mapErr(err)
 }
 
 // ListGroups returns all groups ordered by name, with their server ids.
 func (p *PG) ListGroups(ctx context.Context) ([]model.Group, error) {
+	if err := p.RefreshDynamicGroups(ctx); err != nil {
+		return nil, err
+	}
 	rows, err := p.pool.Query(ctx, `SELECT `+groupCols+` FROM groups g ORDER BY g.name`)
 	if err != nil {
 		return nil, err
@@ -41,6 +44,9 @@ func (p *PG) ListGroups(ctx context.Context) ([]model.Group, error) {
 
 // GetGroup returns one group, or ErrNotFound.
 func (p *PG) GetGroup(ctx context.Context, id int64) (model.Group, error) {
+	if err := p.RefreshDynamicGroups(ctx); err != nil {
+		return model.Group{}, err
+	}
 	return scanGroup(p.pool.QueryRow(ctx, `SELECT `+groupCols+` FROM groups g WHERE g.id = $1`, id))
 }
 
@@ -51,17 +57,21 @@ func (p *PG) CreateGroup(ctx context.Context, g model.Group) (model.Group, error
 	err := p.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO groups (name, description, default_credential_id, ha_cluster, redundancy, settle_seconds,
+			INSERT INTO groups (name, description, rule, default_credential_id, ha_cluster, redundancy, settle_seconds,
 			                    drain_script_id, validation_script_id, resume_script_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-			g.Name, g.Description, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+			g.Name, g.Description, g.Rule, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
 			g.DrainScriptID, g.ValidationScriptID, g.ResumeScriptID).Scan(&id); err != nil {
 			if isFKViolation(err) {
 				return fmt.Errorf("%w: unknown credential", ErrNotFound)
 			}
 			return mapErr(err)
 		}
-		if err := setGroupServers(ctx, tx, id, g.ServerIDs); err != nil {
+		if g.Rule == nil {
+			if err := setGroupServers(ctx, tx, id, g.ServerIDs); err != nil {
+				return err
+			}
+		} else if err := refreshDynamicGroups(ctx, tx); err != nil {
 			return err
 		}
 		var err error
@@ -76,19 +86,23 @@ func (p *PG) UpdateGroup(ctx context.Context, g model.Group) (model.Group, error
 	var out model.Group
 	err := p.inTx(ctx, func(tx pgx.Tx) error {
 		if err := expectOne(tx.Exec(ctx,
-			`UPDATE groups SET name = $2, description = $3, default_credential_id = $4, ha_cluster = $5,
-			        redundancy = $6, settle_seconds = $7, drain_script_id = $8, validation_script_id = $9, resume_script_id = $10 WHERE id = $1`,
-			g.ID, g.Name, g.Description, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
+			`UPDATE groups SET name = $2, description = $3, rule = $4, default_credential_id = $5, ha_cluster = $6,
+			        redundancy = $7, settle_seconds = $8, drain_script_id = $9, validation_script_id = $10, resume_script_id = $11 WHERE id = $1`,
+			g.ID, g.Name, g.Description, g.Rule, g.DefaultCredentialID, g.HACluster, redundancy(g), settle(g),
 			g.DrainScriptID, g.ValidationScriptID, g.ResumeScriptID)); err != nil {
 			if isFKViolation(err) {
 				return fmt.Errorf("%w: unknown credential", ErrNotFound)
 			}
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM group_servers WHERE group_id = $1`, g.ID); err != nil {
-			return err
-		}
-		if err := setGroupServers(ctx, tx, g.ID, g.ServerIDs); err != nil {
+		if g.Rule == nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM group_servers WHERE group_id = $1`, g.ID); err != nil {
+				return err
+			}
+			if err := setGroupServers(ctx, tx, g.ID, g.ServerIDs); err != nil {
+				return err
+			}
+		} else if err := refreshDynamicGroups(ctx, tx); err != nil {
 			return err
 		}
 		var err error

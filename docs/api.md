@@ -173,9 +173,10 @@ arrival and never returned.
 |---|---|---|---|
 | GET | `/groups` [viewer] | | `{"items": [Group]}` (group-scoped users see only their groups) |
 | GET | `/groups/{id}` [viewer] | | `Group`; 404 if not one of yours |
-| POST | `/groups` [global admin] | `{"name","description","server_ids", "default_credential_id", "ha_cluster", "redundancy", "settle_seconds", "drain_script_id", "validation_script_id", "resume_script_id"}`. `redundancy` is `N+k`, `Majority` or a plain minimum number online (default `N+1`; percent forms like `66%` also parse); `settle_seconds` defaults to 300 | `Group` 201; 409 on duplicate name; 400 on an unparsable redundancy |
-| PATCH | `/groups/{id}` [global admin] | any of the POST fields; `server_ids` replaces membership; a script id or `default_credential_id` set to `null` clears it | `Group` |
+| POST | `/groups` [global admin] | `{"name","description","server_ids","rule", "default_credential_id", "ha_cluster", "redundancy", "settle_seconds", "drain_script_id", "validation_script_id", "resume_script_id"}`. `redundancy` is `N+k`, `Majority` or a plain minimum number online (default `N+1`; percent forms like `66%` also parse); `settle_seconds` defaults to 300 | `Group` 201; 409 on duplicate name; 400 on an unparsable redundancy |
+| PATCH | `/groups/{id}` [global admin] | any of the POST fields; `server_ids` replaces membership; `rule` (a search expression, not using `group:`) makes the group dynamic and cannot be combined with `server_ids`, `""` makes it fixed again; a script id or `default_credential_id` set to `null` clears it | `Group` |
 | DELETE | `/groups/{id}` [global admin] | | 204 |
+| GET / POST / DELETE | `/saved-searches`, `/saved-searches/{id}` [viewer] | POST `{name, query}` (query must parse; duplicate name 409) | `{"items": [{id, name, query, created_by}]}` |
 
 Only global admins change groups: a group admin who could edit membership
 could pull any server into their own scope.

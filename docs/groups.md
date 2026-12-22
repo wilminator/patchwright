@@ -26,6 +26,9 @@ the groups they hold a role on.
 4. Optionally set a default credential and the HA cluster options below.
 5. **Save**.
 
+A group is either a **fixed list** (you tick the servers) or **by rule**
+(see [Dynamic groups](#dynamic-groups)).
+
 ![The Groups page: each group with its Used-for badges](images/groups-list.png)
 
 ![The Add group dialog](images/new-group.png)
@@ -34,6 +37,24 @@ Plan the groups around how you patch, not around how you draw your
 network. Typical sets: `web-prod`, `db-prod` (an HA cluster), `domain-controllers`,
 `lab`. Keep a group's meaning narrow: if two sets of servers need different
 HA rules, make two groups.
+
+## Dynamic groups
+
+Choose **By rule** in the dialog and type a search expression instead of
+ticking servers. The members are the servers the rule matches, and the
+dialog shows who matches right now.
+
+![A group defined by the rule tag:prod](images/group-dynamic.png)
+
+- The rule uses the [Servers search syntax](using-patchwright.md#search-syntax)
+  (`name`, `addr`, `tag`, `os`, AND, OR, NOT, parentheses), except `group:`.
+- Servers join and leave on their own when they are added, retagged or
+  rescanned. A change that comes from a scan can take up to a minute to show.
+- A dynamic group works everywhere a group does: reboot dependencies,
+  HA clusters, default credentials, role scopes and deployment targets.
+- Its member list cannot be edited by hand. Bulk **Edit selected** and a
+  server's own group list leave it alone; change the rule instead.
+- Switch to **Fixed list** to freeze the group at its current members.
 
 ## Shared settings: the default credential
 
@@ -178,7 +199,7 @@ server page lists server-to-server rules; the graph shows all rules.
 
 ## Change a group
 
-- **Membership:** *Edit*, tick or untick servers. Dependencies on the group
+- **Membership:** *Edit*, tick or untick servers, or edit the rule of a dynamic group. Dependencies on the group
   and its HA limits apply to the new membership from the next deployment
   on. A deployment already running keeps the membership it started with.
 - **Rename:** names are only labels; rules, plans and roles follow the group.

@@ -456,3 +456,36 @@ func TestKerberosCredentialNeedsDNSDomain(t *testing.T) {
 		t.Errorf("UPN: %d", code)
 	}
 }
+
+func TestDynamicGroupInput(t *testing.T) {
+	f := newFixture()
+	post := func(body map[string]any) int {
+		return f.do(t, &admin, "POST", "/api/v1/groups", body, nil)
+	}
+	if code := post(map[string]any{"name": "dyn", "rule": "tag:prod", "server_ids": []int64{11}}); code != 400 {
+		t.Fatalf("rule with a member list: %d", code)
+	}
+	if code := post(map[string]any{"name": "dyn", "rule": "tag:(prod"}); code != 400 {
+		t.Fatalf("malformed rule: %d", code)
+	}
+	if code := post(map[string]any{"name": "dyn", "rule": "group:web"}); code != 400 {
+		t.Fatalf("group: in a rule: %d", code)
+	}
+	var g model.Group
+	if code := f.do(t, &admin, "POST", "/api/v1/groups", map[string]any{"name": "dyn", "rule": " tag:prod "}, &g); code != 201 || g.Rule == nil || *g.Rule != "tag:prod" {
+		t.Fatalf("create dynamic: %d %+v", code, g)
+	}
+}
+
+func TestSavedSearchInput(t *testing.T) {
+	f := newFixture()
+	for _, body := range []map[string]any{
+		{"name": "", "query": "web"},
+		{"name": "x", "query": ""},
+		{"name": "x", "query": "(web"},
+	} {
+		if code := f.do(t, &viewer, "POST", "/api/v1/saved-searches", body, nil); code != 400 {
+			t.Fatalf("%v: %d", body, code)
+		}
+	}
+}

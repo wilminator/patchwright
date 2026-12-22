@@ -91,6 +91,9 @@ const gWeb = await mk("Web tier", "Public web servers", ["web-01", "web-02"], { 
 const gDb = await mk("Databases", "Production databases", ["db-01", "db-02"], { ha_cluster: true, redundancy: "majority" });
 await mk("Identity", "Domain controllers", ["dc-01", "dc-02"]);
 await mk("Lab", "Everything else", ["amzn-01", "build-01", "file-01", "app-01"]);
+// A dynamic group: its members are whatever the rule matches, now and later.
+await call("POST", "/groups", { name: "Production", description: "Everything tagged prod", rule: "tag:prod" });
+await call("POST", "/saved-searches", { name: "Production without databases", query: "tag:prod -tag:db" });
 
 // Reboot order: database first, then the application, then the web tier.
 for (const [a, b] of [["db-01", "app-01"], ["db-02", "app-01"], ["app-01", "web-01"], ["app-01", "web-02"], ["dc-01", "dc-02"]]) {

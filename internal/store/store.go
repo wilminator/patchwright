@@ -124,6 +124,10 @@ type Store interface {
 
 	// Groups (RBAC scopes now, update groups in Phase 2)
 	ListGroups(ctx context.Context) ([]model.Group, error)
+	RefreshDynamicGroups(ctx context.Context) error
+	ListSavedSearches(ctx context.Context) ([]SavedSearch, error)
+	CreateSavedSearch(ctx context.Context, s SavedSearch) (SavedSearch, error)
+	DeleteSavedSearch(ctx context.Context, id int64) error
 	GetGroup(ctx context.Context, id int64) (model.Group, error)
 	CreateGroup(ctx context.Context, g model.Group) (model.Group, error)
 	UpdateGroup(ctx context.Context, g model.Group) (model.Group, error) // name, description, server_ids (replace)

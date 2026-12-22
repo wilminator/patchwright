@@ -605,6 +605,7 @@ func (a *App) Run(ctx context.Context) error {
 	var srv *http.Server
 	if a.roles.Server {
 		goBG(a.sessionCleanup)
+		goBG(a.dynamicGroups)
 		ln := a.opts.Listener
 		if ln == nil {
 			var err error
@@ -663,6 +664,23 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.log.Info("stopped")
 	return runErr
+}
+
+// dynamicGroups recomputes dynamic group members every minute, which picks
+// up changes that arrive outside server edits (scans changing the OS).
+func (a *App) dynamicGroups(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if err := a.Store.RefreshDynamicGroups(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("refresh dynamic groups", "err", err)
+		}
+	}
 }
 
 // sessionCleanup deletes expired login sessions once an hour.
