@@ -858,9 +858,9 @@ function DraftPanel({ onDraft }: { onDraft: (d: BaselineDraft) => void }) {
       </select>
       {mode && mode !== "import" && (
         <>
+          <ServerFilter search={search} />
           <label>
             Servers and groups
-            <ServerFilter search={search} />
             <select
               multiple
               size={5}
