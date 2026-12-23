@@ -214,7 +214,7 @@ func newRig(t *testing.T) *rig {
 	r.svc = &Service{
 		Store: r.st, Sealer: r.sealer,
 		GetCredential: func(context.Context, int64) (model.Credential, error) {
-			return model.Credential{ID: 1, Name: "svc", Kind: model.CredWinRMPassword, Username: `CORP\svc`}, nil
+			return model.Credential{ID: 1, Name: "svc", AccountType: model.AccountDirectory, WindowsAuth: model.WindowsNTLM, Username: `CORP\svc`}, nil
 		},
 		GetSecret: func(_ context.Context, id int64) ([]byte, []byte, error) {
 			s := r.st.secret[id]
@@ -431,7 +431,7 @@ func TestConcurrentRotationRefused(t *testing.T) {
 func TestSSHKeyCannotRotate(t *testing.T) {
 	r := newRig(t)
 	r.svc.GetCredential = func(context.Context, int64) (model.Credential, error) {
-		return model.Credential{ID: 1, Kind: model.CredSSHKey, Username: "root"}, nil
+		return model.Credential{ID: 1, AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey, Username: "root"}, nil
 	}
 	if _, err := r.svc.Rotate(context.Background(), 1, "mike", TriggerManual); err == nil {
 		t.Error("expected an error for an SSH key")
@@ -467,5 +467,27 @@ func TestConfigValidate(t *testing.T) {
 	}
 	if _, err := good.Validate("root"); err == nil {
 		t.Error("local account")
+	}
+}
+
+// A rotation changes the password only: the SSH key and sudo password stored
+// beside it survive, because one account holds all of them.
+func TestRotateKeepsTheRestOfTheSecret(t *testing.T) {
+	r := newRig(t)
+	ct, wk, _ := vault.SealSecret(context.Background(), r.sealer, model.Secret{Password: r.dc.password, PrivateKey: "KEY", SudoPassword: "sp"})
+	r.st.secret[1] = [2][]byte{ct, wk}
+	if o, err := r.svc.Rotate(context.Background(), 1, "mike", TriggerManual); err != nil || o.Status != StatusOK {
+		t.Fatalf("outcome %+v, %v", o, err)
+	}
+	s := r.st.secret[1]
+	sec, err := vault.OpenSecret(context.Background(), r.sealer, s[0], s[1])
+	if err != nil || sec.PrivateKey != "KEY" || sec.SudoPassword != "sp" || sec.Password != r.dc.password {
+		t.Fatalf("rotation lost part of the secret: %+v %v", sec, err)
+	}
+}
+
+func TestLocalAccountsDoNotRotate(t *testing.T) {
+	if notRotatable(model.Credential{AccountType: model.AccountLinuxLocal}) == "" || notRotatable(model.Credential{AccountType: model.AccountDirectory}) != "" {
+		t.Fatal("only directory accounts rotate")
 	}
 }

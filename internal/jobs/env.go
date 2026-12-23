@@ -175,7 +175,7 @@ func (e *Env) openCredential(ctx context.Context, id int64) (model.Credential, m
 		return c, model.Secret{}, fmt.Errorf("decode credential %d: %w", id, err)
 	}
 	details := map[string]any{"job_id": e.job.ID, "server_id": e.job.ServerID}
-	if c.Kind == model.CredSSHCert {
+	if c.SSHAuth == model.SSHAuthCert {
 		if cfg.CertIssuer == nil {
 			return c, s, fmt.Errorf("credential %q signs in with a certificate, but the SSH certificate authority is not available", c.Name)
 		}

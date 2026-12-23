@@ -23,7 +23,7 @@ func TestAfterSecretSetHook(t *testing.T) {
 		ID       int64             `json:"id"`
 		Rotation map[string]string `json:"rotation"`
 	}
-	body := map[string]any{"name": "ad", "kind": "winrm_password", "username": `CORP\svc`, "secret": map[string]string{"password": "p"}}
+	body := map[string]any{"name": "ad", "account_type": "directory", "windows_auth": "ntlm", "username": `CORP\svc`, "secret": map[string]string{"password": "p"}}
 	if code := f.do(t, &admin, "POST", "/api/v1/credentials", body, &rec); code != 201 || rec.Rotation["status"] != "ok" || rec.Rotation["actor"] != "root" {
 		t.Fatalf("create: %d %+v", code, rec)
 	}

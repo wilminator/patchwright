@@ -30,9 +30,9 @@ func newRig() *rig {
 		},
 		GetCredential: func(_ context.Context, id int64) (model.Credential, error) {
 			if id == 9 {
-				return model.Credential{ID: 9, Name: "cert", Kind: model.CredSSHCert}, nil
+				return model.Credential{ID: 9, Name: "cert", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthCert}, nil
 			}
-			return model.Credential{ID: id, Name: "pw", Kind: model.CredSSHPassword}, nil
+			return model.Credential{ID: id, Name: "pw", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthPassword}, nil
 		},
 		CAKeys: func(context.Context) (string, error) { return "ssh-ed25519 AAAA ca", nil },
 		Linux: func(_ context.Context, id int64, o sshca.SetupOptions, l *Login) (string, error) {

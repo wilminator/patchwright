@@ -221,7 +221,7 @@ func TestJobsRBAC(t *testing.T) {
 
 func TestCredentials(t *testing.T) {
 	f := newFixture()
-	body := map[string]any{"name": "root", "kind": "ssh_password", "username": "root", "secret": map[string]string{"password": "hunter2"}}
+	body := map[string]any{"name": "root", "account_type": "linux_local", "username": "root", "secret": map[string]string{"password": "hunter2"}}
 	if code := f.do(t, &webAdmin, "POST", "/api/v1/credentials", body, nil); code != 403 {
 		t.Fatalf("group admin: %d", code)
 	}
@@ -241,14 +241,29 @@ func TestCredentials(t *testing.T) {
 			t.Fatal("secret in audit log")
 		}
 	}
-	if code := f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "k", "kind": "ssh_key", "username": "u", "secret": map[string]string{"password": "x"}}, nil); code != 400 {
+	if code := f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "k", "account_type": "linux_local", "ssh_auth": "key", "username": "u", "secret": map[string]string{"password": "x"}}, nil); code != 400 {
 		t.Fatalf("ssh_key without key: %d", code)
 	}
-	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"kind": "ssh_key"}, nil); code != 400 {
-		t.Fatalf("kind change without secret: %d", code)
+	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"ssh_auth": "key"}, nil); code != 400 {
+		t.Fatalf("key sign-in without a stored key: %d", code)
 	}
 	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"secret": map[string]string{"password": "new"}}, nil); code != 200 || !strings.Contains(string(f.st.secrets[id][0]), "new") {
 		t.Fatalf("replace secret: %d", code)
+	}
+	// One account, two sign-ins: adding a key keeps the password, and
+	// replacing the password later keeps the key.
+	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"ssh_auth": "key", "secret": map[string]string{"private_key": "KEYDATA"}}, nil); code != 200 {
+		t.Fatalf("add key: %d", code)
+	}
+	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"secret": map[string]string{"password": "newer"}}, nil); code != 200 {
+		t.Fatalf("replace password: %d", code)
+	}
+	if ct := string(f.st.secrets[id][0]); !strings.Contains(ct, "KEYDATA") || !strings.Contains(ct, "newer") {
+		t.Fatalf("a secret change dropped the other half: %q", ct)
+	}
+	// A local Linux account is not written user@domain.
+	if code := f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "bad", "account_type": "linux_local", "username": "svc@corp", "secret": map[string]string{"password": "x"}}, nil); code != 400 {
+		t.Fatalf("domain name on a local Linux account: %d", code)
 	}
 	f.st.servers[13] = model.Server{ID: 13, Name: "misc", CredentialID: &id}
 	if code := f.do(t, &admin, "DELETE", "/api/v1/credentials/"+itoa(id), nil, nil); code != 409 {
@@ -444,7 +459,7 @@ func TestHostKeyRotation(t *testing.T) {
 func TestKerberosCredentialNeedsDNSDomain(t *testing.T) {
 	f := newFixture()
 	mk := func(user string) int {
-		return f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "ad-" + user, "kind": "winrm_kerberos", "username": user, "secret": map[string]string{"password": "x"}}, nil)
+		return f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "ad-" + user, "account_type": "directory", "username": user, "secret": map[string]string{"password": "x"}}, nil)
 	}
 	if code := mk(`CORP\svc`); code != 400 {
 		t.Errorf("NetBIOS name: %d", code)

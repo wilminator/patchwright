@@ -51,8 +51,8 @@ process, planned rotations and the API are in
 
 ## WinRM authentication and connection failures
 
-Patchwright uses NTLM over HTTPS (5986) unless the credential is
-`winrm_kerberos` ([Kerberos](#kerberos) below). Check in this order:
+Patchwright uses NTLM over HTTPS (5986) unless the credential's **Windows signs in with**
+is Kerberos ([Kerberos](#kerberos) below). Check in this order:
 
 | Error | Likely cause | Fix |
 |---|---|---|
@@ -67,7 +67,7 @@ Patchwright uses NTLM over HTTPS (5986) unless the credential is
 
 ### Kerberos
 
-For `winrm_kerberos` credentials ([setup](../deployment/kerberos.md)).
+For credentials that sign in with Kerberos ([setup](../deployment/kerberos.md)).
 Patchwright appends a `(hint: ...)` to these errors.
 
 | Error contains | Cause | Fix |

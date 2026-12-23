@@ -306,6 +306,28 @@ write-only: **Replace secret** sets a new one, nothing shows it again.
 
 ![The credential list](images/credentials.png)
 
+A credential is one **account**, whatever transport uses it. You choose where
+the account lives, type its login name once, and say how SSH signs in:
+
+| Account type | Login name | Used on |
+|---|---|---|
+| **Directory account** (Active Directory) | `svc-patch@corp.example.com` | Windows (Kerberos by default, or NTLM), and Linux hosts joined to the same directory |
+| **Local Windows account** | `Administrator` | Windows servers: NTLM over WinRM or SMB, or SSH where OpenSSH is on |
+| **Local Linux account** | `patchwright` | Linux servers over SSH |
+
+**SSH signs in with** a *password*, a *private key* or a *Patchwright
+certificate* (a short-lived certificate signed by Patchwright's own CA, with
+nothing stored: [SSH certificates](ssh-certificates.md)). The same account
+can also store a password for WinRM and SMB sign-in, for sudo and for
+rotation, so one directory account can use its password on Windows and a
+certificate on Linux. **Replace secret** changes only the fields you fill in;
+the others stay.
+
+Patchwright writes the name each sign-in needs from the one you typed: SSH
+drops the `.\` of a local Windows account, and a directory account's SSH login
+name can be overridden when a Linux host wants `CORP\svc-patch` instead of the
+UPN. Windows over WinRM or SMB signs in with the name as typed.
+
 A credential for a domain account can have its password rotated
 automatically, without anyone knowing it:
 [Rotating domain passwords](credential-rotation.md).

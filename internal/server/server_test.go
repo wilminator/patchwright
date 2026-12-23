@@ -150,7 +150,7 @@ func TestServeEndToEnd(t *testing.T) {
 
 	var cred struct{ ID int64 }
 	json.Unmarshal(call("POST", "/api/v1/credentials", map[string]any{
-		"name": "lab-ssh", "kind": "ssh_password", "username": "root", "secret": map[string]string{"password": "hunter2"},
+		"name": "lab-ssh", "account_type": "linux_local", "username": "root", "secret": map[string]string{"password": "hunter2"},
 	}, http.StatusCreated), &cred)
 	if cred.ID == 0 {
 		t.Fatal("credential id missing")

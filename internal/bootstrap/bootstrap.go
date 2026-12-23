@@ -118,7 +118,7 @@ func (s *Service) Run(ctx context.Context, in Input) ([]Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		if c.Kind != model.CredSSHCert {
+		if c.SSHAuth != model.SSHAuthCert {
 			return nil, fmt.Errorf("credential %q is not an SSH certificate credential", c.Name)
 		}
 	}

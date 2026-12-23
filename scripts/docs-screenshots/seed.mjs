@@ -41,11 +41,11 @@ if ((await call("GET", "/servers")).items.length > 0) {
 // Credentials (secrets are write-only; these are throwaway values).
 const { privateKey } = generateKeyPairSync("ed25519");
 const key = await call("POST", "/credentials", {
-  name: "linux-ops-key", kind: "ssh_key", username: "patchwright", sudo: true,
+  name: "linux-ops-key", account_type: "linux_local", ssh_auth: "key", username: "patchwright", sudo: true,
   secret: { private_key: privateKey.export({ type: "pkcs8", format: "pem" }) },
 });
 const win = await call("POST", "/credentials", {
-  name: "windows-admin", kind: "winrm_password", username: "LAB\\svc-patchwright",
+  name: "windows-admin", account_type: "directory", windows_auth: "ntlm", username: "LAB\\svc-patchwright",
   secret: { password: "demo-only-not-a-real-password" },
 });
 
@@ -56,14 +56,14 @@ await call("PUT", `/credentials/${win.id}/rotation`, {
   auto_rotate: true, interval_days: 30, rotate_on_submit: true, ldap: { url: "ldaps://dc-01.lab.example" },
 });
 const kerb = await call("POST", "/credentials", {
-  name: "domain-patch-account", kind: "winrm_kerberos", username: "svc-patch@corp.lab.example",
-  secret: { password: "demo-only-not-a-real-password" },
+  name: "domain-patch-account", account_type: "directory", windows_auth: "kerberos", ssh_auth: "cert", username: "svc-patch@corp.lab.example",
+  sudo: true, secret: { password: "demo-only-not-a-real-password" },
 });
 await call("PUT", `/credentials/${kerb.id}/rotation`, { auto_rotate: false, interval_days: 14, rotate_on_submit: true, ldap: {} });
 
 // SSH certificates: no stored secret; Patchwright's CA signs a short-lived
 // certificate per connection. A staged rotation puts a second CA key in view.
-await call("POST", "/credentials", { name: "linux-prod-cert", kind: "ssh_cert", username: "CORP\\svc-patch", sudo: true });
+await call("POST", "/credentials", { name: "linux-prod-cert", account_type: "directory", windows_auth: "ntlm", ssh_auth: "cert", username: "CORP\\svc-patch", sudo: true });
 await call("POST", "/ssh-ca/rotate", {});
 
 // Servers.

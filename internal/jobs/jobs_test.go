@@ -32,7 +32,7 @@ func newHarness(t *testing.T, mod func(*Config)) *harness {
 		On("apt-get install", fake.Response{Stdout: "Setting up curl\n"})
 	cred := int64(7)
 	h.st.servers[1] = model.Server{ID: 1, Name: "web1", CredentialID: &cred}
-	h.st.creds[7] = model.Credential{ID: 7, Name: "root", Kind: model.CredSSHPassword, Username: "root"}
+	h.st.creds[7] = model.Credential{ID: 7, Name: "root", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthPassword, Username: "root"}
 	c, wk := sealSecret(model.Secret{Password: "hunter2"})
 	h.st.secrets[7] = [2][]byte{c, wk}
 

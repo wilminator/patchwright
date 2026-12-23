@@ -96,38 +96,37 @@ func (s Server) ConnCredentialID() *int64 {
 	return s.EffectiveCredentialID
 }
 
-// CredentialKind says what a credential's secret contains.
-type CredentialKind string
-
-const (
-	CredSSHKey        CredentialKind = "ssh_key"        // private key (+ optional passphrase)
-	CredSSHPassword   CredentialKind = "ssh_password"   // password
-	CredWinRMPassword CredentialKind = "winrm_password" // DOMAIN\user or user@domain + password (NTLM)
-	// CredWinRMKerberos is a domain account (user@corp.example.com +
-	// password) that WinRM authenticates with Kerberos instead of NTLM.
-	CredWinRMKerberos CredentialKind = "winrm_kerberos"
-	// CredSSHCert signs in to Linux with a short-lived SSH certificate
-	// that Patchwright's own CA signs for each connection (internal/sshca).
-	// There is no stored secret: the username is the account to log in as.
-	CredSSHCert CredentialKind = "ssh_cert"
-)
-
 // Credential is credential metadata. The secret is never in this struct.
+//
+// A credential is one account: where it lives (AccountType), its login name,
+// and how each kind of transport signs in with it. The password, key and sudo
+// password sit together in the sealed secret.
 type Credential struct {
-	ID       int64          `json:"id"`
-	Name     string         `json:"name"`
-	Kind     CredentialKind `json:"kind"`
-	Username string         `json:"username"`
-	Sudo     bool           `json:"sudo"` // Linux: prefix privileged commands with sudo
+	ID          int64       `json:"id"`
+	Name        string      `json:"name"`
+	AccountType AccountType `json:"account_type"`
+	// Username is the one login name, written for the account type: the UPN
+	// (user@corp.example.com) for a directory account, the bare account name
+	// for a local one.
+	Username string `json:"username"`
+	// SSHAuth is how SSH signs in: with the password, a stored private key, or
+	// a short-lived certificate signed by Patchwright's own CA (internal/sshca).
+	SSHAuth SSHAuth `json:"ssh_auth"`
+	// WindowsAuth is how WinRM and SMB sign in with the password: Kerberos
+	// (directory accounts, by host name) or NTLM (local accounts, IP addresses).
+	WindowsAuth WindowsAuth `json:"windows_auth"`
+	Sudo        bool        `json:"sudo"` // Linux: prefix privileged commands with sudo
 	// SudoPassword answers sudo's password prompt (sudo -S) with the stored
 	// password instead of requiring a NOPASSWD rule (sudo -n). Needs Sudo.
 	SudoPassword bool `json:"sudo_password"`
-	// SSHUsername is the login name over SSH when it differs from Username,
-	// so one credential can serve Kerberos (user@realm) and a Linux host.
-	SSHUsername string    `json:"ssh_username"`
-	CreatedBy   string    `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	// SSHUsername is the SSH login name when a directory account's Linux
+	// hosts want a different spelling than Username (DOMAIN\user).
+	SSHUsername string `json:"ssh_username"`
+	// SSHLogin is the name SSH will sign in with. Read-only, derived.
+	SSHLogin  string    `json:"ssh_login"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Secret is the decrypted secret material, only ever held in memory by
@@ -137,11 +136,11 @@ type Secret struct {
 	PrivateKey string `json:"private_key,omitempty"` // PEM / OpenSSH format
 	Passphrase string `json:"passphrase,omitempty"`
 	// SudoPassword is the password sudo asks for, for a credential with
-	// SudoPassword set whose login has no password (a key or certificate).
-	// Password credentials use Password.
+	// SudoPassword set that stores no password (a key or certificate login).
+	// A credential that stores a password answers sudo with that.
 	SudoPassword string `json:"sudo_password,omitempty"`
 	// Certificate is the SSH certificate for PrivateKey. It is filled in
-	// in memory for each connection of an ssh_cert credential, and is
+	// in memory for each connection of a credential that signs in with a certificate, and is
 	// never stored or serialized.
 	Certificate string `json:"-"`
 }

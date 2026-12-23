@@ -8,12 +8,17 @@ Directory, and keeps it sealed in the vault like every other secret.
 
 The account **changes its own password**, signing in to a domain controller
 with the old one. There is no second privileged account, no agent, and
-nothing to install on any server. It works for credentials of kind *Windows
-password (NTLM)*, *Windows domain account (Kerberos)* and *SSH password*
-whose user name is `DOMAIN\user` or `user@domain.example.com`. SSH keys and
-local accounts have nothing to rotate. For Linux, a credential of kind
-*SSH certificate* needs no password at all: see
+nothing to install on any server. It works for **directory accounts** (the
+password stored on the credential), whatever they use on SSH, and keeps the
+account's SSH key and sudo password as they are. Local accounts have nothing
+to rotate: their password is changed on their own server. A Linux account
+that signs in with a *Patchwright certificate* needs no password at all: see
 [SSH certificates](ssh-certificates.md).
+
+Rotation changes the password the way Active Directory (and Samba AD) accepts
+it, over encrypted LDAP. For another kind of directory (FreeIPA, OpenLDAP,
+an MIT Kerberos realm) Patchwright says the directory is not Active Directory
+and leaves the password alone: change it in the directory.
 
 ![The Credentials page with a Password rotation column](images/credentials.png)
 

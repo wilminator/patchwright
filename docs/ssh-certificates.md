@@ -36,8 +36,10 @@ You do this once per server, plus one credential in Patchwright.
    Patchwright's TLS key and asks you to confirm it; compare it with the one
    you know before you answer yes.
 3. In **Administration > Credentials** press **Add credential**, choose the
-   kind **SSH certificate**, and enter the account name (see
-   [Account names](#account-names)). There is no secret to enter.
+   account type, enter the account name (see
+   [Account names](#account-names)) and set **SSH signs in with** to
+   **Patchwright certificate**. There is no key to enter; the credential may
+   also store a password for Windows sign-in or sudo.
 
    ![Adding an SSH certificate credential](images/credential-add-cert.png)
 
@@ -141,19 +143,20 @@ Passwordless sudo is optional. On a credential, switch on **Sudo asks for a
 password: answer it with the stored one**. Privileged commands then run as
 `sudo -S` and the credential's password answers sudo's prompt, so no
 `NOPASSWD` rule is needed. The password is sent on standard input, never on
-a command line, so sudo's log and the process list do not show it. For a
-password credential it is the login password, which password rotation keeps
-current; for a key or an *SSH certificate* login you enter a separate **Sudo
-password** when you create the credential, and **Replace secret** changes it.
+a command line, so sudo's log and the process list do not show it. The
+stored password answers it (the login password, which password rotation keeps
+current). A key or *Patchwright certificate* login that stores no password
+takes a separate **Sudo password**, which **Replace secret** changes.
 A wrong password fails the job at once (sudo reports "incorrect password").
 
 ## One credential for Kerberos, SSH and rotation
 
-A *Windows domain account (Kerberos)* credential can also sign in over SSH
-with the same password, and password rotation works on it. If the Linux
+A **directory account** credential holds one password, used for Kerberos or
+NTLM on Windows, for sudo and for rotation, and chooses separately how SSH
+signs in: with the password, a key, or a Patchwright certificate. If the Linux
 hosts expect another spelling of the name (`CORP\svc-patch` rather than
 `svc-patch@corp.example.com`), fill in **SSH login name** on the credential:
-SSH, and certificates, use it, while Kerberos and WinRM keep the username.
+SSH, and certificates, use it, while Kerberos and WinRM keep the login name.
 
 ## Rotating the CA
 

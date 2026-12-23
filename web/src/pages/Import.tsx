@@ -98,9 +98,10 @@ const STATUS_TONE: Record<ItemStatus, string> = {
   invalid: "bad",
 };
 
-const isLinuxCred = (c: Credential) => c.kind.startsWith("ssh");
-const isWindowsCred = (c: Credential) => c.kind.startsWith("winrm");
-const isPasswordCred = (c: Credential) => c.kind === "ssh_password" || c.kind === "winrm_password" || c.kind === "winrm_kerberos";
+const isLinuxCred = (c: Credential) => c.account_type !== "windows_local";
+const isWindowsCred = (c: Credential) => c.account_type !== "linux_local";
+/** The directory bind needs a stored password, which a directory account or a password sign-in has. */
+const isPasswordCred = (c: Credential) => c.account_type === "directory" || c.ssh_auth === "password";
 
 export function useImportSources() {
   return useQuery({ queryKey: ["import-sources"], queryFn: () => api.get<SourceList>("/import-sources") });

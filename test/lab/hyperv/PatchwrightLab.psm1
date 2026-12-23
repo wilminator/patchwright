@@ -156,8 +156,10 @@ function New-PwCredential {
     <#
     .SYNOPSIS
       Creates a credential, or returns the existing one with that name.
-      Kinds: ssh_key (-PrivateKeyFile), ssh_password, winrm_password (NTLM),
-      winrm_kerberos (user@dns.domain). Secrets are write-only.
+      -Kind is the lab's shorthand for an account: ssh_key (-PrivateKeyFile),
+      ssh_password, winrm_password (NTLM), winrm_kerberos (user@dns.domain).
+      A name with a domain is a directory account, '.\user' a local Windows
+      account, a bare name a local Linux account. Secrets are write-only.
     #>
     param(
         [Parameter(Mandatory = $true)][string]$Name,
@@ -171,7 +173,12 @@ function New-PwCredential {
     $have = Get-PwItems /credentials -Session $Session | Where-Object { $_.name -eq $Name }
     if ($have) { return $have }
     $secret = if ($Kind -eq 'ssh_key') { @{ private_key = [IO.File]::ReadAllText($PrivateKeyFile); passphrase = '' } } else { @{ password = $Password } }
-    Invoke-PwApi POST /credentials @{ name = $Name; kind = $Kind; username = $Username; sudo = [bool]$Sudo; secret = $secret } -Session $Session
+    $domain = ($Username -match '@') -or (($Username -match '\\') -and ($Username -notlike '.\*'))
+    $type = if ($domain) { 'directory' } elseif ($Kind -eq 'winrm_password') { 'windows_local' } else { 'linux_local' }
+    $body = @{ name = $Name; account_type = $type; username = $Username; sudo = [bool]$Sudo; secret = $secret
+               ssh_auth = $(if ($Kind -eq 'ssh_key') { 'key' } else { 'password' })
+               windows_auth = $(if ($Kind -eq 'winrm_kerberos') { 'kerberos' } else { 'ntlm' }) }
+    Invoke-PwApi POST /credentials $body -Session $Session
 }
 
 function Get-PwServer {

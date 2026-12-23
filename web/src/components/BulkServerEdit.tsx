@@ -156,7 +156,7 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
                   <option value="none">(none: a group&rsquo;s default, else agent only)</option>
                   {(credentials.data ?? []).map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({c.kind}, {c.username})
+                      {c.name} ({c.username})
                     </option>
                   ))}
                 </select>
@@ -205,7 +205,7 @@ export function BulkServerEdit({ servers, onClose }: { servers: Server[]; onClos
                       <option value="">None</option>
                       {(credentials.data ?? []).map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name} ({c.kind}, {c.username})
+                          {c.name} ({c.username})
                         </option>
                       ))}
                     </select>

@@ -144,7 +144,7 @@ export default function ServerFormPage() {
             <option value="">(none — a group's default, else agent only)</option>
             {(creds.data ?? []).map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} ({c.kind}, {c.username})
+                {c.name} ({c.username})
               </option>
             ))}
           </select>

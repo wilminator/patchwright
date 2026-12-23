@@ -24,7 +24,7 @@ To get it there Patchwright tries the server's own transports in their
 order (WinRM, SSH, RPC), and when none works it tries **RPC**: SMB on
 **TCP 445** plus the Service Control Manager, with the server's stored
 credential. RPC needs only a password credential for an administrator
-(`winrm_password` or `winrm_kerberos`), the Windows file-sharing firewall
+(a Windows or directory account with its password stored), the Windows file-sharing firewall
 rule and the usual remote-administration defaults. A host whose firewall
 blocks 445 as well has to be set up by hand with the downloaded script.
 
@@ -65,8 +65,8 @@ Open the server, then **Remote access**. To set up many servers at once, or with
    server** or **Use WinRM for this server**, which add the transport to the
    server. A click can never cut Patchwright off.
 
-For certificate sign-in the server's credential must be an `ssh_cert`
-credential whose user is the account to sign in as (an administrator, for
+For certificate sign-in the server's credential must have **SSH signs in
+with** set to **Patchwright certificate**, and its login name is the account to sign in as (an administrator, for
 example a service account in `Administrators`). Patchwright's certificates
 list the account's name in every spelling Windows OpenSSH may compare
 (`user`, `DOMAIN\user`, `user@domain`). Until the first certificate sign-in

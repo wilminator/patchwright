@@ -64,7 +64,7 @@ api GET /auth/me >/dev/null && pass "session cookie works"
 # 3. Credential ------------------------------------------------------------------
 log "Creating the SSH key credential"
 cred_body="$(jq -n --rawfile k "$SSH_KEY_FILE" '{
-  name: "e2e-key", kind: "ssh_key", username: "patchwright", sudo: true,
+  name: "e2e-key", account_type: "linux_local", ssh_auth: "key", username: "patchwright", sudo: true,
   secret: {private_key: $k, passphrase: ""}}')"
 cred_id="$(api POST /credentials "$cred_body" | jq -r .id)"
 [[ "$cred_id" =~ ^[0-9]+$ ]] || fail "credential id missing"

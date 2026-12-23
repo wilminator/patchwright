@@ -30,7 +30,7 @@ func TestMisconfigurations(t *testing.T) {
 	exec(`UPDATE servers SET os_family='linux', os_id='ubuntu', os_version='24.04', os_name='Ubuntu 24.04 LTS' WHERE id=$1`, f.db)
 	// Both servers have an ssh transport; give db1 no credential at all and web1 one.
 	exec(`UPDATE servers SET transports='{ssh}', credential_id=NULL`)
-	exec(`INSERT INTO credentials (id, name, kind, ciphertext, wrapped_key) VALUES (1, 'c', 'ssh_password', '\x00', '\x00') ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO credentials (id, name, ciphertext, wrapped_key) VALUES (1, 'c', '\x00', '\x00') ON CONFLICT DO NOTHING`)
 	exec(`UPDATE servers SET credential_id=1 WHERE id=$1`, f.web)
 
 	// A baseline scoped to 26.04 assigned to the "db" group, and an unscoped

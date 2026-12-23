@@ -58,7 +58,7 @@ func pgRig(t *testing.T) (*Service, *fakeDC, *store.PG, model.Credential, vault.
 	sealer := vault.New(kw)
 	dc := &fakeDC{password: "Old-Password-1", acct: Account{DN: "CN=svc", CannotChangeKnown: true, PwdLastSet: time.Now().Add(-240 * time.Hour), MinAge: 24 * time.Hour}}
 	ct, wk, _ := vault.SealSecret(ctx, sealer, model.Secret{Password: dc.password})
-	cred, err := core.CreateCredential(ctx, model.Credential{Name: "svc", Kind: model.CredWinRMPassword, Username: `CORP\svc`}, ct, wk)
+	cred, err := core.CreateCredential(ctx, model.Credential{Name: "svc", AccountType: model.AccountDirectory, WindowsAuth: model.WindowsNTLM, Username: `CORP\svc`}, ct, wk)
 	if err != nil {
 		t.Fatal(err)
 	}
