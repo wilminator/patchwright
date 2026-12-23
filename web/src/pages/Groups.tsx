@@ -526,7 +526,7 @@ function GroupDialog({
               <option value="">None</option>
               {(creds.data ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.kind}, {c.username})
+                  {c.name} ({c.username})
                 </option>
               ))}
             </select>

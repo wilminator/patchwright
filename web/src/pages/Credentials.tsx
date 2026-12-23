@@ -6,9 +6,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useCredentialRotations, useCredentials } from "../api/queries";
 import {
-  CREDENTIAL_KINDS,
+  ACCOUNT_TYPES,
+  type AccountType,
   type Credential,
-  type CredentialKind,
+  type SshAuth,
+  type WindowsAuth,
   type CredentialRotation,
   type RotationOutcome,
   type Secret,
@@ -16,28 +18,30 @@ import {
 import { useAuth } from "../auth";
 import { Ago, Badge, ConfirmButton, ErrorBox, Modal, PageHeader, QueryState } from "../components/ui";
 
-const KIND_LABEL: Record<CredentialKind, string> = {
-  ssh_key: "SSH private key",
-  ssh_cert: "SSH certificate (signed by Patchwright)",
-  ssh_password: "SSH password",
-  winrm_password: "Windows password (NTLM; WinRM and RPC)",
-  winrm_kerberos: "Windows domain account (Kerberos; WinRM and RPC)",
+const ACCOUNT_LABEL: Record<AccountType, string> = {
+  directory: "Directory account (Active Directory)",
+  windows_local: "Local Windows account",
+  linux_local: "Local Linux account",
 };
 
-// Windows credentials never use sudo.
-const isWindowsKind = (k: CredentialKind) => k === "winrm_password" || k === "winrm_kerberos";
+const SSH_AUTH_LABEL: Record<SshAuth, string> = {
+  password: "Password",
+  key: "Private key",
+  cert: "Patchwright certificate",
+};
 
-const USERNAME_HINT: Record<CredentialKind, string> = {
-  ssh_key: "root or a sudo user",
-  ssh_cert: "svc-patch, CORP\\svc-patch or svc-patch@corp.example.com",
-  ssh_password: "root or a sudo user",
-  winrm_password: "DOMAIN\\user or user@domain",
+const USERNAME_HINT: Record<AccountType, string> = {
   // Kerberos needs the realm, i.e. the DNS domain name, not NetBIOS.
-  winrm_kerberos: "user@corp.example.com",
+  directory: "svc-patch@corp.example.com",
+  windows_local: "Administrator",
+  linux_local: "root or a sudo user",
 };
 
-/** Only password credentials for a domain account (DOMAIN\\user or user@domain) can be rotated. */
-const canRotate = (c: Credential) => c.kind !== "ssh_key" && c.kind !== "ssh_cert" && (c.username.includes("\\") || c.username.includes("@"));
+/** Only a directory account's password can be rotated (Active Directory today). */
+const canRotate = (c: Credential) => c.account_type === "directory";
+
+/** A credential with no password of its own: a key or certificate login. */
+const canHoldSecret = (c: Credential) => c.ssh_auth !== "cert" || c.sudo_password || c.account_type !== "linux_local";
 
 const ROTATION_TONE: Record<string, string> = { ok: "ok", waiting: "warn", failed: "danger", needs_attention: "danger", never: "neutral" };
 const ROTATION_LABEL: Record<string, string> = {
@@ -97,8 +101,9 @@ export default function CredentialsPage() {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Kind</th>
-              <th>Username</th>
+              <th>Account</th>
+              <th>Login name</th>
+              <th>SSH signs in with</th>
               <th>Sudo</th>
               <th>Password rotation</th>
               <th>Created by</th>
@@ -109,7 +114,7 @@ export default function CredentialsPage() {
           <tbody>
             {(creds.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={9} className="empty">
                   No credentials.
                 </td>
               </tr>
@@ -117,9 +122,10 @@ export default function CredentialsPage() {
             {(creds.data ?? []).map((c) => (
               <tr key={c.id}>
                 <td>{c.name}</td>
-                <td>{KIND_LABEL[c.kind] ?? c.kind}</td>
+                <td>{ACCOUNT_LABEL[c.account_type] ?? c.account_type}</td>
                 <td className="mono">{c.username}</td>
-                <td>{isWindowsKind(c.kind) ? "—" : c.sudo ? "yes" : "no"}</td>
+                <td>{SSH_AUTH_LABEL[c.ssh_auth] ?? c.ssh_auth}</td>
+                <td>{c.account_type === "windows_local" ? "—" : c.sudo ? "yes" : "no"}</td>
                 <td>{canRotate(c) ? <RotationCell rot={rotationOf.get(c.id)} /> : <span className="muted">—</span>}</td>
                 <td>{c.created_by}</td>
                 <td>
@@ -129,7 +135,7 @@ export default function CredentialsPage() {
                   <button className="btn btn-small" onClick={() => setEditing(c)}>
                     Edit
                   </button>
-                  {(c.kind !== "ssh_cert" || c.sudo_password) && (
+                  {canHoldSecret(c) && (
                     <button className="btn btn-small" onClick={() => setReplacing(c)}>
                       Replace secret
                     </button>
@@ -161,94 +167,117 @@ export default function CredentialsPage() {
   );
 }
 
-/** The secret inputs differ per credential kind. */
-function SudoPasswordField({ secret, onChange }: { secret: Secret; onChange: (s: Secret) => void }) {
-  return (
-    <label>
-      Sudo password
-      <input
-        type="password"
-        autoComplete="new-password"
-        value={secret.sudo_password ?? ""}
-        onChange={(e) => onChange({ ...secret, sudo_password: e.target.value })}
-        required
-      />
-    </label>
-  );
-}
-
+/**
+ * The secret inputs. One account can hold a password, a private key and a
+ * sudo password together; on an existing credential every field is optional
+ * and a blank one keeps what is stored.
+ */
 function SecretFields({
-  kind,
   secret,
   onChange,
+  sshAuth,
   sudoPassword,
+  existing,
 }: {
-  kind: CredentialKind;
   secret: Secret;
   onChange: (s: Secret) => void;
-  sudoPassword?: boolean;
+  sshAuth: SshAuth;
+  sudoPassword: boolean;
+  existing: boolean;
 }) {
-  if (kind === "ssh_cert") return sudoPassword ? <SudoPasswordField secret={secret} onChange={onChange} /> : null;
-  if (kind === "ssh_key") {
-    return (
-      <>
+  const keep = existing ? " (leave blank to keep the stored one)" : "";
+  const passwordRequired = !existing && sshAuth === "password";
+  const needsSudoSecret = sudoPassword && !secret.password && sshAuth !== "password";
+  return (
+    <>
+      <label>
+        Password{passwordRequired ? "" : " (optional)"}
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={secret.password ?? ""}
+          onChange={(e) => onChange({ ...secret, password: e.target.value })}
+          required={passwordRequired}
+        />
+        <span className="muted small">
+          Used for WinRM and SMB sign-in, for sudo and for password rotation{sshAuth === "password" ? ", and for SSH" : ""}.{keep}
+        </span>
+      </label>
+      {sshAuth === "key" && (
+        <>
+          <label>
+            Private key
+            <textarea
+              rows={6}
+              className="mono"
+              value={secret.private_key ?? ""}
+              onChange={(e) => onChange({ ...secret, private_key: e.target.value })}
+              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+              autoComplete="off"
+              spellCheck={false}
+              required={!existing}
+            />
+            {existing && <span className="muted small">Leave blank to keep the stored key.</span>}
+          </label>
+          <label>
+            Passphrase (optional)
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={secret.passphrase ?? ""}
+              onChange={(e) => onChange({ ...secret, passphrase: e.target.value })}
+            />
+          </label>
+        </>
+      )}
+      {needsSudoSecret && (
         <label>
-          Private key
-          <textarea
-            rows={6}
-            className="mono"
-            value={secret.private_key ?? ""}
-            onChange={(e) => onChange({ ...secret, private_key: e.target.value })}
-            placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-            autoComplete="off"
-            spellCheck={false}
-            required
-          />
-        </label>
-        <label>
-          Passphrase (optional)
+          Sudo password
           <input
             type="password"
             autoComplete="new-password"
-            value={secret.passphrase ?? ""}
-            onChange={(e) => onChange({ ...secret, passphrase: e.target.value })}
+            value={secret.sudo_password ?? ""}
+            onChange={(e) => onChange({ ...secret, sudo_password: e.target.value })}
+            required={!existing}
           />
+          <span className="muted small">Asked for only when no password is stored above.{keep}</span>
         </label>
-        {sudoPassword && <SudoPasswordField secret={secret} onChange={onChange} />}
-      </>
-    );
-  }
-  return (
-    <label>
-      Password
-      <input
-        type="password"
-        autoComplete="new-password"
-        value={secret.password ?? ""}
-        onChange={(e) => onChange({ ...secret, password: e.target.value })}
-        required
-      />
-    </label>
+      )}
+    </>
   );
 }
 
 function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(cred?.name ?? "");
-  const [kind, setKind] = useState<CredentialKind>(cred?.kind ?? "ssh_key");
+  const [accountType, setAccountType] = useState<AccountType>(cred?.account_type ?? "directory");
   const [username, setUsername] = useState(cred?.username ?? "");
-  const [sudo, setSudo] = useState(cred?.sudo ?? true);
+  const [sshAuth, setSshAuth] = useState<SshAuth>(cred?.ssh_auth ?? "password");
+  const [windowsAuth, setWindowsAuth] = useState<WindowsAuth>(cred?.windows_auth ?? "kerberos");
+  const [sudo, setSudo] = useState(cred?.sudo ?? accountType !== "windows_local");
   const [sshUsername, setSshUsername] = useState(cred?.ssh_username ?? "");
   const [sudoPassword, setSudoPassword] = useState(cred?.sudo_password ?? false);
   const [secret, setSecret] = useState<Secret>({});
 
+  // A local Windows account uses NTLM and a local Linux account has no Windows sign-in at all.
+  const winAuth: WindowsAuth = accountType === "directory" ? windowsAuth : "ntlm";
+  const usesSudo = accountType !== "windows_local";
+  const body = {
+    name,
+    account_type: accountType,
+    username,
+    ssh_auth: sshAuth,
+    windows_auth: winAuth,
+    ssh_username: accountType === "directory" ? sshUsername : "",
+    sudo: usesSudo && sudo,
+    sudo_password: usesSudo && sudo && sudoPassword,
+    secret,
+  };
   const save = useMutation({
-    mutationFn: () =>
-      cred
-        ? api.patch(`/credentials/${cred.id}`, { name, username, ssh_username: sshUsername, sudo, sudo_password: sudo && sudoPassword })
-        : api.post("/credentials", { name, kind, username, ssh_username: sshUsername, sudo, sudo_password: sudo && sudoPassword, secret }),
+    mutationFn: () => (cred ? api.patch(`/credentials/${cred.id}`, body) : api.post("/credentials", body)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["credentials"] });
+      qc.invalidateQueries({ queryKey: ["credential-rotation"] });
       onClose();
     },
   });
@@ -267,70 +296,79 @@ function CredentialDialog({ cred, onClose }: { cred: Credential | null; onClose:
           <input value={name} onChange={(e) => setName(e.target.value)} required />
         </label>
         <label>
-          Kind
-          {/* Kind decides the secret's shape, so it's fixed after creation. */}
-          <select value={kind} disabled={!!cred} onChange={(e) => setKind(e.target.value as CredentialKind)}>
-            {CREDENTIAL_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {KIND_LABEL[k]}
+          Account type
+          <select value={accountType} onChange={(e) => setAccountType(e.target.value as AccountType)}>
+            {ACCOUNT_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {ACCOUNT_LABEL[t]}
               </option>
             ))}
           </select>
         </label>
         <label>
-          Username
-          <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder={USERNAME_HINT[kind]}
-            required
-          />
+          Login name
+          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={USERNAME_HINT[accountType]} required />
+          <span className="muted small">
+            {accountType === "directory"
+              ? "Written user@domain. Patchwright uses it as is for Windows and, unless you set another below, for SSH."
+              : "Just the account name. Patchwright adds or drops the Windows prefixes where a sign-in needs them."}
+          </span>
         </label>
-        {kind !== "ssh_cert" && kind !== "ssh_key" && (
-          <label>
-            SSH login name (only if it differs)
-            <input
-              value={sshUsername}
-              onChange={(e) => setSshUsername(e.target.value)}
-              placeholder={"CORP\\svc-patch"}
-            />
-            <span className="muted small">
-              One account for Kerberos, WinRM and a Linux host: the username above is used everywhere except SSH, which
-              signs in with this name.
-            </span>
-          </label>
-        )}
-        {kind === "winrm_kerberos" && (
+        <label>
+          SSH signs in with
+          <select value={sshAuth} onChange={(e) => setSshAuth(e.target.value as SshAuth)}>
+            {(Object.keys(SSH_AUTH_LABEL) as SshAuth[]).map((a) => (
+              <option key={a} value={a}>
+                {SSH_AUTH_LABEL[a]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {sshAuth === "cert" && (
           <p className="muted">
-            Kerberos needs the server&apos;s DNS name (not an IP), DNS that can find the domain controllers, and a clock
-            within 5 minutes of them. See docs/deployment/kerberos.md.
+            Nothing is stored for SSH. For each connection Patchwright signs a certificate that is valid for a few minutes.
+            The server must trust Patchwright&apos;s certificate authority: see Administration &gt; SSH certificates.
           </p>
         )}
-        {!isWindowsKind(kind) && (
-          <label className="check">
-            <input type="checkbox" checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
-            Use sudo for privileged commands
+        {accountType === "directory" && (
+          <label>
+            Windows signs in with
+            <select value={windowsAuth} onChange={(e) => setWindowsAuth(e.target.value as WindowsAuth)}>
+              <option value="kerberos">Kerberos (needs the server&apos;s DNS name, not an IP)</option>
+              <option value="ntlm">NTLM (works with IP addresses)</option>
+            </select>
           </label>
         )}
-        {!isWindowsKind(kind) && sudo && (
+        {accountType === "windows_local" && (
+          <p className="muted">
+            Windows servers without SSH sign in over WinRM or SMB with NTLM. Where OpenSSH is on, SSH is used instead.
+          </p>
+        )}
+        {accountType === "directory" && (
+          <label>
+            SSH login name (only if a Linux host wants another spelling)
+            <input value={sshUsername} onChange={(e) => setSshUsername(e.target.value)} placeholder={"CORP\\svc-patch"} />
+          </label>
+        )}
+        {accountType === "directory" && winAuth === "kerberos" && (
+          <p className="muted">
+            Kerberos needs DNS that can find the domain controllers and a clock within 5 minutes of them. See
+            docs/deployment/kerberos.md.
+          </p>
+        )}
+        {usesSudo && (
           <label className="check">
-            <input
-              type="checkbox"
-              checked={sudoPassword}
-              disabled={!!cred && cred.kind === "ssh_key" && !cred.sudo_password}
-              onChange={(e) => setSudoPassword(e.target.checked)}
-            />
+            <input type="checkbox" checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
+            Use sudo for privileged commands (Linux)
+          </label>
+        )}
+        {usesSudo && sudo && (
+          <label className="check">
+            <input type="checkbox" checked={sudoPassword} onChange={(e) => setSudoPassword(e.target.checked)} />
             Sudo asks for a password: answer it with the stored one (otherwise sudo -n, which needs a NOPASSWD rule)
           </label>
         )}
-        {kind === "ssh_cert" && (
-          <p className="muted">
-            No key or password is stored for signing in. For each connection Patchwright signs a certificate that is valid for
-            a few minutes. The server must trust Patchwright&apos;s certificate authority: see Administration &gt; SSH
-            certificates.
-          </p>
-        )}
-        {!cred && <SecretFields kind={kind} secret={secret} onChange={setSecret} sudoPassword={sudo && sudoPassword} />}
+        <SecretFields secret={secret} onChange={setSecret} sshAuth={sshAuth} sudoPassword={usesSudo && sudo && sudoPassword} existing={!!cred} />
         <ErrorBox error={save.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>
@@ -385,7 +423,7 @@ function ReplaceSecretDialog({ cred, onClose }: { cred: Credential; onClose: () 
           The current secret is overwritten. It cannot be recovered afterwards.
           {canRotate(cred) && " If password rotation is set up for this credential, Patchwright changes the new password to a random one right away."}
         </p>
-        <SecretFields kind={cred.kind} secret={secret} onChange={setSecret} sudoPassword={cred.sudo && cred.sudo_password} />
+        <SecretFields secret={secret} onChange={setSecret} sshAuth={cred.ssh_auth} sudoPassword={cred.sudo && cred.sudo_password} existing />
         <ErrorBox error={save.error} />
         <div className="row-right">
           <button type="button" className="btn" onClick={onClose}>

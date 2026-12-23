@@ -84,8 +84,8 @@ func (a *API) put(w http.ResponseWriter, r *http.Request, p auth.Principal) erro
 	if err != nil {
 		return err
 	}
-	if cred.Kind == model.CredSSHKey {
-		return api.BadRequest("SSH key credentials have no password to rotate")
+	if msg := notRotatable(cred); msg != "" {
+		return api.BadRequest("%s", msg)
 	}
 	// Start from what is saved, or the defaults for a new setup.
 	cfg, err := a.S.Store.Get(r.Context(), id)

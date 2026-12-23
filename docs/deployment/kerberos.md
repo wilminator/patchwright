@@ -7,7 +7,7 @@ container, what the container needs, and how to turn it on.
 
 ## When to use it
 
-| | NTLM (`winrm_password`) | Kerberos (`winrm_kerberos`) |
+| | NTLM (local accounts) | Kerberos (directory accounts) |
 |---|---|---|
 | Accounts | local and domain | domain only |
 | Setup on the Patchwright side | none | DNS that sees the domain, synced clock (optionally a krb5.conf) |
@@ -123,14 +123,14 @@ mount or a Compose `configs:` entry is fine:
 
 ## Turning it on
 
-1. Create a credential of kind **WinRM domain account (Kerberos)**
-   (`winrm_kerberos`). The user name must carry the DNS domain:
+1. Create a credential with account type **Directory account** and
+   **Windows signs in with** Kerberos. The login name must carry the DNS domain:
    `svc-patchwright@corp.example.com`. A NetBIOS name like
    `CORP\svc-patchwright` is rejected, because the Kerberos realm is the
    DNS domain name and `CORP` does not say what that is.
 
    ```sh
-   pw -X POST $PW/api/v1/credentials -d '{"name": "ad-patch", "kind": "winrm_kerberos",
+   pw -X POST $PW/api/v1/credentials -d '{"name": "ad-patch", "account_type": "directory", "windows_auth": "kerberos",
      "username": "svc-patchwright@corp.example.com", "secret": {"password": "..."}}'
    ```
 
@@ -158,7 +158,7 @@ later if a site forbids storing the password.
 
 ## Kerberos over RPC (SMB)
 
-The same `winrm_kerberos` credential works for the `rpc` transport. The
+The same Kerberos credential works for the `rpc` transport. The
 flow is the same, with two differences: the service ticket is for
 `cifs/<fqdn>` (every domain computer has it through `HOST/`, so no
 `setspn`), and it is presented in the SMB session setup instead of an

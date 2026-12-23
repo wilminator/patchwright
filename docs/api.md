@@ -167,10 +167,17 @@ Rotation: [credential-rotation.md](credential-rotation.md).
 OIDC users' roles are recomputed from claims at each login; config-file
 mappings and DB mappings are both applied (union).
 
-`Secret` is `{"password"}` for `ssh_password` / `winrm_password` /
-`winrm_kerberos` and
-`{"private_key","passphrase"}` for `ssh_key`. It is sealed by the vault on
-arrival and never returned.
+A credential is `{"name", "account_type", "username", "ssh_auth", "windows_auth",
+"sudo", "sudo_password", "ssh_username", "secret"}`. `account_type` is
+`directory` (username `user@domain`), `windows_local` or `linux_local` (the bare
+account name). `ssh_auth` is `password` (default), `key` or `cert` (a
+certificate signed per connection; nothing stored). `windows_auth` is
+`kerberos` (default for a directory account, needs a host name) or `ntlm`.
+`ssh_username` (directory accounts only) is the SSH login name when it differs.
+`Secret` is `{"password","private_key","passphrase","sudo_password"}`: set what
+the sign-ins need. On an update only the fields sent are replaced, so a new
+password keeps the stored key. It is sealed by the vault on arrival and never
+returned; the response adds the read-only `ssh_login`.
 
 ## Groups
 | Method | Path | Body | Response |

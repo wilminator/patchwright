@@ -72,8 +72,8 @@ export const SHOTS = [
       (p) => p.getByLabel("Reboot callback for this server").waitFor()),
   },
   { name: "credentials", path: "/credentials" },
-  { name: "credential-add", path: "/credentials", step: click("Add credential") },
-  { name: "credential-add-cert", path: "/credentials", step: then(click("Add credential"), (p) => p.getByLabel("Kind").selectOption("ssh_cert")) },
+  { name: "credential-add", path: "/credentials", height: 1150, step: click("Add credential") },
+  { name: "credential-add-cert", path: "/credentials", height: 1150, step: then(click("Add credential"), (p) => p.getByLabel("SSH signs in with").selectOption("cert")) },
   { name: "ssh-certificates", path: "/ssh-certificates", height: 1900 },
   { name: "credential-rotation", path: "/credentials", height: 960, step: openRotation("windows-admin") },
   {

@@ -235,7 +235,7 @@ func TestCSVOverHTTPDB(t *testing.T) {
 	e := setupDB(t)
 	ctx := context.Background()
 	ct, wk, _ := vault.SealSecret(ctx, e.svc.Sealer, model.Secret{Password: "x"})
-	if _, err := e.core.CreateCredential(ctx, model.Credential{Name: "linux-admin", Kind: model.CredSSHPassword, Username: "root"}, ct, wk); err != nil {
+	if _, err := e.core.CreateCredential(ctx, model.Credential{Name: "linux-admin", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthPassword, Username: "root"}, ct, wk); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

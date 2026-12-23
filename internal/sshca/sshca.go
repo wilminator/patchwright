@@ -459,11 +459,7 @@ func (s *Service) sign(caSigner ssh.Signer, caFP string, cred model.Credential, 
 	serial := binary.BigEndian.Uint64(sb[:])
 	now := s.now()
 	before := now.Add(time.Duration(set.CertMinutes) * time.Minute)
-	login := cred.Username
-	if cred.SSHUsername != "" {
-		login = cred.SSHUsername
-	}
-	princ := Principals(login)
+	princ := Principals(cred.SSHLoginName())
 	id := fmt.Sprintf("patchwright:%s:%d", sanitizeID(cred.Name), serial)
 	cert := &ssh.Certificate{
 		Key:             sp,

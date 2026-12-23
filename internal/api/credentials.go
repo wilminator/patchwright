@@ -11,6 +11,7 @@ import (
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/transport/winrm"
+	"github.com/wilminator/patchwright/internal/vault"
 )
 
 // Credentials are global-admin only: they are not tied to a group, and a
@@ -21,28 +22,36 @@ import (
 // store. No response ever includes a secret, because model.Credential has
 // no secret field at all.
 
-var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos, model.CredSSHCert}
-
 type credentialInput struct {
-	Name     *string               `json:"name"`
-	Kind     *model.CredentialKind `json:"kind"`
-	Username *string               `json:"username"`
-	Sudo     *bool                 `json:"sudo"`
+	Name        *string            `json:"name"`
+	AccountType *model.AccountType `json:"account_type"`
+	Username    *string            `json:"username"`
+	SSHAuth     *model.SSHAuth     `json:"ssh_auth"`
+	WindowsAuth *model.WindowsAuth `json:"windows_auth"`
+	Sudo        *bool              `json:"sudo"`
 	// SudoPassword: answer sudo's prompt with the stored password.
-	SSHUsername  *string       `json:"ssh_username"`
-	SudoPassword *bool         `json:"sudo_password"`
-	Secret       *model.Secret `json:"secret"`
+	SudoPassword *bool   `json:"sudo_password"`
+	SSHUsername  *string `json:"ssh_username"`
+	// Secret holds what is being set. On an update only the fields sent are
+	// replaced: a new password keeps the stored key, and the other way round.
+	Secret *model.Secret `json:"secret"`
 }
 
 func (in credentialInput) apply(c *model.Credential) {
 	if in.Name != nil {
 		c.Name = strings.TrimSpace(*in.Name)
 	}
-	if in.Kind != nil {
-		c.Kind = *in.Kind
+	if in.AccountType != nil {
+		c.AccountType = *in.AccountType
 	}
 	if in.Username != nil {
 		c.Username = strings.TrimSpace(*in.Username)
+	}
+	if in.SSHAuth != nil {
+		c.SSHAuth = *in.SSHAuth
+	}
+	if in.WindowsAuth != nil {
+		c.WindowsAuth = *in.WindowsAuth
 	}
 	if in.Sudo != nil {
 		c.Sudo = *in.Sudo
@@ -59,8 +68,14 @@ func validateCredential(c model.Credential) error {
 	if c.Name == "" {
 		return BadRequest("name is required")
 	}
-	if !slices.Contains(credentialKinds, c.Kind) {
-		return BadRequest("kind must be ssh_key, ssh_cert, ssh_password, winrm_password or winrm_kerberos")
+	if !slices.Contains(model.AccountTypes, c.AccountType) {
+		return BadRequest("account_type must be directory, windows_local or linux_local")
+	}
+	if !slices.Contains([]model.SSHAuth{model.SSHAuthPassword, model.SSHAuthKey, model.SSHAuthCert}, c.SSHAuth) {
+		return BadRequest("ssh_auth must be password, key or cert")
+	}
+	if c.WindowsAuth != model.WindowsKerberos && c.WindowsAuth != model.WindowsNTLM {
+		return BadRequest("windows_auth must be kerberos or ntlm")
 	}
 	if c.Username == "" {
 		return BadRequest("username is required")
@@ -68,35 +83,73 @@ func validateCredential(c model.Credential) error {
 	if c.SudoPassword && !c.Sudo {
 		return BadRequest("sudo_password needs sudo to be on")
 	}
-	if c.Kind == model.CredWinRMKerberos {
-		// Kerberos needs the realm, which is the DNS domain name; catch a
-		// NetBIOS "CORP\\alice" now rather than at the first job.
-		if err := winrm.ValidateKerberosUser(c.Username); err != nil {
-			return BadRequest("%s", strings.TrimPrefix(err.Error(), "winrm: "))
+	// One name per account, written the way its type needs.
+	switch c.AccountType {
+	case model.AccountDirectory:
+		if c.WindowsAuth == model.WindowsKerberos {
+			// Kerberos needs the realm, which is the DNS domain name; catch
+			// a NetBIOS "CORP\\alice" now rather than at the first job.
+			if err := winrm.ValidateKerberosUser(c.Username); err != nil {
+				return BadRequest("%s", strings.TrimPrefix(err.Error(), "winrm: "))
+			}
 		}
+	case model.AccountWindowsLocal:
+		if model.HasDomain(c.Username) {
+			return BadRequest("a local Windows account is just the account name, for example Administrator")
+		}
+	case model.AccountLinuxLocal:
+		if strings.ContainsAny(c.Username, `@\\`) {
+			return BadRequest("a local Linux account is just the account name, for example patchwright; use a directory account for a directory login")
+		}
+	}
+	if c.SSHUsername != "" && c.AccountType != model.AccountDirectory {
+		return BadRequest("the SSH login name is only for directory accounts")
 	}
 	return nil
 }
 
-// validateSecret checks the secret has what its kind needs.
-func validateSecret(kind model.CredentialKind, sudoPassword bool, s model.Secret) error {
-	if sudoPassword && (kind == model.CredSSHKey || kind == model.CredSSHCert) && s.SudoPassword == "" {
-		return BadRequest("secret.sudo_password is required: the login has no password to answer sudo with")
-	}
-	switch kind {
-	case model.CredSSHKey:
-		if strings.TrimSpace(s.PrivateKey) == "" {
-			return BadRequest("secret.private_key is required for ssh_key")
-		}
-	case model.CredSSHCert:
-		// Nothing but an optional sudo password is stored: the certificate
-		// is signed for each connection.
-	default:
+// validateSecret checks the stored secret (after merging a change into the
+// old one) has what the credential signs in with.
+func validateSecret(c model.Credential, s model.Secret) error {
+	switch c.SSHAuth {
+	case model.SSHAuthPassword:
 		if s.Password == "" {
-			return BadRequest("secret.password is required for %s", kind)
+			return BadRequest("secret.password is required: SSH signs in with the password")
 		}
+	case model.SSHAuthKey:
+		if strings.TrimSpace(s.PrivateKey) == "" {
+			return BadRequest("secret.private_key is required: SSH signs in with a key")
+		}
+	}
+	// ssh_auth "cert" stores nothing: the certificate is signed for each connection.
+	if c.SudoPassword && s.Password == "" && s.SudoPassword == "" {
+		return BadRequest("secret.sudo_password is required: the credential stores no password to answer sudo with")
 	}
 	return nil
+}
+
+// openSecret returns a credential's stored secret.
+func (a *API) openSecret(ctx context.Context, id int64) (model.Secret, error) {
+	ct, wk, err := a.st.GetCredentialSecret(ctx, id)
+	if err != nil {
+		return model.Secret{}, err
+	}
+	return vault.OpenSecret(ctx, a.sealer, ct, wk)
+}
+
+// merge overlays the fields that are set in in onto old.
+func merge(old, in model.Secret) model.Secret {
+	if in.Password != "" {
+		old.Password = in.Password
+	}
+	if in.PrivateKey != "" {
+		old.PrivateKey = in.PrivateKey
+		old.Passphrase = in.Passphrase // a key and its passphrase go together
+	}
+	if in.SudoPassword != "" {
+		old.SudoPassword = in.SudoPassword
+	}
+	return old
 }
 
 // seal encrypts a secret. The plaintext is the JSON form of model.Secret;
@@ -126,19 +179,21 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	}
 	c := model.Credential{CreatedBy: p.Username}
 	in.apply(&c)
+	if c.AccountType == "" {
+		return BadRequest("account_type is required: directory, windows_local or linux_local")
+	}
+	c.ApplyDefaults()
 	if err := validateCredential(c); err != nil {
 		return err
 	}
-	if in.Secret == nil && c.Kind == model.CredSSHCert && !c.SudoPassword {
-		in.Secret = &model.Secret{}
+	var sec model.Secret
+	if in.Secret != nil {
+		sec = *in.Secret
 	}
-	if in.Secret == nil {
-		return BadRequest("secret is required")
-	}
-	if err := validateSecret(c.Kind, c.SudoPassword, *in.Secret); err != nil {
+	if err := validateSecret(c, sec); err != nil {
 		return err
 	}
-	ct, wk, err := a.seal(r.Context(), *in.Secret)
+	ct, wk, err := a.seal(r.Context(), sec)
 	if err != nil {
 		return err
 	}
@@ -146,7 +201,7 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err != nil {
 		return err
 	}
-	a.audit(r.Context(), p, "credential.create", credTarget(created.ID), map[string]any{"name": c.Name, "kind": c.Kind, "username": c.Username})
+	a.audit(r.Context(), p, "credential.create", credTarget(created.ID), map[string]any{"name": c.Name, "account_type": c.AccountType, "ssh_auth": c.SSHAuth, "username": c.Username})
 	WriteJSON(w, http.StatusCreated, credentialResponse{Credential: created, Rotation: a.afterSecret(r.Context(), created.ID, p)})
 	return nil
 }
@@ -164,32 +219,30 @@ func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err := DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	oldKind := c.Kind
-	wasSudoPassword := c.SudoPassword
 	in.apply(&c)
+	c.ApplyDefaults()
 	if err := validateCredential(c); err != nil {
 		return err
 	}
-	// The old secret was shaped for the old kind (a password is not a key),
-	// so changing kind requires sending a new secret.
-	if c.Kind != oldKind && in.Secret == nil {
-		return BadRequest("changing kind requires a new secret")
-	}
-	if in.SudoPassword != nil && *in.SudoPassword && !wasSudoPassword && in.Secret == nil &&
-		(c.Kind == model.CredSSHKey || c.Kind == model.CredSSHCert) {
-		return BadRequest("turning on sudo_password for a key or certificate login needs secret.sudo_password")
+	// The stored secret and the change are checked together, so turning on
+	// key sign-in without a key (or sudo_password without any password) is
+	// refused now rather than at the first job.
+	merged, err := a.openSecret(r.Context(), id)
+	if err != nil {
+		return err
 	}
 	if in.Secret != nil {
-		if err := validateSecret(c.Kind, c.SudoPassword, *in.Secret); err != nil {
-			return err
-		}
+		merged = merge(merged, *in.Secret)
+	}
+	if err := validateSecret(c, merged); err != nil {
+		return err
 	}
 	updated, err := a.st.UpdateCredential(r.Context(), c)
 	if err != nil {
 		return err
 	}
 	if in.Secret != nil {
-		ct, wk, err := a.seal(r.Context(), *in.Secret)
+		ct, wk, err := a.seal(r.Context(), merged)
 		if err != nil {
 			return err
 		}
@@ -198,10 +251,10 @@ func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 		}
 	}
 	a.audit(r.Context(), p, "credential.update", credTarget(id), map[string]any{
-		"name": c.Name, "kind": c.Kind, "username": c.Username, "sudo": c.Sudo, "secret_replaced": in.Secret != nil,
+		"name": c.Name, "account_type": c.AccountType, "ssh_auth": c.SSHAuth, "username": c.Username, "sudo": c.Sudo, "secret_replaced": in.Secret != nil,
 	})
 	var rotation any
-	if in.Secret != nil {
+	if in.Secret != nil && in.Secret.Password != "" {
 		rotation = a.afterSecret(r.Context(), id, p)
 	}
 	WriteJSON(w, http.StatusOK, credentialResponse{Credential: updated, Rotation: rotation})

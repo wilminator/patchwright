@@ -91,7 +91,7 @@ Windows Remote Management > WinRM Service > Allow remote server
 management through WinRM*, a firewall rule, certificate autoenrollment
 and a startup script for the HTTPS listener) or Intune.
 
-In Patchwright: a `winrm_password` credential and a server with
+In Patchwright: a **Local Windows account** credential (NTLM) and a server with
 `"transports": ["winrm"], "port": 5986` (`winrm_https` defaults to
 `true`).
 If the certificate comes from an internal CA, Patchwright's containers
@@ -111,7 +111,8 @@ icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant '
 
 Restrict the `OpenSSH-Server-In-TCP` firewall rule to the worker
 addresses (`Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress 10.0.5.0/24`).
-In Patchwright use an `ssh_key` credential (the account must be an
+In Patchwright use a credential that signs in over SSH with a **private key**
+or a Patchwright certificate (the account must be an
 administrator) and transports `["ssh"]`. The host key is pinned on first
 contact. If it changes later, see [SSH host keys](../maintenance/ssh-host-keys.md).
 
@@ -137,7 +138,7 @@ On clients this needs:
    present (both default; some hardening baselines set `AutoShareWks = 0`,
    which removes `ADMIN$` and `C$`).
 
-In Patchwright: a `winrm_password` (or `winrm_kerberos`) credential and
+In Patchwright: a Windows or directory account credential with its password stored, and
 `"transports": ["rpc"]`, port 0 (445). Opening 445 on a laptop that
 travels is a bigger exposure than the agent's outbound-only connection;
 prefer the agent for mobile machines.

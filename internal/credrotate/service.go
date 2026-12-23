@@ -157,8 +157,8 @@ func (s *Service) load(ctx context.Context, credID int64) (Config, model.Credent
 	if err != nil {
 		return cfg, cred, "", err
 	}
-	if cred.Kind == model.CredSSHKey {
-		return cfg, cred, "", errors.New("SSH key credentials have no password to rotate")
+	if msg := notRotatable(cred); msg != "" {
+		return cfg, cred, "", errors.New(msg)
 	}
 	ct, wk, err := s.GetSecret(ctx, credID)
 	if err != nil {
@@ -305,7 +305,11 @@ func (s *Service) attempt(ctx context.Context, cfg Config, cred model.Credential
 	if err != nil {
 		return fail(StatusFailed, "generate password: %v", err)
 	}
-	ct, wk, err := vault.SealSecret(ctx, s.Sealer, model.Secret{Password: newPW})
+	pendingSecret, err := s.withPassword(ctx, cred.ID, newPW)
+	if err != nil {
+		return fail(StatusFailed, "read the stored secret: %v", err)
+	}
+	ct, wk, err := vault.SealSecret(ctx, s.Sealer, pendingSecret)
 	if err != nil {
 		return fail(StatusFailed, "seal password: %v", err)
 	}
@@ -487,4 +491,30 @@ func (s *Service) RunDue(ctx context.Context) int {
 		s.log().Info("credrotate: scheduled rotation", "credential", cfg.CredentialID, "status", o.Status)
 	}
 	return n
+}
+
+// notRotatable says why a credential's password cannot be rotated, or "".
+// Rotation changes a directory account's own password (Active Directory's
+// LDAPS unicodePwd change), so a local account has nothing to rotate here: its
+// password is changed on its own server.
+func notRotatable(c model.Credential) string {
+	if c.AccountType != model.AccountDirectory {
+		return "only directory accounts can rotate: a local account's password is changed on its own server"
+	}
+	return ""
+}
+
+// withPassword is the credential's stored secret with the password replaced,
+// so a rotation keeps the SSH key and sudo password that live beside it.
+func (s *Service) withPassword(ctx context.Context, credID int64, pw string) (model.Secret, error) {
+	ct, wk, err := s.GetSecret(ctx, credID)
+	if err != nil {
+		return model.Secret{}, err
+	}
+	sec, err := vault.OpenSecret(ctx, s.Sealer, ct, wk)
+	if err != nil {
+		return model.Secret{}, err
+	}
+	sec.Password = pw
+	return sec, nil
 }

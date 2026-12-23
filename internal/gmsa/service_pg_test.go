@@ -80,7 +80,7 @@ func status(err error) int {
 
 func TestServiceLifecycle(t *testing.T) {
 	s, f, core := setupSvc(t)
-	cred, err := core.CreateCredential(ctx, model.Credential{Name: "ad", Kind: "winrm_password", Username: `CORP\svc-patchwright`}, []byte("x"), []byte("y"))
+	cred, err := core.CreateCredential(ctx, model.Credential{Name: "ad", AccountType: model.AccountDirectory, WindowsAuth: model.WindowsNTLM, Username: `CORP\svc-patchwright`}, []byte("x"), []byte("y"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestServiceLifecycle(t *testing.T) {
 
 func TestServiceProvisionFailureIsRecorded(t *testing.T) {
 	s, f, core := setupSvc(t)
-	cred, _ := core.CreateCredential(ctx, model.Credential{Name: "ad", Kind: "winrm_password", Username: "u"}, []byte("x"), []byte("y"))
+	cred, _ := core.CreateCredential(ctx, model.Credential{Name: "ad", AccountType: model.AccountWindowsLocal, WindowsAuth: model.WindowsNTLM, Username: "u"}, []byte("x"), []byte("y"))
 	a, err := s.Create(ctx, Account{Name: "pwagent", CredentialID: cred.ID, LDAP: Conn{URL: "ldaps://dc1"}, AccountOU: testSrvOU, GroupOU: testGrpOU}, "admin")
 	if err != nil {
 		t.Fatal(err)

@@ -71,7 +71,7 @@ export default function SshCertificatesPage() {
       <p className="muted">
         Linux servers that trust this certificate authority accept a certificate Patchwright signs for each connection,
         valid for a few minutes. Nothing is stored for the account, and the CA&apos;s private key is encrypted and can
-        never be displayed. Use a credential of kind <em>SSH certificate</em> to sign in this way.
+        never be displayed. Set a credential's <em>SSH signs in with</em> to <em>Patchwright certificate</em> to sign in this way.
       </p>
       <ErrorBox error={rotate.error} />
       <QueryState query={ca}>
@@ -191,7 +191,7 @@ interface BootstrapResult {
 function SetupServers() {
   const servers = useServers();
   const creds = useCredentials(true);
-  const certCreds = (creds.data ?? []).filter((c) => c.kind === "ssh_cert");
+  const certCreds = (creds.data ?? []).filter((c) => c.ssh_auth === "cert");
   const [ids, setIds] = useState<number[]>([]);
   const [oneTime, setOneTime] = useState(false);
   const [user, setUser] = useState("");

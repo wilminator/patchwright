@@ -65,8 +65,13 @@ export interface ServerInput {
   host_key_fingerprint?: string; // prefer POST /servers/{id}/host-key/accept and DELETE /servers/{id}/host-key
 }
 
-export type CredentialKind = "ssh_key" | "ssh_cert" | "ssh_password" | "winrm_password" | "winrm_kerberos";
-export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_cert", "ssh_password", "winrm_password", "winrm_kerberos"];
+/** Where an account lives: it decides how the one login name is written. */
+export type AccountType = "directory" | "windows_local" | "linux_local";
+export const ACCOUNT_TYPES: AccountType[] = ["directory", "windows_local", "linux_local"];
+/** How SSH signs in: the stored password, a stored private key, or a certificate Patchwright signs per connection. */
+export type SshAuth = "password" | "key" | "cert";
+/** How WinRM and SMB sign in with the password. */
+export type WindowsAuth = "kerberos" | "ntlm";
 
 /** One key of Patchwright's SSH certificate authority (no private half). */
 export interface SshCaKey {
@@ -98,13 +103,18 @@ export interface SshCaStatus {
 export interface Credential {
   id: number;
   name: string;
-  kind: CredentialKind;
+  account_type: AccountType;
+  /** The one login name: user@domain for a directory account, the bare name for a local one. */
   username: string;
+  ssh_auth: SshAuth;
+  windows_auth: WindowsAuth;
   sudo: boolean;
   /** Answer sudo's password prompt with the stored password (sudo -S) instead of needing a NOPASSWD rule. */
   sudo_password: boolean;
-  /** Login name over SSH when it differs from username (a Kerberos user@realm account on a Linux host). */
+  /** Login name over SSH when a directory account's Linux hosts want another spelling (DOMAIN\\user). */
   ssh_username: string;
+  /** The name SSH will sign in with (read-only). */
+  ssh_login: string;
   created_by: string;
   created_at: string;
   updated_at: string;

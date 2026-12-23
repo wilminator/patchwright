@@ -14,7 +14,7 @@ import (
 
 func TestHTTP(t *testing.T) {
 	s, _, core := setupSvc(t)
-	cred, _ := core.CreateCredential(ctx, model.Credential{Name: "ad", Kind: "winrm_password", Username: "u"}, []byte("x"), []byte("y"))
+	cred, _ := core.CreateCredential(ctx, model.Credential{Name: "ad", AccountType: model.AccountWindowsLocal, WindowsAuth: model.WindowsNTLM, Username: "u"}, []byte("x"), []byte("y"))
 	web, _ := core.CreateServer(ctx, model.Server{Name: "web01", Address: "web01.corp.example.com", Transports: []string{"winrm"}})
 	mux := http.NewServeMux()
 	(&API{S: s}).Routes(mux)

@@ -112,7 +112,7 @@ type connector struct {
 	store  store.Store
 	sealer vault.Sealer
 	dial   jobs.DialFunc
-	certs  jobs.CertIssuer // signs ssh_cert logins; nil when the CA is off
+	certs  jobs.CertIssuer // signs certificate logins; nil when the CA is off
 }
 
 func (c *connector) Connect(ctx context.Context, serverID int64) (transport.Transport, model.Server, error) {
@@ -149,7 +149,7 @@ func (c *connector) connectServerAs(ctx context.Context, srv model.Server, tweak
 		if secret, err = vault.OpenSecret(ctx, c.sealer, ct, wk); err != nil {
 			return nil, err
 		}
-		if cr.Kind == model.CredSSHCert {
+		if cr.SSHAuth == model.SSHAuthCert {
 			if c.certs == nil {
 				return nil, fmt.Errorf("credential %q signs in with a certificate, but the SSH certificate authority is not available", cr.Name)
 			}
@@ -579,17 +579,12 @@ func (c *connector) setupLinux(ctx context.Context, svc *sshca.Service, publicUR
 	srv.Transports = []string{string(transport.SSH)}
 	tr, err := c.connectServerAs(ctx, srv, func(cred *model.Credential, sec *model.Secret) error {
 		if login != nil {
-			*cred, *sec = model.Credential{Name: "one-time login", Kind: model.CredSSHPassword, Username: login.Username, Sudo: true, SudoPassword: true},
+			*cred, *sec = model.Credential{Name: "one-time login", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthPassword, Username: login.Username, Sudo: true, SudoPassword: true},
 				model.Secret{Password: login.Password}
 			return nil
 		}
-		if cred.Kind == "" {
+		if cred.SSHAuth == "" {
 			return errors.New("the server has no credential to sign in with")
-		}
-		switch cred.Kind {
-		case model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos, model.CredSSHKey, model.CredSSHCert:
-		default:
-			return fmt.Errorf("credential %q cannot sign in over SSH", cred.Name)
 		}
 		cred.Sudo, cred.SudoPassword = true, true
 		if sudoPassword != "" {
@@ -623,7 +618,7 @@ func (c *connector) bootstrapWindows(ctx context.Context, serverID int64, o wina
 	}
 	tr, err := c.connectServerAs(ctx, dial, func(cred *model.Credential, sec *model.Secret) error {
 		if login != nil {
-			*cred, *sec = model.Credential{Name: "one-time login", Kind: model.CredWinRMPassword, Username: login.Username},
+			*cred, *sec = model.Credential{Name: "one-time login", AccountType: model.AccountWindowsLocal, SSHAuth: model.SSHAuthPassword, WindowsAuth: model.WindowsNTLM, Username: login.Username},
 				model.Secret{Password: login.Password}
 		}
 		return nil

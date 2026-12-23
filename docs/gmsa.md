@@ -75,8 +75,8 @@ New-ADUser -Name svc-patchwright-ad -SamAccountName svc-patchwright-ad `
 Set-ADAccountControl svc-patchwright-ad -AccountNotDelegated $true
 ```
 
-Store it in Patchwright as a credential with a password (kind
-`winrm_password`; username `CORP\svc-patchwright-ad` or
+Store it in Patchwright as a credential with a password (account type
+**Directory account**; username `CORP\svc-patchwright-ad` or
 `svc-patchwright-ad@corp.example.com`). Patchwright seals it with the
 vault like every other secret. It may be the same account as an
 [AD import source](importing-servers.md), which only needs to read.

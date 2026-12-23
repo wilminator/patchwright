@@ -64,7 +64,7 @@ func TestCertificateSignsInToACATrustingServer(t *testing.T) {
 	}()
 	addr := ln.Addr().(*net.TCPAddr)
 
-	cred := model.Credential{ID: 1, Name: "prod linux", Kind: model.CredSSHCert, Username: `CORP\svc-patch`, Sudo: true}
+	cred := model.Credential{ID: 1, Name: "prod linux", AccountType: model.AccountDirectory, SSHAuth: model.SSHAuthCert, Username: `CORP\svc-patch`, Sudo: true}
 	key, cert, _, err := s.IssueFor(ctx, cred)
 	if err != nil {
 		t.Fatal(err)
