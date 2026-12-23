@@ -56,7 +56,7 @@ func (s *Store) ReplaceFixes(ctx context.Context, ecosystem string, fixes []Fix)
 	if err := br.Close(); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO cve_sync (ecosystem, synced_at, fix_count, last_error) VALUES ($1, now(), $2, '')
+	if _, err := tx.Exec(ctx, `INSERT INTO cve_advisory_sync (ecosystem, synced_at, fix_count, last_error) VALUES ($1, now(), $2, '')
 		ON CONFLICT (ecosystem) DO UPDATE SET synced_at=now(), fix_count=$2, last_error=''`, ecosystem, len(fixes)); err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (s *Store) ReplaceFixes(ctx context.Context, ecosystem string, fixes []Fix)
 
 // SetSyncError records a failed sync, keeping the old fixes.
 func (s *Store) SetSyncError(ctx context.Context, ecosystem, msg string) error {
-	_, err := s.DB.Exec(ctx, `INSERT INTO cve_sync (ecosystem, synced_at, fix_count, last_error) VALUES ($1, 'epoch', 0, $2)
+	_, err := s.DB.Exec(ctx, `INSERT INTO cve_advisory_sync (ecosystem, synced_at, fix_count, last_error) VALUES ($1, 'epoch', 0, $2)
 		ON CONFLICT (ecosystem) DO UPDATE SET last_error=$2`, ecosystem, msg)
 	return err
 }
@@ -127,7 +127,7 @@ type SyncStatus struct {
 
 // SyncStatuses lists the import status of every ecosystem.
 func (s *Store) SyncStatuses(ctx context.Context) ([]SyncStatus, error) {
-	rows, err := s.DB.Query(ctx, `SELECT ecosystem, synced_at, fix_count, last_error FROM cve_sync ORDER BY ecosystem`)
+	rows, err := s.DB.Query(ctx, `SELECT ecosystem, synced_at, fix_count, last_error FROM cve_advisory_sync ORDER BY ecosystem`)
 	if err != nil {
 		return nil, err
 	}

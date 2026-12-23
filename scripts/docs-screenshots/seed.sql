@@ -308,3 +308,31 @@ UPDATE credential_rotation SET last_status = 'waiting', last_attempt_at = now() 
   next_attempt_at = now() + interval '22 hours',
   last_message = 'The minimum password age (1 days) has not passed since the password was last set. Patchwright will try again later.'
 WHERE credential_id = (SELECT id FROM credentials WHERE name = 'domain-patch-account');
+
+-- Patch downloader (internal/repoindex, internal/cveindex): one Ubuntu
+-- repository source with a few synced packages, advisory fixes and CVE
+-- details, and dpkg-sourced inventory on web-01 so its tab has results.
+INSERT INTO repo_sources (name, kind, base_url, suite, components, arch, os_id, os_version, keyring, enabled, last_sync, last_error)
+VALUES ('Ubuntu 24.04 security', 'deb', 'https://archive.ubuntu.com/ubuntu', 'noble-security', '{main,universe}', 'amd64',
+        'ubuntu', '24.04', 'ubuntu', true, now() - interval '3 hours', '');
+INSERT INTO repo_packages (source_id, component, name, version, arch, filename, size_bytes, sha256)
+SELECT r.id, 'main', p.name, p.version, 'amd64', 'pool/main/' || p.name || '.deb', p.size, repeat('a', 64)
+FROM repo_sources r, (VALUES ('openssl','3.0.13-0ubuntu3.5',1180000),('curl','8.5.0-2ubuntu10.6',231000),
+  ('libssl3t64','3.0.13-0ubuntu3.5',1900000),('bash','5.2.21-2ubuntu4',770000),('nginx','1.24.0-2ubuntu7.1',620000)) AS p(name, version, size)
+WHERE r.name = 'Ubuntu 24.04 security';
+INSERT INTO repo_packages (source_id, component, name, version, arch, filename, size_bytes, sha256)
+SELECT r.id, 'main', 'filler-' || g, '1.0', 'amd64', 'pool/main/filler.deb', 1000, repeat('b', 64)
+FROM repo_sources r, generate_series(1, 4210) g WHERE r.name = 'Ubuntu 24.04 security';
+INSERT INTO server_packages (server_id, name, version, arch, source)
+SELECT s.id, p.name, p.version, 'amd64', 'dpkg'
+FROM servers s, (VALUES ('libssl3t64','3.0.13-0ubuntu3.4')) AS p(name, version)
+WHERE s.name = 'web-01';
+UPDATE server_packages SET source = 'dpkg' WHERE server_id = (SELECT id FROM servers WHERE name = 'web-01') AND source = 'apt';
+INSERT INTO cve_fixes (ecosystem, cve, advisory, package, fixed) VALUES
+ ('Ubuntu:24.04:LTS', 'CVE-2024-12797', 'USN-7264-1', 'openssl', '3.0.13-0ubuntu3.5'),
+ ('Ubuntu:24.04:LTS', 'CVE-2024-12797', 'USN-7264-1', 'libssl3t64', '3.0.13-0ubuntu3.5'),
+ ('Ubuntu:24.04:LTS', 'CVE-2025-0665', 'USN-7276-1', 'curl', '8.5.0-2ubuntu10.6');
+INSERT INTO cve_records (id, description, cvss, published) VALUES
+ ('CVE-2024-12797', 'OpenSSL clients using raw public keys or RFC7250 can fail to detect a server authentication failure.', 8.6, '2025-02-11'),
+ ('CVE-2025-0665', 'libcurl closes the same eventfd twice when a connection is torn down.', 7.5, '2025-02-05');
+INSERT INTO cve_advisory_sync (ecosystem, synced_at, fix_count, last_error) VALUES ('Ubuntu:24.04:LTS', now() - interval '3 hours', 3, '');

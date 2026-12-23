@@ -212,6 +212,8 @@ export const SHOTS = [
   { name: "discovery-cve-feed", path: "/discovery", height: 1500, step: (p) => p.getByText("Programs to hunt for").scrollIntoViewIfNeeded() },
   { name: "report-discovered-apps", path: "/reports/discovery?managed=none" },
   { name: "server-discovered-apps", path: `/servers/${SERVER["web-01"]}`, step: tab("Discovered apps") },
+  { name: "repositories", path: "/repositories", height: 1200 },
+  { name: "server-direct-updates", path: `/servers/${SERVER["web-01"]}`, height: 1000, step: tab("Direct updates and CVEs") },
   { name: "artifacts", path: "/artifacts" },
   { name: "artifact-upload", path: "/artifacts", step: click(/Upload/) },
   {

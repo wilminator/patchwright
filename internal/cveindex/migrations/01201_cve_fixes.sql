@@ -20,7 +20,7 @@ CREATE TABLE cve_records (
     fetched_at  timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE cve_sync (
+CREATE TABLE cve_advisory_sync (
     ecosystem  text PRIMARY KEY,
     synced_at  timestamptz NOT NULL DEFAULT now(),
     fix_count  integer     NOT NULL DEFAULT 0,
@@ -28,6 +28,6 @@ CREATE TABLE cve_sync (
 );
 
 -- +goose Down
-DROP TABLE cve_sync;
+DROP TABLE cve_advisory_sync;
 DROP TABLE cve_records;
 DROP TABLE cve_fixes;

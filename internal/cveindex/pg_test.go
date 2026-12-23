@@ -27,7 +27,7 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	if err := store.RunGooseMigrations(ctx, pg.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_sync`)
+	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_advisory_sync`)
 
 	// A zip holding the real advisories, as OSV's bulk export does.
 	var zb bytes.Buffer

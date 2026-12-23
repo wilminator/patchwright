@@ -74,6 +74,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Snapshots](snapshots.md) | Snapshot providers and revert on failure |
 | [Third-party apps](third-party-apps.md) | App catalog and uploaded packages |
 | [Discover apps](discovery.md) | Find programs no installer or package manager owns (a JDK unzipped into /opt, portable PuTTY, stray jars) and read their versions |
+| [Direct updates and CVEs](patch-downloader.md) | Find Ubuntu updates and known CVEs from the vendor's own repository and advisories, without the server's updater |
 | [Windows update source](windows-update-source.md) | WSUS vs Microsoft Update per server/group, importing a KB from the Microsoft Update Catalog |
 | [Architecture](architecture.md) | How the pieces fit together |
 | [Using Patchwright](using-patchwright.md) | The web UI: servers, install and reboot, jobs, reports, users |
