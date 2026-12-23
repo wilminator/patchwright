@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/store"
@@ -45,12 +46,28 @@ func TestWindowsDirectScan(t *testing.T) {
 	updates, _ := os.ReadFile("../osdriver/testdata/windows-2022-updates.out")
 	ft := fake.New(transport.WinRM).On("-File", fake.Response{Stdout: string(updates)}).On("Remove-Item", fake.Response{})
 
-	sc := &Scanner{Store: &Store{DB: pg.Pool()}, CabDir: t.TempDir(), CabURL: cab.URL}
+	cves := cveindex.NewStore(pg.Pool())
+	if err := store.RunGooseMigrations(ctx, pg.Pool(), cveindex.Migrations, "migrations", cveindex.MigrationsTable); err != nil {
+		t.Fatal(err)
+	}
+	if err := cves.SaveMSRCMonth(ctx, "test", []cveindex.KBCVE{{KB: "KB5035857", CVE: "CVE-2024-1111", CVSS: 8.8, Exploited: true}}); err != nil {
+		t.Fatal(err)
+	}
+	sc := &Scanner{Store: &Store{DB: pg.Pool()}, CVEs: cves, CabDir: t.TempDir(), CabURL: cab.URL}
 	srv := model.Server{ID: srvRow.ID, Name: "ds-test-win", OSFamily: "windows"}
 	var out strings.Builder
 	res, err := sc.Run(ctx, ft, srv, 0, &out)
 	if err != nil || res.Source != "windows_offline" || len(res.Updates) != 4 {
 		t.Fatalf("%v %+v\n%s", err, res, out.String())
+	}
+	var withCVE int
+	for _, u := range res.Updates {
+		if len(u.CVEs) == 1 && u.CVEs[0].CVE == "CVE-2024-1111" {
+			withCVE++
+		}
+	}
+	if withCVE != 1 {
+		t.Fatalf("CVEs not attached to the KB's update: %+v", res.Updates)
 	}
 	if string(ft.Files[osdriver.WindowsScanCabPath]) != "CABDATA" {
 		t.Fatal("cab not copied to the server")

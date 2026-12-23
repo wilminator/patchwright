@@ -15,11 +15,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/repoindex"
@@ -47,6 +49,8 @@ type Item struct {
 	Severity  string `json:"severity,omitempty"`
 	Security  bool   `json:"security"`
 	Source    string `json:"source,omitempty"` // repository, for Linux
+	// CVEs the update fixes, when Microsoft CVE data has been synced.
+	CVEs []cveindex.KBCVE `json:"cves,omitempty"`
 }
 
 // Result is the stored outcome for a server.
@@ -113,6 +117,8 @@ type Scanner struct {
 	// CabDir keeps the downloaded offline scan package. CabURL overrides
 	// Microsoft's address; CabMaxAge is how old a cached copy may be (a day
 	// by default).
+	// CVEs adds the CVEs each Windows update fixes (nil: none).
+	CVEs      *cveindex.Store
 	CabDir    string
 	CabURL    string
 	CabMaxAge time.Duration
@@ -179,6 +185,23 @@ func (s *Scanner) windows(ctx context.Context, t transport.Transport, srv model.
 	items := make([]Item, 0, len(ups))
 	for _, u := range ups {
 		items = append(items, Item{Name: u.Title, KB: u.KB, Severity: u.Severity, Security: u.Security})
+	}
+	if s.CVEs != nil {
+		var kbs []string
+		for _, it := range items {
+			if it.KB != "" {
+				kbs = append(kbs, strings.ToUpper(it.KB))
+			}
+		}
+		if m, err := s.CVEs.CVEsForKBs(ctx, kbs); err == nil {
+			for i := range items {
+				kb := strings.ToUpper(items[i].KB)
+				if !strings.HasPrefix(kb, "KB") {
+					kb = "KB" + kb
+				}
+				items[i].CVEs = m[kb]
+			}
+		}
 	}
 	return items, nil
 }

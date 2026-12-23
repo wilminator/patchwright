@@ -352,7 +352,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.repoSync = repoSvc
 	dsStore := &directscan.Store{DB: pool}
 	a.Runner.Register(directscan.JobKind, directScanHandler(&directscan.Scanner{Store: dsStore, Repos: repoSvc,
-		ListPackages: st.ListPackages, CabDir: scanCabDir(cfg.ArtifactDir)}))
+		ListPackages: st.ListPackages, CVEs: cveindex.NewStore(pool), CabDir: scanCabDir(cfg.ArtifactDir)}))
 	a.Runner.Register(discovery.JobKind, discoveryScanHandler(&discovery.Scanner{Store: disc}))
 
 	artStore := artifacts.NewStore(pool)

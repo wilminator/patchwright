@@ -84,6 +84,7 @@ export default function RepositoriesPage() {
     onSuccess: () => setTimeout(() => qc.invalidateQueries({ queryKey: ["cve-sync"] }), 3000),
   });
   const exploits = useMutation({ mutationFn: () => api.post("/cve-sync", { exploit_db: true }) });
+  const msrc = useMutation({ mutationFn: () => api.post("/cve-sync", { msrc_months: 12 }) });
   const set = (k: keyof typeof UBUNTU_DEFAULT) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
@@ -219,10 +220,14 @@ export default function RepositoriesPage() {
           <button className="btn" disabled={exploits.isPending} onClick={() => exploits.mutate()}>
             Update the public exploit index
           </button>
+          <button className="btn" disabled={msrc.isPending} onClick={() => msrc.mutate()}>
+            Update Microsoft CVE data (12 months)
+          </button>{" "}
+          {msrc.isSuccess && <span className="muted small"> Updating in the background.</span>}
           {exploits.isSuccess && <span className="muted small"> Updating in the background.</span>}
         </>
       )}
-      <ErrorBox error={advisories.error ?? exploits.error} />
+      <ErrorBox error={advisories.error ?? exploits.error ?? msrc.error} />
     </>
   );
 }

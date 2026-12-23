@@ -31,7 +31,9 @@ type Service struct {
 	CVEBaseURL string // empty means the default
 	// ExploitDBURL overrides the Exploit-DB index address.
 	ExploitDBURL string
-	Log          *slog.Logger
+	// MSRCURL overrides the Microsoft security update guide address.
+	MSRCURL string
+	Log     *slog.Logger
 }
 
 func (s *Service) client() *http.Client {
@@ -279,4 +281,62 @@ func (s *Service) SyncExploitDB(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("the exploit index listed no CVEs")
 	}
 	return s.Store.ReplaceExploits(ctx, m)
+}
+
+// SyncMSRC downloads Microsoft's security update guide for each month
+// (named like "2024-Nov") and stores which KB fixes which CVE. It returns how
+// many months were stored; months Microsoft has no document for are skipped.
+func (s *Service) SyncMSRC(ctx context.Context, months []string) (int, error) {
+	base := s.MSRCURL
+	if base == "" {
+		base = DefaultMSRCURL
+	}
+	stored := 0
+	var firstErr error
+	for _, m := range months {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+m, nil)
+		if err != nil {
+			return stored, err
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := s.client().Do(req)
+		if err != nil {
+			return stored, err
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			resp.Body.Close()
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			if firstErr == nil {
+				firstErr = fmt.Errorf("MSRC %s: %s", m, resp.Status)
+			}
+			continue
+		}
+		links, err := ParseMSRC(io.LimitReader(resp.Body, 512<<20))
+		resp.Body.Close()
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("MSRC %s: %w", m, err)
+			}
+			continue
+		}
+		if err := s.Store.SaveMSRCMonth(ctx, m, links); err != nil {
+			return stored, err
+		}
+		stored++
+	}
+	return stored, firstErr
+}
+
+// RecentMonths lists the last n months (ending with now's) in MSRC's naming.
+func RecentMonths(now time.Time, n int) []string {
+	var out []string
+	t := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < n; i++ {
+		out = append(out, t.Format("2006-Jan"))
+		t = t.AddDate(0, -1, 0)
+	}
+	return out
 }

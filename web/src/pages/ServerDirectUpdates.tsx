@@ -33,7 +33,7 @@ interface ServerCve {
 interface DirectResult {
   scanned_at: string;
   source: string;
-  updates: { name: string; kb?: string; severity?: string; security: boolean }[];
+  updates: { name: string; kb?: string; severity?: string; security: boolean; cves?: { cve: string; cvss: number; exploited: boolean; title: string }[] }[];
 }
 
 export default function ServerDirectUpdatesTab({ server }: { server: Server }) {
@@ -84,12 +84,13 @@ function WindowsOfflineScan({ server }: { server: Server }) {
                   <th>KB</th>
                   <th>Severity</th>
                   <th>Security</th>
+                  <th>CVEs fixed</th>
                 </tr>
               </thead>
               <tbody>
                 {r.updates.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="empty">
+                    <td colSpan={5} className="empty">
                       No updates are missing according to the package.
                     </td>
                   </tr>
@@ -100,6 +101,16 @@ function WindowsOfflineScan({ server }: { server: Server }) {
                     <td className="mono small">{u.kb || "—"}</td>
                     <td>{u.severity || "—"}</td>
                     <td>{u.security ? <Badge tone="warn">security</Badge> : ""}</td>
+                    <td title={(u.cves ?? []).map((c) => `${c.cve} (${c.cvss.toFixed(1)}) ${c.title}`).join("\n")}>
+                      {(u.cves ?? []).length > 0 ? (
+                        <>
+                          {u.cves!.length}{" "}
+                          {u.cves!.some((c) => c.exploited) && <Badge tone="error">exploited</Badge>}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

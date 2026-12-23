@@ -27,7 +27,7 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	if err := store.RunGooseMigrations(ctx, pg.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_advisory_sync; DELETE FROM cve_exploits`)
+	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_advisory_sync; DELETE FROM cve_exploits; DELETE FROM msrc_kb_cves; DELETE FROM msrc_sync`)
 
 	// A zip holding the real advisories, as OSV's bulk export does.
 	var zb bytes.Buffer
@@ -41,6 +41,10 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	rec, _ := os.ReadFile("testdata/CVE-2024-3094.json")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/osv.zip", func(w http.ResponseWriter, r *http.Request) { w.Write(zb.Bytes()) })
+	mux.HandleFunc("/msrc/2024-Nov", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := os.ReadFile("testdata/msrc-sample.json")
+		w.Write(b)
+	})
 	mux.HandleFunc("/edb.csv", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("id,description,platform,type,verified,codes\n52000,\"xz backdoor PoC\",linux,remote,1,CVE-2024-3094\n"))
 	})
@@ -48,7 +52,7 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	svc := &Service{Store: NewStore(pg.Pool()), HTTP: srv.Client(), OSVUbuntu: srv.URL + "/osv.zip", CVEBaseURL: srv.URL + "/cves", ExploitDBURL: srv.URL + "/edb.csv"}
+	svc := &Service{Store: NewStore(pg.Pool()), HTTP: srv.Client(), OSVUbuntu: srv.URL + "/osv.zip", CVEBaseURL: srv.URL + "/cves", ExploitDBURL: srv.URL + "/edb.csv", MSRCURL: srv.URL + "/msrc"}
 	if err := svc.SyncUbuntu(ctx, []string{"Ubuntu:20.04:LTS"}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +94,14 @@ func TestSyncAndServerCVEs(t *testing.T) {
 		if g.CVE == "CVE-2024-3094" && (g.CVSS != 10 || g.Description == "") {
 			t.Fatalf("not enriched: %+v", g)
 		}
+	}
+	// Microsoft data: November exists, October answers 404 and is skipped.
+	if n, err := svc.SyncMSRC(ctx, []string{"2024-Nov", "2024-Oct"}); err != nil || n != 1 {
+		t.Fatalf("msrc: %d %v", n, err)
+	}
+	kb, err := svc.Store.CVEsForKBs(ctx, []string{"KB5048654", "KB1"})
+	if err != nil || len(kb["KB5048654"]) != 1 || kb["KB5048654"][0].CVE != "CVE-2024-43451" || !kb["KB5048654"][0].Exploited {
+		t.Fatalf("%v %+v", err, kb)
 	}
 	// Patched package: no finding.
 	pk[0].Version = "5.2.4-1ubuntu1.1"

@@ -96,6 +96,11 @@ Microsoft's update metadata, so no WSUS, Windows Update or Microsoft Update
 service is contacted. The table lists the updates the package says are
 missing, with their KB numbers and severity.
 
+If Microsoft's CVE data has been imported (**Update Microsoft CVE data** on
+the Repositories page), each update shows how many CVEs it fixes, and an
+**exploited** badge when Microsoft reports any of them as exploited. Hover
+the count to list the CVEs.
+
 The server refuses the package unless Microsoft's signature on it is valid.
 The package is several hundred MB, so the first scan of a server takes a
 while. It is kept under `PATCHWRIGHT_ARTIFACT_DIR/scan-packages`.
@@ -126,4 +131,4 @@ or an update downloaded from the [Microsoft Update Catalog](windows-update-sourc
 | `POST /api/v1/servers/{id}/direct-scan` | operator | Queue a direct scan job (Windows offline scan, or a refresh of the repository comparison) |
 | `GET /api/v1/servers/{id}/cves` | viewer | CVEs affecting installed packages |
 | `GET /api/v1/cve-sync` | viewer | Advisory import status |
-| `POST /api/v1/cve-sync` | admin | Import advisories: `{"ecosystems": ["Ubuntu:24.04:LTS"], "exploit_db": true}` (either part) |
+| `POST /api/v1/cve-sync` | admin | Import data: `{"ecosystems": ["Ubuntu:24.04:LTS"], "exploit_db": true, "msrc_months": 12}` (any part) |

@@ -125,3 +125,23 @@ func TestParseExploitDBMultipleCVEs(t *testing.T) {
 		t.Fatal("bad header accepted")
 	}
 }
+
+func TestParseMSRC(t *testing.T) {
+	f, err := os.Open("testdata/msrc-sample.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	got, err := ParseMSRC(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// CVE-2024-43451 -> KB5048654 (once, despite two remediations) and KB5048661;
+	// "Click to Run" and the release-note entry are ignored; CVE-2024-43452 -> KB5049613.
+	if len(got) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	if got[0].KB != "KB5048654" || got[0].CVSS != 6.5 || !got[0].Exploited || got[1].KB != "KB5048661" || got[2].KB != "KB5049613" || got[2].Exploited {
+		t.Fatalf("%+v", got)
+	}
+}

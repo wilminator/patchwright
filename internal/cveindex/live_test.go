@@ -66,3 +66,35 @@ func TestLiveUbuntuOSVExport(t *testing.T) {
 	}
 	t.Logf("%d zip entries, %d fixes for 24.04 LTS (%d MB)", len(zr.File), len(fixes), len(data)>>20)
 }
+
+// TestLiveMSRC checks the CVRF parser against Microsoft's real November 2024
+// security update guide.
+func TestLiveMSRC(t *testing.T) {
+	req, _ := http.NewRequest(http.MethodGet, DefaultMSRCURL+"/2024-Nov", nil)
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	links, err := ParseMSRC(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) < 100 {
+		t.Fatalf("only %d CVE-to-KB links", len(links))
+	}
+	var exploited bool
+	for _, l := range links {
+		if l.CVE == "CVE-2024-43451" && l.KB != "" {
+			exploited = l.Exploited
+		}
+	}
+	if !exploited {
+		t.Fatal("CVE-2024-43451 (exploited in the wild) not flagged as exploited")
+	}
+	t.Logf("%d links, e.g. %+v", len(links), links[0])
+}

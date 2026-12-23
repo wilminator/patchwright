@@ -193,3 +193,52 @@ func (s *Store) ExploitsFor(ctx context.Context, ids []string) (map[string][]Exp
 	}
 	return out, rows.Err()
 }
+
+// SaveMSRCMonth stores one month's CVE-to-KB links.
+func (s *Store) SaveMSRCMonth(ctx context.Context, month string, links []KBCVE) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	b := &pgx.Batch{}
+	for _, l := range links {
+		b.Queue(`INSERT INTO msrc_kb_cves (kb, cve, title, cvss, exploited) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (kb, cve) DO UPDATE SET title=$3, cvss=$4, exploited=$5`, l.KB, l.CVE, l.Title, l.CVSS, l.Exploited)
+	}
+	br := tx.SendBatch(ctx, b)
+	for range links {
+		if _, err := br.Exec(); err != nil {
+			br.Close()
+			return err
+		}
+	}
+	if err := br.Close(); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO msrc_sync (month, synced_at, links) VALUES ($1, now(), $2)
+		ON CONFLICT (month) DO UPDATE SET synced_at=now(), links=$2`, month, len(links)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// CVEsForKBs returns the CVEs each KB fixes (keys are upper-case KB numbers).
+func (s *Store) CVEsForKBs(ctx context.Context, kbs []string) (map[string][]KBCVE, error) {
+	rows, err := s.DB.Query(ctx, `SELECT kb, cve, title, cvss, exploited FROM msrc_kb_cves WHERE kb = ANY($1) ORDER BY kb, cvss DESC, cve`, kbs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]KBCVE{}
+	for rows.Next() {
+		var l KBCVE
+		var score float32
+		if err := rows.Scan(&l.KB, &l.CVE, &l.Title, &score, &l.Exploited); err != nil {
+			return nil, err
+		}
+		l.CVSS = float64(score)
+		out[l.KB] = append(out[l.KB], l)
+	}
+	return out, rows.Err()
+}

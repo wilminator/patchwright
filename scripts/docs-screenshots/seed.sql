@@ -340,7 +340,7 @@ INSERT INTO cve_advisory_sync (ecosystem, synced_at, fix_count, last_error) VALU
 -- Direct scan result of a Windows server (internal/directscan).
 INSERT INTO direct_scans (server_id, scanned_at, source, updates)
 SELECT id, now() - interval '2 hours', 'windows_offline',
-  '[{"name":"2024-11 Cumulative Update for Windows Server 2022 for x64-based Systems (KB5048654)","kb":"KB5048654","severity":"Critical","security":true},
+  '[{"name":"2024-11 Cumulative Update for Windows Server 2022 for x64-based Systems (KB5048654)","kb":"KB5048654","severity":"Critical","security":true,"cves":[{"kb":"KB5048654","cve":"CVE-2024-43451","title":"NTLM Hash Disclosure Spoofing Vulnerability","cvss":6.5,"exploited":true},{"kb":"KB5048654","cve":"CVE-2024-49039","title":"Windows Task Scheduler Elevation of Privilege Vulnerability","cvss":8.8,"exploited":true}]},
     {"name":"Windows Malicious Software Removal Tool x64 - v5.129 (KB890830)","kb":"KB890830","severity":"","security":false},
     {"name":"2024-11 Cumulative Update for .NET Framework 4.8 for Windows Server 2022 (KB5049613)","kb":"KB5049613","severity":"Important","security":true}]'::jsonb
 FROM servers WHERE name = 'dc-01';

@@ -1,0 +1,14 @@
+{"DocumentTitle":{"Value":"November 2024 Security Updates"},
+ "Vulnerability":[
+  {"CVE":"CVE-2024-43451","Title":{"Value":"NTLM Hash Disclosure Spoofing Vulnerability"},
+   "CVSSScoreSets":[{"BaseScore":6.5,"Vector":"CVSS:3.1/AV:N"}],
+   "Threats":[{"Type":1,"Description":{"Value":"Publicly Disclosed:Yes;Exploited:Yes;Latest Software Release:Exploitation Detected"}}],
+   "Remediations":[
+     {"Type":2,"Description":{"Value":"5048654"},"FixedBuild":"10.0.20348.2900"},
+     {"Type":2,"Description":{"Value":"5048654"},"FixedBuild":"10.0.20348.2900"},
+     {"Type":2,"Description":{"Value":"KB5048661"}},
+     {"Type":1,"Description":{"Value":"Release Notes"}},
+     {"Type":2,"Description":{"Value":"Click to Run"}}]},
+  {"CVE":"CVE-2024-43452","Title":{"Value":"Other"},"CVSSScoreSets":[],"Threats":[],"Remediations":[{"Type":2,"Description":{"Value":"5049613"}}]},
+  {"CVE":"","Title":{"Value":"Not a CVE"}}
+ ]}
