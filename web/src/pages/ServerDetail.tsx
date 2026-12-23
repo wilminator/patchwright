@@ -272,7 +272,9 @@ export default function ServerDetailPage() {
               { id: "packages", label: "Packages" },
               { id: "apps", label: "Third-party apps" },
               { id: "discovered", label: "Discovered apps" },
-              ...(s.os_family === "linux" ? [{ id: "direct" as Tab, label: "Direct updates and CVEs" }] : []),
+              ...(s.os_family === "linux" || s.os_family === "windows"
+                ? [{ id: "direct" as Tab, label: s.os_family === "windows" ? "Offline scan" : "Direct updates and CVEs" }]
+                : []),
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },

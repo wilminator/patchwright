@@ -28,8 +28,14 @@ type Service struct {
 	Store      *Store
 	HTTP       *http.Client
 	OSVUbuntu  string // bulk zip URL; empty means the default
+	OSVAlma    string
+	OSVRocky   string
 	CVEBaseURL string // empty means the default
-	Log        *slog.Logger
+	// ExploitDBURL overrides the Exploit-DB index address.
+	ExploitDBURL string
+	// MSRCURL overrides the Microsoft security update guide address.
+	MSRCURL string
+	Log     *slog.Logger
 }
 
 func (s *Service) client() *http.Client {
@@ -37,6 +43,74 @@ func (s *Service) client() *http.Client {
 		return s.HTTP
 	}
 	return http.DefaultClient
+}
+
+// Vendor export locations (OSV bulk exports, one zip per distribution).
+const (
+	DefaultOSVAlmaURL  = "https://osv-vulnerabilities.storage.googleapis.com/AlmaLinux/all.zip"
+	DefaultOSVRockyURL = "https://osv-vulnerabilities.storage.googleapis.com/Rocky%20Linux/all.zip"
+)
+
+// EcosystemFor names the OSV ecosystem of a server's OS release, and the
+// package format ("deb" or "rpm"). It returns "" for an unsupported OS.
+func EcosystemFor(srv model.Server) (ecosystem, format string) {
+	major, _, _ := strings.Cut(srv.OSVersion, ".")
+	switch srv.OSID {
+	case "ubuntu":
+		return UbuntuEcosystem(srv.OSVersion), "deb"
+	case "almalinux":
+		return "AlmaLinux:" + major, "rpm"
+	case "rocky":
+		return "Rocky Linux:" + major, "rpm"
+	}
+	return "", ""
+}
+
+func (s *Service) osvURL(ecosystem string) string {
+	switch {
+	case strings.HasPrefix(ecosystem, "Ubuntu:"):
+		if s.OSVUbuntu != "" {
+			return s.OSVUbuntu
+		}
+		return DefaultOSVUbuntuURL
+	case strings.HasPrefix(ecosystem, "AlmaLinux:"):
+		if s.OSVAlma != "" {
+			return s.OSVAlma
+		}
+		return DefaultOSVAlmaURL
+	case strings.HasPrefix(ecosystem, "Rocky Linux:"):
+		if s.OSVRocky != "" {
+			return s.OSVRocky
+		}
+		return DefaultOSVRockyURL
+	}
+	return ""
+}
+
+// SyncAdvisories imports advisories for the given OSV ecosystems (for
+// example "Ubuntu:24.04:LTS", "AlmaLinux:9"). Ecosystems of one distribution
+// share a download.
+func (s *Service) SyncAdvisories(ctx context.Context, ecosystems []string) error {
+	by := map[string][]string{}
+	for _, e := range ecosystems {
+		u := s.osvURL(e)
+		if u == "" {
+			return fmt.Errorf("unsupported ecosystem %q", e)
+		}
+		by[u] = append(by[u], e)
+	}
+	var first error
+	for u, list := range by {
+		if err := s.syncZip(ctx, u, list); err != nil {
+			for _, e := range list {
+				_ = s.Store.SetSyncError(ctx, e, err.Error())
+			}
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return first
 }
 
 // UbuntuEcosystem names an Ubuntu release the way OSV does: LTS releases
@@ -50,20 +124,9 @@ func UbuntuEcosystem(versionID string) string {
 	return "Ubuntu:" + versionID
 }
 
-// SyncUbuntu downloads the Ubuntu OSV export and replaces the stored fixes
-// for the given ecosystems (for example Ubuntu:24.04:LTS).
+// SyncUbuntu imports Ubuntu advisories (see SyncAdvisories).
 func (s *Service) SyncUbuntu(ctx context.Context, ecosystems []string) error {
-	url := s.OSVUbuntu
-	if url == "" {
-		url = DefaultOSVUbuntuURL
-	}
-	err := s.syncZip(ctx, url, ecosystems)
-	if err != nil {
-		for _, e := range ecosystems {
-			_ = s.Store.SetSyncError(ctx, e, err.Error())
-		}
-	}
-	return err
+	return s.SyncAdvisories(ctx, ecosystems)
 }
 
 func (s *Service) syncZip(ctx context.Context, url string, ecosystems []string) error {
@@ -97,7 +160,13 @@ func (s *Service) syncZip(ctx context.Context, url string, ecosystems []string) 
 	if err != nil {
 		return fmt.Errorf("OSV export is not a zip: %w", err)
 	}
-	by := parseZipFixes(zr, ecosystems)
+	// The export holds millions of fixes (most for kernel variants nobody
+	// runs). Keep only packages that are installed on some server.
+	names, err := s.Store.InstalledNames(ctx, formatOf(ecosystems))
+	if err != nil {
+		return err
+	}
+	by := parseZipFixes(zr, ecosystems, names)
 	for _, e := range ecosystems {
 		if err := s.Store.ReplaceFixes(ctx, e, by[e]); err != nil {
 			return err
@@ -174,20 +243,26 @@ type ServerCVE struct {
 	FixedIn     string  `json:"fixed_in"`
 	CVSS        float64 `json:"cvss"`
 	Description string  `json:"description"`
+	// Exploits lists public exploits (Exploit-DB) known for the CVE.
+	Exploits []Exploit `json:"exploits"`
 }
 
 // ForServer lists the CVEs that the advisories say are fixed in a newer
 // version than the one installed, for an Ubuntu server. It adds stored CVE
 // details when present; call Enrich to fetch missing ones.
 func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.Package) ([]ServerCVE, error) {
-	if srv.OSID != "ubuntu" {
+	eco, format := EcosystemFor(srv)
+	if eco == "" {
 		return []ServerCVE{}, nil
 	}
-	eco := UbuntuEcosystem(srv.OSVersion)
+	want := "dpkg"
+	if format == "rpm" {
+		want = "rpm"
+	}
 	var inst []repoindex.InstalledPackage
 	var names []string
 	for _, p := range pkgs {
-		if p.Source == "dpkg" {
+		if p.Source == want {
 			inst = append(inst, repoindex.InstalledPackage{Name: p.Name, Version: p.Version, Arch: p.Arch})
 			names = append(names, p.Name)
 		}
@@ -196,7 +271,12 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 	if err != nil {
 		return nil, err
 	}
-	found := MatchDeb(inst, fixes)
+	var found []Finding
+	if format == "rpm" {
+		found = MatchRPM(inst, fixes)
+	} else {
+		found = MatchDeb(inst, fixes)
+	}
 	ids := make([]string, 0, len(found))
 	for _, f := range found {
 		ids = append(ids, f.CVE)
@@ -205,18 +285,120 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 	if err != nil {
 		return nil, err
 	}
+	exps, err := s.Store.ExploitsFor(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ServerCVE, 0, len(found))
 	for _, f := range found {
 		r := recs[f.CVE]
 		out = append(out, ServerCVE{CVE: f.CVE, Advisory: f.Advisory, Package: f.Package, Installed: f.Installed,
-			FixedIn: f.FixedIn, CVSS: r.CVSS, Description: r.Description})
+			FixedIn: f.FixedIn, CVSS: r.CVSS, Description: r.Description, Exploits: exps[f.CVE]})
 	}
 	return out, nil
 }
 
+// SyncExploitDB downloads Exploit-DB's public index and replaces the stored
+// one. It returns how many CVE-to-exploit links were stored.
+func (s *Service) SyncExploitDB(ctx context.Context) (int, error) {
+	url := s.ExploitDBURL
+	if url == "" {
+		url = DefaultExploitDBURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := s.client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("GET %s: %s", url, resp.Status)
+	}
+	m, err := ParseExploitDB(io.LimitReader(resp.Body, 256<<20))
+	if err != nil {
+		return 0, err
+	}
+	if len(m) == 0 {
+		return 0, fmt.Errorf("the exploit index listed no CVEs")
+	}
+	return s.Store.ReplaceExploits(ctx, m)
+}
+
+// SyncMSRC downloads Microsoft's security update guide for each month
+// (named like "2024-Nov") and stores which KB fixes which CVE. It returns how
+// many months were stored; months Microsoft has no document for are skipped.
+func (s *Service) SyncMSRC(ctx context.Context, months []string) (int, error) {
+	base := s.MSRCURL
+	if base == "" {
+		base = DefaultMSRCURL
+	}
+	stored := 0
+	var firstErr error
+	for _, m := range months {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+m, nil)
+		if err != nil {
+			return stored, err
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := s.client().Do(req)
+		if err != nil {
+			return stored, err
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			resp.Body.Close()
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			if firstErr == nil {
+				firstErr = fmt.Errorf("MSRC %s: %s", m, resp.Status)
+			}
+			continue
+		}
+		links, err := ParseMSRC(io.LimitReader(resp.Body, 512<<20))
+		resp.Body.Close()
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("MSRC %s: %w", m, err)
+			}
+			continue
+		}
+		if err := s.Store.SaveMSRCMonth(ctx, m, links); err != nil {
+			return stored, err
+		}
+		stored++
+	}
+	return stored, firstErr
+}
+
+// RecentMonths lists the last n months (ending with now's) in MSRC's naming.
+func RecentMonths(now time.Time, n int) []string {
+	var out []string
+	t := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < n; i++ {
+		out = append(out, t.Format("2006-Jan"))
+		t = t.AddDate(0, -1, 0)
+	}
+	return out
+}
+
+// formatOf says whether ecosystems hold deb or rpm packages.
+func formatOf(ecosystems []string) string {
+	for _, e := range ecosystems {
+		if strings.HasPrefix(e, "AlmaLinux:") || strings.HasPrefix(e, "Rocky Linux:") {
+			return "rpm"
+		}
+	}
+	return "deb"
+}
+
 // parseZipFixes reads every advisory in an OSV export and returns the fixes
-// of the wanted ecosystems, keyed by ecosystem. Malformed entries are skipped.
-func parseZipFixes(zr *zip.Reader, ecosystems []string) map[string][]Fix {
+// of the wanted ecosystems, keyed by ecosystem. names, when not nil, limits
+// the result to those package names. Malformed entries are skipped.
+func parseZipFixes(zr *zip.Reader, ecosystems []string, names map[string]bool) map[string][]Fix {
 	want := map[string]bool{}
 	for _, e := range ecosystems {
 		want[e] = true
@@ -236,7 +418,7 @@ func parseZipFixes(zr *zip.Reader, ecosystems []string) map[string][]Fix {
 			continue
 		}
 		for _, f := range fixes {
-			if want[f.Ecosystem] {
+			if want[f.Ecosystem] && (names == nil || names[f.Package]) {
 				by[f.Ecosystem] = append(by[f.Ecosystem], f)
 			}
 		}

@@ -336,3 +336,13 @@ INSERT INTO cve_records (id, description, cvss, published) VALUES
  ('CVE-2024-12797', 'OpenSSL clients using raw public keys or RFC7250 can fail to detect a server authentication failure.', 8.6, '2025-02-11'),
  ('CVE-2025-0665', 'libcurl closes the same eventfd twice when a connection is torn down.', 7.5, '2025-02-05');
 INSERT INTO cve_advisory_sync (ecosystem, synced_at, fix_count, last_error) VALUES ('Ubuntu:24.04:LTS', now() - interval '3 hours', 3, '');
+
+-- Direct scan result of a Windows server (internal/directscan).
+INSERT INTO direct_scans (server_id, scanned_at, source, updates)
+SELECT id, now() - interval '2 hours', 'windows_offline',
+  '[{"name":"2024-11 Cumulative Update for Windows Server 2022 for x64-based Systems (KB5048654)","kb":"KB5048654","severity":"Critical","security":true,"cves":[{"kb":"KB5048654","cve":"CVE-2024-43451","title":"NTLM Hash Disclosure Spoofing Vulnerability","cvss":6.5,"exploited":true},{"kb":"KB5048654","cve":"CVE-2024-49039","title":"Windows Task Scheduler Elevation of Privilege Vulnerability","cvss":8.8,"exploited":true}]},
+    {"name":"Windows Malicious Software Removal Tool x64 - v5.129 (KB890830)","kb":"KB890830","severity":"","security":false},
+    {"name":"2024-11 Cumulative Update for .NET Framework 4.8 for Windows Server 2022 (KB5049613)","kb":"KB5049613","severity":"Important","security":true}]'::jsonb
+FROM servers WHERE name = 'dc-01';
+INSERT INTO cve_exploits (cve, edb_id, description, platform, kind, verified) VALUES
+ ('CVE-2025-0665', '52123', 'libcurl - eventfd double close (PoC)', 'linux', 'dos', true);

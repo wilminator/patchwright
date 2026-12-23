@@ -16,6 +16,7 @@ import (
 	"github.com/wilminator/patchwright/internal/credrotate"
 	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/directscan"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/importer"
@@ -58,6 +59,7 @@ var packageMigrations = []struct {
 	{"sshca", sshca.Migrations, sshca.MigrationsTable},
 	{"repoindex", repoindex.Migrations, repoindex.MigrationsTable},
 	{"cveindex", cveindex.Migrations, cveindex.MigrationsTable},
+	{"directscan", directscan.Migrations, directscan.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,

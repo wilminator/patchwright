@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ import (
 	"github.com/wilminator/patchwright/internal/credrotate"
 	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/directscan"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/gmsa"
@@ -348,6 +350,9 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	disc := discovery.NewStore(pool)
 	repoSvc := &repoindex.Service{Store: repoindex.NewStore(pool), Log: a.log.With("component", "repoindex")}
 	a.repoSync = repoSvc
+	dsStore := &directscan.Store{DB: pool}
+	a.Runner.Register(directscan.JobKind, directScanHandler(&directscan.Scanner{Store: dsStore, Repos: repoSvc,
+		ListPackages: st.ListPackages, CVEs: cveindex.NewStore(pool), CabDir: scanCabDir(cfg.ArtifactDir)}))
 	a.Runner.Register(discovery.JobKind, discoveryScanHandler(&discovery.Scanner{Store: disc}))
 
 	artStore := artifacts.NewStore(pool)
@@ -496,13 +501,14 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&discovery.API{Store: disc, CVE: &discovery.CVEService{Store: disc,
 		Feed: &discovery.Feed{NVDURL: cfg.NVDURL, KEVURL: cfg.KEVURL, APIKey: cfg.NVDAPIKey, Log: io.Discard}}, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
 		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
-	(&repoindex.API{Svc: repoSvc, ServerLookup: st.GetServer, ListPackages: st.ListPackages, Audit: st.Audit,
+	(&repoindex.API{Svc: repoSvc, ServerLookup: st.GetServer, ListPackages: st.ListPackages, Audit: st.Audit, Cache: patchCacheAdapter{patchCache}, Enqueue: a.Runner.Enqueue,
 		Background: func(f func(context.Context)) {
 			goCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			go func() { defer cancel(); f(goCtx) }()
 		}}).Routes(mux)
 	(&cveindex.API{Svc: &cveindex.Service{Store: cveindex.NewStore(pool), Log: a.log.With("component", "cveindex")},
 		ServerLookup: st.GetServer, ListPackages: st.ListPackages}).Routes(mux)
+	(&directscan.API{Store: dsStore, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	cbSvc.Routes(mux)
 	(&callback.API{S: cbSvc, Audit: st.Audit, ServerLookup: st.GetServer}).Routes(mux)
@@ -808,4 +814,14 @@ func srvWarnings(addrs []string) []string {
 		}
 	}
 	return out
+}
+
+// scanCabDir is where the offline Windows scan package is cached: inside the
+// artifact directory (so it is on the same volume and backed up with it), or
+// empty when no artifact directory is set.
+func scanCabDir(artifactDir string) string {
+	if artifactDir == "" {
+		return ""
+	}
+	return filepath.Join(artifactDir, "scan-packages")
 }

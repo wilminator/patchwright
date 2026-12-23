@@ -17,7 +17,7 @@ import (
 //
 //	GET  /api/v1/servers/{id}/cves   CVEs affecting a server's installed packages (viewer)
 //	GET  /api/v1/cve-sync            advisory import status (viewer)
-//	POST /api/v1/cve-sync            import now: body {"ecosystems": ["Ubuntu:24.04:LTS"]} (admin)
+//	POST /api/v1/cve-sync            import now: body {"ecosystems": ["Ubuntu:24.04:LTS"], "exploit_db": true, "msrc_months": 12} (admin)
 type API struct {
 	Svc          *Service
 	ServerLookup func(ctx context.Context, id int64) (model.Server, error)
@@ -90,16 +90,34 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 func (a *API) sync(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Ecosystems []string `json:"ecosystems"`
+		ExploitDB  bool     `json:"exploit_db"`
+		MSRC       int      `json:"msrc_months"` // sync this many recent months of Microsoft CVE data
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || len(in.Ecosystems) == 0 {
-		auth.WriteError(w, http.StatusBadRequest, "bad_request", "ecosystems is required, for example [\"Ubuntu:24.04:LTS\"]")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || (len(in.Ecosystems) == 0 && !in.ExploitDB && in.MSRC <= 0) {
+		auth.WriteError(w, http.StatusBadRequest, "bad_request", "give ecosystems (for example [\"Ubuntu:24.04:LTS\"]) and/or exploit_db: true")
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 		defer cancel()
-		if err := a.Svc.SyncUbuntu(ctx, in.Ecosystems); err != nil {
-			slog.Warn("cve advisory sync failed", "err", err)
+		if len(in.Ecosystems) > 0 {
+			if err := a.Svc.SyncAdvisories(ctx, in.Ecosystems); err != nil {
+				slog.Warn("cve advisory sync failed", "err", err)
+			}
+		}
+		if in.MSRC > 0 {
+			if n, err := a.Svc.SyncMSRC(ctx, RecentMonths(time.Now(), min(in.MSRC, 36))); err != nil {
+				slog.Warn("MSRC sync failed", "err", err)
+			} else {
+				slog.Info("MSRC data updated", "months", n)
+			}
+		}
+		if in.ExploitDB {
+			if n, err := a.Svc.SyncExploitDB(ctx); err != nil {
+				slog.Warn("exploit index sync failed", "err", err)
+			} else {
+				slog.Info("exploit index updated", "links", n)
+			}
 		}
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "syncing"})

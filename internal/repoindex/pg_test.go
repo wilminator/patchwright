@@ -71,3 +71,51 @@ func TestStoreSyncAndFind(t *testing.T) {
 		t.Fatalf("%+v", list)
 	}
 }
+
+func TestRPMSourceSyncAndUpdates(t *testing.T) {
+	url := os.Getenv("PATCHWRIGHT_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PATCHWRIGHT_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pg, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.Close()
+	if err := store.RunGooseMigrations(ctx, pg.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = pg.Pool().Exec(ctx, `DELETE FROM repo_sources`)
+	st := NewStore(pg.Pool())
+	srv, key := signedRepo(t, false)
+
+	if _, err := st.AddSource(ctx, Source{Name: "nokey", Kind: "rpm", BaseURL: srv.URL + "/repo", Arch: "x86_64", OSID: "almalinux", OSVersion: "9"}); err == nil {
+		t.Fatal("rpm source without a key accepted")
+	}
+	src, err := st.AddSource(ctx, Source{Name: "alma-baseos", Kind: "rpm", BaseURL: srv.URL + "/repo", Arch: "x86_64",
+		OSID: "almalinux", OSVersion: "9", KeyringPEM: string(key), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{Store: st}
+	if err := svc.SyncSource(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.UpdatesFor(ctx, model.Server{OSID: "almalinux", OSVersion: "9"},
+		[]model.Package{{Name: "bash", Version: "5.1.8-9.el9", Arch: "x86_64", Source: "rpm"}})
+	if err != nil || len(got) != 1 || got[0].Available != "5.1.8-9.el9_4" || got[0].Format != "rpm" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	// A key that did not sign the repository makes the sync fail and be recorded.
+	_, other := signedRepo(t, false)
+	bad, err := st.AddSource(ctx, Source{Name: "wrongkey", Kind: "rpm", BaseURL: srv.URL + "/repo", Arch: "x86_64",
+		OSID: "almalinux", OSVersion: "9", KeyringPEM: string(other), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SyncSource(ctx, bad); err == nil {
+		t.Fatal("repository signed by another key accepted")
+	}
+	_, _ = pg.Pool().Exec(ctx, `DELETE FROM repo_sources`)
+}

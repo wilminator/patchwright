@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/wilminator/patchwright/internal/osdriver"
 	"github.com/wilminator/patchwright/internal/repoindex"
 )
 
@@ -205,6 +206,31 @@ func MatchDeb(installed []repoindex.InstalledPackage, fixes []Fix) []Finding {
 	for _, f := range fixes {
 		v, ok := have[f.Package]
 		if ok && repoindex.CompareDeb(v, f.Fixed) < 0 {
+			out = append(out, Finding{f.CVE, f.Advisory, f.Package, v, f.Fixed})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CVE != out[j].CVE {
+			return out[i].CVE < out[j].CVE
+		}
+		return out[i].Package < out[j].Package
+	})
+	return out
+}
+
+// MatchRPM returns findings for installed rpm packages older than a fix.
+// Versions are "[epoch:]version-release"; packages match on name.
+func MatchRPM(installed []repoindex.InstalledPackage, fixes []Fix) []Finding {
+	have := map[string]string{}
+	for _, p := range installed {
+		if cur, ok := have[p.Name]; !ok || osdriver.CompareRPM(p.Version, cur) > 0 {
+			have[p.Name] = p.Version
+		}
+	}
+	var out []Finding
+	for _, f := range fixes {
+		v, ok := have[f.Package]
+		if ok && osdriver.CompareRPM(v, f.Fixed) < 0 {
 			out = append(out, Finding{f.CVE, f.Advisory, f.Package, v, f.Fixed})
 		}
 	}
