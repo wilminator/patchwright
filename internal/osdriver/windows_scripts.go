@@ -37,6 +37,7 @@ func winScriptSource(name string) (string, error) {
 // Helpers are only included where used, to keep the command line short.
 var winIncludes = map[string][]string{
 	"updates":            {"wuhelpers"},
+	"updates-offline":    {"wuhelpers"},
 	"install-worker":     {"workercommon", "wuhelpers", "muregister"},
 	"mu-register-worker": {"workercommon", "wuhelpers", "muregister"},
 	"lock-worker":        {"workercommon", "wuhelpers"},
