@@ -172,7 +172,23 @@ func (s *Store) ReplaceExploits(ctx context.Context, m map[string][]Exploit) (in
 	if err := br.Close(); err != nil {
 		return 0, err
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO cve_exploit_sync (only_row, synced_at, links) VALUES (true, now(), $1)
+		ON CONFLICT (only_row) DO UPDATE SET synced_at=now(), links=$1`, n); err != nil {
+		return 0, err
+	}
 	return n, tx.Commit(ctx)
+}
+
+// ExploitSyncedAt says when the exploit index was last imported; ok is false
+// if it never was.
+func (s *Store) ExploitSyncedAt(ctx context.Context) (time.Time, bool, error) {
+	return s.maxSynced(ctx, `SELECT max(synced_at) FROM cve_exploit_sync`)
+}
+
+// MSRCSyncedAt says when Microsoft CVE data was last imported; ok is false
+// if it never was.
+func (s *Store) MSRCSyncedAt(ctx context.Context) (time.Time, bool, error) {
+	return s.maxSynced(ctx, `SELECT max(synced_at) FROM msrc_sync`)
 }
 
 // ExploitsFor returns the known public exploits of the given CVEs.
@@ -264,4 +280,22 @@ func (s *Store) InstalledNames(ctx context.Context, format string) (map[string]b
 		out[n] = true
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) maxSynced(ctx context.Context, query string) (time.Time, bool, error) {
+	rows, err := s.DB.Query(ctx, query)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	defer rows.Close()
+	var at *time.Time
+	if rows.Next() {
+		if err := rows.Scan(&at); err != nil {
+			return time.Time{}, false, err
+		}
+	}
+	if err := rows.Err(); err != nil || at == nil {
+		return time.Time{}, false, err
+	}
+	return *at, true, nil
 }

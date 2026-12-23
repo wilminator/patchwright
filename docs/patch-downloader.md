@@ -57,6 +57,18 @@ imported. The export is large (hundreds of MB), so the import runs in the
 background, and only fixes for packages installed on your servers are kept.
 Import again after adding servers with software that was not installed before.
 
+### Nightly refresh
+
+Once you have imported a kind of data, Patchwright refreshes it every night
+by itself: each imported advisory release, the Exploit-DB index, and the last
+three months of Microsoft CVE data. Data you never imported is never
+downloaded, so an installation that does not want these feeds, or has no
+internet access, makes no outside requests. The refresh also picks up
+packages of servers added since the last import. A refresh skips data
+imported in the last day, so restarting Patchwright does not repeat the large
+downloads. A failed refresh keeps the old data and shows its error in the
+table.
+
 **Update the public exploit index** downloads Exploit-DB's index of public
 exploits, which flags CVEs that have ready-made attack code. It is an extra
 hint: an exploit's entry names a CVE, but not every CVE has one.
@@ -129,10 +141,10 @@ sample data and generated test keys, but have not run against the real thing:
 - **Windows offline scan**: not yet run on a real Windows server. The
   scan script, the copy of the Microsoft scan package (several hundred MB)
   over WinRM, and the scan job are untested there.
-- **AlmaLinux and Rocky Linux repositories**: no live repository has been
-  fetched. Their advisories are read from the real published data.
-- **Importing advisories, the exploit index and Microsoft CVE data** is
-  manual; there is no nightly refresh.
+- **Installing from AlmaLinux and Rocky Linux repositories**: the live-data
+  check reads the real AlmaLinux 9 and Rocky Linux 9 BaseOS repositories
+  (signature, index and one package verified), but no `.rpm` pushed by
+  Patchwright has been installed on a real server yet.
 
 ## What is checked
 

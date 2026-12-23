@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/store"
@@ -24,6 +25,9 @@ func TestSyncAndServerCVEs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pg.Close()
+	if err := pg.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.RunGooseMigrations(ctx, pg.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +132,83 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	pk[0].Version = "5.2.4-1ubuntu1"
 	if got, _ := svc.ForServer(ctx, srvr, pk); len(got) == 0 {
 		t.Fatal("fixes lost after failed sync")
+	}
+}
+
+func TestRefreshOnlyWhatWasImported(t *testing.T) {
+	url := os.Getenv("PATCHWRIGHT_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PATCHWRIGHT_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pg, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.Close()
+	if err := pg.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RunGooseMigrations(ctx, pg.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_advisory_sync; DELETE FROM cve_exploits; DELETE FROM cve_exploit_sync; DELETE FROM msrc_kb_cves; DELETE FROM msrc_sync`)
+
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	b, _ := os.ReadFile("testdata/OSV-UBUNTU-CVE-2024-3094.json")
+	w, _ := zw.Create("a.json")
+	w.Write(b)
+	zw.Close()
+	hits := map[string]int{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/osv.zip", func(w http.ResponseWriter, r *http.Request) { hits["osv"]++; w.Write(zb.Bytes()) })
+	mux.HandleFunc("/msrc/", func(w http.ResponseWriter, r *http.Request) {
+		hits["msrc"]++
+		if r.URL.Path == "/msrc/"+RecentMonths(time.Now(), 1)[0] {
+			sample, _ := os.ReadFile("testdata/msrc-sample.json")
+			w.Write(sample)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("/edb.csv", func(w http.ResponseWriter, r *http.Request) {
+		hits["edb"]++
+		w.Write([]byte("id,description,platform,type,verified,codes\n52000,\"PoC\",linux,remote,1,CVE-2024-3094\n"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	svc := &Service{Store: NewStore(pg.Pool()), HTTP: srv.Client(), OSVUbuntu: srv.URL + "/osv.zip", ExploitDBURL: srv.URL + "/edb.csv", MSRCURL: srv.URL + "/msrc"}
+
+	// Nothing was ever imported: nothing is downloaded.
+	svc.Refresh(ctx, time.Now().Add(48*time.Hour), 20*time.Hour)
+	if len(hits) != 0 {
+		t.Fatalf("downloaded data nobody imported: %v", hits)
+	}
+	// Import each feed once.
+	if err := svc.SyncAdvisories(ctx, []string{"Ubuntu:20.04:LTS"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SyncExploitDB(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SyncMSRC(ctx, RecentMonths(time.Now(), 1)); err != nil {
+		t.Fatal(err)
+	}
+	before := map[string]int{"osv": hits["osv"], "edb": hits["edb"], "msrc": hits["msrc"]}
+
+	// Just imported: a refresh now (for example after a restart) does nothing.
+	svc.Refresh(ctx, time.Now().Add(time.Hour), 20*time.Hour)
+	for k, v := range before {
+		if hits[k] != v {
+			t.Fatalf("%s downloaded again right after an import", k)
+		}
+	}
+	// A day later everything imported before is fetched again.
+	svc.Refresh(ctx, time.Now().Add(30*time.Hour), 20*time.Hour)
+	for k, v := range before {
+		if hits[k] <= v {
+			t.Fatalf("%s was not refreshed", k)
+		}
 	}
 }
