@@ -98,10 +98,11 @@ func Merge(recs ...CVE) map[string]CVE {
 
 // Fix says an advisory fixed a CVE in a package at a version (dpkg syntax).
 type Fix struct {
-	CVE      string
-	Advisory string // for example USN-1234-1
-	Package  string
-	Fixed    string
+	Ecosystem string // for example Ubuntu:24.04:LTS
+	CVE       string
+	Advisory  string // for example USN-1234-1
+	Package   string
+	Fixed     string
 }
 
 // ParseOSV reads one OSV advisory as Ubuntu publishes it and returns one Fix
@@ -172,7 +173,7 @@ func ParseOSV(r io.Reader, ecosystem string) ([]Fix, error) {
 				ver = fixed
 			}
 			for _, c := range cves {
-				out = append(out, Fix{CVE: c, Advisory: a.ID, Package: pkg, Fixed: ver})
+				out = append(out, Fix{Ecosystem: af.Package.Ecosystem, CVE: c, Advisory: a.ID, Package: pkg, Fixed: ver})
 			}
 		}
 	}

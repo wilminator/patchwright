@@ -1,0 +1,144 @@
+package cveindex
+
+import (
+	"context"
+	"embed"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Migrations holds this package's goose SQL migrations (01101+).
+//
+//go:embed migrations/*.sql
+var Migrations embed.FS
+
+// MigrationsTable is this package's goose version table.
+const MigrationsTable = "goose_cveindex_version"
+
+// DB is the subset of pgx we use.
+type DB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Store keeps advisories and CVE details.
+type Store struct{ DB DB }
+
+// NewStore returns a Store over db.
+func NewStore(db DB) *Store { return &Store{DB: db} }
+
+// ReplaceFixes swaps all fixes of one ecosystem for the given list.
+func (s *Store) ReplaceFixes(ctx context.Context, ecosystem string, fixes []Fix) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM cve_fixes WHERE ecosystem=$1`, ecosystem); err != nil {
+		return err
+	}
+	b := &pgx.Batch{}
+	for _, f := range fixes {
+		b.Queue(`INSERT INTO cve_fixes (ecosystem, cve, advisory, package, fixed) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (ecosystem, cve, package) DO UPDATE SET advisory=EXCLUDED.advisory, fixed=EXCLUDED.fixed`,
+			ecosystem, f.CVE, f.Advisory, f.Package, f.Fixed)
+	}
+	br := tx.SendBatch(ctx, b)
+	for range fixes {
+		if _, err := br.Exec(); err != nil {
+			br.Close()
+			return err
+		}
+	}
+	if err := br.Close(); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO cve_sync (ecosystem, synced_at, fix_count, last_error) VALUES ($1, now(), $2, '')
+		ON CONFLICT (ecosystem) DO UPDATE SET synced_at=now(), fix_count=$2, last_error=''`, ecosystem, len(fixes)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SetSyncError records a failed sync, keeping the old fixes.
+func (s *Store) SetSyncError(ctx context.Context, ecosystem, msg string) error {
+	_, err := s.DB.Exec(ctx, `INSERT INTO cve_sync (ecosystem, synced_at, fix_count, last_error) VALUES ($1, 'epoch', 0, $2)
+		ON CONFLICT (ecosystem) DO UPDATE SET last_error=$2`, ecosystem, msg)
+	return err
+}
+
+// FixesFor returns the stored fixes of an ecosystem for the named packages.
+func (s *Store) FixesFor(ctx context.Context, ecosystem string, packages []string) ([]Fix, error) {
+	rows, err := s.DB.Query(ctx, `SELECT cve, advisory, package, fixed FROM cve_fixes
+		WHERE ecosystem=$1 AND package = ANY($2)`, ecosystem, packages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Fix
+	for rows.Next() {
+		var f Fix
+		if err := rows.Scan(&f.CVE, &f.Advisory, &f.Package, &f.Fixed); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// SaveRecord stores CVE details.
+func (s *Store) SaveRecord(ctx context.Context, c CVE) error {
+	_, err := s.DB.Exec(ctx, `INSERT INTO cve_records (id, description, cvss, published, fetched_at) VALUES ($1,$2,$3,$4,now())
+		ON CONFLICT (id) DO UPDATE SET description=$2, cvss=$3, published=$4, fetched_at=now()`,
+		c.ID, c.Description, c.CVSS, c.Published)
+	return err
+}
+
+// Records returns the stored details for the given CVE IDs.
+func (s *Store) Records(ctx context.Context, ids []string) (map[string]CVE, error) {
+	rows, err := s.DB.Query(ctx, `SELECT id, description, cvss, published FROM cve_records WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]CVE{}
+	for rows.Next() {
+		var c CVE
+		var score float32
+		if err := rows.Scan(&c.ID, &c.Description, &score, &c.Published); err != nil {
+			return nil, err
+		}
+		c.CVSS = float64(score)
+		out[c.ID] = c
+	}
+	return out, rows.Err()
+}
+
+// SyncStatus is the last advisory import of one ecosystem.
+type SyncStatus struct {
+	Ecosystem string    `json:"ecosystem"`
+	SyncedAt  time.Time `json:"synced_at"`
+	FixCount  int       `json:"fix_count"`
+	LastError string    `json:"last_error"`
+}
+
+// SyncStatuses lists the import status of every ecosystem.
+func (s *Store) SyncStatuses(ctx context.Context) ([]SyncStatus, error) {
+	rows, err := s.DB.Query(ctx, `SELECT ecosystem, synced_at, fix_count, last_error FROM cve_sync ORDER BY ecosystem`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SyncStatus{}
+	for rows.Next() {
+		var st SyncStatus
+		if err := rows.Scan(&st.Ecosystem, &st.SyncedAt, &st.FixCount, &st.LastError); err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}

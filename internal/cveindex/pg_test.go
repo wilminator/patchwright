@@ -1,0 +1,92 @@
+package cveindex
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+
+	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/store"
+)
+
+func TestSyncAndServerCVEs(t *testing.T) {
+	url := os.Getenv("PATCHWRIGHT_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("PATCHWRIGHT_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pg, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.Close()
+	if err := store.RunGooseMigrations(ctx, pg.Pool(), Migrations, "migrations", MigrationsTable); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_sync`)
+
+	// A zip holding the real advisories, as OSV's bulk export does.
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	for _, n := range []string{"OSV-UBUNTU-CVE-2024-3094.json", "OSV-USN-6000-1.json"} {
+		b, _ := os.ReadFile("testdata/" + n)
+		w, _ := zw.Create(n)
+		w.Write(b)
+	}
+	zw.Close()
+	rec, _ := os.ReadFile("testdata/CVE-2024-3094.json")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/osv.zip", func(w http.ResponseWriter, r *http.Request) { w.Write(zb.Bytes()) })
+	mux.HandleFunc("/cves/2024/3xxx/CVE-2024-3094.json", func(w http.ResponseWriter, r *http.Request) { w.Write(rec) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	svc := &Service{Store: NewStore(pg.Pool()), HTTP: srv.Client(), OSVUbuntu: srv.URL + "/osv.zip", CVEBaseURL: srv.URL + "/cves"}
+	if err := svc.SyncUbuntu(ctx, []string{"Ubuntu:20.04:LTS"}); err != nil {
+		t.Fatal(err)
+	}
+	stt, _ := svc.Store.SyncStatuses(ctx)
+	if len(stt) != 1 || stt[0].FixCount == 0 {
+		t.Fatalf("%+v", stt)
+	}
+	srvr := model.Server{OSID: "ubuntu", OSVersion: "20.04"}
+	pk := []model.Package{{Name: "liblzma5", Version: "5.2.4-1ubuntu1", Arch: "amd64", Source: "dpkg"}}
+	got, err := svc.ForServer(ctx, srvr, pk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hit *ServerCVE
+	for i := range got {
+		if got[i].CVE == "CVE-2024-3094" {
+			hit = &got[i]
+		}
+	}
+	if hit == nil || hit.FixedIn != "5.2.4-1ubuntu1.1" {
+		t.Fatalf("xz CVE not reported: %+v", got)
+	}
+	svc.Enrich(ctx, []string{"CVE-2024-3094"})
+	got, _ = svc.ForServer(ctx, srvr, pk)
+	for _, g := range got {
+		if g.CVE == "CVE-2024-3094" && (g.CVSS != 10 || g.Description == "") {
+			t.Fatalf("not enriched: %+v", g)
+		}
+	}
+	// Patched package: no finding.
+	pk[0].Version = "5.2.4-1ubuntu1.1"
+	if got, _ := svc.ForServer(ctx, srvr, pk); len(got) != 0 {
+		t.Fatalf("patched package flagged: %+v", got)
+	}
+	// A failed sync keeps the fixes.
+	bad := &Service{Store: svc.Store, HTTP: srv.Client(), OSVUbuntu: srv.URL + "/missing.zip"}
+	if err := bad.SyncUbuntu(ctx, []string{"Ubuntu:20.04:LTS"}); err == nil {
+		t.Fatal("expected failure")
+	}
+	pk[0].Version = "5.2.4-1ubuntu1"
+	if got, _ := svc.ForServer(ctx, srvr, pk); len(got) == 0 {
+		t.Fatal("fixes lost after failed sync")
+	}
+}
