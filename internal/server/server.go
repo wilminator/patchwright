@@ -33,6 +33,7 @@ import (
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/credrotate"
+	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
@@ -41,6 +42,7 @@ import (
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/pki"
+	"github.com/wilminator/patchwright/internal/repoindex"
 	"github.com/wilminator/patchwright/internal/reports"
 	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
@@ -127,6 +129,7 @@ type Options struct {
 
 // App is one assembled Patchwright process.
 type App struct {
+	repoSync     *repoindex.Service // syncs vendor repositories (patch downloader)
 	purgeBundles func(ctx context.Context)
 
 	webCert *pki.FileCertificate // UI/API certificate (server role)
@@ -343,6 +346,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.Runner.Register(model.JobAppCheck, appCheckHandler(&catalog.Checker{Store: cat, Latest: latest}))
 
 	disc := discovery.NewStore(pool)
+	repoSvc := &repoindex.Service{Store: repoindex.NewStore(pool), Log: a.log.With("component", "repoindex")}
+	a.repoSync = repoSvc
 	a.Runner.Register(discovery.JobKind, discoveryScanHandler(&discovery.Scanner{Store: disc}))
 
 	artStore := artifacts.NewStore(pool)
@@ -491,6 +496,13 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&discovery.API{Store: disc, CVE: &discovery.CVEService{Store: disc,
 		Feed: &discovery.Feed{NVDURL: cfg.NVDURL, KEVURL: cfg.KEVURL, APIKey: cfg.NVDAPIKey, Log: io.Discard}}, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
 		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
+	(&repoindex.API{Svc: repoSvc, ServerLookup: st.GetServer, ListPackages: st.ListPackages, Audit: st.Audit,
+		Background: func(f func(context.Context)) {
+			goCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			go func() { defer cancel(); f(goCtx) }()
+		}}).Routes(mux)
+	(&cveindex.API{Svc: &cveindex.Service{Store: cveindex.NewStore(pool), Log: a.log.With("component", "cveindex")},
+		ServerLookup: st.GetServer, ListPackages: st.ListPackages}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	cbSvc.Routes(mux)
 	(&callback.API{S: cbSvc, Audit: st.Audit, ServerLookup: st.GetServer}).Routes(mux)
@@ -595,6 +607,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		goBG(a.orch.Run)
 		goBG(a.scheduler.Run)
+		goBG(func(c context.Context) { a.repoSync.Run(c, 24*time.Hour) })
 		goBG(func(c context.Context) { a.snapshots.RunPruner(c, 15*time.Minute) })
 		goBG(func(c context.Context) { a.importer.RunScheduler(c, time.Minute) })
 		goBG(func(c context.Context) { a.credRot.RunScheduler(c, time.Minute) })

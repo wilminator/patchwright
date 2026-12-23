@@ -28,6 +28,7 @@ import ServerCallbackTab from "./ServerCallback";
 import ServerScriptSettingsTab from "./ServerScriptSettings";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
+import ServerDirectUpdatesTab from "./ServerDirectUpdates";
 import ServerRemoteAccessTab from "./ServerRemoteAccess";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
 import {
@@ -48,6 +49,7 @@ type Tab =
   | "packages"
   | "apps"
   | "discovered"
+  | "direct"
   | "jobs"
   | "reboot"
   | "snapshots"
@@ -270,6 +272,7 @@ export default function ServerDetailPage() {
               { id: "packages", label: "Packages" },
               { id: "apps", label: "Third-party apps" },
               { id: "discovered", label: "Discovered apps" },
+              ...(s.os_family === "linux" ? [{ id: "direct" as Tab, label: "Direct updates and CVEs" }] : []),
               { id: "jobs", label: "Jobs" },
               { id: "reboot", label: "Reboot dependencies" },
               { id: "snapshots", label: "Snapshots" },
@@ -305,6 +308,7 @@ export default function ServerDetailPage() {
               />
             )}
             {tab === "discovered" && <DiscoveredTab server={s} />}
+            {tab === "direct" && <ServerDirectUpdatesTab server={s} />}
             {tab === "jobs" && <JobsTable serverId={id} />}
             {tab === "reboot" && (
               <RebootDepsTab server={s} canEdit={can("admin")} />

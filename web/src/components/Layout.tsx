@@ -35,6 +35,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     items: [
       { to: "/apps", label: "Third-party apps" },
       { to: "/discovery", label: "Discover apps" },
+      { to: "/repositories", label: "Repositories" },
       { to: "/artifacts", label: "Artifacts" },
       { to: "/validation-scripts", label: "Validation scripts" },
     ],

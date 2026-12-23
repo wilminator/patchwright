@@ -1,0 +1,42 @@
+# live-data.yml - runs the patch downloader's parsers against real vendor
+# data (Ubuntu archive, CVE List V5). Manual or weekly only: it needs the
+# internet and is not part of every pull request's CI.
+name: live-data
+
+on:
+  push:
+    branches: [staging-patch-downloader]
+    paths: ['internal/repoindex/**', 'internal/cveindex/**', '.github/workflows/live-data.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Parsers against live data
+        run: go test -tags live -v ./internal/repoindex/ ./internal/cveindex/
+      - name: Collect small real samples as test fixtures
+        run: |
+          mkdir -p samples
+          B=https://archive.ubuntu.com/ubuntu/dists/noble-security
+          curl -fsS $B/InRelease -o samples/InRelease
+          curl -fsS $B/main/binary-amd64/Packages.gz | gunzip | awk 'BEGIN{RS="";ORS="\n\n"} NR<=150' > samples/Packages.noble-security.main.amd64
+          curl -fsS https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2021/44xxx/CVE-2021-44228.json -o samples/CVE-2021-44228.json
+          curl -fsS https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2024/3xxx/CVE-2024-3094.json -o samples/CVE-2024-3094.json
+          curl -fsS https://api.osv.dev/v1/vulns/UBUNTU-CVE-2024-3094 -o samples/osv-ubuntu-cve-2024-3094.json || true
+          curl -fsS https://api.osv.dev/v1/vulns/USN-6000-1 -o samples/osv-usn-6000-1.json || true
+          ls -l samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-samples
+          path: samples

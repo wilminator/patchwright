@@ -1,0 +1,82 @@
+# Direct updates and CVEs
+
+Patchwright can find updates and known vulnerabilities for Ubuntu servers
+without asking the server's own updater. It reads Ubuntu's public package
+repository and security advisories itself. The OS updater stays the normal
+way to patch; this is for seeing what is available when the server's
+updater is broken, has no internet access, or you want a second opinion.
+
+1. [Add a repository](#add-a-repository)
+2. [Import security advisories](#import-security-advisories)
+3. [Read a server's results](#read-a-servers-results)
+4. [What is checked](#what-is-checked)
+5. [API](#api)
+
+## Add a repository
+
+Open **Software > Repositories**.
+
+![The Repositories page](images/repositories.png)
+
+1. Under **Add an Ubuntu repository**, check the values. The defaults describe
+   Ubuntu 24.04's security updates. Change **Suite** (for example
+   `jammy-security` for 22.04), **Components**, **Architecture** and
+   **Ubuntu release** for other releases, or **Mirror URL** to use your own
+   mirror.
+2. Click **Add source**. An admin can add and remove sources.
+3. Click **Sync now** to fetch it at once. Every enabled source also syncs
+   every night. **Packages** shows how many package versions the signed
+   index lists, and **Last sync** shows when it last worked or why it
+   failed. A failed sync keeps the previous list.
+
+A source serves the servers whose Ubuntu release matches its **Ubuntu
+release**.
+
+## Import security advisories
+
+Under **Security advisories (CVEs)**, click **Import advisories for Ubuntu
+24.04** (the release in the form above). Ubuntu's advisories, which say which
+package version fixed which CVE, are downloaded from the public OSV export.
+The table shows how many fixes are known for each release and when they were
+imported. The export is large, so the import runs in the background.
+
+## Read a server's results
+
+Open a Linux server and choose the **Direct updates and CVEs** tab.
+
+![A server's Direct updates and CVEs tab](images/server-direct-updates.png)
+
+- **Updates in the vendor repository** lists installed packages for which a
+  newer version exists in the server's repository sources.
+- **CVEs affecting installed packages** lists each CVE whose fixing version
+  is newer than the installed one, with its CVSS score, the package, the
+  version that fixes it, and the Ubuntu advisory. Hover a row for the CVE's
+  description. Scores are fetched from the public CVE records the first
+  time a CVE appears; reload the tab if a score shows `…`.
+
+Results come from the server's last scan of installed packages, so scan the
+server first. Servers whose OS has no repository source or advisories get
+empty tables.
+
+## What is checked
+
+- The repository's `InRelease` file must carry a valid signature from the
+  built-in Ubuntu archive signing key. Each package index must match the
+  size and SHA-256 in that signed file. A source that fails these checks is
+  not stored.
+- Versions are compared with the same rules as `dpkg`.
+- CVE matching uses Ubuntu's advisories per release and per binary package,
+  so it names the packages you have installed, not source packages.
+
+## API
+
+| Method and path | Role | What it does |
+|---|---|---|
+| `GET /api/v1/repo-sources` | viewer | List sources with sync status |
+| `POST /api/v1/repo-sources` | admin | Add a source |
+| `DELETE /api/v1/repo-sources/{id}` | admin | Remove a source and its package list |
+| `POST /api/v1/repo-sources/{id}/sync` | admin | Sync now (in the background) |
+| `GET /api/v1/servers/{id}/repo-updates` | viewer | Updates found in the repository sources |
+| `GET /api/v1/servers/{id}/cves` | viewer | CVEs affecting installed packages |
+| `GET /api/v1/cve-sync` | viewer | Advisory import status |
+| `POST /api/v1/cve-sync` | admin | Import advisories: `{"ecosystems": ["Ubuntu:24.04:LTS"]}` |
