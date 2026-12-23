@@ -242,3 +242,22 @@ func (s *Store) CVEsForKBs(ctx context.Context, kbs []string) (map[string][]KBCV
 	}
 	return out, rows.Err()
 }
+
+// InstalledDebNames returns the names of the dpkg packages installed on any
+// server.
+func (s *Store) InstalledDebNames(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.DB.Query(ctx, `SELECT DISTINCT name FROM server_packages WHERE source = 'dpkg'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
+}

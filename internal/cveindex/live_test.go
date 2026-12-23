@@ -50,9 +50,9 @@ func TestLiveUbuntuOSVExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	by := parseZipFixes(zr, []string{"Ubuntu:24.04:LTS"})
+	by := parseZipFixes(zr, []string{"Ubuntu:24.04:LTS"}, map[string]bool{"liblzma5": true, "openssl": true, "libssl3t64": true, "curl": true, "bash": true})
 	fixes := by["Ubuntu:24.04:LTS"]
-	if len(fixes) < 1000 {
+	if len(fixes) < 100 {
 		t.Fatalf("only %d fixes for 24.04", len(fixes))
 	}
 	var xz bool

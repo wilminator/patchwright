@@ -29,6 +29,15 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	}
 	_, _ = pg.Pool().Exec(ctx, `DELETE FROM cve_fixes; DELETE FROM cve_records; DELETE FROM cve_advisory_sync; DELETE FROM cve_exploits; DELETE FROM msrc_kb_cves; DELETE FROM msrc_sync`)
 
+	// Only packages installed somewhere are kept.
+	row, err := pg.CreateServer(ctx, model.Server{Name: "cve-test-ubuntu", Address: "10.0.0.8", Port: 22, Transports: []string{"ssh"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.DeleteServer(ctx, row.ID)
+	if _, err := pg.Pool().Exec(ctx, `INSERT INTO server_packages (server_id, name, version, arch, source) VALUES ($1,'liblzma5','5.2.4-1ubuntu1','amd64','dpkg')`, row.ID); err != nil {
+		t.Fatal(err)
+	}
 	// A zip holding the real advisories, as OSV's bulk export does.
 	var zb bytes.Buffer
 	zw := zip.NewWriter(&zb)
@@ -59,6 +68,9 @@ func TestSyncAndServerCVEs(t *testing.T) {
 	stt, _ := svc.Store.SyncStatuses(ctx)
 	if len(stt) != 1 || stt[0].FixCount == 0 {
 		t.Fatalf("%+v", stt)
+	}
+	if fx, _ := svc.Store.FixesFor(ctx, "Ubuntu:20.04:LTS", []string{"xz-utils", "linux-image-generic", "liblzma-dev"}); len(fx) != 0 {
+		t.Fatalf("fixes for packages nobody runs were kept: %+v", fx)
 	}
 	srvr := model.Server{OSID: "ubuntu", OSVersion: "20.04"}
 	pk := []model.Package{{Name: "liblzma5", Version: "5.2.4-1ubuntu1", Arch: "amd64", Source: "dpkg"}}

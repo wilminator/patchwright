@@ -41,7 +41,9 @@ Under **Security advisories (CVEs)**, click **Import advisories for Ubuntu
 24.04** (the release in the form above). Ubuntu's advisories, which say which
 package version fixed which CVE, are downloaded from the public OSV export.
 The table shows how many fixes are known for each release and when they were
-imported. The export is large, so the import runs in the background.
+imported. The export is large (hundreds of MB), so the import runs in the
+background, and only fixes for packages installed on your servers are kept.
+Import again after adding servers with software that was not installed before.
 
 **Update the public exploit index** downloads Exploit-DB's index of public
 exploits, which flags CVEs that have ready-made attack code. It is an extra

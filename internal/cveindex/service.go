@@ -101,7 +101,13 @@ func (s *Service) syncZip(ctx context.Context, url string, ecosystems []string) 
 	if err != nil {
 		return fmt.Errorf("OSV export is not a zip: %w", err)
 	}
-	by := parseZipFixes(zr, ecosystems)
+	// The export holds millions of fixes (most for kernel variants nobody
+	// runs). Keep only packages that are installed on some server.
+	names, err := s.Store.InstalledDebNames(ctx)
+	if err != nil {
+		return err
+	}
+	by := parseZipFixes(zr, ecosystems, names)
 	for _, e := range ecosystems {
 		if err := s.Store.ReplaceFixes(ctx, e, by[e]); err != nil {
 			return err
@@ -226,7 +232,7 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 
 // parseZipFixes reads every advisory in an OSV export and returns the fixes
 // of the wanted ecosystems, keyed by ecosystem. Malformed entries are skipped.
-func parseZipFixes(zr *zip.Reader, ecosystems []string) map[string][]Fix {
+func parseZipFixes(zr *zip.Reader, ecosystems []string, names map[string]bool) map[string][]Fix {
 	want := map[string]bool{}
 	for _, e := range ecosystems {
 		want[e] = true
@@ -246,7 +252,7 @@ func parseZipFixes(zr *zip.Reader, ecosystems []string) map[string][]Fix {
 			continue
 		}
 		for _, f := range fixes {
-			if want[f.Ecosystem] {
+			if want[f.Ecosystem] && (names == nil || names[f.Package]) {
 				by[f.Ecosystem] = append(by[f.Ecosystem], f)
 			}
 		}
