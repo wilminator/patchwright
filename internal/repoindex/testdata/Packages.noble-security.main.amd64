@@ -1,0 +1,3644 @@
+Package: accountsservice
+Priority: optional
+Section: gnome
+Installed-Size: 524
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 23.13.9-2ubuntu6.1
+Recommends: default-logind | logind, polkitd
+Suggests: gnome-control-center
+Depends: default-dbus-system-bus | dbus-system-bus, libaccountsservice0 (= 23.13.9-2ubuntu6.1), libc6 (>= 2.34), libglib2.0-0t64 (>= 2.79.0), libpolkit-gobject-1-0 (>= 0.99)
+Filename: pool/main/a/accountsservice/accountsservice_23.13.9-2ubuntu6.1_amd64.deb
+Size: 71592
+MD5sum: 5f130711e0adcc2d2a7982744c23b0eb
+SHA1: e908a83c9bc6cd4edc3c9e9d6fc7be70b1b8bf7f
+SHA256: efc0bca2de73236e90ded743b0e9224b3ace4e7bea41067af93b0559066d6d55
+SHA512: 4df0676fe0360f91a4ce32fdcdeb8cbfa489b1ba95cea7cd07035447f008143a69a93b653dd39532cfd146442b9d746221859990bf470b8bbfd9370d679a77e9
+Homepage: https://www.freedesktop.org/wiki/Software/AccountsService/
+Description: query and manipulate user account information
+Description-md5: 8aeed0a03c7cd494f0c4b8d977483d7e
+Original-Maintainer: Debian freedesktop.org maintainers <pkg-freedesktop-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: adsys
+Priority: optional
+Section: admin
+Installed-Size: 25052
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 0.16.3~24.04.2ubuntu0.24.04.1
+Recommends: ubuntu-advantage-desktop-daemon
+Suggests: curlftpfs, ubuntu-proxy-manager, python3-cepces
+Depends: libc6 (>= 2.34), libglib2.0-0t64 (>= 2.16.0), libkrb5-3 (>= 1.6.dfsg.2), libpam0g (>= 0.99.7.1), libsmbclient0 (>= 2:4.0.3+dfsg1), libwbclient0 (>= 2:4.0.3+dfsg1), init-system-helpers (>= 1.52), python3, python3-samba, samba-dsdb-modules, sssd | winbind, sssd | krb5-user, sssd-dbus | winbind, apparmor, cifs-utils, nfs-common, gvfs
+Filename: pool/main/a/adsys/adsys_0.16.3~24.04.2ubuntu0.24.04.1_amd64.deb
+Size: 6624736
+MD5sum: 1d7206f5bee075b913fda173b2040866
+SHA1: 835e807bc437ba105322f999f3f99932500812a0
+SHA256: 99e41b13489334309f4d9485d67ea54ad9b16a8f16408342d1fe9e5536cbfae7
+SHA512: 7f4616258df59345356a74e9ab5a42c04a56d6b35591e17d28646f42fd54c487ba4f794db5cc503ed5a2300b3282461712c17b2fd6aaf0cd596ffb983d59397b
+Homepage: https://github.com/ubuntu/adsys
+Description: AD SYStem integration
+Description-md5: 9cb0b39321e000a2d2b61ddc74cad714
+Built-Using: golang-1.23 (= 1.23.1-1~24.04.1)
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aide
+Priority: optional
+Section: admin
+Installed-Size: 270
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 0.18.6-2ubuntu0.1
+Recommends: aide-common (= 0.18.6-2ubuntu0.1)
+Replaces: aide-dynamic, aide-xen
+Suggests: figlet
+Provides: aide-binary
+Depends: libacl1 (>= 2.2.23), libaudit1 (>= 1:2.2.1), libc6 (>= 2.38), libcap2 (>= 1:2.10), libext2fs2t64 (>= 1.46.2), libmhash2 (>= 0.9.9.9), libpcre2-8-0 (>= 10.22), libselinux1 (>= 3.1~), zlib1g (>= 1:1.1.4)
+Filename: pool/main/a/aide/aide_0.18.6-2ubuntu0.1_amd64.deb
+Size: 118456
+MD5sum: c86af47d3508d17408a4e57bd6f50c1a
+SHA1: f4b3d69e3170c7e7695fef11a7ab463522861a75
+SHA256: f6995724891df956e1d0d10eae9740b3caf4ef7406afdc37d1d149095bfadbb7
+SHA512: f91a2f5b56b3632306797cd15a3ee6f1491bd2d0e8671895c29f8039aa08fd0cc1053e566e568ca42e7d3c6924560e37921210832253e8f8da407b906e1b8f5c
+Homepage: https://aide.github.io
+Description: Advanced Intrusion Detection Environment - dynamic binary
+Description-md5: 1d70ba920a3b80bc791be197bf18814c
+Original-Maintainer: Aide Maintainers <aide@packages.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aide-common
+Source: aide
+Priority: optional
+Section: admin
+Installed-Size: 438
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 0.18.6-2ubuntu0.1
+Recommends: cron | cron-daemon, bsd-mailx | mailx | s-nail
+Depends: aide (>= 0.17), liblockfile1, ucf (>= 2.0020), debconf (>= 0.5) | debconf-2.0, systemd | systemd-standalone-sysusers | systemd-sysusers
+Filename: pool/main/a/aide/aide-common_0.18.6-2ubuntu0.1_all.deb
+Size: 82250
+MD5sum: c5ea8ac817916d1755968f2984073bdb
+SHA1: 7175794e085037e38d4abb68debef4b269f2248f
+SHA256: 4f01a0582611e6db4fe2f092df418d58f6dbaf12632da28b3200c286dbc04827
+SHA512: dd073f0680728d3a62d7573340c100d8d555ae7898b76d49d2ac5194d84fae2afe098b82efbdab8b6de1929a94deb50b01b0c6336493e36b4827ebb9fb81d7c6
+Homepage: https://aide.github.io
+Description: Advanced Intrusion Detection Environment - Common files
+Description-md5: 7a8490e442a29581e6cca1b191be3f62
+Original-Maintainer: Aide Maintainers <aide@packages.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: amavisd-new
+Priority: extra
+Section: mail
+Installed-Size: 2780
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:2.13.0-3ubuntu2
+Recommends: libnet-patricia-perl
+Replaces: amavis
+Suggests: apt-listchanges, arj, cabextract, clamav, clamav-daemon, cpio, lhasa, libauthen-sasl-perl, libdbi-perl, libjson-perl, liblwp-protocol-https-perl, libnet-ldap-perl, libnet-ssleay-perl, libsnmp-perl, libwww-perl, lzop, nomarch, p7zip, rpm, spamassassin, unrar, altermime
+Provides: amavis
+Depends: debconf | debconf-2.0, file, libarchive-tar-perl, libarchive-zip-perl, libberkeleydb-perl, libconvert-tnef-perl, libconvert-uulib-perl, libdigest-md5-perl, libio-stringy-perl, libmail-dkim-perl, libmailtools-perl, libmime-base64-perl, libmime-tools-perl, libnet-libidn-perl, libnet-server-perl, libtime-hires-perl, libunix-syslog-perl, libnet-snmp-perl, pax, perl | libcompress-raw-zlib-perl, systemd | systemd-standalone-sysusers | systemd-sysusers, perl:any
+Conflicts: amavis
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/a/amavisd-new/amavisd-new_2.13.0-3ubuntu2_all.deb
+Size: 633170
+MD5sum: 3dd7264bbd86ee79c12708f1139caeab
+SHA1: 04f7658b2b40915cc1652fc93cc467aadc3fb94b
+SHA256: 5f502aa3da391f46018ab04e3482009dd21b5290e23ba7f5ee947ab70fff1e52
+SHA512: c6a251eb41686ed12fde56d17cae0496e5d157f14d3947b7121c8e831a724a57a69b4972d30bf71b048c35c18f542214886627e027c00cf443f35fb38e685005
+Homepage: https://www.ijs.si/software/amavisd/
+Description: Interface between MTA and virus scanner/content filters
+Description-md5: d95fd9c270e69763b2674a7c7629b731
+Original-Maintainer: Brian May <bam@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: amd64-microcode
+Priority: extra
+Section: admin
+Installed-Size: 885
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 3.20251202.1ubuntu0.24.04.1
+Recommends: initramfs-tools (>= 0.113~) | dracut (>= 044) | tiny-initramfs
+Replaces: linux-firmware (<< 20220819.git8413c63c-0ubuntu1~)
+Breaks: intel-microcode (<< 2), linux-firmware (<< 20220819.git8413c63c-0ubuntu1~)
+Filename: pool/main/a/amd64-microcode/amd64-microcode_3.20251202.1ubuntu0.24.04.1_amd64.deb
+Size: 458436
+MD5sum: cff0a2c9f36d6485a2841ac693401d9a
+SHA1: ae7616ec9c720b4e111ca0bcce6055d6ab9668ec
+SHA256: 75f6860067115841864a4aaa2468665f9f398d3142a8a8b12ad07ebe9e00e4db
+SHA512: f7883472525df01b9a41e063c4d306b6950e45baddd0864273bb25262596012a7e5f8557fe847b834ef77e9557888de36baf5443b6f9ed6da5f02ef0b7362b77
+Description: Platform firmware and microcode for AMD CPUs and SoCs
+Description-md5: c5296e9fb6c0cbc6d0e238cd0cf80dc3
+Original-Maintainer: Henrique de Moraes Holschuh <hmh@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal
+
+Package: anope
+Priority: optional
+Section: net
+Installed-Size: 15198
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.0.12-1ubuntu1
+Recommends: default-mta | mail-transport-agent
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libgnutls30t64 (>= 3.8.1), libldap2 (>= 2.6.2), libmysqlclient21 (>= 8.0.11), libpcre2-8-0 (>= 10.22), libsqlite3-0 (>= 3.5.9), libstdc++6 (>= 13.1), init-system-helpers (>= 1.51), lsb-base (>= 3.2-14)
+Breaks: ircd-hybrid (<< 8.2.23)
+Filename: pool/main/a/anope/anope_2.0.12-1ubuntu1_amd64.deb
+Size: 3048094
+MD5sum: 25fb318bf5dc434c85b4fcf56a0b6714
+SHA1: 633fd539f59594c8fe04f2ab22a176ae756d0441
+SHA256: 26bdc15c68d2d518d9499259e48c3f491dd673068355d7b64dc06c06ee45b29b
+SHA512: 3355691e5d1a45f367a015d0d9e6ff421a6ad2ed6261c7df410d0068b701e8520bac8632d02e4ea6e251f3514797bb5190a8eb807fe62d0b4e5bd4304139105e
+Homepage: http://www.anope.org/
+Description: IRC Services designed for flexibility and ease of use
+Description-md5: 95a7e1fe6464d28773955cb4faff8689
+Original-Maintainer: Dominic Hargreaves <dom@earth.li>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-api
+Source: aodh
+Priority: optional
+Section: web
+Installed-Size: 20
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: adduser, apache2 | httpd, libapache2-mod-wsgi-py3, lsb-base, python3-aodh (= 1:18.0.0-0ubuntu1.1)
+Filename: pool/main/a/aodh/aodh-api_18.0.0-0ubuntu1.1_all.deb
+Size: 2594
+MD5sum: 95bec11b8acdf13e97c230f9a01369cf
+SHA1: fae53aa10d9595f10eab742bc1399cf1abb47f97
+SHA256: be7533672afe04478af49a61590dbe645d69780422b92253354a8978dec2804f
+SHA512: cf693a1e506f01cfe3212a5bbcdd34b56332ded41de6790a3618dfe0d36e48e91e458a3f45eea8df2cd05ac2c0d73ad704b60c4731aade7296c5e2b8702ce576
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack Telemetry (Ceilometer) Alarming - API server
+Description-md5: 6b8d05cc8a7eaa3240864a08b5d1cd55
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-common
+Source: aodh
+Priority: optional
+Section: web
+Installed-Size: 74
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: adduser, dpkg-dev
+Filename: pool/main/a/aodh/aodh-common_18.0.0-0ubuntu1.1_all.deb
+Size: 19408
+MD5sum: 69aaec054e5d205fe0eaca0430f14472
+SHA1: bd0ccb84108e086c644df7e8fc60c3295d6a0e26
+SHA256: aea1b95d6dfa8d1204aae31e8189eeeb1ceca8dc47fdab29c94a2e6f33d7d16b
+SHA512: 81a3d28fa7b739af18e5ad37e1bc757bb5ec6cfaab0a4868254d34029e53c4602112eb18c2f7b4b7bf590df008f3b427abc011a50eee77a5590bbb99f0b67528
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack Telemetry (Ceilometer) Alarming - common files
+Description-md5: 4d4a9638c22eafe95e8cdbfdae651022
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-doc
+Source: aodh
+Priority: optional
+Section: doc
+Installed-Size: 3046
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: libjs-sphinxdoc (>= 7.2.2)
+Filename: pool/main/a/aodh/aodh-doc_18.0.0-0ubuntu1.1_all.deb
+Size: 967410
+MD5sum: 06a70c64bc37dc45764d2a1841fde284
+SHA1: 6ffe5e0286365092191e1fec08d521b6a48120d2
+SHA256: 053edfba6f299f953f26c1ee6c0604ad4c9654cdfeba72aee78b9bfea67f20d6
+SHA512: ce4df0008770d8230a5bf95f923e55bce69d380093934416737aee621da930bc65285a2e910962c5877c4ce78150f9d98e21e05f930ee5e39af8df9c86d566d5
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack efficient metering counters system - doc
+Description-md5: 4ccc03ab50d461abc9243b8af3d07f6a
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-evaluator
+Source: aodh
+Priority: optional
+Section: web
+Installed-Size: 31
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: lsb-base, python3-aodh (= 1:18.0.0-0ubuntu1.1)
+Filename: pool/main/a/aodh/aodh-evaluator_18.0.0-0ubuntu1.1_all.deb
+Size: 5410
+MD5sum: d45ead64493e7cd50a056de826acdc27
+SHA1: 1aca513823ed72541dbd5772db1056413bc1144b
+SHA256: 4462a02c06c61d3f580fb0d808d62f2d8942a8be536dccea977c41fecc47c9cb
+SHA512: 4532e2ec86d97a7229a384a9a1b40753c4ae49a8989bb5052e26f6eca291e57fd4c052eead22202283ec69e3f9a7d3f45f91de140ad54fc9afc3654db743ed85
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack Telemetry (Ceilometer) Alarming - alarm evaluator
+Description-md5: fe4c736374d97e3e64811d6cf36d5251
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-expirer
+Source: aodh
+Priority: optional
+Section: web
+Installed-Size: 31
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: lsb-base, python3-aodh (= 1:18.0.0-0ubuntu1.1)
+Filename: pool/main/a/aodh/aodh-expirer_18.0.0-0ubuntu1.1_all.deb
+Size: 5468
+MD5sum: 8673761de10f57934f151829dc46f236
+SHA1: 323261f5b37563206d23f1995a26556eb939fa00
+SHA256: f7218f1f221dd033981c0c589a1ca72146e711384904b1b1eb3a2c99fc198e11
+SHA512: f00a338adbb45ee2ceb8b5adf1d0c42ba0a71b4f5e00e2e8483b1065758b9e5b5c25fb35cf090efcc5330cefa0cc3e2a5a8c53a7f9e108a8871d939a056afe49
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack Telemetry (Ceilometer) Alarming - expirer
+Description-md5: 51f8b5079e2ff8324ac5cb238d635e6d
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-listener
+Source: aodh
+Priority: optional
+Section: web
+Installed-Size: 31
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: lsb-base, python3-aodh (= 1:18.0.0-0ubuntu1.1)
+Filename: pool/main/a/aodh/aodh-listener_18.0.0-0ubuntu1.1_all.deb
+Size: 5418
+MD5sum: bda77e9349ea1fff6266b815f364e4ea
+SHA1: 46349ef27c6eb8e3be901e2a1a3b2e7d211f6a83
+SHA256: ba1a5f8092f0af34545bc64ad5bb72f03a7d4bcfb9824560d96e148d80a71f64
+SHA512: af255c303a064bfbbd4c4d6d4bd74177ca14297979dbea83414793653bd9fa055eef1f45f61fb55d7d84e9b241654555a914cbb8ff0cf23439b193fed11e4c06
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack Telemetry (Ceilometer) Alarming - listener
+Description-md5: 87e1470b816f8799b76e76049bd8f4ed
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aodh-notifier
+Source: aodh
+Priority: optional
+Section: web
+Installed-Size: 31
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:18.0.0-0ubuntu1.1
+Depends: lsb-base, python3-aodh (= 1:18.0.0-0ubuntu1.1)
+Filename: pool/main/a/aodh/aodh-notifier_18.0.0-0ubuntu1.1_all.deb
+Size: 5398
+MD5sum: 2772e7a56d6ddefebcde4a9a86e04f85
+SHA1: 80c63376c0e0c4eb87897aa13812e84d121bc268
+SHA256: b8706dcb4ff2cc44a67b83791ae53ed8ff166b73280a38efd7d1d0bdf0a8ac99
+SHA512: 0cb4a3eb84b0d7f8d480ff2fc13a740a4688d0c03b17642c3e8020ce6bd0e2ee11f08f5a15c05c71223ff6b42844b3262cad1c01dfb35eee53a3f374a5de5e1c
+Homepage: https://opendev.org/openstack/aodh
+Description: OpenStack Telemetry (Ceilometer) Alarming - alarm notifier
+Description-md5: 208a8b4aba2f6446389952d8bdf9281e
+Original-Maintainer: PKG OpenStack <openstack-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: apache2
+Priority: optional
+Section: web
+Installed-Size: 458
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.58-1ubuntu8.21
+Recommends: ssl-cert
+Suggests: apache2-doc, apache2-suexec-pristine | apache2-suexec-custom, www-browser, ufw
+Provides: httpd, httpd-cgi
+Depends: apache2-bin (= 2.4.58-1ubuntu8.21), apache2-data (= 2.4.58-1ubuntu8.21), apache2-utils (= 2.4.58-1ubuntu8.21), media-types, perl:any, procps
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/a/apache2/apache2_2.4.58-1ubuntu8.21_amd64.deb
+Size: 90228
+MD5sum: 7a08ac10d3a28c17c77608922da5196f
+SHA1: 7512d51656fc2c06f180aa12028131ac2c9ada35
+SHA256: 9c70b2a322f8bb93134472074607caac672680a7841cdc337fa6a0eac288242f
+SHA512: f12cce56144aad855dd4144e61182b86f73663bd961aaeef13b13015ba22bf2d22d95dc523157fc126c2eb19efd3c547672d8d5375810941b963419e7d0ad1d7
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server
+Description-md5: d02426bc360345e5acd45367716dc35c
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: lamp-server
+
+Package: apache2-bin
+Source: apache2
+Priority: optional
+Section: httpd
+Installed-Size: 5025
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.58-1ubuntu8.21
+Suggests: apache2-doc, apache2-suexec-pristine | apache2-suexec-custom, www-browser
+Provides: apache2-api-20120211, apache2-api-20120211-openssl1.1
+Depends: perl:any, libapr1t64 (>= 1.7.0), libaprutil1-dbd-sqlite3 | libaprutil1-dbd-mysql | libaprutil1-dbd-odbc | libaprutil1-dbd-pgsql | libaprutil1-dbd-freetds, libaprutil1-ldap, libaprutil1t64 (>= 1.6.0), libbrotli1 (>= 0.6.0), libc6 (>= 2.38), libcrypt1 (>= 1:4.1.0), libcurl4t64 (>= 7.28.0), libjansson4 (>= 2.14), libldap2 (>= 2.6.2), liblua5.4-0 (>= 5.4.6), libnghttp2-14 (>= 1.50.0), libpcre2-8-0 (>= 10.22), libssl3t64 (>= 3.0.0), libxml2 (>= 2.7.4), zlib1g (>= 1:1.1.4)
+Filename: pool/main/a/apache2/apache2-bin_2.4.58-1ubuntu8.21_amd64.deb
+Size: 1341896
+MD5sum: ae844523ab709f65bd2e0d9cec321ae6
+SHA1: 2faf48c026f6ffcaa24413fba1a280e5cb157297
+SHA256: 419405965774e48552e24123593666fd784cd7a463efa3a7b4155fe58b314994
+SHA512: 0b0c63bc85aa8f794df7d3113b6c17c36a2bc3be53652c3ce76b2978e47224ecec52dbc033d57aa394850875f0ebf45b95c7944326c3bbf30c8179190ab9fbde
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server (modules and other binary files)
+Description-md5: 37901ca6bbb9305b61d0920ecc08204f
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: lamp-server, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi
+
+Package: apache2-data
+Source: apache2
+Priority: optional
+Section: httpd
+Installed-Size: 857
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.4.58-1ubuntu8.21
+Filename: pool/main/a/apache2/apache2-data_2.4.58-1ubuntu8.21_all.deb
+Size: 163250
+MD5sum: 26597e8ef1f480154f342b1871a9eaef
+SHA1: 28d38cfc547e5c017fe9c18700ba8c97ff4f3e33
+SHA256: 6fa48a97f317da9ebb5f72ebfa0cee328a9ab56ad7b5172211a8e4d940611302
+SHA512: b85473c1ca12ccb13233a80467e6913b89378c7deda8766041d7bb184d124598194d2992e4df60244a31ece0a9462ea3d60c6d576e72e2d6272034d43918321b
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server (common files)
+Description-md5: 9f2fab36019a61312dec627d1cd80365
+Multi-Arch: foreign
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: lamp-server
+
+Package: apache2-dev
+Source: apache2
+Priority: optional
+Section: httpd
+Installed-Size: 1000
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.58-1ubuntu8.21
+Provides: dh-apache2, dh-sequence-apache2
+Depends: debhelper (>= 10), libapr1-dev, libaprutil1-dev, libpcre2-dev, openssl, perl:any
+Filename: pool/main/a/apache2/apache2-dev_2.4.58-1ubuntu8.21_amd64.deb
+Size: 205524
+MD5sum: 31ca88181a2421a3806dc8b94d5e4939
+SHA1: 414e79db5ef0f50e2e05605cc826f0dfc116e158
+SHA256: 851d7f6f516b5923316321fa3c0f9020a4171c06b837f32fdd8a7d7e7f959fdc
+SHA512: 811409e891df15ec08e91b3e9b64ccf849b6d2c0ccb6650e04a645ebf542da48e891c9b9281cea815d0e98934e3a5bc272ac6680eef83c1a2d01e78cab2222fd
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server (development headers)
+Description-md5: ec5fb4465b2fd1034115a06268054ae9
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: apache2-doc
+Source: apache2
+Priority: optional
+Section: doc
+Installed-Size: 25128
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.4.58-1ubuntu8.21
+Recommends: apache2
+Filename: pool/main/a/apache2/apache2-doc_2.4.58-1ubuntu8.21_all.deb
+Size: 3899384
+MD5sum: 6e6a32f830a6ed793c7061eb8a146ac7
+SHA1: 5ed025e1954a004ea0b4600dab8c3256a61d1605
+SHA256: ddb57863810f02d3d2f0d9ac956d0c333b2b3340445654a045af72ce57d9ce19
+SHA512: aea7838e6165da4305183882ea7e7ea1cdc66a69fff40e6841b293849abe855a92a4da87bdbb3fac1b8f29aaf74b0be73b6b4f27eca16fcbd5c850699b6fe159
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server (on-site documentation)
+Description-md5: 04f8562fb3fd21e5886e40af9aeb7b7d
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: apache2-ssl-dev
+Source: apache2
+Priority: optional
+Section: httpd
+Installed-Size: 13
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.58-1ubuntu8.21
+Depends: apache2-dev (= 2.4.58-1ubuntu8.21), libssl-dev
+Filename: pool/main/a/apache2/apache2-ssl-dev_2.4.58-1ubuntu8.21_amd64.deb
+Size: 2988
+MD5sum: 6caf95ab11d0039b85d40f449aefdab2
+SHA1: 47493880c5ebc3117f145bb5262b64141748e2fa
+SHA256: e6fd3942acebc0962f5c5b1cd698462cf96fac9b36f5c6a12bc8d638e2b8fb31
+SHA512: 369e572e05ac2c76dc6fdba4fd0b7ff371b4d97183c3ce516430a779274c027bc2770397ca218880241cd6b22da81051c99e077f41244ee841dec11ab7d9c363
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server (mod_ssl development headers)
+Description-md5: 160d9bdafec462b08db62740b1eb83d2
+Multi-Arch: same
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: apache2-utils
+Source: apache2
+Priority: optional
+Section: net
+Installed-Size: 333
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.58-1ubuntu8.21
+Depends: libapr1t64 (>= 1.4.8-2~), libaprutil1t64 (>= 1.5.0), libc6 (>= 2.38), libcrypt1 (>= 1:4.1.0), libssl3t64 (>= 3.0.0)
+Filename: pool/main/a/apache2/apache2-utils_2.4.58-1ubuntu8.21_amd64.deb
+Size: 103134
+MD5sum: 19b13bbb07fa79a185f1d5e9b4841805
+SHA1: bf9af4c9ebbe97124328bdc79787a11279634d3f
+SHA256: ddeb823726785b89236739ae9c5c187050c51f7b26fed1d454b5b60a6644bf48
+SHA512: 2ae790d4c3aaba13eceb4e413281245af35cb981532cd99245ffe2b3a30b298a20fec3e8c87a348430194788b5456b85205b66124382c549022f5f3053256fdb
+Homepage: https://httpd.apache.org/
+Description: Apache HTTP Server (utility programs for web servers)
+Description-md5: e30a2415fa3efbbf31dd32106edbb811
+Multi-Arch: foreign
+Original-Maintainer: Debian Apache Maintainers <debian-apache@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: lamp-server
+
+Package: apport
+Priority: optional
+Section: utils
+Installed-Size: 656
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.28.1-0ubuntu3.8
+Recommends: apport-symptoms, python3-systemd
+Replaces: python-apport (<< 2.2-0ubuntu1)
+Suggests: apport-gtk | apport-kde, pkexec, polkitd
+Depends: apport-core-dump-handler | python3-zstandard, apport-core-dump-handler | systemd-coredump, gir1.2-glib-2.0 (>= 1.29.17), python3, python3-apport (>= 2.28.1-0ubuntu3.8), python3-gi, sensible-utils
+Breaks: python-apport (<< 2.2-0ubuntu1)
+Filename: pool/main/a/apport/apport_2.28.1-0ubuntu3.8_all.deb
+Size: 85294
+MD5sum: ddf28b16c6a93127586699c4c8408522
+SHA1: a489148f3353eced458b358620bc320e67d673a1
+SHA256: 090d042ec093080dd2cfd4aff104ec16f941a5264bbed5b95cb845be5044e218
+SHA512: 5da3889e14fbe26cd6d9d504616aa90cfc8533ff8f507766270133e669aba3a859663b837833816b501149a376f148eb5af2f20ed3147ecf0cb9ea510ddf81a5
+Homepage: https://wiki.ubuntu.com/Apport
+Description: automatically generate crash reports for debugging
+Description-md5: c04626471654f9246cf5e28b560d262e
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, ubuntu-desktop-minimal, ubuntu-desktop, cloud-image, cloud-image, server-minimal, ubuntu-wsl, server, ubuntu-server-raspi, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: apport-core-dump-handler
+Source: apport
+Priority: optional
+Section: utils
+Installed-Size: 37
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.28.1-0ubuntu3.8
+Replaces: apport (<< 2.27.0-0ubuntu7~), core-dump-handler
+Provides: core-dump-handler
+Depends: apport (>= 2.27.0-0ubuntu7~)
+Conflicts: core-dump-handler
+Pre-Depends: init-system-helpers (>= 1.54~)
+Breaks: apport (<< 2.27.0-0ubuntu7~)
+Filename: pool/main/a/apport/apport-core-dump-handler_2.28.1-0ubuntu3.8_all.deb
+Size: 18534
+MD5sum: e567a02365051447afc0f2dbc2cf43db
+SHA1: 141cc60b689acf02175e66491963f74760431712
+SHA256: 2d0b082e317032d08cd9fbe9ec29002c5dd378af5df202f30e477b3609491cd9
+SHA512: 60ad5aeb7f6501442890ccbcc3f36bf76c72baeaead0c65f83271e745edae31f503d2727cf6d24edd2e612615e2c55b2778f392e8edc2d3825085cb25967028a
+Homepage: https://wiki.ubuntu.com/Apport
+Description: Kernel core dump handler for Apport
+Description-md5: 014ec4edf03384dcdf5dcac2a8da318e
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, ubuntu-desktop-minimal, ubuntu-desktop, cloud-image, cloud-image, server-minimal, ubuntu-wsl, server, ubuntu-server-raspi, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: apport-gtk
+Source: apport
+Priority: optional
+Section: gnome
+Installed-Size: 77
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.28.1-0ubuntu3.8
+Recommends: gdb | gdb-minimal, update-notifier
+Depends: apport (>= 0.41), gir1.2-gtk-3.0 (>= 3.1.90), gir1.2-wnck-3.0, gnome-terminal | x-terminal-emulator, procps, python3, python3-apport (>= 2.28.1-0ubuntu3.8), python3-gi, whoopsie-preferences
+Filename: pool/main/a/apport/apport-gtk_2.28.1-0ubuntu3.8_all.deb
+Size: 9758
+MD5sum: e0ce7bb2ed252f99d4806bb2d1edbbc0
+SHA1: bef6184d9eea74d1032a77fd240851a871f07531
+SHA256: 1ef848ef21858f6393d3cc12b2d628f772e825c33160dfc60bd12165e10bc9e7
+SHA512: 7f18666216a8228b3a263cfd78e02ec69cf57d66e4d01e5b3a1ce82ecfc07a65947f1e9d366121703cb50fc07fb263bcbcae277c472e55342693d6799e3d6b93
+Homepage: https://wiki.ubuntu.com/Apport
+Description: GTK+ frontend for the apport crash report system
+Description-md5: 2f45e17d5bf22355d7921dba196ae6dd
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, xubuntu-desktop, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop, ubuntucinnamon-desktop, ubuntucinnamon-desktop-raspi
+
+Package: apport-retrace
+Source: apport
+Priority: optional
+Section: devel
+Installed-Size: 68
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.28.1-0ubuntu3.8
+Suggests: gdb-multiarch
+Depends: apt, binutils, dpkg-dev, gdb, libc6-dbg | libc6-dbgsym | libc-dbg, python3, python3-apport (>= 2.28.1-0ubuntu3.8), python3-launchpadlib
+Filename: pool/main/a/apport/apport-retrace_2.28.1-0ubuntu3.8_all.deb
+Size: 14424
+MD5sum: c072a2acba16ca9725be78111ef680f0
+SHA1: 51996b472520f48e296e2d6963e26e334ea3f190
+SHA256: 0a126146bdeb11eb595b6f48a564fc2e4c219ff0fa60dca5e096c81600dd70d8
+SHA512: c1356379db7df7488fc4c227c0b948b6df5bdf45e5f8b1dd4e1d248b625ae51324387dea8198c95413198d1143fda9aaee00d37877dd4c934aee62bec4aa8c3e
+Homepage: https://wiki.ubuntu.com/Apport
+Description: tools for reprocessing Apport crash reports
+Description-md5: 7608c287131a28c4611767ba61f02050
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: apt
+Priority: important
+Section: admin
+Installed-Size: 4108
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.8.4ubuntu0.1
+Recommends: ca-certificates
+Replaces: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~)
+Suggests: apt-doc, aptitude | synaptic | wajig, dpkg-dev (>= 1.17.2), gnupg | gnupg2 | gnupg1, powermgmt-base
+Provides: apt-transport-https (= 2.8.4ubuntu0.1)
+Depends: base-passwd (>= 3.6.1) | adduser, gpgv, libapt-pkg6.0t64 (>= 2.8.4ubuntu0.1), ubuntu-keyring, libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libgnutls30t64 (>= 3.8.1), libseccomp2 (>= 2.4.2), libstdc++6 (>= 13.1), libsystemd0
+Conflicts: apt-verify, libnettle8 (<< 3.9.1-2.2~)
+Breaks: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~), aptitude (<< 0.8.10)
+Filename: pool/main/a/apt/apt_2.8.4ubuntu0.1_amd64.deb
+Size: 1396574
+MD5sum: 1cc8f8f35c2ee639a443459b30906031
+SHA1: 4d0e677ba0855e518cb567182e56c86f3863b67b
+SHA256: ad2ea7f107f250ba88b0bfdba31812a341e3247589647aa2b03b9dc4e8abf8ed
+SHA512: 6a08a4db4fa68e8f67537bbb1fb2d3043f86f426e07e0f818b2e70ce752a7afc66bd0b6e6b0e22eeff7570a3e55972f3361d13ff766b55e5311d5f269695149f
+Description: commandline package manager
+Description-md5: 10c668f02c0c402a9c4074ed51ce9025
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, minimal, server-minimal
+Build-Essential: yes
+
+Package: apt-doc
+Source: apt
+Priority: optional
+Section: doc
+Installed-Size: 803
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.8.4ubuntu0.1
+Filename: pool/main/a/apt/apt-doc_2.8.4ubuntu0.1_all.deb
+Size: 256764
+MD5sum: caaf3a02c4137ce0e30654ff7d970b1f
+SHA1: 13fbf29413e0f77ff63d910834b917dc52aa4bbc
+SHA256: d9b87cc78b6e0638645c72631344b666b95d95b1d3ce685206899deb53db5800
+SHA512: cbc8300928e522f972f2e4fd509a0d9ae3d0787b6e1bead57ae4768768530c6de10cee8243b104008736056a3105672b23e7bde47af1b981a775686ae3b90f9e
+Description: documentation for APT
+Description-md5: bc2b838ed28e60af95d78926380a3300
+Multi-Arch: foreign
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: apt-utils
+Source: apt
+Priority: important
+Section: admin
+Installed-Size: 1009
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.8.4ubuntu0.1
+Depends: apt (= 2.8.4ubuntu0.1), libapt-pkg6.0t64 (>= 2.8.4ubuntu0.1), libc6 (>= 2.34), libdb5.3t64, libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1)
+Filename: pool/main/a/apt/apt-utils_2.8.4ubuntu0.1_amd64.deb
+Size: 315370
+MD5sum: 5773ecb697e2a70ae00befe3467d22b2
+SHA1: 61d1e9b7851326828cd43d29c6e11734524664a4
+SHA256: 244d4203093e4e47c40e7810bdecaace97501998487fc5fcd6c0a5fab6d223a3
+SHA512: 4891699a0c0c7779b009c67ad561cf173ac1ac59ad638bbfc51e92655e5d0134c12b669f1110ffb74c49407111082efeb6d351cd6266a7cf9686251799da190e
+Description: package management related utility programs
+Description-md5: f7b444874a83af2119797987e242d6af
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal
+
+Package: aspnetcore-runtime-10.0
+Source: dotnet10 (10.0.116-10.0.16-0ubuntu1~24.04.1)
+Priority: optional
+Section: devel
+Installed-Size: 23841
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 10.0.16-0ubuntu1~24.04.1
+Suggests: aspnetcore-runtime-dbg-10.0
+Depends: dotnet-runtime-10.0
+Breaks: aspnetcore-runtime-6.0 (<< 6.0.111~)
+Filename: pool/main/d/dotnet10/aspnetcore-runtime-10.0_10.0.16-0ubuntu1~24.04.1_amd64.deb
+Size: 8491694
+MD5sum: ef6757826a81cf7baf451fb2dd93babe
+SHA1: cb8ce2bb2b5c05033d4de418889fcd01fe9c9e61
+SHA256: fcea101294fdc93a73e81aa90444773965faea88d92a4ae663df57975b775a08
+SHA512: 82dbdceba43a4710cac963396c4de96aaa577faabe80b129715264364c5599f9f1bfa0a4635ad6237be1acaa6bb8c10ea8e7d58655798772a9b951ce2105ea46
+Homepage: https://dot.net
+Description: ASP.NET Core runtime
+Description-md5: 983c696b5b4b95c1cce3a22fd2df5822
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aspnetcore-runtime-8.0
+Source: dotnet8 (8.0.134-8.0.34-0ubuntu1~24.04.1)
+Priority: optional
+Section: devel
+Installed-Size: 23855
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 8.0.34-0ubuntu1~24.04.1
+Suggests: aspnetcore-runtime-dbg-8.0
+Depends: dotnet-runtime-8.0
+Breaks: aspnetcore-runtime-6.0 (<< 6.0.111~)
+Filename: pool/main/d/dotnet8/aspnetcore-runtime-8.0_8.0.34-0ubuntu1~24.04.1_amd64.deb
+Size: 8420546
+MD5sum: 226c661fda666b402fa2a9ebb134954e
+SHA1: f59c1caa1f522eaad348fb260ddc8a21dad51da3
+SHA256: 2bfe02e2ae39c75f38b4d2a92f3c10adc55f1bcfe6e133471c37bef138546cf4
+SHA512: 9514e51e81dae886c812608df6a33e50aef51f68f44cddcf8ec4f0663ac3473dc8461d21460009fcb86e7514d7d1511533e6a00d9ef6651b266535059c6b22f3
+Homepage: https://dot.net
+Description: ASP.NET Core runtime
+Description-md5: 983c696b5b4b95c1cce3a22fd2df5822
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aspnetcore-targeting-pack-10.0
+Source: dotnet10 (10.0.116-10.0.16-0ubuntu1~24.04.1)
+Priority: optional
+Section: devel
+Installed-Size: 46685
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 10.0.16-0ubuntu1~24.04.1
+Breaks: aspnetcore-targeting-pack-6.0 (<< 6.0.111~)
+Filename: pool/main/d/dotnet10/aspnetcore-targeting-pack-10.0_10.0.16-0ubuntu1~24.04.1_amd64.deb
+Size: 3527136
+MD5sum: 965a93291f97124d2e2cc2ad5f33e08a
+SHA1: a1036fab3a50a4f94ad0065c2d0348fb928595d7
+SHA256: 50d7846f337b4378a09a990c3101f042ec339e97489527a2131bbab1ffeae258
+SHA512: 1cb7d350a3183b7ad4f6c5909f6cef20b591c8a95fc2c04bd0db3a6da5c8a37acfd60648333059e8f1692a39207259f19d44db9303c2bdb712ed0b3b579b007a
+Homepage: https://dot.net
+Description: Internal - targeting pack for Microsoft.AspNetCore.App 10.0
+Description-md5: 72254be68369aa259fe575458dcd73cf
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: aspnetcore-targeting-pack-8.0
+Source: dotnet8 (8.0.134-8.0.34-0ubuntu1~24.04.1)
+Priority: optional
+Section: devel
+Installed-Size: 15243
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 8.0.34-0ubuntu1~24.04.1
+Breaks: aspnetcore-targeting-pack-6.0 (<< 6.0.111~)
+Filename: pool/main/d/dotnet8/aspnetcore-targeting-pack-8.0_8.0.34-0ubuntu1~24.04.1_amd64.deb
+Size: 1928582
+MD5sum: d662fea9b77c1ac348d71db46d620e5d
+SHA1: c3584ca2b986dbbb1f9dba594e1f21ae79a5ade6
+SHA256: 153111b3b6987f857fcfbb7ffc6936354ae88fb631801af4dabc2f77bf2dad2d
+SHA512: b84119990fc4a112f27cb4f5ffdcf4c1d360254775072e38086ea9b9f761d420874a29f83902e8527bdeb4417fd078610522b318c94048538929459d5f082ae7
+Homepage: https://dot.net
+Description: Internal - targeting pack for Microsoft.AspNetCore.App 8.0
+Description-md5: 667c3c20480c687d1a3b6b6da422115f
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: attr
+Priority: optional
+Section: utils
+Installed-Size: 152
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:2.5.2-1ubuntu0.1
+Depends: libattr1 (= 1:2.5.2-1ubuntu0.1), libc6 (>= 2.34)
+Filename: pool/main/a/attr/attr_2.5.2-1ubuntu0.1_amd64.deb
+Size: 25318
+MD5sum: d896d55b89bf00910fb9453270265e11
+SHA1: 1fb28de33a596ad8a6d3f7f99c85cc6d57155794
+SHA256: 9242ea4780a656226ce000e0d78cbdda8dc376f9ca3bff2436aaa89b2a48aaf0
+SHA512: 1f6f68544165c8e67e77dd006f16062aab5aabaea7e76bd96693f670fb0c1a8e122f55573e61b5935cb3323cbbc801ded7c9facc6e9d4293c9b7e0f8953e8cdf
+Homepage: https://savannah.nongnu.org/projects/attr/
+Description: utilities for manipulating filesystem extended attributes
+Description-md5: eba64610d62d0ff261b3286c19b2e130
+Multi-Arch: foreign
+Original-Maintainer: Guillem Jover <guillem@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: samba-server, ubuntukylin-desktop, ubuntukylin-desktop-minimal
+
+Package: avahi-daemon
+Source: avahi
+Priority: optional
+Section: net
+Installed-Size: 268
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 0.8-13ubuntu6.3
+Recommends: libnss-mdns
+Suggests: avahi-autoipd
+Depends: libavahi-common3 (= 0.8-13ubuntu6.3), libavahi-core7 (= 0.8-13ubuntu6.3), libc6 (>= 2.38), libcap2 (>= 1:2.10), libdaemon0 (>= 0.14), libdbus-1-3 (>= 1.9.14), libexpat1 (>= 2.0.1), adduser, default-dbus-system-bus | dbus-system-bus
+Filename: pool/main/a/avahi/avahi-daemon_0.8-13ubuntu6.3_amd64.deb
+Size: 66118
+MD5sum: 3d2a28c6dde9bf2b556592d8ca16e08b
+SHA1: 208fd229166455d35c2b2472acf06de875ae7cde
+SHA256: 2a348bd8a35d17d1167562d3d43e7170cce41d4c9d8fcf1d58ffac2c1d2cc72e
+SHA512: 2a47650b4a2786e8effdd659782f869c5448a642f7eed69e81e1e115d40302fc361540826b0b8ef866682cb4dcc9be1657047e0c9e938ce0869c4dda7936527b
+Homepage: https://avahi.org/
+Description: Avahi mDNS/DNS-SD daemon
+Description-md5: 13d651a25febc553220e03e75c6f4c7b
+Multi-Arch: foreign
+Original-Maintainer: Utopia Maintenance Team <pkg-utopia-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: avahi-utils
+Source: avahi
+Priority: optional
+Section: net
+Installed-Size: 148
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 0.8-13ubuntu6.3
+Depends: libavahi-client3 (= 0.8-13ubuntu6.3), libavahi-common3 (= 0.8-13ubuntu6.3), libc6 (>= 2.38), libgdbm6t64 (>= 1.16), avahi-daemon (= 0.8-13ubuntu6.3)
+Filename: pool/main/a/avahi/avahi-utils_0.8-13ubuntu6.3_amd64.deb
+Size: 25778
+MD5sum: cc907c88a107474c6ae1a84de25c44de
+SHA1: 768fd576dd10787277b6b192bc2c9070d2604cc6
+SHA256: 0e26d9138e89b5d0d718c84b6908aa053906c80d88ce8b55b7085df3378f1f9b
+SHA512: 6962856cbd80ec262bf129dc15895b18669cc669b99ca5089c871ac746790ace0aaf0a01ba3ff3abe87a184499eb598f2ec54b2219e3a3924a5f242ccbfd3643
+Homepage: https://avahi.org/
+Description: Avahi browsing, publishing and discovery utilities
+Description-md5: 58895f03e39692a5213ffb4d5bbc3564
+Original-Maintainer: Utopia Maintenance Team <pkg-utopia-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: xubuntu-desktop, lubuntu-desktop, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-unity-desktop, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop
+
+Package: awstats
+Priority: optional
+Section: web
+Installed-Size: 6926
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 7.9-1ubuntu0.1
+Recommends: libnet-xwhois-perl
+Suggests: apache2 | httpd, libnet-dns-perl, libnet-ip-perl, libgeo-ipfree-perl, liburi-perl
+Depends: perl:any
+Filename: pool/main/a/awstats/awstats_7.9-1ubuntu0.1_all.deb
+Size: 1869898
+MD5sum: c0011a38f8274b35fcc250a0f0e3d9c7
+SHA1: 8265eaf90772d583654c58bb95f6722880fd351b
+SHA256: 319b3b3d631ee043c7d4b935e791fdc810f987afa6f8f88ad1c780e4e544c87b
+SHA512: 847c11413783eb8335efeb169bee60b934f7e14dc28b89e8fe4e126dac93669ab3b03a17ddb11414a85078b256e6c620521cc2c23bcccf1adb6c61af6edad5f0
+Homepage: http://awstats.sourceforge.net/
+Description: powerful and featureful web server log analyzer
+Description-md5: 13563117d747b5d1acdce35986df9f8a
+Original-Maintainer: Christian Marillat <marillat@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: b43-fwcutter
+Priority: optional
+Section: utils
+Installed-Size: 95
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:019-11ubuntu0.1
+Depends: debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.34)
+Filename: pool/main/b/b43-fwcutter/b43-fwcutter_019-11ubuntu0.1_amd64.deb
+Size: 27492
+MD5sum: 473c575db09abf8a2e28535049070d63
+SHA1: aa2f00752e63d34e5278a0dea60b3f843b55d359
+SHA256: 7d676f1691a1cf1e79d6ecbb31de4edd349cbf4b3e42a43e73e15ccaa45a4210
+SHA512: 1907aec132a9d3b687ca242d2d3ec34ebcfe228952bc2ce30c5907233e748a976e328c031de37b5259e38d18845a3e9626ebd1d85c0cff663a89a7d360ed8666
+Homepage: https://wireless.wiki.kernel.org/en/users/drivers/b43
+Description: utility for extracting Broadcom 43xx firmware
+Description-md5: 19713b4b3c64e57d9fe7a1aec56c25e1
+Original-Maintainer: Debian QA Group <packages@qa.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: bind9
+Priority: optional
+Section: net
+Installed-Size: 944
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: bind (<< 1:9.13.6~)
+Suggests: bind-doc, dnsutils, resolvconf, ufw
+Depends: adduser, bind9-libs (= 1:9.18.39-0ubuntu0.24.04.9), bind9-utils (= 1:9.18.39-0ubuntu0.24.04.9), debconf | debconf-2.0, dns-root-data, iproute2, netbase, libc6 (>= 2.38), libcap2 (>= 1:2.10), libjson-c5 (>= 0.15), liblmdb0 (>= 0.9.7), libmaxminddb0 (>= 1.3.0), libnghttp2-14 (>= 1.3.0), libssl3t64 (>= 3.0.0), libsystemd0, libuv1t64 (>= 1.40.0), libxml2 (>= 2.7.4), zlib1g (>= 1:1.1.4)
+Pre-Depends: init-system-helpers (>= 1.54~)
+Breaks: bind (<< 1:9.13.6~)
+Filename: pool/main/b/bind9/bind9_9.18.39-0ubuntu0.24.04.9_amd64.deb
+Size: 258112
+MD5sum: 14a0d5015a718d368d47533f0208b9cf
+SHA1: 4f8e35852ffe1f3ebf69282ea4bb521664abe899
+SHA256: 0c0d0bdbb9c96bcd4771c8e9693cd7906f60af1c6bde5dffd616256345aac485
+SHA512: 8d109cbb2ba4060e07de140d37d994d19c76ea06800b675ae6a69ad06d4b4586f199ab89ea28cc3793853e5d66801e20ccaed37485285bf1be8827976749a556
+Homepage: https://www.isc.org/downloads/bind/
+Description: Internet Domain Name Server
+Description-md5: 2cdf89d501b5ca6fe55e945de47cc047
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: dns-server
+
+Package: bind9-dev
+Source: bind9
+Priority: optional
+Section: devel
+Installed-Size: 1590
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: libbind-dev (<< 1:9.16.0~)
+Depends: bind9-libs (= 1:9.18.39-0ubuntu0.24.04.9)
+Breaks: libbind-dev (<< 1:9.16.0~)
+Filename: pool/main/b/bind9/bind9-dev_9.18.39-0ubuntu0.24.04.9_amd64.deb
+Size: 265414
+MD5sum: 78fb903d89e77ff146cdbb12034ecf34
+SHA1: 1d0d660dbd45811e2379692bb8af85d3c9574e6e
+SHA256: 41c887f1f52f96883a20b60be80219e4a2173ad36139302bf78e3b3c81b0071e
+SHA512: e1b40f5fe21857ade2deb65a1586f8380d1adb464ae3db76a6c7aa70e726a398ee700af4c2bad29bf37b75475b9f0242d3c69e41637989ec31e44651a0d268c9
+Homepage: https://www.isc.org/downloads/bind/
+Description: Static Libraries and Headers used by BIND 9
+Description-md5: 69797331ca76eb64604dd14b287f8572
+Multi-Arch: same
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: bind9-dnsutils
+Source: bind9
+Priority: standard
+Section: net
+Installed-Size: 513
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Provides: dnsutils
+Depends: bind9-host | host, bind9-libs (= 1:9.18.39-0ubuntu0.24.04.9), libc6 (>= 2.38), libedit2 (>= 2.11-20080614-0), libidn2-0 (>= 2.0.0), libkrb5-3 (>= 1.6.dfsg.2)
+Conflicts: bind-dnsutils (<< 1:9.13.6~), dnsutils (<< 1:9.13.6~)
+Breaks: bind-dnsutils (<< 1:9.13.6~), dnsutils (<< 1:9.13.6~)
+Filename: pool/main/b/bind9/bind9-dnsutils_9.18.39-0ubuntu0.24.04.9_amd64.deb
+Size: 155980
+MD5sum: 4ef742973b2a350cbbb3f646047b0f4e
+SHA1: ac28c50243166a2bc9372562de0baa1af892f1ad
+SHA256: edb46901460a673ebb73c8d6742a2c0243fee673dff70a53f6ade420ba260f09
+SHA512: d265227f460495d60e8e522cdd5c4421a1aa06cd1c848b532e323d0660c809af4bfb59028c74594f3d39b0007fcd1fc676de86c813c5620e88cee55f89b4d63b
+Homepage: https://www.isc.org/downloads/bind/
+Description: Clients provided with BIND 9
+Description-md5: ccb0596fdefabf588ea39ed7336fc421
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: standard
+
+Package: bind9-doc
+Source: bind9
+Priority: optional
+Section: doc
+Installed-Size: 7527
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: bind-doc (<< 1:9.13.6~)
+Breaks: bind-doc (<< 1:9.13.6~)
+Filename: pool/main/b/bind9/bind9-doc_9.18.39-0ubuntu0.24.04.9_all.deb
+Size: 3267864
+MD5sum: dc7f270c96f39b76134c0bfcb722c248
+SHA1: 48a8dc240b308c35c47b1dc00727f4b0b643cd91
+SHA256: d7030bbe54de95860d8cb2c69ce2f633855733a4a2e91c9077987a7888435137
+SHA512: e32f8614cc50c706e9f5bc3927b7a4179a201594c358e7d70227896da4184c9b34173f8b3ff28e8587c3fe9a56f29e623dfd391888667862f38eaed88e2f8ee3
+Homepage: https://www.isc.org/downloads/bind/
+Description: Documentation for BIND 9
+Description-md5: 33e946a174be0a402f3511f1d76b9a00
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: dns-server
+
+Package: bind9-host
+Source: bind9
+Priority: standard
+Section: net
+Installed-Size: 160
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: bind-host (<< 1:9.13.6~)
+Provides: host
+Depends: bind9-libs (= 1:9.18.39-0ubuntu0.24.04.9), libc6 (>= 2.38), libidn2-0 (>= 2.0.0)
+Breaks: bind-host (<< 1:9.13.6~)
+Filename: pool/main/b/bind9/bind9-host_9.18.39-0ubuntu0.24.04.9_amd64.deb
+Size: 50472
+MD5sum: 6d5011e6d4ebd4b60b1b0a74de087aef
+SHA1: 6a4949ecd107b9909b46649c126d9cd0fc4e9d72
+SHA256: 6230d7e1f6d7a5b356fc1dde8afb3e65574a760ffec4c51018dcfad79a1bc98e
+SHA512: 0660cc410b1b0d0ffc7ca8a418b9460dc7f4aa7bf8656a6df916b61ad73becfb7ecfaac01f16550afbfd2e8d6e1415bae9aee55ada3c36101c018581565528fb
+Homepage: https://www.isc.org/downloads/bind/
+Description: DNS Lookup Utility
+Description-md5: 2dd2359e6a96f700ef352e6924685162
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: standard
+
+Package: bind9-libs
+Source: bind9
+Priority: standard
+Section: libs
+Installed-Size: 3450
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: bind-libs (<< 1:9.13.6~)
+Depends: libuv1t64 (>= 1.40.0), libc6 (>= 2.38), libedit2 (>= 2.11-20080614-0), libgssapi-krb5-2 (>= 1.17), libjson-c5 (>= 0.15), libkrb5-3 (>= 1.6.dfsg.2), liblmdb0 (>= 0.9.7), libmaxminddb0 (>= 1.3.0), libnghttp2-14 (>= 1.12.0), libssl3t64 (>= 3.0.0), libxml2 (>= 2.7.4), zlib1g (>= 1:1.1.4)
+Breaks: bind-libs (<< 1:9.13.6~)
+Filename: pool/main/b/bind9/bind9-libs_9.18.39-0ubuntu0.24.04.9_amd64.deb
+Size: 1263158
+MD5sum: f481f0783a136fef341e8ad8bc7cae32
+SHA1: 6aee7c19af112d4283dcc55261156c1878bdeb2a
+SHA256: 8398995816db0090f7320717b6fade84f4c7ea353a04282fd4b29d1183b5b2b9
+SHA512: 4fd13fceeb7533886342a0fe1e7568067f7bbab3c6b0957e48d1df81eb8e3b6d411377c9051505a55d9201a275156277ba6a30073b3ad2869c98bd8800076a01
+Homepage: https://www.isc.org/downloads/bind/
+Description: Shared Libraries used by BIND 9
+Description-md5: 5d0130b772445112be93a9bd80da10e6
+Multi-Arch: same
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: standard
+
+Package: bind9-utils
+Source: bind9
+Priority: optional
+Section: net
+Installed-Size: 638
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:9.18.39-0ubuntu0.24.04.9
+Replaces: bind-utils (<< 1:9.13.6~), bind9utils (<< 1:9.12.0~)
+Provides: bind9utils
+Depends: bind9-libs (= 1:9.18.39-0ubuntu0.24.04.9), libc6 (>= 2.38)
+Breaks: bind-utils (<< 1:9.13.6~), bind9utils (<< 1:9.12.0~), freeipa
+Filename: pool/main/b/bind9/bind9-utils_9.18.39-0ubuntu0.24.04.9_amd64.deb
+Size: 158614
+MD5sum: 5f9ced48a90df927957a803d252a1951
+SHA1: cdf1f0707217df2bd03f688baa0a4c85efda0d21
+SHA256: 061bf42d6753e5700c32f4a9e60c2b7df3b3759b8136f986b7b2e02de3eff552
+SHA512: 6784f5577c375564ac1881e7927e1f0e8ae5238d039b6b835cd4127775f93dd79b9e1216966e1c8ac7e31dd78087c6f54a17713a3e3a5b0e5a29ac831252cf8b
+Homepage: https://www.isc.org/downloads/bind/
+Description: Utilities for BIND 9
+Description-md5: c30ede916daac07ed6c19887e9f7d3f2
+Original-Maintainer: Debian DNS Team <team+dns@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: dns-server
+
+Package: binutils
+Priority: optional
+Section: devel
+Installed-Size: 162
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Suggests: binutils-doc (>= 2.42-4ubuntu2.12), gprofng-gui
+Provides: binutils-gold, elf-binutils
+Depends: binutils-common (= 2.42-4ubuntu2.12), libbinutils (= 2.42-4ubuntu2.12), binutils-x86-64-linux-gnu (= 2.42-4ubuntu2.12)
+Conflicts: binutils-mingw-w64-i686 (<< 2.23.52.20130612-1+3), binutils-mingw-w64-x86-64 (<< 2.23.52.20130612-1+3), binutils-multiarch (<< 2.27-8), modutils (<< 2.4.19-1)
+Filename: pool/main/b/binutils/binutils_2.42-4ubuntu2.12_amd64.deb
+Size: 18132
+MD5sum: a1f9baf90502df35bfdd01a0179228f2
+SHA1: fc9a17027e05347ce25c28616b8ce9e4d2aaa88f
+SHA256: ddae2b7db560b9e182021e83216aab2dbc979d9a289414b9e7dc94d2bbe531d5
+SHA512: b5a81e45b8f35a508c117977b6176615ca44a5372045698a0a2e4a142a21a236bdf0cf44190f5bc4a1cde0644744a60901912c7bc5dc79ef828fb98187f4ed2f
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU assembler, linker and binary utilities
+Description-md5: fde49b4cfeaad346a6e094f973da28d7
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-wsl, xubuntu-desktop, ubuntustudio-photography, ubuntustudio-publishing, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop
+Build-Essential: yes
+
+Package: binutils-aarch64-linux-gnu
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 20486
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 3711922
+MD5sum: 3136988bbbbf3ce4ebe0a0b13cb13a80
+SHA1: d3f07e0cd3d4d7ad5f901cc55cfd8ec2f3b610c5
+SHA256: 422e040beeb38c2f1dd6beaa0b22eed85e16aa7b2fe85d81961a04f1c3f0451c
+SHA512: 8f915c10ee16b4299a905a26ec4263e57dcf1f533a876c485d8116f4dc3c9c24308b769da9a8cbe8f37537f5cc36a2d82b9a3808b9bd5965b7c79d31dfb5f3a9
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for aarch64-linux-gnu target
+Description-md5: 102820197d11c3672c0cd4ce0becb720
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-aarch64-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 65355
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-aarch64-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-aarch64-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 62771284
+MD5sum: 6b4f94d5bbd345be273571c37f6c0d37
+SHA1: df39efcea00a27ab032522603c8540dbcfb350a4
+SHA256: b38390fb0ecae82c3029c2e9389f7135b4305b86241fe026678739dd14488b74
+SHA512: b79955f009cf9f0cd584cc36f97c4086a8ed8bc45b9faa252302fdbea78dc285cd9627e4f932edd678a11fcb0bc57fffad5a1457043bc908f6e3fd4ef7974311
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for aarch64-linux-gnu target (debug symbols)
+Description-md5: fff9959cbd9ee77b431761dfbbeae3a2
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-arm-linux-gnueabihf
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 16278
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-arm-linux-gnueabihf_2.42-4ubuntu2.12_amd64.deb
+Size: 3552738
+MD5sum: 064bfd6a92571e6fae70b46f535d9b39
+SHA1: 92cc3ddef29c4fbc15b7239958f5a3bec54b7a2c
+SHA256: 101694251a00782a93e9bd178a3963965466ec524532ea341a36846011db4d2b
+SHA512: b713d35654d53e7b71032ba027474083de6044f4670b8cbd0eb025b67b0906811729c97352df84d4ba7e213f6b297d89a5a84b1ab9c93adde66f9981db1606b4
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for arm-linux-gnueabihf target
+Description-md5: 2ec28d2fca9d25fb5889c002730bf7a7
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-arm-linux-gnueabihf-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 63118
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-arm-linux-gnueabihf (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-arm-linux-gnueabihf-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 60681018
+MD5sum: cabcdf36675085e7141ac82264fd2c73
+SHA1: c02f166983634439e4446b3a0aaaeecb1b6a0550
+SHA256: 94dd62e9e62586c3ecc9babcd0d089e8342b217bc396a3cea7c00c5f7043e588
+SHA512: c3b50729f90242eb84279b694e1ffcdc01b2909c731da7105de8143cdb9f6faff8c70990eb68110caec58760630d340648f33061742d7397a3dcc16e2d78bbe2
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for arm-linux-gnueabihf target (debug symbols)
+Description-md5: 5f3fb1fe8ab9e0b0adfc0d09a83ce8bc
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-common
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 564
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.38.50.20220527-2), binutils-multiarch (<< 2.38.50.20220527-2)
+Breaks: binutils (<< 2.38.50.20220527-2), binutils-multiarch (<< 2.38.50.20220527-2)
+Filename: pool/main/b/binutils/binutils-common_2.42-4ubuntu2.12_amd64.deb
+Size: 241106
+MD5sum: 0b4e7dd6a3811b3e50be543745a87f0a
+SHA1: 6838f7ca5b6f1296644ee17dee03b5beb3bd83fe
+SHA256: 5e22790745db665919faabcfd4afd8fbe72553f58c7d7e479019669220788cbc
+SHA512: 831ac67a1ea90b7ed16aff1226c545b05f532c756f493af51c7d8542668c782c9aa9a4502b9b4b334b68948bcce336f927a5bfd9ddfbf26c1fcf6732e429a729
+Homepage: https://www.gnu.org/software/binutils/
+Description: Common files for the GNU assembler, linker and binary utilities
+Description-md5: 4ccec6ceb2c180320ed503f61b81ec4b
+Multi-Arch: same
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-wsl, xubuntu-desktop, ubuntustudio-photography, ubuntustudio-publishing, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop
+Build-Essential: yes
+
+Package: binutils-dev
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 73786
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: libbfd-dev, libc5-dev
+Provides: libbfd-dev
+Depends: binutils (= 2.42-4ubuntu2.12), libbinutils (= 2.42-4ubuntu2.12), libctf0 (= 2.42-4ubuntu2.12), libctf-nobfd0 (= 2.42-4ubuntu2.12), libsframe1 (= 2.42-4ubuntu2.12)
+Conflicts: libbfd-dev
+Filename: pool/main/b/binutils/binutils-dev_2.42-4ubuntu2.12_amd64.deb
+Size: 11564160
+MD5sum: 681b42d019328784b7fb772acc34f415
+SHA1: 710b55a6ede8d214019f15ae3c2fa31c3e3bd809
+SHA256: e8ba2eaaaed1af483910d87406b5a7b8c50fa097cf7e7967d8a05e1680d41851
+SHA512: 8b71d14e7b0935f88015c2aafffd6cb306c57d6e67dfeb389a8a566eb6f6a3ea980b307cb8795220bf127f40aa1035c47078ca69cad2ca907d625cbc4d865441
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities (BFD development files)
+Description-md5: ddc22c04156534b000b4f021b88a6023
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-doc
+Source: binutils
+Priority: optional
+Section: doc
+Installed-Size: 859
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.42-4ubuntu2.12
+Suggests: binutils (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-doc_2.42-4ubuntu2.12_all.deb
+Size: 788884
+MD5sum: 06bbadbb568d856f4d5138c783c8b1b6
+SHA1: 6987a7deb785bdc5ecd254c29f4e19c6911c8074
+SHA256: df0b2362bb5003106399f303c95b71432e9ae2d06d7373ef41c01a07b886b30a
+SHA512: 15b5144b8dedbef6076fbfda54c2f2087d3f3e896cd4da6b2b83994c05a6a3a33eab8a22aad28040ef747fa8f50033225bdf4f20c7cdb74a5c17fc08e536438f
+Homepage: https://www.gnu.org/software/binutils/
+Description: Documentation for the GNU assembler, linker and binary utilities
+Description-md5: 61fd9f95707b9eb9ad8fe9b13a862636
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-i686-gnu
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 16133
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Provides: binutils-i586-gnu
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-i686-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 3449538
+MD5sum: abae3ee5592767e17301c26c364d6de1
+SHA1: 52e3d5a882754da1a8e69dd3c5caccf6245d1e21
+SHA256: 7d011fc64e263ec1d5b5210aa29225b9649a4f787fe1b10fa6be71cf58e76004
+SHA512: 99c52c5e1149e186928476e1dac831c2b1fe20f11af023f4c56d13c20c43ee47860a30573e3527472ff4609ad7bfd6e680a05733af2385b12d463aa803c2eb2c
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for i686-gnu target
+Description-md5: ccc7d6111b3566e537d3350678c3f34f
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-i686-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 62969
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-i686-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-i686-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 60554096
+MD5sum: c22dfa00e275d8a1c4f8f5665464b638
+SHA1: 166f3bb354163f47712cdd1c37a7b31d29bad469
+SHA256: 778b5d252879c85ab86ccdd6846f3d1de8c3c10c7d2d942bb7bdf50fef741e76
+SHA512: c4debbd6ddd113486888c658beefa8424ebd91488d83004f53db88b6a32a1d611c78c330a3950b3c0c321616e603fd83033473a6e3cb0117d25d9c3b8ee008f9
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for i686-gnu target (debug symbols)
+Description-md5: 7fa23a1128d32cddc515c64d985711d8
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-i686-kfreebsd-gnu
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 13949
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Provides: binutils-i586-kfreebsd-gnu
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-i686-kfreebsd-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 2825124
+MD5sum: ab0893ed766216ac84642b8af552315b
+SHA1: edf8c3cd69822cade20f9bf6b726cbf8300b9b34
+SHA256: d32e79e3f277318e32e6c5e3bbfe5720d4ae40d3628b332ad8ea6ca6697dda59
+SHA512: 94ee71dd7b53fcd2409637da316cb73c7cc4188ae01a5c60b57a89dd9f2019a72a7697c07d03ece6736230d599dec71815f5aab790166c0e48201a2ec40ad38e
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for i686-kfreebsd-gnu target
+Description-md5: b101ac7fc9931a1a7099bf540f2d31fc
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-i686-kfreebsd-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 48190
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-i686-kfreebsd-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-i686-kfreebsd-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 46289920
+MD5sum: bf4048fb4c09eca1d6d272a220e20b10
+SHA1: 809761fb713deb35ef0de8a71ad7420dd309dbb4
+SHA256: 579406000479c2eee83da1437f507fc556a49b002c3a4b0e4d77ec97a9dfe22b
+SHA512: a77bbb566caf3cf4ff808b4e6c173e34227cdb89acfee23b4891a13620b4bea13e045e99285bb2bae876b8346cd665b3269a3939b1c2719ec8ce4a6f223ff805
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for i686-kfreebsd-gnu target (debug symbols)
+Description-md5: f64cf08f139ecca7d3aba66543945a83
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-i686-linux-gnu
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 14550
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Provides: binutils-i586-linux-gnu
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-i686-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 2895178
+MD5sum: 984bf83171a08fd88d46d94f02e6d6d2
+SHA1: 7bc4d59e3ea1067529d3fa75fc9edd84cb2926b3
+SHA256: 4a441ae145049e5e176d333770e09c0d7726be9bbc32be9f4701e157aa9bc004
+SHA512: 5dc630790d713d22563e90d1f9814f7c302a9778d983205a21a7eb1d0e1ac21cfcbe49865c10d9673f4ab843053858f88f52f034e9e5478bafb8a02dbdce68fd
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for i686-linux-gnu target
+Description-md5: a258d082c4beac7004f113b000f44c13
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-i686-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 50039
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-i686-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-i686-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 48117602
+MD5sum: dec80038297b3eafa249d7458fb85fd0
+SHA1: b573a7753c76c404c0241a07cd487d347b873b95
+SHA256: 104ac884c52036c8e39092f65bb8cf212cb0699b57982b66dcd19f3dc2c8a7b8
+SHA512: f83b550170b93a99c46402813f3d9824f29d6a9f468a1f33414dc7abf37a37c3e477069474657cbcde63f7f34ab8e4202d330bc0c0cd893c99556efeca982c7f
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for i686-linux-gnu target (debug symbols)
+Description-md5: f9e2b93b0081f6e9f8ef3142302562df
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-loongarch64-linux-gnu
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 5252
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-loongarch64-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 1351612
+MD5sum: da8ea8a73e393749a8d444f3dcf7f788
+SHA1: 08045e8477534f0358844dc6f7f8a20e37a42e17
+SHA256: a6f69d8b369d10dc43c58aba2903bc0442331b83f314e13a8e4203320a66b2a3
+SHA512: 2fc6b13ff62e73aabfb0e1335f6131cb94a53a91170622eb25d84451f30387826fa82f1d39f7df2ba62a8413760bc5ef3f8f9c62ce7976fcfc17a6c889712919
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for loongarch64-linux-gnu target
+Description-md5: e0788e06a0c5e6f4d3c502531d042d21
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-loongarch64-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 5869
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-loongarch64-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-loongarch64-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 5384738
+MD5sum: 50990524a1d684c19313d38db74dbf32
+SHA1: f2fa5bb1a7c26171350888881d927b158df6caf4
+SHA256: 4a19308a5ca3bdaf1af0f0842c987ff7811b7b3144e4d9e3916e3ef26979ed54
+SHA512: 115e11ea366b71771ba908ba7aff8244c83f92c8f0948c6703e81a3f9feec02830d31319ca0fe3f028f415b77e42780d4a38f45634568495678575a1d6aa8640
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for loongarch64-linux-gnu target (debug symbols)
+Description-md5: bc5ff14fa06d94710490a1c164f1c3b0
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-multiarch
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 11973
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: libc6 (>= 2.38), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.0), binutils (= 2.42-4ubuntu2.12), binutils-common (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-multiarch_2.42-4ubuntu2.12_amd64.deb
+Size: 2614550
+MD5sum: 29b9e608211b5a4765a42ba1ccb276be
+SHA1: d5512c8ad2ea7b6b49caf95c31ea2aa09eb7188a
+SHA256: 3082818ab45e6e3261af137a9360b3dd278ef78a4491de061b01c00d771479f1
+SHA512: f674f8188ad78e6784fa9e7bbb8ebb018825494f5fd421f0261af66d83c3d55d776f25b26c4c4ab22e4e85218e46f4d9110d34ec2122818db2af61d5f87dd4e3
+Homepage: https://www.gnu.org/software/binutils/
+Description: Binary utilities that support multi-arch targets
+Description-md5: f9de0df7e70bff89b6d3519f04688470
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-multiarch-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 8975
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-multiarch (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-multiarch-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 7705388
+MD5sum: 7fc7b6a59d5bdd2d4acba342df2ab66b
+SHA1: 28fbcfc20aa64c5005b749db4790562d3d621793
+SHA256: 1c8a477dd7dbe3b67ae5dbb37b6be3c978ac3b3bd240d288936a30c862889253
+SHA512: 7756b0a39a66a94c240712408f3a474168ea7ae21d59edb88a3b3199f2e8dc5d914b89d4b435b21b383743734c3a9041da83730d6a66636a8a5a5b4f856a07c8
+Homepage: https://www.gnu.org/software/binutils/
+Description: Binary utilities that support multi-arch targets (debug symbols)
+Description-md5: 061b51a454c349a8731681b9db245269
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-multiarch-dev
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 15
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils-multiarch (<< 2.24-5)
+Depends: binutils-dev (= 2.42-4ubuntu2.12), binutils-multiarch (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-multiarch-dev_2.42-4ubuntu2.12_amd64.deb
+Size: 1330
+MD5sum: 243737c2198a1a47a490758eeb6d23ae
+SHA1: f2babc0d5c08e898c01743fe875d8813ab138012
+SHA256: 02355d87989eb9f4c4ce588cc781413957c630cd582d057c591371bbb9b2744e
+SHA512: 3f25b63b108635b8d4e1a02c51401949894d7c4edbceeadc3a7dba943e9ae5fc643acbeda274e5b532a3d8a1e2b97247602be261520004693d7fd831fff03f11
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities that support multi-arch targets (BFD development files)
+Description-md5: adf07629018b12b2492a658992c9a6a5
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-powerpc-linux-gnu
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 16766
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-powerpc-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 3029674
+MD5sum: 067c3fc2ce93a6608f35deaec8a4b34b
+SHA1: 65d78dcb7d96714383f1ae7be17d81fb8427fc91
+SHA256: 44cb1e09b94db69f1de65730cf186d169457f94b2009d61355a6c1ae29be9adb
+SHA512: 11c83cd1d20a4447c0b6a4374db8a2fd067d4e4f4ef166204663f79962abe481bf0a0b3129966cef2d655cbfb2fdd36fbcc1cadf4d9ffd727e7097b861718946
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for powerpc-linux-gnu target
+Description-md5: f0417ecd95c7f4ab28ad14a2f1eaeb09
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-powerpc-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 52853
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-powerpc-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-powerpc-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 50667516
+MD5sum: 2747c7aff87ece3c977b60d87b4ca037
+SHA1: ed0bcb2e5f0f3e8cb71176e5bdf638ceb3d21e88
+SHA256: 8f22c179a2d2d8633aa1c6f2f422743eea140702ddd7f716330f83a5897e3c89
+SHA512: 2a916c8d3349e022545b925236c5aa16d2347e1873a22c5fde5efe8bb78eabb5860a9ccb6f6f13c48d6a9974c55c394bb6d6a6f477a26fc2c7d78348b3ada2d7
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for powerpc-linux-gnu target (debug symbols)
+Description-md5: 961df13d4c2eeb6f5486a5ac13511694
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-powerpc64le-linux-gnu
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 16760
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-powerpc64le-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 3029504
+MD5sum: b29831c2152a28fc89db68058b8f7054
+SHA1: c5b7318a32c98a344af0f2290f2023aa232d8605
+SHA256: 7e2b47df9a623187391e511f165aca19029e05e9b5276b6e6a9d19625c35d4e4
+SHA512: ba6325b91757897f9f63e6bfe2f15f033a64fae242f6d70b539c4cb666b9ff6227f4747812c459d53a536b3da1ed1842907d8f95588f769a9a59d98e2eb22a20
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for powerpc64le-linux-gnu target
+Description-md5: c65dba51692dd255ce1abab3809046c4
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-powerpc64le-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 52854
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-powerpc64le-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-powerpc64le-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 50667880
+MD5sum: 6a13134a60f1e565687dcacfac4c0e01
+SHA1: 5037f752e2246381531c96eb1c94dd4911039f33
+SHA256: ca18af3e9eb321438bba806b4e21ac7579fa9394c7dbdbfba493dfbeb8676603
+SHA512: 39c934728f962f23c0b9a5f54e02902affd57919f40c9a7bd1cb1027019aa110328236dd878fe560219a3a1deaea5c4a88dfde177086a1773eca326d7af87625
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for powerpc64le-linux-gnu target (debug symbols)
+Description-md5: e85c7ee02c52a86e214843dd18632480
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-riscv64-linux-gnu
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 9418
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-riscv64-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 1424704
+MD5sum: 1f0a2035116e8611d1825c8fc58d4ce9
+SHA1: 162ed21d1d20e6479f5c6cc5d2ce0d6634225f44
+SHA256: ac982b4a5e45082cb73c6a232f8dc2787ca30d41582889787928cf1a2ccfa98f
+SHA512: 96a40d78d44f669168fbb14832d4e6a6e1f718897b36a4ab8c4de0dad27a0dbbdaf06ff996f4000df5c6bf227202a80d194ad1d3fab6927851f6c4a297fa8f71
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for riscv64-linux-gnu target
+Description-md5: 59fff13b596b2ef3111f365a3641f639
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-s390x-linux-gnu
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 13410
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-s390x-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 2687678
+MD5sum: f78897c55116bc9e8694d28467f02f2b
+SHA1: ada3776a9ab5a6ea27d5936348eed5b8faba1231
+SHA256: a6aedb93a1e6e62132adf78942523caa1e9921d2609b32e03fc1cf7678ac9c13
+SHA512: fdb89d5953c4f58d73ea4390e92d4fd68c929115bd902b9ddb52ac1420f97f9800cff7f6c86e304410e7d0c3a6c62c823c297ac3fbdd67a0f02a3c8b169db4d7
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for s390x-linux-gnu target
+Description-md5: a07b5b107e1d44646d8360ce1fb6f221
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-s390x-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 50092
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-s390x-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-s390x-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 47892576
+MD5sum: 9858af6084cddcde43f27111baafaef4
+SHA1: dc669db3689a966d16cf442bb026cb6c98c5d406
+SHA256: b92b75c1eeacd94dbb5b6cc3b05b7d8bac452258daba7063d19dce245d75fa8c
+SHA512: ed055be6741add3c4ee74773800da36b96341220ca1da163ad051f0b5d6094adb104f0db0ab514c75f99f0dec65b5bcf4f6bb1fea1539a3a91870cf0c695f856
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for s390x-linux-gnu target (debug symbols)
+Description-md5: 34906c8686c1901657eae6e2ffbf4fbe
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-gnu
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 17064
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-x86-64-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 3497028
+MD5sum: c810e99e0da873ad85aa5d27574b19e1
+SHA1: 5f50835abf5603e400f307510a1e759d6114a5cc
+SHA256: 73b79b0c0ebc3729bf6ce6df1f47942a294b01aec4287822d7d4ab328604beaf
+SHA512: b2f114fc2068c2372956622305bf7cdf94c4b281db9278e97e7960c984fad48448ec8d6819f5232d0b320e798dd6537787eb21b271fb2d8bffd9ddcf83d36844
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-gnu target
+Description-md5: 1d2c863e40d30730245357e8be9377a7
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 63045
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-x86-64-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-x86-64-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 60464022
+MD5sum: c2c590c8db8ea4193185aa7f1771c848
+SHA1: 32ab844453e91fec0492fd819f8b921fec685b12
+SHA256: 5b278cc682f9673718abdda1769888b9f45d73eb9b3bc7ccaaeb889bcee16d96
+SHA512: 35b7681cbff1928a7dcf0143521b26e07ea5b90a408cb2c0cc503dcd52de08e25f5ca252a2ea7a58660e14be6070390d9d9cbac0b89785862a25511d6bbbe07e
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-gnu target (debug symbols)
+Description-md5: 66528c56092965f3fe0b88365454035d
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-kfreebsd-gnu
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 17336
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-x86-64-kfreebsd-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 3586884
+MD5sum: 902053060518e31f20fbefeb2886620d
+SHA1: f43bc8167ab9895e84539fa695cfb2921e8ee707
+SHA256: 099319215dc442b90d1471ee11fe1f09c69ff008f377788db48b36fd3d47fed8
+SHA512: ccd1313ddc68e181c747503cddf94f58b8d9607fd3a2a743f573db0ab9915678b39321edce58f8eb05eb3347e4290118771541ef63c5b7a6b8faf2a48b81a373
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-kfreebsd-gnu target
+Description-md5: 904f7d5feb6896a459703bb50ca05daf
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-kfreebsd-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 63397
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-x86-64-kfreebsd-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-x86-64-kfreebsd-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 60863722
+MD5sum: dba2a2667c7204df30633235eee689f7
+SHA1: 83b79367a684505c722e0a2658133c4f86cb5b9e
+SHA256: c0801c9dd09131443f30b579f845188a50547f83eeb7a6fd99308965876cb895
+SHA512: ef9b14daf64e5acbfb3fe8f59d0dc4a313cfc64cd7adefa17eb3d42809a00a9f1593db1b7eee5a8d3b99478cf9afe0848e6d47adc364ab6d01d4afcfc9420972
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-kfreebsd-gnu target (debug symbols)
+Description-md5: a00f47146563894e71d0fe634a21332d
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-linux-gnu
+Source: binutils
+Priority: extra
+Section: devel
+Installed-Size: 11549
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libbinutils (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libctf-nobfd0 (>= 2.36), libctf0 (>= 2.36), libgcc-s1 (>= 4.2), libgprofng0 (>= 2.41), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libstdc++6 (>= 13.1), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-x86-64-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+Size: 2462772
+MD5sum: a05b7727f4c69d2ff80f1d204636d2d5
+SHA1: 0698976eb92098ec5455de7d3e6177e00456d1a6
+SHA256: bd898cf6c8a202568504ad00b8553c3ccc28fef3a3a3f6bad49c2c616566c79c
+SHA512: 793a1feb1c982aedcf7fb8bcdf57859e1287934777bb8a1781cb9689cf4347827f93bf25b058113479fde65dc9ef3a837569cb0971c328ed845789fc5154625c
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-linux-gnu target
+Description-md5: 7656652c296f89ae4e4e73a71d3c84f9
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-wsl, xubuntu-desktop, ubuntustudio-photography, ubuntustudio-publishing, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop
+Build-Essential: yes
+
+Package: binutils-x86-64-linux-gnu-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 43003
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-x86-64-linux-gnu (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-x86-64-linux-gnu-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 40310376
+MD5sum: 51cfd071b1b534547806d458c8c719c8
+SHA1: ff4e4a1c88cef5ca119f152a72104528399ae75d
+SHA256: 76a2a0efb547493241579eb7439ef3f963ec01ab15ce498f3527e00815725473
+SHA512: 738d72616fde95a3b9c0b37aaf81818b5693d9b1e2884dad45c36e46cd1db500a4e269d0f12dd0570fded0401c8efe45d11514ec48b45ac3ae881c723bf990ca
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-linux-gnu target (debug symbols)
+Description-md5: 9ae2ff4892c54c669a7b426fbcc946a7
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-linux-gnux32
+Source: binutils
+Priority: optional
+Section: devel
+Installed-Size: 14555
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Replaces: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Suggests: binutils-doc (= 2.42-4ubuntu2.12)
+Depends: binutils-common (= 2.42-4ubuntu2.12), libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libsframe1 (>= 2.41), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)
+Filename: pool/main/b/binutils/binutils-x86-64-linux-gnux32_2.42-4ubuntu2.12_amd64.deb
+Size: 2897760
+MD5sum: 654dbba7b6e5720ef2cc54eec4c4d9e6
+SHA1: 71078cbf4fa5b2e227aaa71143fab0acec1cd332
+SHA256: 5348efe294370a26a82ef4e69350ad6dcf1118f199e1a3536254c62715161c6c
+SHA512: f70e0c22cd87a3748550dde6a6d6d68aee53dd2705c7b789c758dfd7e36a16c51acb8a01bd68c3ff97cdc2e856f6b6e1b40739db54c17d11d1367fcf10e46951
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-linux-gnux32 target
+Description-md5: d70921aa8195152d1b6fc419948a8cbb
+Multi-Arch: allowed
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: binutils-x86-64-linux-gnux32-dbg
+Source: binutils
+Priority: optional
+Section: debug
+Installed-Size: 50042
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.42-4ubuntu2.12
+Depends: binutils-x86-64-linux-gnux32 (= 2.42-4ubuntu2.12)
+Filename: pool/main/b/binutils/binutils-x86-64-linux-gnux32-dbg_2.42-4ubuntu2.12_amd64.deb
+Size: 48110840
+MD5sum: 479f36511530bcde26cae958aad853a7
+SHA1: 3725f15025fe08775b1eb4c641dd4f1225aa6a85
+SHA256: ef827b33dc464faf805303b47fd824f8e66b16c0f90fac94c11f98a0a017cbb6
+SHA512: f9a024479559056d4064dd5efdc20b87e302541bb6bef9f3d46da332a4ff53df358c8f054814cd43e6d03632e34165741a77fc7a0a8368c462813df14953eb55
+Homepage: https://www.gnu.org/software/binutils/
+Description: GNU binary utilities, for x86-64-linux-gnux32 target (debug symbols)
+Description-md5: 221d8face48635e6f8304bf2d57a6107
+Multi-Arch: foreign
+Original-Maintainer: Matthias Klose <doko@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: bison
+Priority: optional
+Section: devel
+Installed-Size: 2456
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2:3.8.2+dfsg-1ubuntu0.24.04.1
+Suggests: bison-doc
+Depends: m4, libc6 (>= 2.38)
+Filename: pool/main/b/bison/bison_3.8.2+dfsg-1ubuntu0.24.04.1_amd64.deb
+Size: 748794
+MD5sum: dfd0ee7383158a5021011734efd1fac7
+SHA1: 40bc7984f26286de24edfe50d8e7584052938a0f
+SHA256: 9d75084d1293f68f3c1a2ee677dea5baa4e010bac2d4c455d8e23177e97aa353
+SHA512: f3b32d1cc5a8f41cc8c5e2ae8e48a18e42bafed9ecffd56136b9aed8bdd45d2a8495135ce165145efc2cde30ff8b530345ca9ff0016b4298ba8c99363d537f0a
+Homepage: https://www.gnu.org/software/bison/
+Description: YACC-compatible parser generator
+Description-md5: 3b8154d16aa228f689bcd81364e7088c
+Multi-Arch: foreign
+Original-Maintainer: Chuan-kai Lin <cklin@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: bluez
+Priority: optional
+Section: admin
+Installed-Size: 4457
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 5.72-0ubuntu5.8
+Suggests: pulseaudio-module-bluetooth
+Depends: libasound2t64 (>= 1.0.17), libc6 (>= 2.38), libdbus-1-3 (>= 1.9.14), libdw1t64 (>= 0.127), libglib2.0-0t64 (>= 2.75.3), libreadline8t64 (>= 6.0), libudev1 (>= 196), kmod, udev, default-dbus-system-bus | dbus-system-bus
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/b/bluez/bluez_5.72-0ubuntu5.8_amd64.deb
+Size: 1361550
+MD5sum: 62faab8c432b5e14678ccd95b51b89a1
+SHA1: dd205a4380e002831c5ccfff25cc54b12d44a8cc
+SHA256: 8c601279948942e4bd49eef1a26dc599fae1a5f12dee0b5b828b8028ddc96e6a
+SHA512: 3f2e009763d290232df800583aad2e177ab801910aec590ff65140ef8ec37ea7d730bc9493e1227a89092a07a34225b89b893b6af6081f9b5d805cf25fb3b570
+Homepage: http://www.bluez.org
+Description: Bluetooth tools and daemons
+Description-md5: ef25d6a9f4a57e78f32faa7b58ef4e59
+Multi-Arch: foreign
+Original-Maintainer: Debian Bluetooth Maintainers <team+pkg-bluetooth@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: bluez-cups
+Source: bluez
+Priority: optional
+Section: admin
+Installed-Size: 89
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 5.72-0ubuntu5.8
+Depends: libc6 (>= 2.38), libdbus-1-3 (>= 1.9.14), libglib2.0-0t64 (>= 2.12.0), cups
+Filename: pool/main/b/bluez/bluez-cups_5.72-0ubuntu5.8_amd64.deb
+Size: 30130
+MD5sum: bb8a226658d9888e4209bf194bb59354
+SHA1: 7207f064b066a6b3a474bc58a6b3c0c94fca8df1
+SHA256: c87aa0d98443362c2fe07314250ff21fd75f96470339e5b5e5aa5faed19261e2
+SHA512: a0c9882ee2969f94f18efe02850f3c3116c303a4cecc71a166456272e382fbd563821e6af0de6d608bd74cf51889841a1cf607204e9db06ddd26cd3e19649b0f
+Homepage: http://www.bluez.org
+Description: Bluetooth printer driver for CUPS
+Description-md5: 4e5f0a66844f2292ecbf023e856b77d4
+Original-Maintainer: Debian Bluetooth Maintainers <team+pkg-bluetooth@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: bluez-obexd
+Source: bluez
+Priority: optional
+Section: admin
+Installed-Size: 687
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 5.72-0ubuntu5.8
+Recommends: dbus-user-session
+Depends: libc6 (>= 2.38), libdbus-1-3 (>= 1.9.14), libglib2.0-0t64 (>= 2.77.0), libical3t64 (>= 3.0.0), init-system-helpers (>= 1.52)
+Filename: pool/main/b/bluez/bluez-obexd_5.72-0ubuntu5.8_amd64.deb
+Size: 233370
+MD5sum: 738383de09c6208d8fd7ce2b5d849fdb
+SHA1: f175a45b8a914bae7a1d06850b84c0e43c5e8419
+SHA256: 0873c34bb768565652f6c7cd92bfb06490e18f3d0dbb28690e8b0ba6efd689f3
+SHA512: 3bd37106b47a3ef810315657d6125f54fb3b8a3326ff5d0306f4eb0a218a7033107d68326eb2fcd3ce7ac9e6988f3f847522dd0fa2d7c5472b21e4e28de1b6d1
+Homepage: http://www.bluez.org
+Description: bluez obex daemon
+Description-md5: d1b91faa837143659c30c276d90596da
+Original-Maintainer: Debian Bluetooth Maintainers <team+pkg-bluetooth@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, kubuntu-desktop, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: bsdextrautils
+Source: util-linux
+Priority: standard
+Section: utils
+Installed-Size: 288
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.39.3-9ubuntu6.7
+Replaces: bsdmainutils (<< 12.1.3), nwrite
+Depends: libc6 (>= 2.38), libsmartcols1 (>= 2.39.1), libtinfo6 (>= 6)
+Conflicts: nwrite
+Breaks: bsdmainutils (<< 12.1.3), nwrite
+Filename: pool/main/u/util-linux/bsdextrautils_2.39.3-9ubuntu6.7_amd64.deb
+Size: 73666
+MD5sum: c779493078f26bcc864630311dde05e6
+SHA1: 116cd18de4516a942847896bb9b23c0582330df5
+SHA256: 20cb0872c46d8d77ec3fca74fe1abfe92d9faf265b6484dd737d18021fc34eb2
+SHA512: 162a557e50409147e0b01f6b6a7c0bbf9d80fbc8bd31655fbac9a7f2ca8b92673371d5fd516c2ee871617c8e5bac678b6a3492c621df8c1e53bd3b3e66f81483
+Homepage: https://www.kernel.org/pub/linux/utils/util-linux/
+Description: extra utilities from 4.4BSD-Lite
+Description-md5: 24a57388a4e2da47906426f4028c7290
+Multi-Arch: foreign
+Original-Maintainer: util-linux packagers <util-linux@packages.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: standard, ubuntu-wsl
+
+Package: bsdutils
+Source: util-linux (2.39.3-9ubuntu6.7)
+Priority: required
+Section: utils
+Installed-Size: 289
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:2.39.3-9ubuntu6.7
+Recommends: bsdextrautils
+Pre-Depends: libc6 (>= 2.38), libsystemd0
+Essential: yes
+Filename: pool/main/u/util-linux/bsdutils_2.39.3-9ubuntu6.7_amd64.deb
+Size: 96762
+MD5sum: 7b87718c3ca26822f5855d3e4c6cd61f
+SHA1: 8e5de0e8e1f46ec89c07808c7cedb698cd66f954
+SHA256: eed5a443b29f2e55bba5ac9a7f8e2f0f54d32133a09d74cb27ea8de0a443c493
+SHA512: ee3c78340ae5dc9631b9959a935a402552e55dbd9686e77c35f348b3b34fb034127fd160da3fbfab37d1b0d2facd5c021f5ba50c19118e622aabefb2b5d5ad1a
+Homepage: https://www.kernel.org/pub/linux/utils/util-linux/
+Description: basic utilities from 4.4BSD-Lite
+Description-md5: 07a52b485dd8e72c97ccec74c54564a0
+Multi-Arch: foreign
+Original-Maintainer: util-linux packagers <util-linux@packages.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal
+
+Package: bubblewrap
+Priority: optional
+Section: admin
+Installed-Size: 130
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 0.9.0-1ubuntu0.3
+Recommends: procps
+Depends: libc6 (>= 2.38), libcap2 (>= 1:2.10), libselinux1 (>= 3.1~)
+Filename: pool/main/b/bubblewrap/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+Size: 50436
+MD5sum: cad5befad6390b09d97cccf4150e8209
+SHA1: fd31d105eaced81a52c49f937318e83e51fe9994
+SHA256: 2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094
+SHA512: 16cad315aa5a302ee8573c8ccb7e6adcdf5bd10dd29adeed0f7f061f39f7b52159d4020b2db1b1dde88fa7f7a3f54522d83037266c956a346882e234247c790b
+Homepage: https://github.com/containers/bubblewrap
+Description: utility for unprivileged chroot and namespace manipulation
+Description-md5: 93fea4e8ee77b240289ff794fd4777ea
+Multi-Arch: foreign
+Original-Maintainer: Utopia Maintenance Team <pkg-utopia-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: busybox-initramfs
+Source: busybox
+Priority: optional
+Section: shells
+Installed-Size: 350
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:1.36.1-6ubuntu3.1
+Depends: libc6 (>= 2.38)
+Filename: pool/main/b/busybox/busybox-initramfs_1.36.1-6ubuntu3.1_amd64.deb
+Size: 188504
+MD5sum: b5c950b89970b06357b387382e4162a5
+SHA1: 399b89ad6acb8162ea6c2e195a9842f5777e6901
+SHA256: ca306983a443c8a32d99994f3490e8c6366c0f643c85ab12d835f15a043ec52b
+SHA512: 73e5c4da955989e553826141682342ef7feb97b7cc2374c99e358d04a55f629630423b2201b92062c53efe423e7e37bcc1741269854574131c25d70887a5dbe3
+Homepage: http://www.busybox.net
+Description: Standalone shell setup for initramfs
+Description-md5: 07bc91bcf5e1da8f300c48c3d990ca10
+Original-Maintainer: Debian Install System Team <debian-boot@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-live, cloud-image, cloud-image, server-minimal, server, ubuntu-server-raspi, kubuntu-desktop, kubuntu-full, kubuntu-live, xubuntu-minimal, xubuntu-desktop, xubuntu-live, lubuntu-live, ubuntustudio-desktop, ubuntustudio-dvd-live, ubuntukylin-desktop, ubuntukylin-desktop, ubuntukylin-live, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-mate-live, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-live, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, ubuntu-unity-live, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-dvd-live, edubuntu-desktop-gnome-raspi, edubuntu-live, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop, ubuntucinnamon-desktop, ubuntucinnamon-live, ubuntucinnamon-desktop-raspi
+
+Package: busybox-static
+Source: busybox
+Priority: standard
+Section: shells
+Installed-Size: 2123
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1:1.36.1-6ubuntu3.1
+Replaces: busybox
+Provides: busybox
+Conflicts: busybox
+Filename: pool/main/b/busybox/busybox-static_1.36.1-6ubuntu3.1_amd64.deb
+Size: 1008874
+MD5sum: ca0f71e50b50a560f3ab7fb23e2a9967
+SHA1: e60c0ecb89f9d399894c8225a4b3a265a9e783d2
+SHA256: 944b2728f53ceb3916cec2c962873c9951e612408099601751db2a0a5d81e0ed
+SHA512: afe37034b309e2b39e94ef92f345a89a163939c090e9ced8f9f62f913bf16203d2768b12b2b20a48b3651562e986908ebf2105706d015b21c32d6fd844dd1e29
+Homepage: http://www.busybox.net
+Description: Standalone rescue shell with tons of builtin utilities
+Description-md5: 1ccce12e08e4aa13a2e6bdd5ffb85b65
+Built-Using: glibc (= 2.39-0ubuntu8.2)
+Original-Maintainer: Debian Install System Team <debian-boot@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: standard
+
+Package: busybox-syslogd
+Source: busybox
+Priority: optional
+Section: utils
+Installed-Size: 61
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:1.36.1-6ubuntu3.1
+Provides: linux-kernel-log-daemon, system-log-daemon
+Depends: busybox (>> 1:1.36.1) | busybox-static (>> 1:1.36.1)
+Conflicts: linux-kernel-log-daemon, system-log-daemon
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/b/busybox/busybox-syslogd_1.36.1-6ubuntu3.1_all.deb
+Size: 5428
+MD5sum: b8ec6fc51e36bc816909fd16b8130edc
+SHA1: 05c17d779e26ab144e5abef4da38e9ce7b5d8033
+SHA256: b189c842e43d0d4bc7fdcde9ade8a21e6c1334fbb1707b70ebfbbd847c731102
+SHA512: d8566a6246eea2cf7217d93fc31b82a7a1bd7ae521635e05e0310454f9b85bdd3a85f2725c18a0fc2400dfec0a9aee4cccd5005efb6bd2a6963b4bedef9a04ee
+Homepage: http://www.busybox.net
+Description: Provides syslogd and klogd using busybox
+Description-md5: 6d204aacbcadc9711030ab99f904ca3b
+Original-Maintainer: Debian Install System Team <debian-boot@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: bzip2
+Priority: optional
+Section: utils
+Installed-Size: 109
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.0.8-5.1ubuntu0.1
+Replaces: libbz2 (<< 0.9.5d-3)
+Suggests: bzip2-doc
+Depends: libbz2-1.0 (= 1.0.8-5.1ubuntu0.1), libc6 (>= 2.34)
+Filename: pool/main/b/bzip2/bzip2_1.0.8-5.1ubuntu0.1_amd64.deb
+Size: 34560
+MD5sum: 6762f5891da4dd16039c864e04869eb2
+SHA1: 3391c976499c7c5ff4db292e53b40f9a1a92e50b
+SHA256: 60fb79214dd8366fa39d7e69911294e72b9f1a4425a3d22f211359c8626e4b9e
+SHA512: 3cb36d2b72fecaf9a49ea7ea2e8579e662790ecadac96502ec0898439b6f3803b4c6495a42b7f3c1f81c9b58396b1809be49d2fabc05829dcf5dc56b79f21f7a
+Homepage: https://sourceware.org/bzip2/
+Description: high-quality block-sorting file compressor - utilities
+Description-md5: 1e71313ce794d3de1e3bc63ac58885b5
+Multi-Arch: foreign
+Original-Maintainer: Anibal Monsalve Salazar <anibal@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop, mail-server, ubuntu-desktop-raspi, kubuntu-desktop, kubuntu-full, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+Build-Essential: yes
+
+Package: bzip2-doc
+Source: bzip2
+Priority: optional
+Section: doc
+Installed-Size: 597
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.0.8-5.1ubuntu0.1
+Replaces: bzip2 (<< 1.0.4-0ubuntu2)
+Filename: pool/main/b/bzip2/bzip2-doc_1.0.8-5.1ubuntu0.1_all.deb
+Size: 498722
+MD5sum: fcf6f984533299464f8491ceefbefc74
+SHA1: 8eb47a967e30f67b84ca88b95f7f374f05fe576e
+SHA256: 4929bbebb3b117c799ea18be027eabe77c0902689f7fb3d25db01380a1d0d6bc
+SHA512: ecd2da77f6ffa50b083b5d684e85cd0c52f52137ea04bd1bb2b22a00ab973424d855d5efbbfcf2f9294972baf240977a5ba96fb13c1af6b39225a6d5ea9841ba
+Homepage: https://sourceware.org/bzip2/
+Description: high-quality block-sorting file compressor - documentation
+Description-md5: 2cfb09927b68e01a771bb52d416c05ba
+Multi-Arch: foreign
+Original-Maintainer: Anibal Monsalve Salazar <anibal@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntustudio-photography, ubuntu-unity-desktop
+
+Package: ca-certificates
+Priority: important
+Section: misc
+Installed-Size: 314
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 20261130ubuntu0.24.04.1
+Depends: openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0
+Enhances: openssl
+Breaks: ca-certificates-java (<< 20210218)
+Filename: pool/main/c/ca-certificates/ca-certificates_20261130ubuntu0.24.04.1_all.deb
+Size: 131432
+MD5sum: 72634ca0c3a5d5dd90614cfd9d57e6de
+SHA1: 4fda2693f1e68fc3d4a7a4112ecf3d6aed1bd24f
+SHA256: 6feae1120bdccd6ed2c8895b965f83868e6d9bbe02ea95a37c1546ac86608364
+SHA512: 5b2af03775c439d0c4f9369eecbccc42807b71e9fe94ee582d63307cf7a85f390565b02ddf584ebef67c67c4018d1e8994b835a63f1d175e62119a0eb89edf05
+Description: Common CA certificates
+Description-md5: e867d2a359bea1800b5bff209fc65bd1
+Multi-Arch: foreign
+Original-Maintainer: Julien Cristau <jcristau@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, minimal, server-minimal
+
+Package: ca-certificates-java
+Priority: optional
+Section: misc
+Installed-Size: 43
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 20240118ubuntu0.24.04.2
+Depends: ca-certificates (>= 20260816ubuntu0.24.04.2)
+Breaks: openjdk-11-jre-headless (<< 11.0.19+7~1~), openjdk-17-jre-headless (<< 17.0.8~6-3~), openjdk-18-jre-headless (<< 18.0.2+9-2ubuntu1~), openjdk-19-jre-headless (<< 19.0.2+7-0ubuntu4~), openjdk-20-jre-headless (<< 20.0.1+9~1~), openjdk-21-jre-headless (<< 21~9ea-1~), openjdk-8-jre-headless (<< 8u382~b04-2~)
+Filename: pool/main/c/ca-certificates-java/ca-certificates-java_20240118ubuntu0.24.04.2_all.deb
+Size: 12386
+MD5sum: a01c572517c6c6fb8d0e7504fe6f3eb1
+SHA1: 58415f10ff712266b180e767a733b5df0eef8a41
+SHA256: d5b079654ea92b35d7ea5a0fc05bd205f911a90dfa34b6e91e1b74c9278a0ef5
+SHA512: 299aacefd5f83acf7e61485d0f5f99774dc2bd0d5f8c0d334f48dc0b6d915fe76440048cfa20ac6ba6927c51d7f66afc527630478b52fa80914281695c768cdc
+Description: Common CA certificates (JKS keystore)
+Description-md5: 304cd3554728e5d076f8ecbb3b5057d8
+Multi-Arch: foreign
+Original-Maintainer: Debian Java Maintainers <pkg-java-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi
+
+Package: cargo
+Source: rustc
+Priority: extra
+Section: devel
+Installed-Size: 21384
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.75.0+dfsg0ubuntu1-0ubuntu7.4
+Suggests: cargo-doc, python3
+Depends: libc6 (>= 2.38), libcurl3t64-gnutls (>= 7.28.0), libgcc-s1 (>= 4.2), libgit2-1.7 (>= 1.7.0), libssh2-1t64 (>= 1.2.5), libssl3t64 (>= 3.0.0), zlib1g (>= 1:1.2.3.4), rustc (= 1.75.0+dfsg0ubuntu1-0ubuntu7.4), binutils, gcc | clang | c-compiler
+Filename: pool/main/r/rustc/cargo_1.75.0+dfsg0ubuntu1-0ubuntu7.4_amd64.deb
+Size: 6217364
+MD5sum: f353709f20ae5dea8fd0015e7cc3ae28
+SHA1: 58fa29a41386e45504c53b0bcf33a6fbe8352a3f
+SHA256: ac1581b32e9d94697e6f52238c8299def2fd2c21a3a7e64b4372152e620a3907
+SHA512: 7295e12ce6439196cd620b7085e2673d58c5a410eb4a9dd5f1cec1aa7bf9f2f65cc88c94afa94a595846d7a696a8741414156d6c5de8b9ab369364500140019a
+Homepage: http://www.rust-lang.org/
+Description: Rust package manager
+Description-md5: 78c1cae2ff9e6d024083e078dd1c686b
+Multi-Arch: allowed
+Original-Maintainer: Debian Rust Maintainers <pkg-rust-maintainers@alioth-lists.debian.net>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph
+Priority: optional
+Section: admin
+Installed-Size: 77
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Suggests: ceph-mds (= 19.2.3-0ubuntu0.24.04.3)
+Depends: ceph-mgr (= 19.2.3-0ubuntu0.24.04.3), ceph-mon (= 19.2.3-0ubuntu0.24.04.3), ceph-osd (= 19.2.3-0ubuntu0.24.04.3)
+Filename: pool/main/c/ceph/ceph_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 15398
+MD5sum: 1c5a205b60515907d6f45fcf3a08c7b5
+SHA1: c450e985faeee712bf7699c0e5091b185e45ba66
+SHA256: a924217faa06cc3e256b9f93a2c7f8fd312335e7617a45e40ac453f7913b3896
+SHA512: bd8dcfd2783adbea9524416b5bf93bda1bae8f2061c7be4ba86fd7455e140862a087767edb70febcf0da7bffb14211e009e6a46f0eb4f013f00867d7eb6c3350
+Homepage: http://ceph.com/
+Description: distributed storage and file system
+Description-md5: 744df4d020b57452ac4638e56eff9c7b
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-base
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 24878
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Recommends: ceph-mds (= 19.2.3-0ubuntu0.24.04.3), chrony | time-daemon | ntp, librados2 (= 19.2.3-0ubuntu0.24.04.3), librbd1 (= 19.2.3-0ubuntu0.24.04.3), nvme-cli, smartmontools (>= 7.0)
+Suggests: btrfs-tools, logrotate
+Depends: binutils, ceph-common (= 19.2.3-0ubuntu0.24.04.3), cryptsetup-bin | cryptsetup, gdisk, hdparm | sdparm, parted, uuid-runtime, xfsprogs, python3:any, libaio1t64 (>= 0.3.93), libc6 (>= 2.38), libcap2 (>= 1:2.10), libgcc-s1 (>= 3.4), libgoogle-perftools4t64 (>= 2.15), liblz4-1 (>= 0.0~r130), libpmem1 (>= 1.4), librados2 (>= 19.2.3-0ubuntu0.24.04.3), libsnappy1v5 (>= 1.1.10), libstdc++6 (>= 13.1), zlib1g (>= 1:1.2.0)
+Filename: pool/main/c/ceph/ceph-base_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 5496124
+MD5sum: bd909e25789d14618b9f93c87e30b2b9
+SHA1: f7860abd10be3d5293eeeeec0569c1111c29f691
+SHA256: 5bbd78174eab8a2ac33dac0bbe14c23f21d452bf0c69b2c0032737cd375e03ad
+SHA512: 0ac7630a1b4a56167fd060e82e84ce264ac4c38f2455df6d3989d6e952fe6e3fa8a2476220eb0713831f8988c535941752c4c104b96b4c80d75a95ce27b17cc8
+Homepage: http://ceph.com/
+Description: common ceph daemon libraries and management tools
+Description-md5: 38862c56180e1d3d93a838a6386f82bc
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-common
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 94808
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Replaces: ceph-mds (<< 14.2.5-3~)
+Suggests: ceph, ceph-mds
+Depends: librbd1 (= 19.2.3-0ubuntu0.24.04.3), python3-ceph-argparse (= 19.2.3-0ubuntu0.24.04.3), python3-ceph-common (= 19.2.3-0ubuntu0.24.04.3), python3-cephfs (= 19.2.3-0ubuntu0.24.04.3), python3-prettytable, python3-rados (= 19.2.3-0ubuntu0.24.04.3), python3-rbd (= 19.2.3-0ubuntu0.24.04.3), python3-requests, python3:any, libbabeltrace1 (>= 1.5.4), libblkid1 (>= 2.17.2), libboost-context1.83.0 (>= 1.83.0), libboost-filesystem1.83.0 (>= 1.83.0), libboost-locale1.83.0 (>= 1.83.0), libboost-program-options1.83.0 (>= 1.83.0), libboost-thread1.83.0 (>= 1.83.0), libboost-url1.83.0 (>= 1.83.0), libc6 (>= 2.38), libcap-ng0 (>= 0.7.9), libcephfs2 (>= 12.0.3), libcurl3t64-gnutls (>= 7.28.0), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libgoogle-perftools4t64 (>= 2.15), libicu74 (>= 74.1-1~), libkeyutils1 (>= 1.4), libldap2 (>= 2.6.2), liblmdb0 (>= 0.9.7), liblua5.4-0 (>= 5.4.6), libncurses6 (>= 6), liboath0t64 (>= 1.10.0), librabbitmq4 (>= 0.10.0), librados2 (>= 19.2.3-0ubuntu0.24.04.3), libradosstriper1 (>= 0.87), libsqlite3-0 (>= 3.14.0), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), libtinfo6 (>= 6), libudev1 (>= 183)
+Conflicts: ceph-client-tools
+Breaks: ceph-mds (<< 14.2.5-3~)
+Filename: pool/main/c/ceph/ceph-common_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 25534012
+MD5sum: d1f3a22634aa8e50972c74c836ed754e
+SHA1: ab7b296004d437ec51c9feecfb1c4878d5765a6c
+SHA256: e5312179a0d9f80c9e466ee19204920a3efbc1bf3c4894f523c8951206f82632
+SHA512: 520efc033ad3f4f028b7a75025c330d7af4556614de2613a0889af177c119430e8a2b04073e04024800f31fd13655abd70d6b0a1018f9a3ad6be1f03630b8033
+Homepage: http://ceph.com/
+Description: common utilities to mount and interact with a ceph storage cluster
+Description-md5: e302e645c41e2c6148fcff41573e283b
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-mds
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 8183
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Recommends: libcephfs2 (= 19.2.3-0ubuntu0.24.04.3)
+Replaces: ceph (<< 0.67.3-1)
+Suggests: ceph-fuse
+Depends: ceph-base (= 19.2.3-0ubuntu0.24.04.3), librados2 (= 19.2.3-0ubuntu0.24.04.3), libboost-url1.83.0 (>= 1.83.0), libc6 (>= 2.38), libgcc-s1 (>= 3.0), libgoogle-perftools4t64 (>= 2.15), liblua5.4-0 (>= 5.4.6), libstdc++6 (>= 13.1)
+Breaks: ceph (<< 0.67.3-1)
+Filename: pool/main/c/ceph/ceph-mds_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 2636612
+MD5sum: 336f26230c5519d4f52eeb1c96c40ea9
+SHA1: b3ac4934a89be4de1f977550a515e6b9dc545302
+SHA256: e528ac8d5dcd9ba7c300fe1f1a92ebf13453737d94a71fda0020db4f6998fa25
+SHA512: 63e36581cf4dc966e54e0134f69ff40020af9aeb0d9515f7e3f232fa366b5bf933325c3f222f009c5d9908482d2c4f5e5d0b3475866399e42db8a3226969ffd4
+Homepage: http://ceph.com/
+Description: metadata server for the ceph distributed file system
+Description-md5: d37d51a4735a093f21799c80f707168f
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-mgr
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 3972
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Replaces: ceph (<< 0.93-417)
+Suggests: ceph-mgr-cephadm, ceph-mgr-dashboard, ceph-mgr-diskprediction-local, ceph-mgr-k8sevents
+Depends: ceph-base (= 19.2.3-0ubuntu0.24.04.3), ceph-mgr-modules-core (= 19.2.3-0ubuntu0.24.04.3), libsqlite3-mod-ceph (= 19.2.3-0ubuntu0.24.04.3), python3-bcrypt, python3-cherrypy3, python3-jwt, python3-pecan, python3-werkzeug, libboost-python1.83.0 (>= 1.83.0), libboost-python1.83.0-py312, libc6 (>= 2.38), libgcc-s1 (>= 3.0), libgoogle-perftools4t64 (>= 2.15), libpython3.12t64 (>= 3.12.1), librados2 (>= 19.2.3-0ubuntu0.24.04.3), libsqlite3-0 (>= 3.5.9), libstdc++6 (>= 13.1)
+Breaks: ceph (<< 0.93-417)
+Filename: pool/main/c/ceph/ceph-mgr_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 1216514
+MD5sum: e36cc8523376b7e643558feb971de1df
+SHA1: db6aa5c63f4a509c2a26137b7ed715fe005df706
+SHA256: c0cd38b0a0f143c248ae8cf43780d45c9af98650a0971fff2f00e807fc57ec03
+SHA512: 2aa74321a82b7ba7b33a4ab6fd875bdea8c8d35e6f8bb0fbc6c3a149b1aabda0f689def6a98341e8dea3b0977305be1cb1383285bf30f047b8028709bd97a065
+Homepage: http://ceph.com/
+Description: manager for the ceph distributed file system
+Description-md5: 749cc8e373d9ddb619b2b98fce8761a4
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-mgr-modules-core
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 1708
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 19.2.3-0ubuntu0.24.04.3
+Replaces: ceph-mgr (<< 15.1.1-0ubuntu1~)
+Suggests: ceph-mgr-rook
+Depends: python3-dateutil, python3-openssl
+Breaks: ceph-mgr (<< 15.1.1-0ubuntu1~)
+Filename: pool/main/c/ceph/ceph-mgr-modules-core_19.2.3-0ubuntu0.24.04.3_all.deb
+Size: 260412
+MD5sum: d11c96e530de262dbc5871dc37bf6d1e
+SHA1: 37ab3510b474028718f0efd387c59e7dbbfc0043
+SHA256: 3342f05bb035eecb93b04f231e4c39f4b313b8614a41cf2d75c4db702a8fad31
+SHA512: b24f1b23225584de3a772737c7121563db650933fc28532db97755fb6b53dd00c632e8cf929e2082d272157d76fab0768ad0531d6cbe9f72c410bdec21138fa5
+Homepage: http://ceph.com/
+Description: ceph manager modules which are always enabled
+Description-md5: 76ec9efc7e6e0d4aa49f8158d74a7c3b
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-mon
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 22157
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Replaces: ceph (<< 10.2.2-0ubuntu2~)
+Depends: ceph-base (= 19.2.3-0ubuntu0.24.04.3), libboost-program-options1.83.0 (>= 1.83.0), libc6 (>= 2.38), libgcc-s1 (>= 3.4), libgoogle-perftools4t64 (>= 2.15), liblz4-1 (>= 0.0~r130), librados2 (>= 19.2.3-0ubuntu0.24.04.3), libsnappy1v5 (>= 1.1.10), libstdc++6 (>= 13.1), zlib1g (>= 1:1.2.0)
+Breaks: ceph (<< 10.2.2-0ubuntu2~)
+Filename: pool/main/c/ceph/ceph-mon_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 6792926
+MD5sum: 1852b3e57ef919c8b389dd9801d44c36
+SHA1: f4983419103986e1ba7a742224d604910474c0e6
+SHA256: 2ec87728f0e14cd4ee28ce4ddf47ef169f39f656a18fb6b2ae2c3276ff4f1dad
+SHA512: 9d3d4309b62b021cce1fbeab4ae949bc4d7632e8fcf290d57d77450cce71d85bca695d1eb57f7d54dd04c451a247702022cfaeffafda7a177b5073950827af9c
+Homepage: http://ceph.com/
+Description: monitor server for the ceph storage system
+Description-md5: aa343322863ec9d4c967e6b512da062d
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-osd
+Source: ceph
+Priority: optional
+Section: admin
+Installed-Size: 70528
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 19.2.3-0ubuntu0.24.04.3
+Recommends: ceph-volume (= 19.2.3-0ubuntu0.24.04.3), nvme-cli, smartmontools
+Replaces: ceph (<< 10.2.2-0ubuntu2~), ceph-test (<< 12.2.8+dfsg1-1~)
+Depends: ceph-base (= 19.2.3-0ubuntu0.24.04.3), sudo, libaio1t64 (>= 0.3.93), libblkid1 (>= 2.17.2), libboost-iostreams1.83.0 (>= 1.83.0), libboost-program-options1.83.0 (>= 1.83.0), libboost-thread1.83.0 (>= 1.83.0), libc6 (>= 2.38), libcap2 (>= 1:2.10), libfuse3-3 (>= 3.12.0), libgcc-s1 (>= 3.4), libgoogle-perftools4t64 (>= 2.15), libibverbs1 (>= 1.1.6), liblz4-1 (>= 0.0~r130), libpmem1 (>= 1.4), librados2 (>= 19.2.3-0ubuntu0.24.04.3), librdmacm1t64 (>= 1.0.15), libsnappy1v5 (>= 1.1.10), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), libudev1 (>= 183), zlib1g (>= 1:1.2.0)
+Pre-Depends: ceph-common (= 19.2.3-0ubuntu0.24.04.3)
+Breaks: ceph (<< 10.2.2-0ubuntu2~), ceph-test (<< 12.2.8+dfsg1-1~)
+Filename: pool/main/c/ceph/ceph-osd_19.2.3-0ubuntu0.24.04.3_amd64.deb
+Size: 21473162
+MD5sum: 98f6f54946d203029205e86f2a732d89
+SHA1: 5bdf973e6197eea95c28a8d4e05c2561db955609
+SHA256: 55fcee18b36c15b3ef4837da2a288b3316bbd58a9bc23fcea898c191b522495f
+SHA512: 5872f9140e82ed7b3f0fdbced6973774056bee2fced66c1daee5f3ff40f7a7f50062f027ebadd9c2e32f0aeed053435d3d08859caa9e00b6d31741213119c366
+Homepage: http://ceph.com/
+Description: OSD server for the ceph storage system
+Description-md5: fb08b00d788b505eb4bb23072221ce43
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: ceph-volume
+Source: ceph
+Priority: optional
+Section: python
+Installed-Size: 1763
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 19.2.3-0ubuntu0.24.04.3
+Replaces: ceph-osd (<< 17.0.0~)
+Depends: cryptsetup-bin, e2fsprogs, lvm2, parted, python3-ceph-common (= 19.2.3-0ubuntu0.24.04.3), python3-packaging, util-linux, xfsprogs
+Enhances: ceph-osd
+Breaks: ceph-osd (<< 17.0.0~)
+Filename: pool/main/c/ceph/ceph-volume_19.2.3-0ubuntu0.24.04.3_all.deb
+Size: 359508
+MD5sum: 058b4435929199f29d76e998d2d6830d
+SHA1: 17822b5bbad0268f87d832836b0fc8c2cf642a35
+SHA256: 33e36c4680cf19119542b6e3a9ff544d1b41b00fe3ff7dd2a569e2e5787f120c
+SHA512: 0c2bad50b47f3e3eba992a982277c1573e73f1713a2fcf71e7b6164f8d8bc7093b0d266ce1e258a9c660322e64950427bce55b34295bbc3885de5d98d54340e4
+Homepage: http://ceph.com/
+Description: tool to facilidate OSD deployment
+Description-md5: d771b38d2bcd53eaaebd0646e4edece3
+Original-Maintainer: Ceph Packaging Team <team+ceph@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cifs-utils
+Priority: optional
+Section: otherosfs
+Installed-Size: 330
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2:7.0-2ubuntu0.6
+Recommends: keyutils
+Replaces: smbfs (<< 2:4.0~rc1-1)
+Suggests: smbclient, winbind, bash-completion
+Depends: libc6 (>= 2.38), libcap-ng0 (>= 0.7.9), libgssapi-krb5-2 (>= 1.17), libkeyutils1 (>= 1.4), libkrb5-3 (>= 1.13~alpha1+dfsg), libpam0g (>= 0.99.7.1), libtalloc2 (>= 2.0.4~git20101213), libwbclient0 (>= 2:4.0.3+dfsg1), python3
+Filename: pool/main/c/cifs-utils/cifs-utils_7.0-2ubuntu0.6_amd64.deb
+Size: 97970
+MD5sum: cd68da67dc59840b8c55c4ac0ca8d732
+SHA1: 29782f27a5b61179e545192d1bc3684a98100efe
+SHA256: 21e900803a525a917e9f16d216abc607e32e9dbd86b61483fec5958285c19852
+SHA512: 266cfc6a30b4cefe345c0cba9062c9a389145b92d288ec16e24dd482af3a8f5ba6e31df3b0181b571a99952265833c64f0939d4a0669baa88aae5157c7d70cc8
+Homepage: https://www.samba.org/~jlayton/cifs-utils/
+Description: Common Internet File System utilities
+Description-md5: 935040b98485786df2e3f301255ff219
+Original-Maintainer: Debian Samba Maintainers <pkg-samba-maint@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-live, server-live, samba-server, xubuntu-live, lubuntu-live, ubuntustudio-dvd-live, ubuntukylin-live, ubuntu-mate-live, ubuntu-budgie-live, ubuntu-unity-live, edubuntu-live, ubuntucinnamon-live
+
+Package: cinder-api
+Source: cinder
+Priority: extra
+Section: net
+Installed-Size: 23
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2:24.0.0-0ubuntu1.3
+Depends: apache2 | httpd, libapache2-mod-wsgi-py3, python3-cinder (= 2:24.0.0-0ubuntu1.3)
+Filename: pool/main/c/cinder/cinder-api_24.0.0-0ubuntu1.3_all.deb
+Size: 2960
+MD5sum: d1a207ac8c114d682f13c5144411f3a4
+SHA1: bd0c507b37a0e73d2be6fcab29de7cb609dc68df
+SHA256: 5bda3e71a17dae1e3997033f6cd664680278baf490d5537ec2496ca9921798c1
+SHA512: e9188442d5889be66bcec42472c9ae249ec9f57d25a762eef898b3275cf7e37640957dbbced838c079fe9b8ebada6fc98952631e17bc4d0fbe8fde85ed0fb9e8
+Homepage: https://launchpad.net/cinder
+Description: Cinder storage service - API server
+Description-md5: 325d82ff6875c8b415e2cbe731a45c21
+Original-Maintainer: Chuck Short <zulcss@ubuntu.com>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cinder-backup
+Source: cinder
+Priority: extra
+Section: net
+Installed-Size: 33
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2:24.0.0-0ubuntu1.3
+Depends: python3-cinder (= 2:24.0.0-0ubuntu1.3)
+Filename: pool/main/c/cinder/cinder-backup_24.0.0-0ubuntu1.3_all.deb
+Size: 5306
+MD5sum: cd432e0e563a4d00e41c04a259fc5038
+SHA1: 077574065815d0fd93e47a1d8b538cb7fe6645ae
+SHA256: 965ca004ed585084340fe66ac053b82e460e60f5caac0640203427b12fbb0007
+SHA512: dcc75485540361029a94f339d07f7a922482c54ac604873a6005e471372be86595dfa747ecac45b23b2a7978ddc3261f8d63d9d09579b521ca271f15d54f8f19
+Homepage: https://launchpad.net/cinder
+Description: Cinder storage service - Scheduler server
+Description-md5: e2df85270f1e60cf99b08a0d7054224e
+Original-Maintainer: Chuck Short <zulcss@ubuntu.com>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cinder-common
+Source: cinder
+Priority: extra
+Section: net
+Installed-Size: 52
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2:24.0.0-0ubuntu1.3
+Depends: adduser
+Filename: pool/main/c/cinder/cinder-common_24.0.0-0ubuntu1.3_all.deb
+Size: 11942
+MD5sum: 508603a4051cc69e08d60eb437776a1d
+SHA1: 2d81b1afe9a152037f2c2f7aa8704d0682ba5f17
+SHA256: 765db87e7bf755bc058ce513b89d856709a74fafc9131a1ef0c8ac8410956998
+SHA512: 5c36455a8b4d9281762193305540ffae8ca235e37358acb41c0651fede53f794c7a9ebf9c14ef731e1e0fff9b31e4d9ea28bbd180ed2e00153e9f70e2b42e6f5
+Homepage: https://launchpad.net/cinder
+Description: Cinder storage service - common files
+Description-md5: d0c1f1d187fc251f073166729bba6897
+Original-Maintainer: Chuck Short <zulcss@ubuntu.com>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cinder-scheduler
+Source: cinder
+Priority: extra
+Section: net
+Installed-Size: 33
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2:24.0.0-0ubuntu1.3
+Depends: python3-cinder (= 2:24.0.0-0ubuntu1.3)
+Filename: pool/main/c/cinder/cinder-scheduler_24.0.0-0ubuntu1.3_all.deb
+Size: 5360
+MD5sum: 28160b1d93d89c06dd5bcef98b57252b
+SHA1: fcab731d955a17f44157941c5bee2efcc84f907e
+SHA256: f4c5796723d0c91bdbb280b2d4ef80f9b2656151826790bf8fb6abbcb47aa776
+SHA512: 6820d2c4f827be2eee25ae90e095ab1156d794a689b17f32d8c28615df864528cd19fd0bfd61f0e0d52be3e93c90a109254d8e99dcbf9cb7ee6f5dcb746dcdac
+Homepage: https://launchpad.net/cinder
+Description: Cinder storage service - Scheduler server
+Description-md5: cdc56e77ac87da514cb5cf0c47684649
+Original-Maintainer: Chuck Short <zulcss@ubuntu.com>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cinder-volume
+Source: cinder
+Priority: extra
+Section: net
+Installed-Size: 34
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2:24.0.0-0ubuntu1.3
+Depends: lvm2, python3-cinder (= 2:24.0.0-0ubuntu1.3), qemu-utils, targetcli-fb
+Filename: pool/main/c/cinder/cinder-volume_24.0.0-0ubuntu1.3_all.deb
+Size: 5480
+MD5sum: c57cc0008eb1dff108282841d9b4fbdc
+SHA1: 812b480abcf9513a6b624b9023c46301ad346324
+SHA256: c9669e0c52a5ac81c1a6911d7e56514dfaa8228ddb6c245aad4d148375c5186b
+SHA512: c00524d17e3b66a8ee2102963b270744d1ea3aa933e35ffc1276f5d2ab4e23dc22c1556a792d025ca071dcd9ecabec14b60b7379325a49b1cf03a532583c1589
+Homepage: https://launchpad.net/cinder
+Description: Cinder storage service - Volume server
+Description-md5: 47b3310ccd07d775fd3dc3ac73b9c761
+Original-Maintainer: Chuck Short <zulcss@ubuntu.com>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav
+Priority: optional
+Section: utils
+Installed-Size: 22461
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Recommends: clamav-base
+Suggests: libclamunrar, clamav-doc
+Depends: clamav-freshclam (>= 1.5.5+dfsg) | clamav-data, libc6 (>= 2.39), libclamav12 (>= 1.5.5), libcurl4t64 (>= 7.16.2), libgcc-s1 (>= 4.2), libjson-c5 (>= 0.15), libssl3t64 (>= 3.0.0), zlib1g (>= 1:1.2.3.3)
+Filename: pool/main/c/clamav/clamav_1.5.5+dfsg-0ubuntu0.24.04.1_amd64.deb
+Size: 7327730
+MD5sum: 6c5fc64827c36873ef2bfcfda44ed2cc
+SHA1: 2a8fff60795d35bdceb87e5f7bd76af266929657
+SHA256: b7df18294747d04d2352689ebe03f12012a3cca239708c333d58d7ff87a02775
+SHA512: 953243ea93fee679afdef535598dcdc00349dc989b065e82a2513881b433600f394773985814a3a23c6756911f9a345885a1d7e139bafd7d6a63792ed6eca7b3
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - command-line interface
+Description-md5: f84afdf8df7656b51324beb503a33703
+Multi-Arch: foreign
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-base
+Source: clamav
+Priority: optional
+Section: utils
+Installed-Size: 148
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.0.8+dfsg-0ubuntu0.24.04.1
+Recommends: clamav
+Depends: adduser, logrotate, ucf, debconf (>= 0.5) | debconf-2.0
+Filename: pool/main/c/clamav/clamav-base_1.0.8+dfsg-0ubuntu0.24.04.1_all.deb
+Size: 93494
+MD5sum: 625e851edd9eb260514b66091fcffe29
+SHA1: 9fee0e9871e0cb9cfed5e6bbbe95377df83f3182
+SHA256: d87702ce683a5f490a70528e5eeb3626fbf83b3528057df9dbfed2e3587196f4
+SHA512: 608b3575022e0fef0a3be5679aeb396e28983bed8fb156334565128aba0af234c66925b6a3ba17f2c27ce21b94c3e4d55c7254e58df7073061d0674968e68753
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - base package
+Description-md5: 701912f0a2cc626b57570094858a5b1d
+Multi-Arch: foreign
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-base
+Source: clamav
+Priority: optional
+Section: utils
+Installed-Size: 169
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Recommends: clamav
+Depends: adduser, logrotate, ucf, debconf (>= 0.5) | debconf-2.0
+Filename: pool/main/c/clamav/clamav-base_1.5.5+dfsg-0ubuntu0.24.04.1_all.deb
+Size: 115280
+MD5sum: 6b526bd6b4ed87cbdc293cad96c4d868
+SHA1: b33a9f734d358b8623b1c545866e42c22622da1a
+SHA256: 60c3c6b5ffd2a621a955994d49c659a3489203450fc6cbbfb74f4ec5ca1c3d86
+SHA512: 451256568609d96288526b2b2097d7a0399efb3eed7c377e8904d7f9a066316098056725de5fc7ac464b9c2dea768fff698141bee1f22617941c824a52290949
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - base package
+Description-md5: 701912f0a2cc626b57570094858a5b1d
+Multi-Arch: foreign
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-daemon
+Source: clamav
+Priority: optional
+Section: utils
+Installed-Size: 1022
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Recommends: clamdscan
+Suggests: libclamunrar, apparmor, clamav-doc, daemon
+Depends: adduser, clamav-base (= 1.5.5+dfsg-0ubuntu0.24.04.1), clamav-freshclam (>= 1.5.5+dfsg) | clamav-data, dpkg (>= 1.16.1), procps (>= 1:3.3.2), ucf, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.38), libclamav12 (>= 1.5.5), libcurl4t64 (>= 7.18.2), libncurses6 (>= 6), libsystemd0, libtinfo6 (>= 6), zlib1g (>= 1:1.2.0.2)
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/c/clamav/clamav-daemon_1.5.5+dfsg-0ubuntu0.24.04.1_amd64.deb
+Size: 229320
+MD5sum: 99d3a4a3198c6e34978985f6525adb96
+SHA1: 2e9608603df37daa151eebcfb4a9146fd1cd064c
+SHA256: 66f4fd1f489859a5aa54dd6f60c9862b793d22ad74c4375118c917caee109778
+SHA512: bba03a000ac9e2e0fcdc5d8643e0974dcea86c256e96a7ec836b57b7e8267a803a715c1fdc61044cc90ab37d920e871297f66b3a734591d37552755cc2e853df
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - scanner daemon
+Description-md5: b09ae360d0c608ef12c38e894751996a
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-doc
+Source: clamav
+Priority: optional
+Section: doc
+Installed-Size: 817
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Replaces: clamav (<< 1.2.1), clamav-docs (<< 1.2.1)
+Breaks: clamav (<< 1.2.1), clamav-docs (<< 1.2.1)
+Filename: pool/main/c/clamav/clamav-doc_1.5.5+dfsg-0ubuntu0.24.04.1_all.deb
+Size: 222692
+MD5sum: 03d85d492dbe1580b7bb1a8de5a3e055
+SHA1: 186c4d92c26db8757c352e8c7ef484760fd93051
+SHA256: 47beaaa4215cea59541d9e403e434eaa420d6d8204da136d547684e1b25bc76d
+SHA512: eb133b286e21411bd9c40dc665f7a3981f19eef2727391666bad6a379667c2f3eeaf91513d14acf14220af235e2c44391fd09f59cb1707c1761d8295a0a08d6a
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - documentation
+Description-md5: af78818bbdf8851b6358c15693a31419
+Multi-Arch: foreign
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-docs
+Source: clamav
+Priority: optional
+Section: doc
+Installed-Size: 753
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.0.8+dfsg-0ubuntu0.24.04.1
+Filename: pool/main/c/clamav/clamav-docs_1.0.8+dfsg-0ubuntu0.24.04.1_all.deb
+Size: 196576
+MD5sum: 135302624e0dd8390d77a66fa1cb4b14
+SHA1: 53d8d110c2465728d51abe9ed09732d27071e4ee
+SHA256: 123a10103409260a9b54f5205a6b65c9fb8aab20e6b2efe2f1cd2f09207837ef
+SHA512: bd0fe241baf8649cf0e5c7f07d10553da1b20073f35155c53988840007b97561e2b6ba8f169cce1c2a8dbcc907e9befd438f6cd2c06299b275d4772f8c66edce
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - documentation
+Description-md5: af78818bbdf8851b6358c15693a31419
+Multi-Arch: foreign
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-docs
+Source: clamav
+Priority: optional
+Section: doc
+Installed-Size: 52
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Depends: clamav-doc
+Filename: pool/main/c/clamav/clamav-docs_1.5.5+dfsg-0ubuntu0.24.04.1_all.deb
+Size: 8708
+MD5sum: 1bceb9b1815e1a3459ecd872b686d776
+SHA1: 06cd10885e9bbe76e2e3461976857b8dd2f4d596
+SHA256: 4d01649b3dfe635d29888bbbff7babb723eedb2fbb28b34af6e02ea18b7aae88
+SHA512: 0e97a76cadef62e3b9b7a2b788d6079188ee9c8928b93cebdde5bd3f2a4d99e5826038e72ed110880618196be01c98d2b7f39285d7ff7efc9f8ba52e2cf1cc94
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - documentation
+Description-md5: bd04517a07aa4f1962943025fafa1960
+Multi-Arch: foreign
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamav-freshclam
+Source: clamav
+Priority: optional
+Section: utils
+Installed-Size: 498
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Recommends: ca-certificates
+Suggests: apparmor, clamav-doc
+Provides: clamav-data
+Depends: clamav-base (>= 1.5.5+dfsg-0ubuntu0.24.04.1), dpkg (>= 1.16.1), logrotate, procps (>= 1:3.3.2), ucf, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.38), libclamav12 (>= 1.5.5+dfsg-0ubuntu0.24.04.1)
+Conflicts: clamav-data, libclamav2, libclamav3
+Filename: pool/main/c/clamav/clamav-freshclam_1.5.5+dfsg-0ubuntu0.24.04.1_amd64.deb
+Size: 102380
+MD5sum: ca17940d9164ee92c633a6c1d448e289
+SHA1: 9e3fb0e5516dfb5638481d6316dc9be41d420734
+SHA256: 76e03ea632b8f8de86b7c91eacedaab0e1372a952a51b6016a3a8d30bdc72d20
+SHA512: 6c1fc47592d792fc787ec8efbe04d3e54ace2d4ad0258706bcabd9d836606ba03dbb66ec5a05aa67406ae6114fa738caa72ce9fe747174a286a950652a29c572
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - virus database update utility
+Description-md5: 82c68e4f7c984e3d6bdc720ae842fca8
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: clamdscan
+Source: clamav
+Priority: optional
+Section: utils
+Installed-Size: 229
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.5.5+dfsg-0ubuntu0.24.04.1
+Suggests: clamav-daemon, clamav-doc
+Depends: clamav-base (= 1.5.5+dfsg-0ubuntu0.24.04.1), libc6 (>= 2.38), libclamav12 (>= 1.5.5)
+Filename: pool/main/c/clamav/clamdscan_1.5.5+dfsg-0ubuntu0.24.04.1_amd64.deb
+Size: 59898
+MD5sum: 4b073fe63d08a5b1769e1c7f03b06b3a
+SHA1: 2e51a16d5fa8fc8dcd0f277f28d9f5f7c6088391
+SHA256: 8ceae62f60f017bce4e8b505af9c4eaac06d5e1526f0d600160352b745a14f88
+SHA512: 7e0477ad573bd639849e9de04cb5a1db9f8e5c368cadc1b9866b3854e21babd5797f71ec86b915e66243ee46703f81d0c85ded58fb15200d5aa757586f63b6ae
+Homepage: https://www.clamav.net/
+Description: anti-virus utility for Unix - scanner client
+Description-md5: ad077e4c74b9870b6e7bb55aef11c547
+Original-Maintainer: ClamAV Team <pkg-clamav-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cloud-init
+Priority: extra
+Section: admin
+Installed-Size: 3219
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 26.2-0ubuntu1~24.04.3
+Recommends: eatmydata, gdisk, gnupg, python3-apt, software-properties-common
+Suggests: openssh-server, ssh-import-id
+Provides: cloud-init-base
+Depends: cloud-guest-utils | cloud-utils, dhcpcd-base, iproute2, netplan.io, procps, python3, python3-debconf, python3-requests, python3-serial, debconf (>= 0.5) | debconf-2.0, python3-configobj, python3-jinja2, python3-jsonpatch, python3-jsonschema, python3-oauthlib, python3-yaml, python3:any
+Breaks: python3-minimal (<< 3.12.3-0ubuntu2~)
+Filename: pool/main/c/cloud-init/cloud-init_26.2-0ubuntu1~24.04.3_all.deb
+Size: 634690
+MD5sum: 10775dfce7d64a7bfde12bdfff563e66
+SHA1: 859825635c4014f151fa877c52437f67dcb295b7
+SHA256: a005243cd13f1b55e85e4c4574887dd790ef35693178815d5f14110c926eddab
+SHA512: 7f676c8bd96fe05d474e44a5b67be9bfe09f5b00df9f28df3125b5ebbcf523d3ffa7ad73970f130eff0809f63357a7b5d7e0e125c7fcac8f931b96a012756a79
+Homepage: https://cloud-init.io/
+Description: initialization and customization tool for cloud instances
+Description-md5: 5c158fecd4d841783d19ec5d7612fbbc
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, ubuntu-desktop-minimal, ubuntu-desktop, cloud-image, server-minimal, ubuntu-wsl, xubuntu-minimal, xubuntu-desktop, ubuntustudio-desktop, ubuntu-mate-core, ubuntu-mate-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome, edubuntu-desktop-gnome-raspi
+
+Package: containerd
+Source: containerd-app
+Priority: optional
+Section: admin
+Installed-Size: 100805
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.2.1-0ubuntu1~24.04.3
+Depends: runc, libc6 (>= 2.34)
+Breaks: docker.io (<< 19.03.13-0ubuntu4)
+Filename: pool/main/c/containerd-app/containerd_2.2.1-0ubuntu1~24.04.3_amd64.deb
+Size: 28145484
+MD5sum: 5868cff4da02b950790fcabc3d1bef97
+SHA1: f019b661e3a03648fed9e1298be5c2961a7d8d11
+SHA256: 459a0184cc631c17eb4a625392f749fa753627b4ddba196919e0666a6206d92a
+SHA512: f7c89b075608d8eb04fa250c8c8cb1f2639e52aa2470411e72f3ac88cf066ecb3d43e431521b6fe2070bd3a854267ddf10ed3e869a08753a571b1af7cc942a5f
+Homepage: https://containerd.io
+Description: daemon to control runC
+Description-md5: 6a31c7373bc525a830776e3e75d55eda
+Built-Using: golang-1.24 (= 1.24.4-1ubuntu1~24.04.2)
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: coreutils
+Priority: required
+Section: utils
+Installed-Size: 6944
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 9.4-3ubuntu6.3
+Pre-Depends: libacl1 (>= 2.2.23), libattr1 (>= 1:2.4.48), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libselinux1 (>= 3.1~), libssl3t64 (>= 3.0.0)
+Breaks: usrmerge (<< 39)
+Essential: yes
+Filename: pool/main/c/coreutils/coreutils_9.4-3ubuntu6.3_amd64.deb
+Size: 1413428
+MD5sum: 9c78902f2e65ed5e2b5c16da780f9683
+SHA1: b7aef4ab3a08d2f2fa8729240dfb03ec7ab4c19f
+SHA256: e1e9a17892be0cc83b7cea747edf331ffeb6d6c010b4db296e60d888e8e9274c
+SHA512: 7468dad8a382e47a313c2fdec6b3615362282dc33f8d2b1d6bebfdb15d4ba7878646d609ffa0d602b93d4da6aa438a7568b248deaa1273e69275fb88eccb0cbc
+Homepage: http://gnu.org/software/coreutils
+Description: GNU core utilities
+Description-md5: d0d975dec3625409d24be1238cede238
+Multi-Arch: foreign
+Original-Maintainer: Michael Stone <mstone@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: corosync
+Priority: optional
+Section: admin
+Installed-Size: 697
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 3.1.7-1ubuntu3.2
+Recommends: libqb-tools
+Depends: libc6 (>= 2.38), libcfg7 (>= 3.1.1), libcmap4 (>= 2.99.3), libcorosync-common4 (>= 1.99.9), libcpg4 (>= 1.1.0), libknet1t64 (>= 1.18), libnozzle1t64 (>= 1.6), libqb100 (>= 2.0.3), libquorum5 (>= 1.99.9), libstatgrab10t64 (>= 0.92.1), libsystemd0, libvotequorum8 (>= 2.4.2), lsb-base (>= 3.0-6), adduser, xsltproc
+Pre-Depends: init-system-helpers (>= 1.54~)
+Filename: pool/main/c/corosync/corosync_3.1.7-1ubuntu3.2_amd64.deb
+Size: 261354
+MD5sum: 6f25b7f607efc88846ee97a5df1aa891
+SHA1: 8db4b03dadbf10de6d08eae50536f9688f86c56a
+SHA256: 1a52f54b6a0b99596393e62f4623ddbbf01d16e1d3d3a9ccfa54b6a34b958056
+SHA512: 5c843a5a221c9c3e8994937a84630c4da2e6bd04060ce136b92f608128840cf4df56ddcd28bbf605730e1b088e1a8c4833054b90d2da1cde69fdef6ebed0e49c
+Homepage: https://corosync.github.io/corosync/
+Description: cluster engine daemon and utilities
+Description-md5: d5d745cf85830463334744c88b600ffa
+Original-Maintainer: Debian HA Maintainers <debian-ha-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: corosync-doc
+Source: corosync
+Priority: optional
+Section: doc
+Installed-Size: 35472
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 3.1.7-1ubuntu3.2
+Recommends: w3m | www-browser
+Filename: pool/main/c/corosync/corosync-doc_3.1.7-1ubuntu3.2_all.deb
+Size: 11246150
+MD5sum: 3c197409bb9e89f375ec273cdc977f8f
+SHA1: 04727b9483eea47f2992856ad0280ef0667ebaeb
+SHA256: f07761c6e926913a38faf1e8e1f00d1bfe6de66664a063e8f746cdc5a5599e1c
+SHA512: 215d59b880d66e533c4c2fe5984a3b9ac46de930d149ac7798544168991ecafddb523c9fd20901d28c9dda94f65ffbc9283757e1c8939ab4199cc0aed4cee914
+Homepage: https://corosync.github.io/corosync/
+Description: cluster engine HTML documentation
+Description-md5: ee7235e49be1d643c7ca75634d6c09f0
+Multi-Arch: foreign
+Original-Maintainer: Debian HA Maintainers <debian-ha-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpio
+Priority: standard
+Section: utils
+Installed-Size: 328
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.15+dfsg-1ubuntu2.1
+Replaces: cpio-mt
+Suggests: libarchive-dev
+Depends: libc6 (>= 2.38)
+Conflicts: cpio-mt, mt-st (<< 0.6)
+Filename: pool/main/c/cpio/cpio_2.15+dfsg-1ubuntu2.1_amd64.deb
+Size: 83108
+MD5sum: f982ea4694a23cffa958c89ea91b76b3
+SHA1: a74981534c95be733b9ce291af0eee3d6802fd75
+SHA256: fbac731755302d218d785b4c391530e7773527f553e24946f9580636a47641b2
+SHA512: 27951579a95c51e865d828e9634789452918cc71c56bccd6a4a6d7acbb990d25a5ff8cd9fd6b7e3b7fb2e391429c996f72689083d99b2204f26f5779762ea37e
+Homepage: https://www.gnu.org/software/cpio/
+Description: GNU cpio -- a program to manage archives of files
+Description-md5: 5f492bf139a41f29fd2d6fcadf43606e
+Multi-Arch: foreign
+Original-Maintainer: Anibal Monsalve Salazar <anibal@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, standard, server-minimal
+
+Package: cpp-13
+Source: gcc-13
+Priority: optional
+Section: interpreters
+Installed-Size: 11
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2
+Suggests: gcc-13-locales (>= 13)
+Depends: gcc-13-base (= 13.3.0-6ubuntu2~24.04.2), cpp-13-x86-64-linux-gnu (= 13.3.0-6ubuntu2~24.04.2)
+Breaks: hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13/cpp-13_13.3.0-6ubuntu2~24.04.2_amd64.deb
+Size: 1042
+MD5sum: 16572b43309d3c542c48f07f34f3f671
+SHA1: b8b0c38bd405355e2224e6260aa1db3a2c87fb6f
+SHA256: 5bf207be113f6a6771e5b0aafcb596b31f1ebadecf0ccea6031aff410265e2d5
+SHA512: bb3e91da310153b6ad9d990625e36733d439cb2566a6019077d4ad7a79b80abcf58be8a3b7931e23fc3a756f99172194e77e8f388e5c4f605474b55a308cd888
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor
+Description-md5: 93a75b5e1f4b43c36eba0239b6fab6a3
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+Build-Essential: yes
+
+Package: cpp-13-aarch64-linux-gnu
+Source: gcc-13-cross (14ubuntu4.5)
+Priority: optional
+Section: devel
+Installed-Size: 32313
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2cross1
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-aarch64-linux-gnu-base (= 13.3.0-6ubuntu2~24.04.2cross1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13-cross/cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+Size: 10753110
+MD5sum: 4f5b1c156fa1c8b2fe1ad4901bdf2641
+SHA1: 167321b8c7c6a228e36c20b110d44dcb402c1fbc
+SHA256: 9b9ad9e6c16bf1953f4ceca32f7dfbeaa648db8fa8fcfffe3eb0ace86c9fa6ad
+SHA512: 5ca3aa25eb58fdeb2f8317e62c8be1912693cdaff2f2c371647ea38435c8da1f907205aeef49dcffa853d606585ef2bc9cf0626945d5a94af40df249f874bfde
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for aarch64-linux-gnu
+Description-md5: 60cdf4bb445be15901cb015feeb990b7
+Built-Using: gcc-13 (= 13.3.0-6ubuntu2~24.04.2)
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-arm-linux-gnueabihf
+Source: gcc-13-cross (14ubuntu4.5)
+Priority: optional
+Section: devel
+Installed-Size: 29006
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2cross1
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-arm-linux-gnueabihf-base (= 13.3.0-6ubuntu2~24.04.2cross1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13-cross/cpp-13-arm-linux-gnueabihf_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+Size: 10156168
+MD5sum: 5694c46e3c6740084970185240700d66
+SHA1: 02e6fdd0bc7b9f50fbde1b2b29c4d28eba92efb0
+SHA256: e9bb72dce5b678900ff4dda34076a1fd6b62cd9094da920b61f2870de623d797
+SHA512: 7b3d76ccae92d33e88fdaec5e5e7cd7ac6f291493567c2b07b31278654783ea1ad1f9f8629ebb8b34685014b5231be6dc723aa161b4bad75cb002c94fcce24f8
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for arm-linux-gnueabihf
+Description-md5: ed68a0d5b068e9ec1abe470407d0cbf5
+Built-Using: gcc-13 (= 13.3.0-6ubuntu2~24.04.2)
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-doc
+Source: gcc-13
+Priority: optional
+Section: doc
+Installed-Size: 571
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 13.3.0-6ubuntu2~24.04.2
+Depends: gcc-13-base (>= 13)
+Filename: pool/main/g/gcc-13/cpp-13-doc_13.3.0-6ubuntu2~24.04.2_all.deb
+Size: 180016
+MD5sum: 2f25bb4dd3405a6ed6186673fc973e95
+SHA1: 8591efdd5181891b113d92aac927651a2c959e5f
+SHA256: aa02abfb08ac1462658d0ed49df88c43373692b818b86bcf6d2975a5ac7f0456
+SHA512: b736b2814bdbe21bf6957af448d23b824593b1ae02b2836995837f9976aa4b77fce9ea8bfc0579a6689f8dfdbd5979b92e2ac425dff5579d5d5f2b74e0ee4ec4
+Homepage: http://gcc.gnu.org/
+Description: Documentation for the GNU C preprocessor (cpp)
+Description-md5: 22a9ba311e91d8d744a9e4df2030d2bf
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-for-build
+Source: gcc-13
+Priority: optional
+Section: interpreters
+Installed-Size: 108
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 13.3.0-6ubuntu2~24.04.2
+Depends: gcc-13-base (>= 13), cpp-13 (>= 13.3.0-6ubuntu2~24.04.2)
+Filename: pool/main/g/gcc-13/cpp-13-for-build_13.3.0-6ubuntu2~24.04.2_all.deb
+Size: 47340
+MD5sum: e4cac1911e2582dc9b475f49db9f5b9b
+SHA1: 1da99f0427876c83348a67ccf33ee0b588ee5eb5
+SHA256: 8de1950a1e9c30c0e57bb9fb3535a495a72878efa9e9c9dc742464121b355370
+SHA512: f1012c2cee18f82920601115b4ddb588f9b5b7f9419dca495e9903d3370e9ad8c6e4ac94af44694e2bb9b17c45bc54b37e8093dea5c118dd45a5f8c0e3cc1fb5
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for the build architecture
+Description-md5: 4d867f66a5170c25af70c1bda2672d33
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-for-host
+Source: gcc-13
+Priority: optional
+Section: interpreters
+Installed-Size: 6
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2
+Depends: gcc-13-base (= 13.3.0-6ubuntu2~24.04.2), cpp-13-x86-64-linux-gnu (>= 13)
+Filename: pool/main/g/gcc-13/cpp-13-for-host_13.3.0-6ubuntu2~24.04.2_amd64.deb
+Size: 986
+MD5sum: f074380c4d45926716175d6f35540764
+SHA1: b29e315f63e86f0a63bb23043b433fa526dd23c3
+SHA256: 858b8c932d7fba06551bcc40d65ffa4059045070a03abc4ab8a11b193feccb15
+SHA512: bae15addc71347c6a586842278fcc3d7b3ca1657ea1bebc2ddfed2a31ed26cb3a53aeb39e5a9e007a34048302f7afd7fb9a7e77d320c7f1a42782b7dde08ed4d
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for the host architecture
+Description-md5: bdce3f8f67a0382ae150b074db5ebb6f
+Multi-Arch: same
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-i686-linux-gnu
+Source: gcc-13-cross (14ubuntu4.5)
+Priority: optional
+Section: devel
+Installed-Size: 35423
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2cross1
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-i686-linux-gnu-base (= 13.3.0-6ubuntu2~24.04.2cross1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13-cross/cpp-13-i686-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+Size: 11269212
+MD5sum: a9ed1a3e0d9c7f4b7951cfd2530eab02
+SHA1: 880bcb6d98d68dfc18488a262c515f65f4d426b8
+SHA256: 9e93e161b3edb76adcea0bc33310f388c38650f33e3aead39a6792a0397d37ed
+SHA512: 4d2828fc8929ff91001b5f6ed860492ab14f78691c02717804e4e2024c20c361f5b0ca2c4b1a62981c1b4bac987f78de40e06cb5c79e892e2c5ec9034a3c2777
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for i686-linux-gnu
+Description-md5: b8282273c17bed5005498d3acc86c9d4
+Built-Using: gcc-13 (= 13.3.0-6ubuntu2~24.04.2)
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-powerpc64le-linux-gnu
+Source: gcc-13-cross (14ubuntu4.5)
+Priority: optional
+Section: devel
+Installed-Size: 28831
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2cross1
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-powerpc64le-linux-gnu-base (= 13.3.0-6ubuntu2~24.04.2cross1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13-cross/cpp-13-powerpc64le-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+Size: 10059792
+MD5sum: 8c302fc1f7def13b1751eef3b871a2bf
+SHA1: e3ce99d5d1b50c4b28a6cca5f08f59331e75333b
+SHA256: 5ebdd05885ad36febd4b8e54841c95a7c20811be7866d524e0e15f7b5f82306e
+SHA512: e15c33eaa81d2a0d00b98c56aad3296eb243f4841a420729162c1bcaee3be39da8d117a815940d3b119ca1561074577219a87df33386c9ffd6e3c7f9f945e0d0
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for powerpc64le-linux-gnu
+Description-md5: 2c7bd4237665c7473651107af2193fed
+Built-Using: gcc-13 (= 13.3.0-6ubuntu2~24.04.2)
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-riscv64-linux-gnu
+Source: gcc-13-cross (14ubuntu4.5)
+Priority: optional
+Section: devel
+Installed-Size: 29774
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2cross1
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-riscv64-linux-gnu-base (= 13.3.0-6ubuntu2~24.04.2cross1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13-cross/cpp-13-riscv64-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+Size: 10008094
+MD5sum: aaf38d606301d2ba63c4408c229aed52
+SHA1: 20c02c4fc2e8f47d71e9a1e5ae90d46ee7a2b280
+SHA256: 5d14728efa7071844c843ad9c216a1ab94e6325636cc10f34992d00c7dcc7352
+SHA512: 8685d9ccf4360b11e78f63a613a0e8b7e13ff3b2bca81ccd3578c70553fda6516b6aec29a6568b47656ae6120811fdbfdd058db4511c61ae6c69e72a48da12c9
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for riscv64-linux-gnu
+Description-md5: c37f823d16cc21e0b1020888979e0de5
+Built-Using: gcc-13 (= 13.3.0-6ubuntu2~24.04.2)
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-s390x-linux-gnu
+Source: gcc-13-cross (14ubuntu4.5)
+Priority: optional
+Section: devel
+Installed-Size: 25362
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2cross1
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-s390x-linux-gnu-base (= 13.3.0-6ubuntu2~24.04.2cross1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13-cross/cpp-13-s390x-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+Size: 9153254
+MD5sum: 8e0d9d0f4c25055d80a4fab3d8c33c40
+SHA1: 4c3fe00394b7ff46590d4c899b2e508251cc496a
+SHA256: d72af5a377eff8d08d42a3a7627afa646d95b35dc421dbc5f521794272625900
+SHA512: 9b909b44f9c5a1d5d5c20d56431afd787aaf6505e6d3abd384598000961ecfd1ee9e77d1c0c59727a5c9c3e66d425615ca62e95470f0c7d4f4b5d311ea27ea02
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for s390x-linux-gnu
+Description-md5: 15322c927af928619270877121b482b0
+Built-Using: gcc-13 (= 13.3.0-6ubuntu2~24.04.2)
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: cpp-13-x86-64-linux-gnu
+Source: gcc-13
+Priority: optional
+Section: devel
+Installed-Size: 30807
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 13.3.0-6ubuntu2~24.04.2
+Replaces: cpp-13 (<< 13.2.0-11)
+Suggests: gcc-13-locales (>= 13), cpp-13-doc (>= 13)
+Depends: gcc-13-base (= 13.3.0-6ubuntu2~24.04.2), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: cpp-13 (<< 13.2.0-11), hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)
+Filename: pool/main/g/gcc-13/cpp-13-x86-64-linux-gnu_13.3.0-6ubuntu2~24.04.2_amd64.deb
+Size: 10717460
+MD5sum: 9580903480cc9a731d3f45490124f14f
+SHA1: 8ed1928763e0557d1f2e5d762eb99637e68b7a6f
+SHA256: 49ed57cca1eec0b6225f97102a2f2de11f2c634357918d8a1c10e8a999fb2cd0
+SHA512: c6d707738cf25c45a1744cc18915fd5a548ee871a2b2cae7da1d8ba0fdc2d863dcc9e3d6e7b6f04c9de67e42762eed86f0a1fb3cf15aa9d90ede43ad79fec2f6
+Homepage: http://gcc.gnu.org/
+Description: GNU C preprocessor for x86_64-linux-gnu
+Description-md5: 43b850052510e8ce407b526ada2b0877
+Multi-Arch: foreign
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+Build-Essential: yes
+
+Package: cups
+Priority: optional
+Section: net
+Installed-Size: 1040
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Recommends: avahi-daemon, colord
+Suggests: cups-bsd, cups-pdf, foomatic-db-compressed-ppds | foomatic-db, smbclient, udev
+Depends: cups-client (>= 2.4.7-1.2ubuntu7.17), cups-common (>= 2.4.7-1.2ubuntu7.17), cups-core-drivers (>= 2.4.7-1.2ubuntu7.17), cups-daemon (>= 2.4.7-1.2ubuntu7.17), cups-filters, cups-ppdc, cups-server-common (>= 2.4.7-1.2ubuntu7.17), debconf (>= 0.5) | debconf-2.0, ghostscript, libcups2t64 (= 2.4.7-1.2ubuntu7.17), poppler-utils, procps, libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 5), libusb-1.0-0 (>= 2:1.0.16)
+Filename: pool/main/c/cups/cups_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 291900
+MD5sum: d07e1acfad72fa2e1b374a2359e2373e
+SHA1: e53954483ff81c815f599d896664375534f0b87c
+SHA256: eba68052f3bc13755ab2a5034ec8343b03afec0613087ac756747839be0bac23
+SHA512: dd271e55c0aeffc8b43dcff02be1851de0bfb6ce00ee0d62df2f59a1cf9d115818b75c09a7809c1c209ba81c4b0ea3e65838cb4bc148d54b5ff4a76765ea0632
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - PPD/driver support, web interface
+Description-md5: 757338adad655b8f7da62fcd23ed6453
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-browsed
+Priority: optional
+Section: net
+Installed-Size: 323
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.0.0-0ubuntu10.2
+Recommends: avahi-daemon
+Replaces: cups-filters (<< 1.4.0~)
+Depends: cups-daemon, lsb-base, libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libavahi-glib1 (>= 0.6.16), libc6 (>= 2.38), libcups2t64 (>= 2.0.2), libcupsfilters2t64 (>= 2.0~b4-0ubuntu1), libglib2.0-0t64 (>= 2.79.0), libppd2 (>= 2:2.0~b4-0ubuntu1)
+Enhances: cups
+Breaks: cups-filters (<< 1.4.0~)
+Filename: pool/main/c/cups-browsed/cups-browsed_2.0.0-0ubuntu10.2_amd64.deb
+Size: 117544
+MD5sum: 2967d90a790c7623e11ea52adb4c34a8
+SHA1: fc0b70d1a8b8957531dfee3fd002f672f4039857
+SHA256: 01e7f751b4428653a054040b4e7ce01c992389764f1816b450c72727fb823d6b
+SHA512: 60c3ab075e8b3c943817c54576132b7ef4bb6becd45c091a573ed75633bc24f3ed5feba6523234605dabc15a0293e413176da4406fe7b8865a59f9de07f08c71
+Homepage: http://www.openprinting.org/
+Description: OpenPrinting cups-browsed
+Description-md5: 3af514f472464a69f1e9d19adc048309
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-bsd
+Source: cups
+Priority: extra
+Section: net
+Installed-Size: 135
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Replaces: lpr
+Suggests: cups, inetutils-inetd | inet-superserver, update-inetd
+Provides: lpr
+Depends: cups-client (= 2.4.7-1.2ubuntu7.17), cups-common (>= 2.4.7-1.2ubuntu7.17), debconf (>= 0.5) | debconf-2.0, libcups2t64 (= 2.4.7-1.2ubuntu7.17), libc6 (>= 2.38)
+Conflicts: lpr, lprng
+Filename: pool/main/c/cups/cups-bsd_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 42208
+MD5sum: 36e9ee9c205f1441ce71bc1082dde59c
+SHA1: 16238690d7b68e8d9123694676ed7c0d851f8da9
+SHA256: a8b2e7d42dfc3f74192df8c9821fe73b514987fbe72b8b1dca643b55b34e6ee1
+SHA512: 63868b18d2f5396eebea7c51d8e10922e6c3b6a25d7cba4c71cd556ad71a18f0149ba3d0a7276df102cdd6118637d49b9f84ebda9a37cbf470494bb359bb9659
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - BSD commands
+Description-md5: 8ca999eda442e2096dafa2745e4db8de
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-client
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 441
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Suggests: cups, cups-bsd, smbclient
+Depends: adduser, cups-common (>= 2.4.7-1.2ubuntu7.17), libcups2t64 (= 2.4.7-1.2ubuntu7.17), libc6 (>= 2.38)
+Conflicts: lprng
+Filename: pool/main/c/cups/cups-client_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 153560
+MD5sum: 35bf12acf7ad0253ecd6bc26460d2aaf
+SHA1: 33e78c97790727db6734ec13b7a6f5cd01d38584
+SHA256: 56821f866de1ee6c493a8fcbd7d051c3d4693e09fb08ad75c4429d315030630e
+SHA512: 198b04dc166443f0fd6d836880920ae8a4c09a8bd57696b35b43d407dfdffebd682f762b29440aac452dcffb03fac2e079b81ad44df6f799e47cca698bcde2d7
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - client programs (SysV)
+Description-md5: 49064ce8151bc5cfbb65936322a4e2ce
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-common
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 4246
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.4.7-1.2ubuntu7.17
+Filename: pool/main/c/cups/cups-common_2.4.7-1.2ubuntu7.17_all.deb
+Size: 266654
+MD5sum: 8acc73c5d4b37c7662f86cbb897481f2
+SHA1: 56e8cd17302f0757590d45d69c1f1e4ef3527fc3
+SHA256: f5aa3530eec86924fa11f6345b8b1bc5ada91111377e6c14cd4fb72407a3e228
+SHA512: 422916bd08ccf00928c55f763b3e97bea93632f5cbed19eaffc2519da943e385654a9a2540c63bc8a368a86da80d5e22a59e8879da4e3f6d775a268295cd2a97
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - common files
+Description-md5: ae28e55960aa62a85c88769b70d73eaa
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-core-drivers
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 133
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Recommends: avahi-daemon
+Replaces: cups-server-common (<< 2.1.0-7~)
+Depends: cups-daemon (>= 2.4.7-1.2ubuntu7.17), cups-filters-core-drivers, libcups2t64 (= 2.4.7-1.2ubuntu7.17), libc6 (>= 2.38)
+Breaks: cups-server-common (<< 2.1.0-7~)
+Filename: pool/main/c/cups/cups-core-drivers_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 29528
+MD5sum: 0e245ee8cb4a9f004c08d1d122d89ab1
+SHA1: 144afba8af2afd3142dd8f9ecfe6abf5f0c4f93d
+SHA256: f1422597f02d1b67ca7b2d83f79f7ae396f035fb4f2791284efae2b33f768a8d
+SHA512: 61ff55e51bd4d27d1e0432d4ec8c399e9a1a6fc55b98d2bc2a160f5731103b31f12c59bade7c1cdaceb475078e28d408996f3a132206e71be5f8958c6a0cd3e7
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - driverless printing
+Description-md5: 4f9e3623496bd3c54084d9d6fbddff87
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-daemon
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 911
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Recommends: avahi-daemon, colord, cups-browsed, ipp-usb
+Replaces: cups (<< 2.1.0-6~)
+Suggests: cups, cups-bsd, cups-client (>= 2.4.7-1.2ubuntu7.17), cups-common (>= 2.4.7-1.2ubuntu7.17), cups-filters, cups-pdf, cups-ppdc, cups-server-common (>= 2.4.7-1.2ubuntu7.17), foomatic-db-compressed-ppds | foomatic-db, ghostscript, poppler-utils, smbclient, udev
+Depends: adduser, bc, libcups2t64 (= 2.4.7-1.2ubuntu7.17), lsb-base, procps, ssl-cert, libapparmor1 (>= 2.7.0~beta1+bzr1772), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libdbus-1-3 (>= 1.9.14), libglib2.0-0t64 (>= 2.22.0), libgssapi-krb5-2 (>= 1.17), libpam0g (>= 0.99.7.1), libpaper1, libsnapd-glib-2-1 (>= 1.61), libsystemd0
+Pre-Depends: init-system-helpers (>= 1.54~)
+Breaks: cups (<< 2.1.0-6~)
+Filename: pool/main/c/cups/cups-daemon_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 365418
+MD5sum: 71199494faf7bb08745ad88590acb079
+SHA1: 6c5995f2920833cd57adf47bdb9b8b5204a22084
+SHA256: c0b63e0478984ed12b5bcf9ada086b5a7e6b7cf925c86625d0074e2ea476f229
+SHA512: 4a68ee604a84847524cb6dd88e3bd836bf650e04067ff2e12c0cf014b8f2c517e8d51750ac2cce051a469d6ace83555fe4dda5203a63a945b7103a44b44d0321
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - daemon
+Description-md5: 559bf8b849cd67e4ad13a2a638aea615
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-filters
+Priority: optional
+Section: net
+Installed-Size: 913
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.0.0-0ubuntu4.1
+Recommends: colord, printer-driver-braille, liblouisutdml-bin | liblouis-bin
+Replaces: foomatic-filters, foomatic-filters-beh, ghostscript-cups
+Suggests: antiword, docx2txt, foomatic-db-compressed-ppds | foomatic-db, imagemagick, lynx
+Provides: foomatic-filters, foomatic-filters-beh, ghostscript-cups
+Depends: bc, cups-filters-core-drivers (>= 2.0.0-0ubuntu4.1), ghostscript, poppler-utils, libc6 (>= 2.38), libcups2t64 (>= 2.3~b6), libcupsfilters2t64 (>= 2.0~b4-0ubuntu1), libppd2 (>= 2:2.0~b4-0ubuntu1)
+Conflicts: foomatic-filters, foomatic-filters-beh, ghostscript-cups
+Filename: pool/main/c/cups-filters/cups-filters_2.0.0-0ubuntu4.1_amd64.deb
+Size: 127348
+MD5sum: 193ba20649e0d250dc955ef99251f855
+SHA1: 6b3385e6764e6604c00533425348d8a51c0f6fae
+SHA256: cf499f5327b2517359db40439c0d5105c13e46aaf5ab4a4efa87b4f4fb6d5bf5
+SHA512: 65753b1d016810ab2ebb1714d07b36c7bfa365994a65a15f586c98d2ff9089149c3cb9ea35a122462b6fa0d398107fbb381ea6b5371b9fa575de15581d19f4fc
+Homepage: http://www.openprinting.org/
+Description: OpenPrinting CUPS Filters - Main Package
+Description-md5: 3904eb1f4e7435cb00f37604454e097a
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-filters-core-drivers
+Source: cups-filters
+Priority: optional
+Section: net
+Installed-Size: 250
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.0.0-0ubuntu4.1
+Replaces: cups-filters (<< 1.13.0)
+Depends: bc, cups-ipp-utils, poppler-utils, libc6 (>= 2.38), libcups2t64 (>= 2.3~b6), libcupsfilters2t64 (>= 2.0~b4-0ubuntu1), libppd2 (>= 2:2.0~b4-0ubuntu1)
+Breaks: cups-filters (<< 1.13.0)
+Filename: pool/main/c/cups-filters/cups-filters-core-drivers_2.0.0-0ubuntu4.1_amd64.deb
+Size: 52722
+MD5sum: 5623c849507156bf6e3442a02e098238
+SHA1: 5f4907425910b2e963a7becb94eca7931213d099
+SHA256: 956feeebd338ee3e1065a1bed4b12d4dfe02e0dbdba49f50f8f9063b964c01cf
+SHA512: 0ad809ab4a199c30d14fc6f6db9f824754b7c849c58b9835fc82070a9a423aa55c43a0edb883cb1c8d31072df3b89bce2c1881f536a9fd0b085482bb5eccf5df
+Homepage: http://www.openprinting.org/
+Description: OpenPrinting CUPS Filters - Driverless printing
+Description-md5: 69249eba4a48f22866ae0fd5fccaa289
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-ipp-utils
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 998
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Recommends: avahi-daemon
+Replaces: cups-client (<< 2.0.3-2~)
+Depends: libcups2t64 (= 2.4.7-1.2ubuntu7.17), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libpam0g (>= 0.99.7.1)
+Breaks: cups-client (<< 2.0.3-2~)
+Filename: pool/main/c/cups/cups-ipp-utils_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 232844
+MD5sum: dc22b5b2ae9ff106cffaa999c9a98cd5
+SHA1: 1bb0fa187bf5d6696603117a2f1d8deced9fae13
+SHA256: 90d19e616715c49c000a2238715e077ae020790a73d9fc7763aa2c53e14800ec
+SHA512: e291b3b22b8005096b3a56ba1a29f4158d9b852b60a93cb078b055afe501df8a5c6a42b166590c965bbf69c56f795e340bf0fd7545d3b2ce5aafffce6622ee88
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - IPP developer/admin utilities
+Description-md5: fc53f48bcd5c06c739e45e5b8b3087d2
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-ppdc
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 469
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 2.4.7-1.2ubuntu7.17
+Depends: cups-common (>= 2.4.7-1.2ubuntu7.17), libc6 (>= 2.38), libcups2t64 (>= 2.3~b6), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 5)
+Filename: pool/main/c/cups/cups-ppdc_2.4.7-1.2ubuntu7.17_amd64.deb
+Size: 119414
+MD5sum: 35e7de7772cc181ee1c8df62ecee4c54
+SHA1: a247175341914b5e3cc54ce5e8c60d1cfdc98b6a
+SHA256: 4e9c7837c9776a63747b7e86ef44837c77cede701c8b21965d9d1110056dc7df
+SHA512: 77316fc855b82a4e46bd2561637d24558e20bf3da88cbd89b1202b5f0ce76eb2413a0560d05f5428ce0f22731df493dc3c6e35b8950cdca5001bc4816b89ad18
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - PPD manipulation utilities
+Description-md5: ba3fa27bc468a14b73280f189057f4e7
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: cups-server-common
+Source: cups
+Priority: optional
+Section: net
+Installed-Size: 2390
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.4.7-1.2ubuntu7.17
+Filename: pool/main/c/cups/cups-server-common_2.4.7-1.2ubuntu7.17_all.deb
+Size: 423390
+MD5sum: b5e9b37386c394ef37136d9e44d734cc
+SHA1: 7a0f5140848d09a32696e2f44e9c7b6db1d90700
+SHA256: 37a37f888688e20b9b387eeab933e4fc771d20c5c49e24bfa70f07b25f417b43
+SHA512: de810f647deacc086f92b3195ba8cc6fccc2f48a6c3caa7d91a732210ffeb952217bc547b755d84619b5eb04d9939ae4cc2e282cffc6ac4bab53a0ae3875942a
+Homepage: https://github.com/OpenPrinting/cups/
+Description: Common UNIX Printing System(tm) - server common files
+Description-md5: 78d6321e2b482147d6a44eac119c72bc
+Multi-Arch: foreign
+Original-Maintainer: Debian Printing Team <debian-printing@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: ubuntu-desktop-minimal, ubuntu-desktop, print-server, ubuntu-desktop-raspi, kubuntu-desktop, xubuntu-minimal, xubuntu-desktop, lubuntu-desktop, ubuntustudio-desktop-core, ubuntustudio-desktop, ubuntukylin-desktop, ubuntukylin-desktop-minimal, ubuntu-mate-core, ubuntu-mate-desktop, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi, ubuntu-unity-desktop, edubuntu-desktop-gnome-minimal, edubuntu-desktop-gnome-raspi, ubuntucinnamon-desktop-minimal, ubuntucinnamon-desktop-raspi
+
+Package: curl
+Priority: optional
+Section: web
+Installed-Size: 524
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 8.5.0-2ubuntu10.17
+Depends: libc6 (>= 2.34), libcurl4t64 (= 8.5.0-2ubuntu10.17), zlib1g (>= 1:1.1.4)
+Filename: pool/main/c/curl/curl_8.5.0-2ubuntu10.17_amd64.deb
+Size: 226490
+MD5sum: 77c66970683bb3d34878ddbbdeab82dd
+SHA1: 9bacccb698412218b20296990de7639ddf00d4cc
+SHA256: b981dd27b940902363c8d29a508971b0158e910c80600fed8b4067bad7c52faa
+SHA512: e2986047e71b5e39318a12c485c5bbebe643f67ee989e439294d17b4379aa8571096a7bfb006d93fe4ee8266a2d824efb2f3bb9c07eca6cd36ee6087a3ec5b84
+Homepage: https://curl.se/
+Description: command line tool for transferring data with URL syntax
+Description-md5: f83293d10df083ae6f7bb7d01642913c
+Multi-Arch: foreign
+Original-Maintainer: Debian Curl Maintainers <team+curl@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, cloud-image, cloud-image, server-minimal, ubuntu-wsl, server, ubuntu-server-raspi, lubuntu-desktop, ubuntustudio-publishing, ubuntu-budgie-desktop-minimal, ubuntu-budgie-desktop, ubuntu-budgie-desktop-raspi
+
+Package: cyrus-sasl2-doc
+Source: cyrus-sasl2
+Priority: optional
+Section: doc
+Installed-Size: 2151
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 2.1.28+dfsg1-5ubuntu3.2
+Depends: sphinx-rtd-theme-common
+Filename: pool/main/c/cyrus-sasl2/cyrus-sasl2-doc_2.1.28+dfsg1-5ubuntu3.2_all.deb
+Size: 128620
+MD5sum: 125881428d261659f36734a1c2c07680
+SHA1: a6aaa8caa0fd1ab619a184707f3f83a33cf70819
+SHA256: 1d1fe1348091e9296b74331f23ef1dda5f3cb2209e56172c52a7eca086c72120
+SHA512: 2c61a045c796ddfab1294ae88824d3c70cf45a4a271153f7384c06fcc4fd716d5849f1151d7c05691fad07f68cb0101a2f68473d43ae96610a593eb0735d45b6
+Homepage: https://www.cyrusimap.org/sasl/
+Description: Cyrus SASL - documentation
+Description-md5: d7d08ebfc592e9842e2cf44e2e6633b0
+Multi-Arch: foreign
+Original-Maintainer: Debian Cyrus Team <team+cyrus@tracker.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+
+Package: dbus
+Priority: important
+Section: devel
+Installed-Size: 167
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 1.14.10-4ubuntu4.2
+Suggests: default-dbus-session-bus | dbus-session-bus
+Provides: dbus-system-bus (= 1.14.10-4ubuntu4.2), default-dbus-system-bus
+Depends: dbus-bin (= 1.14.10-4ubuntu4.2), dbus-daemon (= 1.14.10-4ubuntu4.2), dbus-system-bus-common (>= 1.14.10-4ubuntu4.2), libc6 (>= 2.34), libdbus-1-3 (= 1.14.10-4ubuntu4.2), libexpat1 (>= 2.1~beta3), libsystemd0
+Filename: pool/main/d/dbus/dbus_1.14.10-4ubuntu4.2_amd64.deb
+Size: 24314
+MD5sum: f05113a0c79cf032534ad896c0b4357a
+SHA1: 135ff53a78122878bc1ebee1c1a016d78a3ff217
+SHA256: 9355743823371bcc2ab90e5f456bd6fb95f9fb82667ee9eb74ba1d9fab838a2d
+SHA512: 828f9b2cdaf6adcfe8c2a374613153db24da7232da3c5dfdd299abc4219ff4b0803979863015e922c5e9563eb3664116f28b2df173f03381ed54f7f29aea3e4b
+Homepage: https://dbus.freedesktop.org/
+Description: simple interprocess messaging system (system message bus)
+Description-md5: 7c48e5e44b120f1b0ed0784fa95d28b4
+Multi-Arch: foreign
+Original-Maintainer: Utopia Maintenance Team <pkg-utopia-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: cloud-minimal, minimal, server-minimal
+
+Package: dbus-1-doc
+Source: dbus
+Priority: optional
+Section: doc
+Installed-Size: 21689
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.14.10-4ubuntu4.2
+Suggests: libdbus-1-dev
+Filename: pool/main/d/dbus/dbus-1-doc_1.14.10-4ubuntu4.2_all.deb
+Size: 1439492
+MD5sum: 527e19e7f59e7d84c705a0215e66548c
+SHA1: d184acd62fbcd6ea1208e13f28f2742658c117fc
+SHA256: 473fb74172f7d66919dfdbea44555f804401b011028cda0f3e7ee7ba56733060
+SHA512: 3352820d070100ed0c20e79c4ea8a1ddd616c08d1b40bca2fe2413cdded877791ff4933cef3d85d92450f8a931624e26236b88ecf363c61b31fdf490a3d5e8c7
+Homepage: https://dbus.freedesktop.org/
+Description: simple interprocess messaging system (documentation)
+Description-md5: 4ff746780e6dca0a27147236301ca4fd
+Multi-Arch: foreign
+Original-Maintainer: Utopia Maintenance Team <pkg-utopia-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+

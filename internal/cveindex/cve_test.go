@@ -1,6 +1,7 @@
 package cveindex
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -28,9 +29,10 @@ func TestV5ScoreInADP(t *testing.T) {
 }
 
 func TestOSVMatch(t *testing.T) {
-	fx, err := ParseOSV(strings.NewReader(`{"id":"USN-1-1","aliases":["CVE-2024-9"],
-"affected":[{"package":{"name":"openssl"},"ranges":[{"events":[{"introduced":"0"},{"fixed":"3.0.13-0ubuntu3.5"}]}]}]}`))
-	if err != nil || len(fx) != 1 {
+	fx, err := ParseOSV(strings.NewReader(`{"id":"USN-1-1","related":["CVE-2024-9"],
+"affected":[{"package":{"name":"openssl-src","ecosystem":"Ubuntu:24.04:LTS"},"ranges":[{"events":[{"introduced":"0"},{"fixed":"3.0.13-0ubuntu3.5"}]}],
+"ecosystem_specific":{"binaries":[{"binary_name":"openssl","binary_version":"3.0.13-0ubuntu3.5"}]}}]}`), "Ubuntu:24.04:LTS")
+	if err != nil || len(fx) != 1 || fx[0].Package != "openssl" {
 		t.Fatalf("%+v %v", fx, err)
 	}
 	got := MatchDeb([]repoindex.InstalledPackage{{Name: "openssl", Version: "3.0.13-0ubuntu3.4", Arch: "amd64"}}, fx)
@@ -39,5 +41,58 @@ func TestOSVMatch(t *testing.T) {
 	}
 	if len(MatchDeb([]repoindex.InstalledPackage{{Name: "openssl", Version: "3.0.13-0ubuntu3.5"}}, fx)) != 0 {
 		t.Fatal("fixed version flagged")
+	}
+}
+
+// Real data, downloaded from the vendors (testdata/).
+func TestRealOSVXZBackdoor(t *testing.T) {
+	f, err := os.Open("testdata/OSV-UBUNTU-CVE-2024-3094.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fx, err := ParseOSV(f, "Ubuntu:20.04:LTS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, x := range fx {
+		if x.CVE == "CVE-2024-3094" && x.Package == "liblzma5" && x.Fixed == "5.2.4-1ubuntu1.1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("liblzma5 fix not found in %+v", fx)
+	}
+}
+
+func TestRealUSNUsesRelatedCVEs(t *testing.T) {
+	f, err := os.Open("testdata/OSV-USN-6000-1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fx, err := ParseOSV(f, "Ubuntu:20.04:LTS")
+	if err != nil || len(fx) == 0 {
+		t.Fatalf("%v %d", err, len(fx))
+	}
+	for _, x := range fx {
+		if !strings.HasPrefix(x.CVE, "CVE-") || x.Advisory != "USN-6000-1" {
+			t.Fatalf("bad fix %+v", x)
+		}
+	}
+}
+
+func TestRealV5(t *testing.T) {
+	for file, want := range map[string]float64{"testdata/CVE-2021-44228.json": 10, "testdata/CVE-2024-3094.json": 10} {
+		f, err := os.Open(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := ParseV5(f)
+		f.Close()
+		if err != nil || c.CVSS != want || c.Description == "" {
+			t.Fatalf("%s: %+v %v", file, c, err)
+		}
 	}
 }

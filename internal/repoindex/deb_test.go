@@ -1,6 +1,7 @@
 package repoindex
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -61,5 +62,30 @@ func TestParseAndFind(t *testing.T) {
 	}, map[string][]DebPackage{"noble-security/main": pk})
 	if len(ups) != 1 || ups[0].Name != "openssl" || ups[0].Repository != "noble-security/main" {
 		t.Fatalf("updates: %+v", ups)
+	}
+}
+
+func TestRealNobleSecurityIndex(t *testing.T) {
+	f, err := os.Open("testdata/Packages.noble-security.main.amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	pk, err := ParseDebPackages(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pk) != 150 {
+		t.Fatalf("parsed %d stanzas, want 150", len(pk))
+	}
+	for _, p := range pk {
+		if p.Name == "" || p.Version == "" || p.Filename == "" || p.SHA256 == "" || p.Size == 0 {
+			t.Fatalf("incomplete: %+v", p)
+		}
+	}
+	// accountsservice 23.13.9-2ubuntu6.1 is newer than the release version.
+	ups := FindDebUpdates([]InstalledPackage{{"accountsservice", "23.13.9-2ubuntu6", "amd64"}}, map[string][]DebPackage{"noble-security/main": pk})
+	if len(ups) != 1 || ups[0].Available.Version != "23.13.9-2ubuntu6.1" {
+		t.Fatalf("%+v", ups)
 	}
 }
