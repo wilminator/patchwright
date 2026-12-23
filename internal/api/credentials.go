@@ -25,7 +25,11 @@ var credentialKinds = []model.CredentialKind{model.CredSSHKey, model.CredSSHPass
 
 type credentialInput struct {
 	Name     *string               `json:"name"`
-	Kind     *model.CredentialKind `json:"kind"`
+	// Kind is the older way to say what the credential is; account_type and
+	// auth replace it and win when both are sent.
+	Kind        *model.CredentialKind `json:"kind"`
+	AccountType *model.AccountType    `json:"account_type"`
+	Auth        *string               `json:"auth"`
 	Username *string               `json:"username"`
 	Sudo     *bool                 `json:"sudo"`
 	// SudoPassword: answer sudo's prompt with the stored password.
@@ -34,12 +38,18 @@ type credentialInput struct {
 	Secret       *model.Secret `json:"secret"`
 }
 
-func (in credentialInput) apply(c *model.Credential) {
+func (in credentialInput) apply(c *model.Credential) error {
 	if in.Name != nil {
 		c.Name = strings.TrimSpace(*in.Name)
 	}
 	if in.Kind != nil {
 		c.Kind = *in.Kind
+		if in.AccountType == nil {
+			c.AccountType = "" // inferred again below
+		}
+	}
+	if in.AccountType != nil {
+		c.AccountType = *in.AccountType
 	}
 	if in.Username != nil {
 		c.Username = strings.TrimSpace(*in.Username)
@@ -53,6 +63,28 @@ func (in credentialInput) apply(c *model.Credential) {
 	if in.SSHUsername != nil {
 		c.SSHUsername = strings.TrimSpace(*in.SSHUsername)
 	}
+	if in.AccountType != nil || in.Auth != nil {
+		// account type and authentication choose the stored kind.
+		if c.AccountType == "" {
+			c.AccountType = model.InferAccountType(c.Kind, c.Username, c.SSHUsername)
+		}
+		auth := model.AuthFor(c.Kind)
+		if in.Auth != nil {
+			auth = *in.Auth
+		}
+		if !slices.Contains(model.AccountTypes, c.AccountType) {
+			return BadRequest("account_type must be directory, windows_local or linux_local")
+		}
+		k, err := model.KindFor(c.AccountType, auth)
+		if err != nil {
+			return BadRequest("%s", err.Error())
+		}
+		c.Kind = k
+	}
+	if c.AccountType == "" {
+		c.AccountType = model.InferAccountType(c.Kind, c.Username, c.SSHUsername)
+	}
+	return nil
 }
 
 func validateCredential(c model.Credential) error {
@@ -60,10 +92,13 @@ func validateCredential(c model.Credential) error {
 		return BadRequest("name is required")
 	}
 	if !slices.Contains(credentialKinds, c.Kind) {
-		return BadRequest("kind must be ssh_key, ssh_cert, ssh_password, winrm_password or winrm_kerberos")
+		return BadRequest("choose an account type (directory, windows_local or linux_local) and how it signs in (password, ssh_key or ssh_cert)")
 	}
 	if c.Username == "" {
 		return BadRequest("username is required")
+	}
+	if err := validateAccountName(c); err != nil {
+		return err
 	}
 	if c.SudoPassword && !c.Sudo {
 		return BadRequest("sudo_password needs sudo to be on")
@@ -74,6 +109,30 @@ func validateCredential(c model.Credential) error {
 		if err := winrm.ValidateKerberosUser(c.Username); err != nil {
 			return BadRequest("%s", strings.TrimPrefix(err.Error(), "winrm: "))
 		}
+	}
+	return nil
+}
+
+// validateAccountName checks that the one login name is written the way its
+// account type needs, so each transport can derive its own spelling.
+func validateAccountName(c model.Credential) error {
+	u := c.Username
+	switch c.AccountType {
+	case model.AccountDirectory:
+		if !strings.Contains(u, "@") && !strings.Contains(u, `\`) {
+			return BadRequest("a directory account is named user@domain (for example svc-patch@corp.example.com)")
+		}
+	case model.AccountWindowsLocal:
+		if strings.Contains(u, "@") || (strings.Contains(u, `\`) && !strings.HasPrefix(u, `.\`)) {
+			return BadRequest("a local Windows account is just the account name (for example Administrator); Patchwright writes it as .\\name where Windows needs that")
+		}
+	case model.AccountLinuxLocal:
+		if strings.ContainsAny(u, `@\`) {
+			return BadRequest("a local Linux account is just the account name (for example patchwright); a directory account is a directory account")
+		}
+	}
+	if c.SSHUsername != "" && c.AccountType != model.AccountDirectory {
+		return BadRequest("the SSH login name override is only for directory accounts")
 	}
 	return nil
 }
@@ -125,7 +184,9 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 		return err
 	}
 	c := model.Credential{CreatedBy: p.Username}
-	in.apply(&c)
+	if err := in.apply(&c); err != nil {
+		return err
+	}
 	if err := validateCredential(c); err != nil {
 		return err
 	}
@@ -146,7 +207,7 @@ func (a *API) createCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err != nil {
 		return err
 	}
-	a.audit(r.Context(), p, "credential.create", credTarget(created.ID), map[string]any{"name": c.Name, "kind": c.Kind, "username": c.Username})
+	a.audit(r.Context(), p, "credential.create", credTarget(created.ID), map[string]any{"name": c.Name, "kind": c.Kind, "account_type": c.AccountType, "username": c.Username})
 	WriteJSON(w, http.StatusCreated, credentialResponse{Credential: created, Rotation: a.afterSecret(r.Context(), created.ID, p)})
 	return nil
 }
@@ -166,7 +227,9 @@ func (a *API) updateCredential(w http.ResponseWriter, r *http.Request, p auth.Pr
 	}
 	oldKind := c.Kind
 	wasSudoPassword := c.SudoPassword
-	in.apply(&c)
+	if err := in.apply(&c); err != nil {
+		return err
+	}
 	if err := validateCredential(c); err != nil {
 		return err
 	}

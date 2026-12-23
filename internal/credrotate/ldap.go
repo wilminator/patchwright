@@ -106,7 +106,7 @@ func (s *ldapSession) Inspect(_ context.Context, id Identity) (Account, error) {
 	}
 	s.baseDN = root.Entries[0].GetAttributeValue("defaultNamingContext")
 	if s.baseDN == "" {
-		return Account{}, errors.New("the domain controller did not report a naming context")
+		return Account{}, errors.New("this directory did not report an Active Directory naming context, so it is not Active Directory (or Samba AD). Password rotation supports only those today; change this account's password in the directory itself")
 	}
 	attrs := []string{"distinguishedName", "userAccountControl", "pwdLastSet", "msDS-ResultantPSO", "nTSecurityDescriptor"}
 	res, err := s.conn.Search(ldap.NewSearchRequest(s.baseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 0, false,

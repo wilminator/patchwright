@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/wilminator/patchwright/internal/model"
 	"github.com/wilminator/patchwright/internal/transport"
@@ -199,23 +198,6 @@ func portFor(srv model.Server, first bool) int {
 	return 0
 }
 
-// sshUsername drops the ".\" of a Windows local-account name: WinRM and SMB
-// read ".\user" as "this computer's user", but Windows OpenSSH refuses it
-// (Permission denied) and takes the bare name, which it resolves to the local
-// account first.
-func sshUsername(u string) string {
-	return strings.TrimPrefix(u, `.\`)
-}
-
-// sshLogin is the name to sign in with over SSH: the credential's SSH login
-// name when it has one, else its username.
-func sshLogin(c *model.Credential) string {
-	if c.SSHUsername != "" {
-		return c.SSHUsername
-	}
-	return c.Username
-}
-
 // sshConfig maps a credential to SSH settings.
 //
 // winrm_password and winrm_kerberos credentials are accepted too: Windows
@@ -229,7 +211,7 @@ func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 	cfg := ssh.Config{
 		Address:            srv.Address,
 		Port:               port,
-		Username:           sshUsername(sshLogin(cred)),
+		Username:           cred.SSHLogin(),
 		Sudo:               cred.Sudo,
 		HostKeyFingerprint: srv.HostKeyFingerprint,
 		OnNewHostKey:       onNewHostKey,
@@ -294,7 +276,7 @@ func winrmConfig(srv model.Server, cred *model.Credential, secret model.Secret, 
 		Port:     port,
 		UseHTTP:  !srv.WinRMHTTPS,
 		Insecure: srv.WinRMInsecure,
-		Username: cred.Username,
+		Username: cred.WindowsLogin(),
 		Password: secret.Password,
 	}
 	if cred.Kind == model.CredWinRMKerberos {
@@ -324,7 +306,7 @@ func rpcConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 	cfg := winrpc.Config{
 		Address:  srv.Address,
 		Port:     port,
-		Username: cred.Username,
+		Username: cred.WindowsLogin(),
 		Password: secret.Password,
 	}
 	if cred.Kind == model.CredWinRMKerberos {

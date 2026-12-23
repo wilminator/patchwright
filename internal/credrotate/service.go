@@ -157,8 +157,8 @@ func (s *Service) load(ctx context.Context, credID int64) (Config, model.Credent
 	if err != nil {
 		return cfg, cred, "", err
 	}
-	if cred.Kind == model.CredSSHKey {
-		return cfg, cred, "", errors.New("SSH key credentials have no password to rotate")
+	if msg := notRotatable(cred); msg != "" {
+		return cfg, cred, "", errors.New(msg)
 	}
 	ct, wk, err := s.GetSecret(ctx, credID)
 	if err != nil {
@@ -487,4 +487,19 @@ func (s *Service) RunDue(ctx context.Context) int {
 		s.log().Info("credrotate: scheduled rotation", "credential", cfg.CredentialID, "status", o.Status)
 	}
 	return n
+}
+
+// notRotatable says why a credential's password cannot be rotated, or "".
+// Rotation changes a directory account's own password (Active Directory's
+// LDAPS unicodePwd change), so local accounts and key or certificate logins
+// have nothing to rotate.
+func notRotatable(c model.Credential) string {
+	c.Derive() // fills what a hand-built credential lacks
+	switch {
+	case c.Auth != model.AuthPassword:
+		return "this credential signs in with a key or certificate, so it has no password to rotate"
+	case c.AccountType != model.AccountDirectory:
+		return "only directory accounts can rotate: a local account's password is changed on its own server"
+	}
+	return ""
 }

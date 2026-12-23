@@ -124,10 +124,17 @@ type Credential struct {
 	SudoPassword bool `json:"sudo_password"`
 	// SSHUsername is the login name over SSH when it differs from Username,
 	// so one credential can serve Kerberos (user@realm) and a Linux host.
-	SSHUsername string    `json:"ssh_username"`
-	CreatedBy   string    `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	SSHUsername string `json:"ssh_username"`
+	// AccountType is where the account lives (directory, windows_local,
+	// linux_local). Auth, WindowsName and SSHName are derived from Kind,
+	// Username and SSHUsername (see Derive) and are read-only.
+	AccountType AccountType `json:"account_type"`
+	Auth        string      `json:"auth"`
+	WindowsName string      `json:"windows_login"`
+	SSHName     string      `json:"ssh_login"`
+	CreatedBy   string      `json:"created_by"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
 }
 
 // Secret is the decrypted secret material, only ever held in memory by
