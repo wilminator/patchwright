@@ -132,6 +132,7 @@ type Options struct {
 // App is one assembled Patchwright process.
 type App struct {
 	repoSync     *repoindex.Service // syncs vendor repositories (patch downloader)
+	cveSync      *cveindex.Service  // refreshes imported CVE data (patch downloader)
 	purgeBundles func(ctx context.Context)
 
 	webCert *pki.FileCertificate // UI/API certificate (server role)
@@ -506,7 +507,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 			goCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			go func() { defer cancel(); f(goCtx) }()
 		}}).Routes(mux)
-	(&cveindex.API{Svc: &cveindex.Service{Store: cveindex.NewStore(pool), Log: a.log.With("component", "cveindex")},
+	a.cveSync = &cveindex.Service{Store: cveindex.NewStore(pool), Log: a.log.With("component", "cveindex")}
+	(&cveindex.API{Svc: a.cveSync,
 		ServerLookup: st.GetServer, ListPackages: st.ListPackages}).Routes(mux)
 	(&directscan.API{Store: dsStore, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
@@ -614,6 +616,7 @@ func (a *App) Run(ctx context.Context) error {
 		goBG(a.orch.Run)
 		goBG(a.scheduler.Run)
 		goBG(func(c context.Context) { a.repoSync.Run(c, 24*time.Hour) })
+		goBG(func(c context.Context) { a.cveSync.Run(c, 24*time.Hour) })
 		goBG(func(c context.Context) { a.snapshots.RunPruner(c, 15*time.Minute) })
 		goBG(func(c context.Context) { a.importer.RunScheduler(c, time.Minute) })
 		goBG(func(c context.Context) { a.credRot.RunScheduler(c, time.Minute) })

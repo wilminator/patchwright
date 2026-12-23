@@ -1,11 +1,12 @@
 # live-data.yml - runs the patch downloader's parsers against real vendor
-# data (Ubuntu archive, CVE List V5). Manual or weekly only: it needs the
-# internet and is not part of every pull request's CI.
+# data (Ubuntu, AlmaLinux and Rocky repositories, OSV exports, CVE List V5,
+# MSRC). It needs the internet, so it is not part of every pull request's CI:
+# it runs on pushes to staging that touch the parsers, by hand, and weekly.
 name: live-data
 
 on:
   push:
-    branches: [staging-patch-downloader]
+    branches: [staging, 'staging-patch-downloader**']
     paths: ['internal/repoindex/**', 'internal/cveindex/**', '.github/workflows/live-data.yml']
   workflow_dispatch:
   schedule:
