@@ -179,14 +179,16 @@ try {
         '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-l', $User, $address,
         "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encodedStub")
     # A connection that dies before any result (ssh exit 255: sshd on Windows drops sessions
-    # while a script changes WinRM, firewall or the network) is tried again, up to 3 times;
-    # the commands the suite sends are safe to repeat.
-    for ($try = 1; $try -le 3; $try++) {
+    # while a script changes WinRM, firewall or the network) is tried again, up to 12 times;
+    # the commands the suite sends are safe to repeat. A freshly promoted domain controller
+    # keeps refusing SSH for a few minutes while it restarts services, so the tries add up
+    # to about five minutes (5, 10, 15, 20, 25, then 30 seconds between twelve tries).
+    for ($try = 1; $try -le 12; $try++) {
         $out = ($stdin | & ssh @sshArgs 2>$null) -join "`n"
         $code = $LASTEXITCODE
         $global:LASTEXITCODE = 0
         if ($out.Contains('<<PW>>') -or $code -ne 255) { break }
-        Start-Sleep -Seconds (5 * $try)
+        Start-Sleep -Seconds ([Math]::Min(30, 5 * $try))
     }
     $at = $out.LastIndexOf('<<PW>>')
     if ($at -lt 0) { throw "$vm`: no result over SSH to $User@$address (exit $code): $($out.Trim())" }
