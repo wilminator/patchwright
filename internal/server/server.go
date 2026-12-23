@@ -33,6 +33,7 @@ import (
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
 	"github.com/wilminator/patchwright/internal/credrotate"
+	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
@@ -500,6 +501,8 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 			goCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			go func() { defer cancel(); f(goCtx) }()
 		}}).Routes(mux)
+	(&cveindex.API{Svc: &cveindex.Service{Store: cveindex.NewStore(pool), Log: a.log.With("component", "cveindex")},
+		ServerLookup: st.GetServer, ListPackages: st.ListPackages}).Routes(mux)
 	(&artifacts.API{Store: artStore, Storage: artStorage, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit}).Routes(mux)
 	cbSvc.Routes(mux)
 	(&callback.API{S: cbSvc, Audit: st.Audit, ServerLookup: st.GetServer}).Routes(mux)

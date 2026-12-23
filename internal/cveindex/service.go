@@ -97,30 +97,7 @@ func (s *Service) syncZip(ctx context.Context, url string, ecosystems []string) 
 	if err != nil {
 		return fmt.Errorf("OSV export is not a zip: %w", err)
 	}
-	want := map[string]bool{}
-	for _, e := range ecosystems {
-		want[e] = true
-	}
-	by := map[string][]Fix{}
-	for _, zf := range zr.File {
-		if !strings.HasSuffix(zf.Name, ".json") {
-			continue
-		}
-		rc, err := zf.Open()
-		if err != nil {
-			return err
-		}
-		fixes, err := ParseOSV(rc, "")
-		rc.Close()
-		if err != nil {
-			continue // skip one malformed advisory, keep the rest
-		}
-		for _, f := range fixes {
-			if want[f.Ecosystem] {
-				by[f.Ecosystem] = append(by[f.Ecosystem], f)
-			}
-		}
-	}
+	by := parseZipFixes(zr, ecosystems)
 	for _, e := range ecosystems {
 		if err := s.Store.ReplaceFixes(ctx, e, by[e]); err != nil {
 			return err
@@ -235,4 +212,34 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 			FixedIn: f.FixedIn, CVSS: r.CVSS, Description: r.Description})
 	}
 	return out, nil
+}
+
+// parseZipFixes reads every advisory in an OSV export and returns the fixes
+// of the wanted ecosystems, keyed by ecosystem. Malformed entries are skipped.
+func parseZipFixes(zr *zip.Reader, ecosystems []string) map[string][]Fix {
+	want := map[string]bool{}
+	for _, e := range ecosystems {
+		want[e] = true
+	}
+	by := map[string][]Fix{}
+	for _, zf := range zr.File {
+		if !strings.HasSuffix(zf.Name, ".json") {
+			continue
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			continue
+		}
+		fixes, err := ParseOSV(rc, "")
+		rc.Close()
+		if err != nil {
+			continue
+		}
+		for _, f := range fixes {
+			if want[f.Ecosystem] {
+				by[f.Ecosystem] = append(by[f.Ecosystem], f)
+			}
+		}
+	}
+	return by
 }

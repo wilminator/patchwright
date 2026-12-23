@@ -14,7 +14,7 @@ import (
 	"github.com/wilminator/patchwright/internal/store"
 )
 
-// Migrations holds this package's goose SQL migrations (01100+).
+// Migrations holds this package's goose SQL migrations (01200+).
 //
 //go:embed migrations/*.sql
 var Migrations embed.FS

@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Migrations holds this package's goose SQL migrations (01101+).
+// Migrations holds this package's goose SQL migrations (01201+).
 //
 //go:embed migrations/*.sql
 var Migrations embed.FS
