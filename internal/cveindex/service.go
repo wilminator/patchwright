@@ -29,7 +29,9 @@ type Service struct {
 	HTTP       *http.Client
 	OSVUbuntu  string // bulk zip URL; empty means the default
 	CVEBaseURL string // empty means the default
-	Log        *slog.Logger
+	// ExploitDBURL overrides the Exploit-DB index address.
+	ExploitDBURL string
+	Log          *slog.Logger
 }
 
 func (s *Service) client() *http.Client {
@@ -174,6 +176,8 @@ type ServerCVE struct {
 	FixedIn     string  `json:"fixed_in"`
 	CVSS        float64 `json:"cvss"`
 	Description string  `json:"description"`
+	// Exploits lists public exploits (Exploit-DB) known for the CVE.
+	Exploits []Exploit `json:"exploits"`
 }
 
 // ForServer lists the CVEs that the advisories say are fixed in a newer
@@ -205,11 +209,15 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 	if err != nil {
 		return nil, err
 	}
+	exps, err := s.Store.ExploitsFor(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ServerCVE, 0, len(found))
 	for _, f := range found {
 		r := recs[f.CVE]
 		out = append(out, ServerCVE{CVE: f.CVE, Advisory: f.Advisory, Package: f.Package, Installed: f.Installed,
-			FixedIn: f.FixedIn, CVSS: r.CVSS, Description: r.Description})
+			FixedIn: f.FixedIn, CVSS: r.CVSS, Description: r.Description, Exploits: exps[f.CVE]})
 	}
 	return out, nil
 }
@@ -242,4 +250,33 @@ func parseZipFixes(zr *zip.Reader, ecosystems []string) map[string][]Fix {
 		}
 	}
 	return by
+}
+
+// SyncExploitDB downloads Exploit-DB's public index and replaces the stored
+// one. It returns how many CVE-to-exploit links were stored.
+func (s *Service) SyncExploitDB(ctx context.Context) (int, error) {
+	url := s.ExploitDBURL
+	if url == "" {
+		url = DefaultExploitDBURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := s.client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("GET %s: %s", url, resp.Status)
+	}
+	m, err := ParseExploitDB(io.LimitReader(resp.Body, 256<<20))
+	if err != nil {
+		return 0, err
+	}
+	if len(m) == 0 {
+		return 0, fmt.Errorf("the exploit index listed no CVEs")
+	}
+	return s.Store.ReplaceExploits(ctx, m)
 }

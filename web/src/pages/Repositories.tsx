@@ -83,6 +83,7 @@ export default function RepositoriesPage() {
     mutationFn: () => api.post("/cve-sync", { ecosystems: [`Ubuntu:${form.os_version}${isLts(form.os_version) ? ":LTS" : ""}`] }),
     onSuccess: () => setTimeout(() => qc.invalidateQueries({ queryKey: ["cve-sync"] }), 3000),
   });
+  const exploits = useMutation({ mutationFn: () => api.post("/cve-sync", { exploit_db: true }) });
   const set = (k: keyof typeof UBUNTU_DEFAULT) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
@@ -212,7 +213,16 @@ export default function RepositoriesPage() {
           Import advisories for Ubuntu {form.os_version}
         </button>
       )}
-      <ErrorBox error={advisories.error} />
+      {isAdmin && (
+        <>
+          {" "}
+          <button className="btn" disabled={exploits.isPending} onClick={() => exploits.mutate()}>
+            Update the public exploit index
+          </button>
+          {exploits.isSuccess && <span className="muted small"> Updating in the background.</span>}
+        </>
+      )}
+      <ErrorBox error={advisories.error ?? exploits.error} />
     </>
   );
 }

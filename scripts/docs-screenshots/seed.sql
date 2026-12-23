@@ -344,3 +344,5 @@ SELECT id, now() - interval '2 hours', 'windows_offline',
     {"name":"Windows Malicious Software Removal Tool x64 - v5.129 (KB890830)","kb":"KB890830","severity":"","security":false},
     {"name":"2024-11 Cumulative Update for .NET Framework 4.8 for Windows Server 2022 (KB5049613)","kb":"KB5049613","severity":"Important","security":true}]'::jsonb
 FROM servers WHERE name = 'dc-01';
+INSERT INTO cve_exploits (cve, edb_id, description, platform, kind, verified) VALUES
+ ('CVE-2025-0665', '52123', 'libcurl - eventfd double close (PoC)', 'linux', 'dos', true);

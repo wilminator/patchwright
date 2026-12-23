@@ -27,6 +27,7 @@ interface ServerCve {
   fixed_in: string;
   cvss: number;
   description: string;
+  exploits?: { edb_id: string; description: string }[];
 }
 
 interface DirectResult {
@@ -216,7 +217,14 @@ function LinuxDirectUpdates({ server }: { server: Server }) {
             )}
             {(cves.data?.items ?? []).map((c) => (
               <tr key={`${c.cve}:${c.package}`} title={c.description}>
-                <td className="mono small">{c.cve}</td>
+                <td className="mono small">
+                  {c.cve}{" "}
+                  {(c.exploits ?? []).length > 0 && (
+                    <a href={`https://www.exploit-db.com/exploits/${c.exploits![0].edb_id}`} target="_blank" rel="noreferrer" title={c.exploits![0].description}>
+                      <Badge tone="error">public exploit</Badge>
+                    </a>
+                  )}
+                </td>
                 <td>{c.cvss > 0 ? <Badge tone={c.cvss >= 9 ? "error" : c.cvss >= 7 ? "warn" : "neutral"}>{c.cvss.toFixed(1)}</Badge> : "…"}</td>
                 <td>{c.package}</td>
                 <td className="mono small">{c.installed}</td>

@@ -142,3 +142,54 @@ func (s *Store) SyncStatuses(ctx context.Context) ([]SyncStatus, error) {
 	}
 	return out, rows.Err()
 }
+
+// ReplaceExploits swaps the whole exploit index for the given one.
+func (s *Store) ReplaceExploits(ctx context.Context, m map[string][]Exploit) (int, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM cve_exploits`); err != nil {
+		return 0, err
+	}
+	b := &pgx.Batch{}
+	n := 0
+	for cve, list := range m {
+		for _, e := range list {
+			b.Queue(`INSERT INTO cve_exploits (cve, edb_id, description, platform, kind, verified) VALUES ($1,$2,$3,$4,$5,$6)
+				ON CONFLICT DO NOTHING`, cve, e.EDBID, e.Description, e.Platform, e.Type, e.Verified)
+			n++
+		}
+	}
+	br := tx.SendBatch(ctx, b)
+	for i := 0; i < n; i++ {
+		if _, err := br.Exec(); err != nil {
+			br.Close()
+			return 0, err
+		}
+	}
+	if err := br.Close(); err != nil {
+		return 0, err
+	}
+	return n, tx.Commit(ctx)
+}
+
+// ExploitsFor returns the known public exploits of the given CVEs.
+func (s *Store) ExploitsFor(ctx context.Context, ids []string) (map[string][]Exploit, error) {
+	rows, err := s.DB.Query(ctx, `SELECT cve, edb_id, description, platform, kind, verified FROM cve_exploits WHERE cve = ANY($1) ORDER BY cve, edb_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Exploit{}
+	for rows.Next() {
+		var cve string
+		var e Exploit
+		if err := rows.Scan(&cve, &e.EDBID, &e.Description, &e.Platform, &e.Type, &e.Verified); err != nil {
+			return nil, err
+		}
+		out[cve] = append(out[cve], e)
+	}
+	return out, rows.Err()
+}

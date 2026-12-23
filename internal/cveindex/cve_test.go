@@ -96,3 +96,32 @@ func TestRealV5(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRealExploitDBSample(t *testing.T) {
+	f, err := os.Open("testdata/files_exploits.sample.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	m, err := ParseExploitDB(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := m["CVE-1999-1015"]
+	if len(e) != 1 || e[0].EDBID != "19046" || e[0].Platform != "aix" || !e[0].Verified || !strings.Contains(e[0].Description, "AppleShare") {
+		t.Fatalf("%+v", e)
+	}
+	if len(m) < 100 {
+		t.Fatalf("only %d CVEs indexed", len(m))
+	}
+}
+
+func TestParseExploitDBMultipleCVEs(t *testing.T) {
+	m, err := ParseExploitDB(strings.NewReader("id,description,codes\n1,\"a, b\",CVE-2020-1;OSVDB-2;CVE-2020-2\n2,c,\n"))
+	if err != nil || len(m) != 2 || len(m["CVE-2020-2"]) != 1 {
+		t.Fatalf("%v %+v", err, m)
+	}
+	if _, err := ParseExploitDB(strings.NewReader("x,y\n1,2\n")); err == nil {
+		t.Fatal("bad header accepted")
+	}
+}

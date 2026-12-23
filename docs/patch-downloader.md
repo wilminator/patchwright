@@ -43,6 +43,10 @@ package version fixed which CVE, are downloaded from the public OSV export.
 The table shows how many fixes are known for each release and when they were
 imported. The export is large, so the import runs in the background.
 
+**Update the public exploit index** downloads Exploit-DB's index of public
+exploits, which flags CVEs that have ready-made attack code. It is an extra
+hint: an exploit's entry names a CVE, but not every CVE has one.
+
 ## Read a server's results
 
 Open a Linux server and choose the **Direct updates and CVEs** tab.
@@ -54,7 +58,8 @@ Open a Linux server and choose the **Direct updates and CVEs** tab.
 - **CVEs affecting installed packages** lists each CVE whose fixing version
   is newer than the installed one, with its CVSS score, the package, the
   version that fixes it, and the Ubuntu advisory. Hover a row for the CVE's
-  description. Scores are fetched from the public CVE records the first
+  description. A red **public exploit** badge links to a public exploit in
+  [Exploit-DB](https://www.exploit-db.com/) when one names the CVE. Scores are fetched from the public CVE records the first
   time a CVE appears; reload the tab if a score shows `…`.
 
 Results come from the server's last scan of installed packages, so scan the
@@ -121,4 +126,4 @@ or an update downloaded from the [Microsoft Update Catalog](windows-update-sourc
 | `POST /api/v1/servers/{id}/direct-scan` | operator | Queue a direct scan job (Windows offline scan, or a refresh of the repository comparison) |
 | `GET /api/v1/servers/{id}/cves` | viewer | CVEs affecting installed packages |
 | `GET /api/v1/cve-sync` | viewer | Advisory import status |
-| `POST /api/v1/cve-sync` | admin | Import advisories: `{"ecosystems": ["Ubuntu:24.04:LTS"]}` |
+| `POST /api/v1/cve-sync` | admin | Import advisories: `{"ecosystems": ["Ubuntu:24.04:LTS"], "exploit_db": true}` (either part) |
