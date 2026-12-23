@@ -2,9 +2,10 @@
 // capture.mjs takes them; check-docs.mjs checks that the docs use exactly
 // these. To add a screenshot, add an entry here, run
 // scripts/docs-screenshots/run.sh and refer to images/<name>.png in a doc.
-import { catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck } from "./fixtures.mjs";
+import { rotationCheck, catalogSearch, importApplied, importPreview, importSources, hostState, scriptTestFailed, undoCheck, winrmCheck, remoteAccessApplied } from "./fixtures.mjs";
 
 const click = (name) => (p) => p.getByRole("button", { name }).first().click();
+const openRotation = (cred) => (p) => p.getByRole("row", { name: new RegExp(cred) }).getByRole("button", { name: "Rotation" }).click();
 const tab = (name) => (p) => p.getByRole("tab", { name }).or(p.getByRole("button", { name, exact: true })).first().click();
 
 // Server ids follow the creation order in seed.mjs.
@@ -40,6 +41,7 @@ export const SHOTS = [
     name: "servers-os-filter", path: "/servers", height: 640,
     step: then((p) => p.getByLabel("OS family").selectOption("ubuntu"), (p) => p.getByLabel("OS release").selectOption({ index: 1 })),
   },
+  { name: "servers-saved-search", path: "/servers?q=tag%3Aprod%20-tag%3Adb", height: 640 },
   { name: "server-add", path: "/servers/new" },
   { name: "server-updates", path: `/servers/${SERVER["web-01"]}` },
   { name: "servers-unsupported", path: "/servers", height: 640 },
@@ -60,12 +62,25 @@ export const SHOTS = [
       (p) => p.getByText("ran over winrm").waitFor()),
   },
   {
+    name: "server-remote-access", path: `/servers/${SERVER["dc-01"]}`, height: 1500,
+    step: then(mock("**/api/v1/servers/*/remote-access/configure", () => remoteAccessApplied(SERVER["dc-01"], "10.20.5.51")), tab("Remote access"),
+      (p) => p.getByRole("button", { name: "Preview (changes nothing)" }).click(), (p) => p.getByText("Changes", { exact: true }).waitFor()),
+  },
+  {
     name: "server-reboot-callback", path: `/servers/${SERVER["dc-01"]}`, height: 640,
     step: then(mock("**/api/v1/servers/*/reboot-callback", { mode: "on", effective: true, available: true }), tab("Reboot callback"),
       (p) => p.getByLabel("Reboot callback for this server").waitFor()),
   },
   { name: "credentials", path: "/credentials" },
-  { name: "credential-add", path: "/credentials", step: click("Add credential") },
+  { name: "credential-add", path: "/credentials", height: 1150, step: click("Add credential") },
+  { name: "credential-add-cert", path: "/credentials", height: 1150, step: then(click("Add credential"), (p) => p.getByLabel("SSH signs in with").selectOption("cert")) },
+  { name: "ssh-certificates", path: "/ssh-certificates", height: 1900 },
+  { name: "credential-rotation", path: "/credentials", height: 960, step: openRotation("windows-admin") },
+  {
+    name: "credential-rotation-check", path: "/credentials", height: 1100,
+    step: then(mock("**/api/v1/credentials/*/rotation/check", rotationCheck), openRotation("domain-patch-account"), click("Check"),
+      (p) => p.getByText("Rotation is blocked right now.").waitFor()),
+  },
   { name: "groups-list", path: "/groups" },
   { name: "new-group", path: "/groups", height: 1000, step: click("Add group") },
   { name: "group-shared-settings", path: "/groups", height: 1000, step: editGroup("Web tier") },
@@ -78,6 +93,7 @@ export const SHOTS = [
     name: "group-script-settings", path: "/groups", height: 1500,
     step: then(editGroup("Databases"), (p) => p.getByText(/^Settings: Linux - validate expected/).click()),
   },
+  { name: "group-dynamic", path: "/groups", height: 1000, step: editGroup("^Production Everything") },
   { name: "group-delete", path: "/groups", step: (p) => p.getByRole("row", { name: /Lab/ }).getByRole("button", { name: "Delete" }).click() },
   { name: "graph-groups", path: "/dependencies", step: tab("Groups") },
   { name: "jobs", path: "/jobs" },
@@ -116,7 +132,7 @@ export const SHOTS = [
   },
   {
     name: "deployment-plan-new", path: "/deployments", height: 1900,
-    step: then(click(/New plan/), (p) => p.getByRole("listbox").nth(1).selectOption([{ label: "web-01" }, { label: "web-02" }]),
+    step: then(click(/New plan/), (p) => p.getByRole("checkbox", { name: "web-01" }).check(), (p) => p.getByRole("checkbox", { name: "web-02" }).check(),
       (p) => p.getByText("Maintenance windows for the selected servers").waitFor()),
   },
   {
@@ -188,7 +204,7 @@ export const SHOTS = [
     step: then(
       (p) => p.getByLabel("Look for").selectOption([{ label: "Java (JRE/JDK) (Runtime)" }, { label: "Log4j 2 (log4j-core jar) (Java library)" }, { label: "PuTTY (Network tool)" }, { label: "OpenSSL libraries (Crypto library)" }]),
       (p) => p.getByLabel("On groups").selectOption({ index: 0 }),
-      (p) => p.getByLabel("On servers").selectOption({ label: "file-01" }),
+      (p) => p.getByRole("checkbox", { name: "file-01" }).check(),
       (p) => p.getByText("Scan limits and folders").click(),
     ),
   },

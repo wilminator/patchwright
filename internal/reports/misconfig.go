@@ -353,6 +353,16 @@ func (h *Handler) misconfigs(ctx context.Context) ([]MisconfigRow, error) {
 			}
 		}
 	}
+	rot, err := h.rotationMisconfigs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, rot...)
+	ca, err := h.sshCAMisconfigs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, ca...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Severity != out[j].Severity {
 			return out[i].Severity == "error"
@@ -431,4 +441,98 @@ func (h *Handler) misconfiguration(w http.ResponseWriter, r *http.Request, rq *r
 		return rows[offset:min(offset+limit, len(rows))], nil
 	}
 	return respond(h, w, r, rq, "misconfigurations", misconfigCols, fetch, map[string]any{"summary": summary})
+}
+
+// rotationMisconfigs reports credentials whose automatic password rotation
+// is not working: the last attempt failed, is waiting on password policy, or
+// needs a person (the stored password was refused). A database without the
+// rotation table has nothing to report.
+func (h *Handler) rotationMisconfigs(ctx context.Context) ([]MisconfigRow, error) {
+	var have bool
+	chk, err := h.DB.Query(ctx, `SELECT to_regclass('credential_rotation') IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	if chk.Next() {
+		err = chk.Scan(&have)
+	}
+	chk.Close()
+	if err != nil || !have {
+		return nil, err
+	}
+	rows, err := h.DB.Query(ctx, `SELECT c.name, r.last_status, r.last_message
+		FROM credential_rotation r JOIN credentials c ON c.id = r.credential_id
+		WHERE r.last_status IN ('failed', 'waiting', 'needs_attention') ORDER BY c.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MisconfigRow
+	for rows.Next() {
+		var name, status, msg string
+		if err := rows.Scan(&name, &status, &msg); err != nil {
+			return nil, err
+		}
+		r := MisconfigRow{Kind: "credential_rotation_" + status, Severity: "error",
+			Message: fmt.Sprintf("Password rotation of credential %q: %s", name, msg),
+			Fix:     "Open Credentials, check the rotation status, and fix what it names."}
+		switch status {
+		case "waiting":
+			r.Severity = "warning"
+			r.Fix = "Nothing to do: Patchwright retries when the password policy allows it."
+		case "needs_attention":
+			r.Fix = "Reset the account's password in Active Directory and submit it on the Credentials page (Replace secret); Patchwright rotates it again."
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// sshCAMisconfigs reports an SSH certificate authority whose rotation is not
+// happening: the signing key is far older than the schedule allows (automatic
+// rotation is off or failing), or a new key should have taken over and has
+// not (the scheduler is not running). A database without the CA table, or an
+// install that never created a key, has nothing to report.
+func (h *Handler) sshCAMisconfigs(ctx context.Context) ([]MisconfigRow, error) {
+	var have bool
+	chk, err := h.DB.Query(ctx, `SELECT to_regclass('ssh_ca_keys') IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	if chk.Next() {
+		err = chk.Scan(&have)
+	}
+	chk.Close()
+	if err != nil || !have {
+		return nil, err
+	}
+	var out []MisconfigRow
+	var days int
+	var overdue, stuck bool
+	rows, err := h.DB.Query(ctx, `SELECT
+			COALESCE((SELECT extract(day FROM now() - activated_at)::int FROM ssh_ca_keys WHERE state = 'active'), 0),
+			EXISTS (SELECT 1 FROM ssh_ca_keys k, ssh_ca_settings s WHERE k.state = 'active'
+				AND k.activated_at < now() - make_interval(days => s.rotate_days + s.overlap_days)),
+			EXISTS (SELECT 1 FROM ssh_ca_keys WHERE state = 'pending' AND activate_at < now() - interval '1 day')`)
+	if err != nil {
+		return nil, err
+	}
+	if rows.Next() {
+		err = rows.Scan(&days, &overdue, &stuck)
+	}
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if overdue {
+		out = append(out, MisconfigRow{Kind: "ssh_ca_overdue", Severity: "warning",
+			Message: fmt.Sprintf("The SSH certificate authority's signing key is %d days old, past its rotation schedule.", days),
+			Fix:     "Open Administration > SSH certificates: turn on automatic rotation, or press Rotate CA."})
+	}
+	if stuck {
+		out = append(out, MisconfigRow{Kind: "ssh_ca_rotation_stuck", Severity: "error",
+			Message: "A new SSH certificate authority key should have started signing more than a day ago and has not.",
+			Fix:     "Check that a worker process is running (the rotation advances from there), or press Rotate CA on Administration > SSH certificates after the pending key is activated."})
+	}
+	return out, nil
 }

@@ -5,6 +5,7 @@
 // kind-specific JSON (unknown keys are rejected); secret is write-only JSON
 // and only `has_secret` comes back. The forms come from snapshotKinds.ts.
 
+import { ServerSelect } from "../components/ServerPicker";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -169,7 +170,6 @@ function ProviderDialog({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const servers = useServers();
   const editing = provider !== null;
   const hasOS = existing.some((p) => p.kind === "os" && p.id !== provider?.id);
 
@@ -307,7 +307,6 @@ function ProviderDialog({
                     key={f.key}
                     field={f}
                     value={settings[f.key]}
-                    servers={servers.data ?? []}
                     onChange={(v) => setSettings((p) => ({ ...p, [f.key]: v }))}
                   />
                 ))}
@@ -399,12 +398,10 @@ function ProviderDialog({
 function SettingInput({
   field: f,
   value,
-  servers,
   onChange,
 }: {
   field: SettingField;
   value: unknown;
-  servers: { id: number; name: string }[];
   onChange: (v: unknown) => void;
 }) {
   const hint = f.hint && <span className="hint">{f.hint}</span>;
@@ -446,14 +443,7 @@ function SettingInput({
       return (
         <label>
           {f.label}
-          <select value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">—</option>
-            {servers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          <ServerSelect value={value == null ? "" : String(value)} onChange={(v) => onChange(v ? Number(v) : null)} emptyLabel="—" />
           {hint}
         </label>
       );

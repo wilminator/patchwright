@@ -41,13 +41,30 @@ if ((await call("GET", "/servers")).items.length > 0) {
 // Credentials (secrets are write-only; these are throwaway values).
 const { privateKey } = generateKeyPairSync("ed25519");
 const key = await call("POST", "/credentials", {
-  name: "linux-ops-key", kind: "ssh_key", username: "patchwright", sudo: true,
+  name: "linux-ops-key", account_type: "linux_local", ssh_auth: "key", username: "patchwright", sudo: true,
   secret: { private_key: privateKey.export({ type: "pkcs8", format: "pem" }) },
 });
 const win = await call("POST", "/credentials", {
-  name: "windows-admin", kind: "winrm_password", username: "LAB\\svc-patchwright",
+  name: "windows-admin", account_type: "directory", windows_auth: "ntlm", username: "LAB\\svc-patchwright",
   secret: { password: "demo-only-not-a-real-password" },
 });
+
+// Password rotation: the account changes its own password, and Patchwright
+// retries when the domain's minimum password age blocks it. (seed.sql sets
+// the "last result" columns; the real thing needs a domain controller.)
+await call("PUT", `/credentials/${win.id}/rotation`, {
+  auto_rotate: true, interval_days: 30, rotate_on_submit: true, ldap: { url: "ldaps://dc-01.lab.example" },
+});
+const kerb = await call("POST", "/credentials", {
+  name: "domain-patch-account", account_type: "directory", windows_auth: "kerberos", ssh_auth: "cert", username: "svc-patch@corp.lab.example",
+  sudo: true, secret: { password: "demo-only-not-a-real-password" },
+});
+await call("PUT", `/credentials/${kerb.id}/rotation`, { auto_rotate: false, interval_days: 14, rotate_on_submit: true, ldap: {} });
+
+// SSH certificates: no stored secret; Patchwright's CA signs a short-lived
+// certificate per connection. A staged rotation puts a second CA key in view.
+await call("POST", "/credentials", { name: "linux-prod-cert", account_type: "directory", windows_auth: "ntlm", ssh_auth: "cert", username: "CORP\\svc-patch", sudo: true });
+await call("POST", "/ssh-ca/rotate", {});
 
 // Servers.
 const defs = [
@@ -79,6 +96,9 @@ const gWeb = await mk("Web tier", "Public web servers", ["web-01", "web-02"], { 
 const gDb = await mk("Databases", "Production databases", ["db-01", "db-02"], { ha_cluster: true, redundancy: "majority" });
 await mk("Identity", "Domain controllers", ["dc-01", "dc-02"]);
 await mk("Lab", "Everything else", ["amzn-01", "build-01", "file-01", "app-01"]);
+// A dynamic group: its members are whatever the rule matches, now and later.
+await call("POST", "/groups", { name: "Production", description: "Everything tagged prod", rule: "tag:prod" });
+await call("POST", "/saved-searches", { name: "Production without databases", query: "tag:prod -tag:db" });
 
 // Reboot order: database first, then the application, then the web tier.
 for (const [a, b] of [["db-01", "app-01"], ["db-02", "app-01"], ["app-01", "web-01"], ["app-01", "web-02"], ["dc-01", "dc-02"]]) {

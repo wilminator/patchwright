@@ -23,7 +23,8 @@ for their OS under **Managing clients**. Day to day, see
 | [Configuration reference](deployment/configuration.md) | Every `PATCHWRIGHT_*` setting, secrets, `_FILE` variants, subcommands |
 | [Using the API (service accounts)](api-access.md) | Service accounts and scoped API keys for scripts, calling the REST API with curl |
 | [Single sign-on (OIDC)](deployment/sso-oidc.md) | Entra ID, Okta and Keycloak, role claim mapping |
-| [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, `winrm_kerberos` credentials |
+| [SSH certificates](ssh-certificates.md) | Signing in to Linux with short-lived certificates from Patchwright's own CA: no stored password, passwordless sudo, CA rotation, guided server script |
+| [Kerberos for WinRM](deployment/kerberos.md) | How Kerberos works from a container, DNS/clock/SPN needs, Kerberos credentials |
 | [Hyper-V lab and end-to-end tests](testing/hyperv-lab.md) | Real VMs on a Windows laptop (Linux, Windows, AD, nested Hyper-V) and a suite that tests every transport and feature |
 | [Contributing and releases](contributing.md) | Branches (`staging`, `main`), how changes land, how a release is cut |
 | [Upgrading](deployment/upgrading.md) | Moving to a new release, migrations, rollback |
@@ -51,7 +52,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Ubuntu](clients/ubuntu.md) | [Windows Server](clients/windows-server.md) |
 | [Debian](clients/debian.md) | [Windows 10 / 11](clients/windows-client.md) |
 | [RHEL, Rocky, Alma, Oracle Linux, CentOS](clients/rhel.md) | [WinRM over HTTPS: setup and check tool](clients/winrm-https.md) |
-| [Fedora](clients/fedora.md) | |
+| [Fedora](clients/fedora.md) | [Windows remote access: install WinRM or OpenSSH](clients/windows-remote-access.md) |
 | [Amazon Linux](clients/amazon-linux.md) | |
 | [SLES and openSUSE](clients/suse.md) | |
 
@@ -65,6 +66,7 @@ patching, agent removal (central and on the machine) and OS gotchas.
 | [Agent as a managed gMSA](gmsa.md) | Patchwright creates the gMSA and its hosts group; least-privilege AD delegation |
 | [REST API](api.md) | Endpoints, auth, roles, errors |
 | [Importing servers](importing-servers.md) | The Import servers page: CSV, Active Directory, AWS, Azure, VMware, Nutanix |
+| [Rotating domain passwords](credential-rotation.md) | The account changes its own AD password on a schedule or right after an admin resets it; checks, retries, audit |
 | [Groups](groups.md) | Operator guide: shared credential, HA clusters, dependencies, deployment targets and access; create, maintain, remove, use |
 | [Baselines and holds](baselines.md) | Operator guide: exact-version baselines with numbered revisions, assignment to groups and servers, applying them in a plan, holds |
 | [Deployments](deployments.md) | Deployment plans, reboot waves, validation, schedules |

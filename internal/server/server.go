@@ -28,9 +28,11 @@ import (
 	"github.com/wilminator/patchwright/internal/artifacts"
 	"github.com/wilminator/patchwright/internal/auth"
 	"github.com/wilminator/patchwright/internal/baseline"
+	"github.com/wilminator/patchwright/internal/bootstrap"
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/config"
+	"github.com/wilminator/patchwright/internal/credrotate"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
@@ -46,10 +48,12 @@ import (
 	"github.com/wilminator/patchwright/internal/snapshot/hyperv"
 	"github.com/wilminator/patchwright/internal/snapshot/kvm"
 	"github.com/wilminator/patchwright/internal/snapshot/ossnap"
+	"github.com/wilminator/patchwright/internal/sshca"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/transport/connect"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/version"
+	"github.com/wilminator/patchwright/internal/winaccess"
 	"github.com/wilminator/patchwright/internal/winrmhttps"
 	"github.com/wilminator/patchwright/internal/winupdate"
 	"github.com/wilminator/patchwright/internal/winupdate/mucatalog"
@@ -142,6 +146,8 @@ type App struct {
 	scheduler *deploy.Scheduler
 	snapshots *snapshot.Service
 	importer  *importer.Service
+	credRot   *credrotate.Service
+	sshCA     *sshca.Service
 	muImport  *winupdate.Importer
 	handler   http.Handler
 
@@ -307,7 +313,11 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 			a.log.Info("purged expired error bundle captures", "count", n)
 		}
 	}
+	// SSH certificate authority: signs the short-lived certificates that
+	// ssh_cert credentials sign in with (internal/sshca).
+	a.sshCA = &sshca.Service{Store: sshca.NewPG(pool), Sealer: sealer, Audit: st.Audit, Log: a.log.With("component", "sshca")}
 	a.Runner, err = jobs.New(jobs.Config{
+		CertIssuer: a.sshCA.IssueFor,
 		CaptureEnabled: func(ctx context.Context) bool {
 			cur, err := appSettings.Get(ctx)
 			return err != nil || cur.ErrorBundles.Enabled
@@ -377,6 +387,16 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		Audit:     st.Audit,
 		Log:       a.log.With("component", "gmsa"),
 	}
+	// Rotation of stored domain account passwords (the account changes its
+	// own password; see internal/credrotate).
+	a.credRot = &credrotate.Service{
+		Store:         credrotate.NewPG(pool),
+		Sealer:        sealer,
+		GetCredential: st.GetCredential,
+		GetSecret:     st.GetCredentialSecret,
+		Audit:         st.Audit,
+		Log:           a.log.With("component", "credrotate"),
+	}
 	if a.roles.Server {
 		if a.webCert, err = setupWebTLS(cfg); err != nil {
 			return nil, fmt.Errorf("web TLS: %w", err)
@@ -401,16 +421,16 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	// conn opens a transport to a managed server. Deployment validation
 	// and the OS-level snapshot provider (which runs snapper/LVM/System
 	// Restore on the server itself) both use it.
-	conn := &connector{store: st, sealer: sealer, dial: d.Dial}
+	conn := &connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}
 	a.snapshots = &snapshot.Service{Store: snapshot.NewPG(pool), Servers: st, Sealer: sealer, Auditor: st,
 		NewProvider: ossnap.WithConnector(snapshot.New, conn),
 		Log:         a.log.With("component", "snapshot")}
 	// Hyper-V providers reach the Hyper-V host through a managed server's
 	// transport. Package-level because snapshot provider constructors take
 	// no runtime dependencies; every process wires the same thing.
-	hyperv.SetConnector(hypervConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
+	hyperv.SetConnector(hypervConnector(&connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}))
 	// KVM/libvirt providers run virsh on the KVM host the same way.
-	kvm.SetConnector(kvmConnector(&connector{store: st, sealer: sealer, dial: d.Dial}))
+	kvm.SetConnector(kvmConnector(&connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}))
 	repo := deploy.NewPG(pool) // also the advisory Locker
 	blStore := baseline.NewStore(pool)
 	patchCache := &baseline.Cache{Store: blStore, Storage: artStorage, MaxBytes: int64(cfg.PatchCacheMaxMB) << 20, KeepRevisions: cfg.PatchCacheKeepRevisions}
@@ -463,6 +483,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 		}}).routes(mux)
 	}
 	api.New(api.Deps{Store: st, Sealer: sealer, Jobs: a.Runner, Logger: a.log.With("component", "api"),
+		AfterSecretSet: a.credRot.OnSecretSubmitted,
 		BundleRetentionDays: func(ctx context.Context) int {
 			cur, err := appSettings.Get(ctx)
 			if err != nil {
@@ -490,9 +511,21 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	a.snapshots.Routes(mux)
 	(&ossnap.API{Snapshots: a.snapshots, Conn: conn}).Routes(mux)
 	(&winrmhttps.API{Servers: st, Conn: conn, Audit: st.Audit}).Routes(mux)
+	bsConn := &connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}
+	(&bootstrap.API{S: &bootstrap.Service{
+		GetServer: st.GetServer, GetCredential: st.GetCredential, CAKeys: a.sshCA.TrustedKeys, Audit: st.Audit,
+		Linux: func(ctx context.Context, id int64, o sshca.SetupOptions, l *bootstrap.Login) (string, error) {
+			return bsConn.setupLinux(ctx, a.sshCA, cfg.PublicURL, webPin(cfg).SPKI, id, o, "", l)
+		},
+		Windows: bsConn.bootstrapWindows, Verify: bsConn.verifyCert, Apply: bsConn.applyCert,
+	}}).Routes(mux)
+	(&winaccess.API{Servers: st, Conn: conn, Audit: st.Audit, CAKeys: a.sshCA.TrustedKeys}).Routes(mux)
 	a.importer.Routes(mux)
 	(&agentmgmt.API{M: mgr, Enqueue: a.Runner.Enqueue}).Routes(mux)
 	(&gmsa.API{S: gmsaSvc}).Routes(mux)
+	(&credrotate.API{S: a.credRot}).Routes(mux)
+	(&sshca.API{S: a.sshCA, PublicURL: cfg.PublicURL,
+		Setup: (&connector{store: st, sealer: sealer, dial: d.Dial, certs: a.sshCA.IssueFor}).sshCASetup(a.sshCA, cfg.PublicURL, webPin(cfg).SPKI)}).Routes(mux)
 	// Agent binaries are also served here, on the publicly trusted HTTPS
 	// port, which is where deploy scripts download them from.
 	mux.Handle("GET "+agentproto.PathDownload+"{os}/{arch}", gateway.DownloadHandler(cfg.AgentDownloadDir))
@@ -574,6 +607,8 @@ func (a *App) Run(ctx context.Context) error {
 		goBG(func(c context.Context) { a.repoSync.Run(c, 24*time.Hour) })
 		goBG(func(c context.Context) { a.snapshots.RunPruner(c, 15*time.Minute) })
 		goBG(func(c context.Context) { a.importer.RunScheduler(c, time.Minute) })
+		goBG(func(c context.Context) { a.credRot.RunScheduler(c, time.Minute) })
+		goBG(func(c context.Context) { a.sshCA.RunScheduler(c, 5*time.Minute) })
 	}
 
 	var gwDone chan struct{}
@@ -600,6 +635,7 @@ func (a *App) Run(ctx context.Context) error {
 	var srv *http.Server
 	if a.roles.Server {
 		goBG(a.sessionCleanup)
+		goBG(a.dynamicGroups)
 		ln := a.opts.Listener
 		if ln == nil {
 			var err error
@@ -658,6 +694,23 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.log.Info("stopped")
 	return runErr
+}
+
+// dynamicGroups recomputes dynamic group members every minute, which picks
+// up changes that arrive outside server edits (scans changing the OS).
+func (a *App) dynamicGroups(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if err := a.Store.RefreshDynamicGroups(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("refresh dynamic groups", "err", err)
+		}
+	}
 }
 
 // sessionCleanup deletes expired login sessions once an hour.

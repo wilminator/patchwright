@@ -44,9 +44,9 @@ func stubDialers(t *testing.T, sshErr, winrmErr error) *stubs {
 }
 
 var (
-	keyCred = &model.Credential{Name: "deploy", Kind: model.CredSSHKey, Username: "patch", Sudo: true}
+	keyCred = &model.Credential{Name: "deploy", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey, Username: "patch", Sudo: true}
 	keySec  = model.Secret{PrivateKey: "KEY", Passphrase: "pp"}
-	winCred = &model.Credential{Name: "win", Kind: model.CredWinRMPassword, Username: `CORP\patch`}
+	winCred = &model.Credential{Name: "win", AccountType: model.AccountDirectory, WindowsAuth: model.WindowsNTLM, Username: `CORP\patch`}
 	winSec  = model.Secret{Password: "pw"}
 )
 
@@ -148,7 +148,7 @@ func TestInferredOrderAndCredentialChecks(t *testing.T) {
 	}
 
 	srv := model.Server{Name: "x", Address: "x", Transports: []string{"winrm"}}
-	if _, err := Dial(context.Background(), srv, keyCred, keySec, nil); err == nil || !strings.Contains(err.Error(), "cannot be used for winrm") {
+	if _, err := Dial(context.Background(), srv, keyCred, keySec, nil); err == nil || !strings.Contains(err.Error(), "stores no password") {
 		t.Fatalf("key credential for winrm: %v", err)
 	}
 	srv.Transports = []string{"ssh"}
@@ -189,7 +189,7 @@ func TestWinRMKerberosCredential(t *testing.T) {
 	KerberosConfig = "/run/config/krb5.conf"
 	t.Cleanup(func() { KerberosConfig = old })
 
-	cred := &model.Credential{Name: "ad", Kind: model.CredWinRMKerberos, Username: "svc@corp.example.com"}
+	cred := &model.Credential{Name: "ad", AccountType: model.AccountDirectory, WindowsAuth: model.WindowsKerberos, Username: "svc@corp.example.com"}
 	srv := model.Server{Name: "win1", Address: "win1.corp.example.com", WinRMHTTPS: true}
 	// No transport list: inferred from the credential kind.
 	tr, err := Dial(context.Background(), srv, cred, winSec, nil)
@@ -241,7 +241,7 @@ func TestFallbackFromWinRMToRPC(t *testing.T) {
 	// winrm_kerberos selects Kerberos over RPC too.
 	KerberosConfig = "/etc/krb5-test.conf"
 	t.Cleanup(func() { KerberosConfig = "" })
-	krbCred := &model.Credential{Name: "k", Kind: model.CredWinRMKerberos, Username: "patch@corp.example.com"}
+	krbCred := &model.Credential{Name: "k", AccountType: model.AccountDirectory, WindowsAuth: model.WindowsKerberos, Username: "patch@corp.example.com"}
 	srv.Transports = []string{"rpc"}
 	srv.Port = 0
 	if _, err := Dial(context.Background(), srv, krbCred, winSec, nil); err != nil {
@@ -251,9 +251,9 @@ func TestFallbackFromWinRMToRPC(t *testing.T) {
 		t.Errorf("kerberos rpc config %+v", c)
 	}
 
-	// Keys cannot log on to SMB.
+	// A key-only login has no password for SMB.
 	_, err = Dial(context.Background(), srv, keyCred, keySec, nil)
-	if err == nil || !strings.Contains(err.Error(), "cannot be used for rpc") {
+	if err == nil || !strings.Contains(err.Error(), "stores no password") {
 		t.Errorf("ssh_key over rpc: %v", err)
 	}
 }
@@ -273,5 +273,67 @@ func TestSSHUsernameDropsDotBackslash(t *testing.T) {
 		if got := sshUsername(in); got != want {
 			t.Errorf("%q -> %q", in, got)
 		}
+	}
+}
+
+func TestSSHConfigSudoPassword(t *testing.T) {
+	srv := model.Server{Name: "s", Address: "10.0.0.1"}
+	// A password login answers sudo with the same password.
+	cred := &model.Credential{Name: "c", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthPassword, Username: "svc", Sudo: true, SudoPassword: true}
+	cfg, err := sshConfig(srv, cred, model.Secret{Password: "login"}, 0, nil)
+	if err != nil || cfg.SudoPassword != "login" {
+		t.Fatalf("password login: %v %q", err, cfg.SudoPassword)
+	}
+	// A certificate login needs the separate sudo password.
+	cred = &model.Credential{Name: "c", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthCert, Username: "svc", Sudo: true, SudoPassword: true}
+	if _, err := sshConfig(srv, cred, model.Secret{PrivateKey: "k", Certificate: "c"}, 0, nil); err == nil {
+		t.Fatal("no sudo password stored, but no error")
+	}
+	cfg, err = sshConfig(srv, cred, model.Secret{PrivateKey: "k", Certificate: "c", SudoPassword: "sp"}, 0, nil)
+	if err != nil || cfg.SudoPassword != "sp" {
+		t.Fatalf("cert login: %v %q", err, cfg.SudoPassword)
+	}
+	// Off means sudo -n.
+	cred.SudoPassword = false
+	if cfg, _ = sshConfig(srv, cred, model.Secret{PrivateKey: "k", Certificate: "c", SudoPassword: "sp"}, 0, nil); cfg.SudoPassword != "" {
+		t.Fatal("sudo password used while the option is off")
+	}
+}
+
+func TestSSHConfigUsesTheSSHLoginName(t *testing.T) {
+	srv := model.Server{Name: "s", Address: "10.0.0.1"}
+	cred := &model.Credential{Name: "c", AccountType: model.AccountDirectory, SSHAuth: model.SSHAuthPassword, WindowsAuth: model.WindowsKerberos, Username: "svc@corp.example.com", SSHUsername: `CORP\svc`}
+	cfg, err := sshConfig(srv, cred, model.Secret{Password: "p"}, 0, nil)
+	if err != nil || cfg.Username != `CORP\svc` {
+		t.Fatalf("%v %q", err, cfg.Username)
+	}
+	cred.SSHUsername = ""
+	if cfg, _ = sshConfig(srv, cred, model.Secret{Password: "p"}, 0, nil); cfg.Username != "svc@corp.example.com" {
+		t.Fatalf("default login %q", cfg.Username)
+	}
+}
+
+// One directory account signs in with its password on Windows (Kerberos) and
+// with a certificate or key over SSH, using the one login name.
+func TestOneAccountServesBothTransports(t *testing.T) {
+	srv := model.Server{Name: "s", Address: "host.corp.example.com"}
+	cred := &model.Credential{Name: "svc", AccountType: model.AccountDirectory, SSHAuth: model.SSHAuthKey,
+		WindowsAuth: model.WindowsKerberos, Username: "svc@corp.example.com"}
+	sec := model.Secret{Password: "pw", PrivateKey: "KEY"}
+	sc, err := sshConfig(srv, cred, sec, 0, nil)
+	if err != nil || sc.PrivateKey != "KEY" || sc.Password != "" || sc.Username != "svc@corp.example.com" {
+		t.Fatalf("ssh %+v %v", sc, err)
+	}
+	wc, err := winrmConfig(srv, cred, sec, 0)
+	if err != nil || wc.Password != "pw" || wc.Auth != winrm.AuthKerberos || wc.Username != "svc@corp.example.com" {
+		t.Fatalf("winrm %+v %v", wc, err)
+	}
+	// A local Windows account: bare name for NTLM; OpenSSH takes the same name.
+	loc := &model.Credential{Name: "admin", AccountType: model.AccountWindowsLocal, WindowsAuth: model.WindowsNTLM, SSHAuth: model.SSHAuthPassword, Username: `.\admin`}
+	if sc, _ := sshConfig(srv, loc, model.Secret{Password: "p"}, 0, nil); sc.Username != "admin" {
+		t.Errorf("windows ssh login %q", sc.Username)
+	}
+	if wc, _ := winrmConfig(srv, loc, model.Secret{Password: "p"}, 0); wc.Username != `.\admin` || wc.Auth == winrm.AuthKerberos {
+		t.Errorf("windows ntlm %+v", wc)
 	}
 }

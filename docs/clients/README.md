@@ -7,7 +7,7 @@ Each OS has its own guide with exact commands:
 | [Ubuntu](ubuntu.md) | [Windows Server](windows-server.md) |
 | [Debian](debian.md) | [Windows 10 / 11](windows-client.md) |
 | [RHEL, Rocky, Alma, Oracle Linux, CentOS](rhel.md) | [WinRM over HTTPS: setup and check tool](winrm-https.md) |
-| [Fedora](fedora.md) | |
+| [Fedora](fedora.md) | [Windows remote access: install WinRM or OpenSSH](windows-remote-access.md) |
 | [Amazon Linux](amazon-linux.md) | |
 | [SLES and openSUSE](suse.md) | |
 
@@ -65,13 +65,15 @@ make your browser send the cookie, but cannot add that header.
 
    ```sh
    pw -X POST $PW/api/v1/credentials -d '{
-     "name": "linux-pwremote", "kind": "ssh_key", "username": "pwremote", "sudo": true,
+     "name": "linux-pwremote", "account_type": "linux_local", "ssh_auth": "key",
+     "username": "pwremote", "sudo": true,
      "secret": {"private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\n...", "passphrase": ""}}'
    ```
 
-   Kinds: `ssh_key`, `ssh_password`, `winrm_password` (NTLM),
-   `winrm_kerberos` (domain accounts, [Kerberos](../deployment/kerberos.md)).
-   The two `winrm_*` kinds are Windows accounts and also serve the `rpc`
+   Account types: `linux_local`, `windows_local` and `directory` (domain
+   accounts, [Kerberos](../deployment/kerberos.md)). `ssh_auth` is `password`,
+   `key` or `cert` (no secret; [SSH certificates](../ssh-certificates.md)).
+   Windows and directory accounts also serve the `rpc`
    transport. Secrets are
    encrypted on arrival and can never be read back.
 2. Create the **server**:

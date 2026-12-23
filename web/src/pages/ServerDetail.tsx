@@ -1,6 +1,7 @@
 // One server: summary, actions, and tabs for updates, packages, apps,
 // jobs and reboot dependencies.
 
+import { ServerSelect } from "../components/ServerPicker";
 import BaselineTargetPanel from "../components/BaselineTargetPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ import ServerCallbackTab from "./ServerCallback";
 import ServerScriptSettingsTab from "./ServerScriptSettings";
 import ServerSnapshotsTab from "./ServerSnapshots";
 import ServerWinRMTab from "./ServerWinRM";
+import ServerRemoteAccessTab from "./ServerRemoteAccess";
 import { ServerUpdateSourcePanel } from "./WindowsUpdateSource";
 import {
   Ago,
@@ -52,7 +54,8 @@ type Tab =
   | "baselines"
   | "callback"
   | "settings"
-  | "winrm";
+  | "winrm"
+  | "access";
 
 export default function ServerDetailPage() {
   const id = Number(useParams().id);
@@ -275,7 +278,10 @@ export default function ServerDetailPage() {
               { id: "settings", label: "Script settings" },
               // WinRM is Windows only; before the first scan the OS is unknown.
               ...(s.os_family !== "linux" && isOperator
-                ? [{ id: "winrm" as Tab, label: "WinRM HTTPS" }]
+                ? [
+                    { id: "access" as Tab, label: "Remote access" },
+                    { id: "winrm" as Tab, label: "WinRM HTTPS" },
+                  ]
                 : []),
             ]}
           />
@@ -308,6 +314,7 @@ export default function ServerDetailPage() {
             {tab === "callback" && <ServerCallbackTab server={s} />}
             {tab === "settings" && <ServerScriptSettingsTab server={s} />}
             {tab === "winrm" && <ServerWinRMTab server={s} />}
+            {tab === "access" && <ServerRemoteAccessTab server={s} />}
           </div>
         </>
       )}
@@ -765,11 +772,6 @@ function RebootDepsTab({
     onSuccess: invalidate,
   });
 
-  const candidates = (servers.data ?? []).filter(
-    (o) =>
-      o.id !== server.id && !waitsFor.some((e) => e.before_server_id === o.id),
-  );
-
   return (
     <QueryState query={deps}>
       <p className="muted">
@@ -803,14 +805,7 @@ function RebootDepsTab({
       </ul>
       {canEdit && (
         <div className="toolbar">
-          <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Choose a server…</option>
-            {candidates.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
+          <ServerSelect value={pick} onChange={setPick} exclude={(o) => o.id === server.id || waitsFor.some((e) => e.before_server_id === o.id)} />
           <button
             className="btn"
             disabled={!pick || add.isPending}

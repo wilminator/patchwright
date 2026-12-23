@@ -552,13 +552,13 @@ Invoke-Stage 'setup' 'clean up an earlier run, create the lab credentials' {
     foreach ($c in (Get-PwItems /credentials) | Where-Object { $_.name -like 'lab-*' }) { try { $null = Invoke-PwApi DELETE "/credentials/$($c.id)" } catch { Write-Warning "credential $($c.name): $($_.Exception.Message)" } }
     Add-Result PASS 'leftovers of earlier runs removed'
 
-    $null = Test-Step 'credential lab-ssh-key (ssh_key, pwremote, sudo)' { (New-PwCredential -Name lab-ssh-key -Kind ssh_key -Username pwremote -PrivateKeyFile $KeyPath -Sudo).kind }
-    $null = Test-Step 'credential lab-ssh-win (ssh_key, pwremote, Windows)' { (New-PwCredential -Name lab-ssh-win -Kind ssh_key -Username pwremote -PrivateKeyFile $KeyPath).kind }
-    $null = Test-Step 'credential lab-windows (winrm_password, .\pwremote)' { (New-PwCredential -Name lab-windows -Kind winrm_password -Username '.\pwremote' -Password $LabPassword).kind }
-    $null = Test-Step "credential lab-kerberos (winrm_kerberos, svc-patchwright@$DomainName)" { (New-PwCredential -Name lab-kerberos -Kind winrm_kerberos -Username "svc-patchwright@$DomainName" -Password $LabPassword).kind }
-    $null = Test-Step 'credential lab-ldap (AD bind account svc-ldap-read)' { (New-PwCredential -Name lab-ldap -Kind winrm_password -Username "svc-ldap-read@$DomainName" -Password $LabPassword).kind }
+    $null = Test-Step 'credential lab-ssh-key (ssh_key, pwremote, sudo)' { (New-PwCredential -Name lab-ssh-key -Kind ssh_key -Username pwremote -PrivateKeyFile $KeyPath -Sudo).account_type }
+    $null = Test-Step 'credential lab-ssh-win (ssh_key, pwremote, Windows)' { (New-PwCredential -Name lab-ssh-win -Kind ssh_key -Username pwremote -PrivateKeyFile $KeyPath).account_type }
+    $null = Test-Step 'credential lab-windows (winrm_password, .\pwremote)' { (New-PwCredential -Name lab-windows -Kind winrm_password -Username '.\pwremote' -Password $LabPassword).account_type }
+    $null = Test-Step "credential lab-kerberos (winrm_kerberos, svc-patchwright@$DomainName)" { (New-PwCredential -Name lab-kerberos -Kind winrm_kerberos -Username "svc-patchwright@$DomainName" -Password $LabPassword).account_type }
+    $null = Test-Step 'credential lab-ldap (AD bind account svc-ldap-read)' { (New-PwCredential -Name lab-ldap -Kind winrm_password -Username "svc-ldap-read@$DomainName" -Password $LabPassword).account_type }
     $null = Test-Step 'a winrm_kerberos user without @domain is rejected' {
-        $null = Invoke-PwApi POST /credentials @{ name = 'lab-bad'; kind = 'winrm_kerberos'; username = 'PWLAB\svc-patchwright'; secret = @{ password = 'x' } } -ExpectStatus 400
+        $null = Invoke-PwApi POST /credentials @{ name = 'lab-bad'; account_type = 'directory'; windows_auth = 'kerberos'; username = 'PWLAB\svc-patchwright'; secret = @{ password = 'x' } } -ExpectStatus 400
         $true
     }
     Update-CredMap

@@ -13,11 +13,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { useCredentials, useGroups, useServers } from "../api/queries";
+import { ServerChecklist } from "../components/ServerPicker";
 import type {
   DeploymentPlan,
   Group,
   List,
   RebootDependency,
+  Server,
   User,
 } from "../api/types";
 import { useAuth } from "../auth";
@@ -28,7 +30,6 @@ import {
   Modal,
   PageHeader,
   QueryState,
-  SearchBox,
 } from "../components/ui";
 import {
   haSummary,
@@ -153,6 +154,11 @@ export default function GroupsPage() {
                   <td>{g.name}</td>
                   <td>{g.description}</td>
                   <td>
+                    {g.rule && (
+                      <div>
+                        <Badge tone="info">rule</Badge> <code>{g.rule}</code>
+                      </div>
+                    )}
                     {(g.server_ids ?? []).map((id, i) => (
                       <span key={id}>
                         {i > 0 && ", "}
@@ -310,7 +316,18 @@ function GroupDialog({
   const [members, setMembers] = useState<Set<number>>(
     new Set(group?.server_ids ?? []),
   );
-  const [filter, setFilter] = useState("");
+  // A group is either a fixed list or a rule (a Servers search expression).
+  const [byRule, setByRule] = useState(!!group?.rule);
+  const [rule, setRule] = useState(group?.rule ?? "");
+  const ruleText = rule.trim();
+  const ruleMatches = useQuery({
+    queryKey: ["servers", "rule-preview", ruleText],
+    enabled: byRule && ruleText !== "",
+    retry: false,
+    queryFn: async () =>
+      (await api.get<List<Server>>(`/servers?q=${encodeURIComponent(ruleText)}`)).items ?? [],
+  });
+  const memberIds = byRule ? (ruleMatches.data ?? []).map((s) => s.id) : [...members];
   const [cred, setCred] = useState<number | null>(
     group?.default_credential_id ?? null,
   );
@@ -338,7 +355,7 @@ function GroupDialog({
     ha && typeof red !== "string"
       ? haSummary(
           {
-            server_ids: [...members],
+            server_ids: memberIds,
             redundancy: red.text,
             settle_seconds: Number(settleMin) * 60,
             drain_script_id: drain,
@@ -354,7 +371,7 @@ function GroupDialog({
       const body = {
         name,
         description,
-        server_ids: [...members],
+        ...(byRule ? { rule: ruleText } : { rule: "", server_ids: [...members] }),
         default_credential_id: cred,
         ha_cluster: ha,
         redundancy: typeof red === "string" ? redundancy : red.text,
@@ -388,9 +405,6 @@ function GroupDialog({
     },
   });
 
-  const visible = (servers.data ?? []).filter((s) =>
-    s.name.toLowerCase().includes(filter.toLowerCase()),
-  );
   const scriptSelect = (
     value: number | null,
     set: (v: number | null) => void,
@@ -459,32 +473,45 @@ function GroupDialog({
           />
         </label>
         <div className="field">
-          <span className="field-label">Servers ({members.size} selected)</span>
-          <SearchBox
-            value={filter}
-            onChange={setFilter}
-            placeholder="Filter servers…"
-          />
-          <div className="check-grid scroll-box">
-            {visible.map((s) => (
-              <label key={s.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={members.has(s.id)}
-                  onChange={(e) =>
-                    setMembers((p) => {
-                      const n = new Set(p);
-                      if (e.target.checked) n.add(s.id);
-                      else n.delete(s.id);
-                      return n;
-                    })
-                  }
-                />
-                {s.name}
-              </label>
-            ))}
+          <span className="field-label">Members</span>
+          <div className="check-grid">
+            <label className="check">
+              <input type="radio" name="membership" checked={!byRule} onChange={() => setByRule(false)} />
+              Fixed list
+            </label>
+            <label className="check">
+              <input type="radio" name="membership" checked={byRule} onChange={() => setByRule(true)} />
+              By rule
+            </label>
           </div>
         </div>
+        {byRule ? (
+          <div className="field">
+            <span className="field-label">
+              Rule: servers matching this search ({ruleText ? (ruleMatches.data ?? []).length : 0} now)
+            </span>
+            <input
+              value={rule}
+              onChange={(e) => setRule(e.target.value)}
+              placeholder='tag:prod os:windows -name:test'
+              aria-label="Rule"
+              required
+            />
+            <p className="hint">
+              Same syntax as the Servers search box (name, addr, tag, os; AND, OR, NOT, parentheses; not group:).
+              Servers join and leave on their own as they are added, retagged or rescanned.
+            </p>
+            {ruleMatches.error && <ErrorBox error={ruleMatches.error} />}
+            {ruleMatches.data && (
+              <p className="hint">{ruleMatches.data.map((s) => s.name).join(", ") || "No servers match."}</p>
+            )}
+          </div>
+        ) : (
+          <ServerChecklist
+            value={[...members]}
+            onChange={(ids) => setMembers(new Set(ids))}
+        />
+        )}
 
         <fieldset>
           <legend>Shared settings</legend>
@@ -499,7 +526,7 @@ function GroupDialog({
               <option value="">None</option>
               {(creds.data ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.kind}, {c.username})
+                  {c.name} ({c.username})
                 </option>
               ))}
             </select>

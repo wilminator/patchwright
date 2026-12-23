@@ -30,7 +30,7 @@ var ErrAgentTransport = errors.New("connect: server uses the agent transport")
 // no credential assigned.
 var ErrNoCredential = errors.New("connect: server has no credential")
 
-// KerberosConfig is the krb5.conf path used by winrm_kerberos
+// KerberosConfig is the krb5.conf path used by Kerberos
 // credentials (PATCHWRIGHT_KRB5_CONF), over WinRM and RPC alike. Empty
 // means the transport generates one that finds domain controllers through
 // DNS. Set once at
@@ -77,7 +77,7 @@ var (
 //     enabled and falls back to SMB/RPC where it is not.
 //
 // When srv.Transports is empty the transport is inferred from the
-// credential kind (ssh_* -> ssh, winrm_* -> winrm).
+// credential's account type (ssh_* -> ssh, winrm_* -> winrm).
 //
 // onNewHostKey is called when SSH sees a server with no pinned host key
 // fingerprint, so the caller can store it (trust on first use).
@@ -92,6 +92,11 @@ func DialDirect(ctx context.Context, srv model.Server, cred *model.Credential, s
 }
 
 func dial(ctx context.Context, srv model.Server, cred *model.Credential, secret model.Secret, onNewHostKey func(fp, ip string) error, skipAgent bool) (transport.Transport, error) {
+	if cred != nil {
+		c := *cred // fill what a hand-built credential leaves out
+		c.ApplyDefaults()
+		cred = &c
+	}
 	kinds := transportOrder(srv, cred)
 	if len(kinds) == 0 {
 		return nil, fmt.Errorf("connect %s: no transports configured and none can be inferred", srv.Name)
@@ -166,7 +171,7 @@ func dial(ctx context.Context, srv model.Server, cred *model.Credential, secret 
 }
 
 // transportOrder returns the configured order, or one inferred from the
-// credential kind when the list is empty (servers created before a
+// credential's account type when the list is empty (servers created before a
 // transport was chosen).
 func transportOrder(srv model.Server, cred *model.Credential) []transport.Kind {
 	if len(srv.Transports) > 0 {
@@ -179,13 +184,12 @@ func transportOrder(srv model.Server, cred *model.Credential) []transport.Kind {
 	if cred == nil {
 		return nil
 	}
-	switch cred.Kind {
-	case model.CredSSHKey, model.CredSSHPassword:
+	// A Linux account signs in over SSH; a Windows or directory account over
+	// WinRM, unless it signs in over SSH with a key or certificate.
+	if cred.AccountType == model.AccountLinuxLocal || cred.SSHAuth != model.SSHAuthPassword {
 		return []transport.Kind{transport.SSH}
-	case model.CredWinRMPassword, model.CredWinRMKerberos:
-		return []transport.Kind{transport.WinRM}
 	}
-	return nil
+	return []transport.Kind{transport.WinRM}
 }
 
 // portFor applies srv.Port only to the first direct transport in the
@@ -207,12 +211,18 @@ func sshUsername(u string) string {
 	return strings.TrimPrefix(u, `.\`)
 }
 
-// sshConfig maps a credential to SSH settings.
-//
-// winrm_password and winrm_kerberos credentials are accepted too: Windows
-// OpenSSH authenticates with the same Windows account and password, so a
-// Windows server listing [ssh, winrm] needs only one credential. (SSH logs
-// in with the password here; the Kerberos part applies to WinRM only.)
+// sshLogin is the name to sign in with over SSH: the credential's SSH login
+// name when it has one, else its username.
+func sshLogin(c *model.Credential) string {
+	if c.SSHUsername != "" {
+		return c.SSHUsername
+	}
+	return c.Username
+}
+
+// sshConfig maps a credential to SSH settings. SSH signs in the way the
+// credential's ssh_auth says, whatever its account type: a Windows server
+// with OpenSSH takes the same account's password or certificate.
 func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, port int, onNewHostKey func(fp, ip string) error) (ssh.Config, error) {
 	if cred == nil {
 		return ssh.Config{}, ErrNoCredential
@@ -220,46 +230,59 @@ func sshConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 	cfg := ssh.Config{
 		Address:            srv.Address,
 		Port:               port,
-		Username:           sshUsername(cred.Username),
+		Username:           cred.SSHLoginName(),
 		Sudo:               cred.Sudo,
 		HostKeyFingerprint: srv.HostKeyFingerprint,
 		OnNewHostKey:       onNewHostKey,
 	}
-	switch cred.Kind {
-	case model.CredSSHKey:
+	switch cred.SSHAuth {
+	case model.SSHAuthKey:
 		if secret.PrivateKey == "" {
 			return ssh.Config{}, fmt.Errorf("credential %q has no private key", cred.Name)
 		}
 		cfg.PrivateKey = secret.PrivateKey
 		cfg.Passphrase = secret.Passphrase
-	case model.CredSSHPassword, model.CredWinRMPassword, model.CredWinRMKerberos:
+	case model.SSHAuthCert:
+		// The caller signs a certificate for this connection (see
+		// jobs.Config.CertIssuer) and puts it in the secret.
+		if secret.PrivateKey == "" || secret.Certificate == "" {
+			return ssh.Config{}, fmt.Errorf("credential %q: no certificate was issued (is the SSH certificate authority available?)", cred.Name)
+		}
+		cfg.PrivateKey = secret.PrivateKey
+		cfg.Certificate = secret.Certificate
+	case model.SSHAuthPassword:
 		if secret.Password == "" {
 			return ssh.Config{}, fmt.Errorf("credential %q has no password", cred.Name)
 		}
 		cfg.Password = secret.Password
 	default:
-		return ssh.Config{}, fmt.Errorf("credential kind %q cannot be used for ssh", cred.Kind)
+		return ssh.Config{}, fmt.Errorf("credential %q: unknown SSH sign-in %q", cred.Name, cred.SSHAuth)
+	}
+	if cred.Sudo && cred.SudoPassword {
+		// Answer sudo's prompt: the login's own password, or for a key or
+		// certificate login the separate sudo password.
+		cfg.SudoPassword = secret.SudoPassword
+		if cfg.SudoPassword == "" {
+			cfg.SudoPassword = secret.Password
+		}
+		if cfg.SudoPassword == "" {
+			return ssh.Config{}, fmt.Errorf("credential %q uses a sudo password, but none is stored", cred.Name)
+		}
 	}
 	return cfg, nil
 }
 
 // winrmConfig maps a credential to WinRM settings. NTLM and Kerberos both
-// need a password, so key credentials are rejected; an ssh_password
-// credential is accepted (as NTLM) for the same reason winrm_password is
-// accepted by SSH. Only winrm_kerberos selects Kerberos: a Kerberos
-// failure is reported, never silently retried with NTLM, because falling
-// back would undo the point of choosing Kerberos.
+// need the account's password, so a key or certificate login works over WinRM
+// only if a password is stored too. Only windows_auth "kerberos" selects
+// Kerberos: a Kerberos failure is reported, never silently retried with
+// NTLM, because falling back would undo the point of choosing Kerberos.
 func winrmConfig(srv model.Server, cred *model.Credential, secret model.Secret, port int) (winrm.Config, error) {
 	if cred == nil {
 		return winrm.Config{}, ErrNoCredential
 	}
-	switch cred.Kind {
-	case model.CredWinRMPassword, model.CredSSHPassword, model.CredWinRMKerberos:
-	default:
-		return winrm.Config{}, fmt.Errorf("credential kind %q cannot be used for winrm", cred.Kind)
-	}
 	if secret.Password == "" {
-		return winrm.Config{}, fmt.Errorf("credential %q has no password", cred.Name)
+		return winrm.Config{}, fmt.Errorf("credential %q stores no password, which WinRM needs", cred.Name)
 	}
 	cfg := winrm.Config{
 		Address:  srv.Address,
@@ -269,7 +292,7 @@ func winrmConfig(srv model.Server, cred *model.Credential, secret model.Secret, 
 		Username: cred.Username,
 		Password: secret.Password,
 	}
-	if cred.Kind == model.CredWinRMKerberos {
+	if cred.WindowsAuth == model.WindowsKerberos {
 		cfg.Auth = winrm.AuthKerberos
 		cfg.Krb5Conf = KerberosConfig
 	}
@@ -277,21 +300,15 @@ func winrmConfig(srv model.Server, cred *model.Credential, secret model.Secret, 
 }
 
 // rpcConfig maps a credential to RPC (SMB + Service Control Manager)
-// settings. It accepts the same password credentials as WinRM: both log on
-// with a Windows account, so one credential serves a server listing
-// [winrm, rpc]. winrm_kerberos selects Kerberos (SPN cifs/<address>),
-// with no silent NTLM fallback, as for WinRM.
+// settings. It signs in as WinRM does, so one credential serves a server
+// listing [winrm, rpc]. Kerberos uses the SPN cifs/<address>, with no silent
+// NTLM fallback.
 func rpcConfig(srv model.Server, cred *model.Credential, secret model.Secret, port int) (winrpc.Config, error) {
 	if cred == nil {
 		return winrpc.Config{}, ErrNoCredential
 	}
-	switch cred.Kind {
-	case model.CredWinRMPassword, model.CredSSHPassword, model.CredWinRMKerberos:
-	default:
-		return winrpc.Config{}, fmt.Errorf("credential kind %q cannot be used for rpc", cred.Kind)
-	}
 	if secret.Password == "" {
-		return winrpc.Config{}, fmt.Errorf("credential %q has no password", cred.Name)
+		return winrpc.Config{}, fmt.Errorf("credential %q stores no password, which RPC needs", cred.Name)
 	}
 	cfg := winrpc.Config{
 		Address:  srv.Address,
@@ -299,7 +316,7 @@ func rpcConfig(srv model.Server, cred *model.Credential, secret model.Secret, po
 		Username: cred.Username,
 		Password: secret.Password,
 	}
-	if cred.Kind == model.CredWinRMKerberos {
+	if cred.WindowsAuth == model.WindowsKerberos {
 		cfg.Auth = winrpc.AuthKerberos
 		cfg.Krb5Conf = KerberosConfig
 	}

@@ -37,7 +37,7 @@ of the sidebar.
 
 ![The server list](images/servers.png)
 
-- Search by name, address or tag, and narrow the list by OS family, **Reboot
+- Search by name, address or tag (a space between words means both; see [Search syntax](#search-syntax) below), and narrow the list by OS family, **Reboot
   required** or **Has updates**. The OS family menu offers **All Linux**,
   **Windows** and each Linux distribution present in your inventory (Ubuntu,
   Debian, RHEL, Rocky Linux and so on). Once a family is chosen, a second menu
@@ -45,12 +45,38 @@ of the sidebar.
   Ubuntu or `Windows Server 2022`.
 
   ![Servers filtered to Ubuntu 24.04](images/servers-os-filter.png)
+- **Saved searches:** next to the search box, the menu runs a saved search.
+  **Save search** names the expression in the box; **Delete saved search**
+  appears while a saved one is open. Saved searches are shared by everyone who
+  signs in.
+
+  ![A saved search opened on the Servers page](images/servers-saved-search.png)
 - **Pending** is the number of updates found by the last scan, **Security**
   how many of them are security fixes, **Reboot** shows a server that
   needs a restart.
 - Tick servers and click **Scan selected** to check several at once.
+- With servers ticked, **Edit selected** opens a smaller version of the server edit form. Connection (global admins): transport order, credential, WinRM HTTPS and certificate checking, each with "Leave as it is". Organization: tags to add and remove, and (global admins) pick a group from a dropdown and choose Add or Remove (another dropdown appears while more groups are left, so tens of groups stay manageable), or **New group from the selection** (with an optional default credential that its members use when they have none of their own). The dialog says how many servers would change before you save, and lists any that failed. Group admins can edit tags only, on servers in their groups.
 - **Add server** opens the form described in
   [Lab deployment](deployment/lab.md#5-add-your-first-machines).
+
+
+### Search syntax
+
+The search box on the Servers page understands a small expression language:
+
+| You type | It finds |
+|---|---|
+| `web` | servers whose name, address or a tag contains `web` |
+| `prod dc` | both words (a space, `&` or `AND`) |
+| `web \| db` | either (`\|` or `OR`) |
+| `-test` | not (`-`, `!` or `NOT`) |
+| `(web \| db) prod -test` | web or db, and prod, and not test |
+| `tag:prod` `name:web` `addr:10.1` `os:windows` `group:dc` | one field only |
+| `"web server"` | a phrase with spaces; `name:"my host"` works too |
+
+To keep a search as a group that updates itself, see [Dynamic groups](groups.md#dynamic-groups). NOT is evaluated first, then AND, then OR; parentheses change the order. Matching ignores case and finds the text anywhere in the field. An expression with a missing parenthesis or quote shows an error instead of an empty list.
+
+Every place where you pick servers has the same filter box and understands the same syntax: the group editor, schedules, deployments, discovery, baselines, reports, dependencies, agent enrollment and the rest. In a list of checkboxes, **Select the N shown** ticks every server the filter matches and **Clear the shown** unticks them, so `tag:prod os:linux` followed by one click picks a whole slice of the fleet. Servers you ticked earlier stay ticked when you change the filter.
 
 ## One server: scan, install, reboot
 
@@ -279,6 +305,32 @@ Patchwright logs in to servers with the accounts stored under
 write-only: **Replace secret** sets a new one, nothing shows it again.
 
 ![The credential list](images/credentials.png)
+
+A credential is one **account**, whatever transport uses it. You choose where
+the account lives, type its login name once, and say how SSH signs in:
+
+| Account type | Login name | Used on |
+|---|---|---|
+| **Directory account** (Active Directory) | `svc-patch@corp.example.com` | Windows (Kerberos by default, or NTLM), and Linux hosts joined to the same directory |
+| **Local Windows account** | `Administrator` | Windows servers: NTLM over WinRM or SMB, or SSH where OpenSSH is on |
+| **Local Linux account** | `patchwright` | Linux servers over SSH |
+
+**SSH signs in with** a *password*, a *private key* or a *Patchwright
+certificate* (a short-lived certificate signed by Patchwright's own CA, with
+nothing stored: [SSH certificates](ssh-certificates.md)). The same account
+can also store a password for WinRM and SMB sign-in, for sudo and for
+rotation, so one directory account can use its password on Windows and a
+certificate on Linux. **Replace secret** changes only the fields you fill in;
+the others stay.
+
+Patchwright writes the name each sign-in needs from the one you typed: SSH
+drops the `.\` of a local Windows account, and a directory account's SSH login
+name can be overridden when a Linux host wants `CORP\svc-patch` instead of the
+UPN. Windows over WinRM or SMB signs in with the name as typed.
+
+A credential for a domain account can have its password rotated
+automatically, without anyone knowing it:
+[Rotating domain passwords](credential-rotation.md).
 
 ## People and access
 

@@ -53,7 +53,20 @@ func (c *Client) Run(ctx context.Context, cmd transport.Command) (transport.Resu
 			// reads standard input finds it at its end.
 			script, stdin = `eval "$(cat)"`, strings.NewReader(cmd.Script)
 		}
-		line = posixCommandLine(script, c.useSudo(cmd))
+		sudo := c.useSudo(cmd)
+		line = posixCommandLine(script, sudo)
+		if sudo && c.cfg.SudoPassword != "" {
+			// sudo reads one line (the password) and leaves the rest of
+			// standard input for the command, so a Private script that
+			// follows is still read by `cat`.
+			line = "sudo -S -p '' " + strings.TrimPrefix(line, "sudo -n ")
+			pw := strings.NewReader(c.cfg.SudoPassword + "\n")
+			if stdin != nil {
+				stdin = io.MultiReader(pw, stdin)
+			} else {
+				stdin = pw
+			}
+		}
 	case transport.PowerShell:
 		script := transport.PreparePowerShell(cmd.Script)
 		line = transport.PowerShellCommandLine(script)

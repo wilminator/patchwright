@@ -13,6 +13,8 @@ import (
 	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/callback"
 	"github.com/wilminator/patchwright/internal/catalog"
+	"github.com/wilminator/patchwright/internal/credrotate"
+	"github.com/wilminator/patchwright/internal/cveindex"
 	"github.com/wilminator/patchwright/internal/deploy"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gmsa"
@@ -21,6 +23,7 @@ import (
 	"github.com/wilminator/patchwright/internal/repoindex"
 	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
+	"github.com/wilminator/patchwright/internal/sshca"
 	"github.com/wilminator/patchwright/internal/store"
 	"github.com/wilminator/patchwright/internal/vault"
 	"github.com/wilminator/patchwright/internal/winupdate"
@@ -51,7 +54,10 @@ var packageMigrations = []struct {
 	{"discovery", discovery.Migrations, discovery.MigrationsTable},
 	{"baseline", baseline.Migrations, baseline.MigrationsTable},
 	{"callback", callback.Migrations, callback.MigrationsTable},
+	{"credrotate", credrotate.Migrations, credrotate.MigrationsTable},
+	{"sshca", sshca.Migrations, sshca.MigrationsTable},
 	{"repoindex", repoindex.Migrations, repoindex.MigrationsTable},
+	{"cveindex", cveindex.Migrations, cveindex.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,
@@ -88,6 +94,7 @@ var sealedColumns = []struct{ table, idCol, keyCol string }{
 	{"credentials", "id", "wrapped_key"},
 	{"snapshot_providers", "id", "secret_wrapped_key"},
 	{"gateway_ca", "id", "key_wrapped"},
+	{"ssh_ca_keys", "id", "wrapped_key"},
 }
 
 // RewrapSecrets re-wraps every stored data key with the ring's current

@@ -141,9 +141,9 @@ Test-WSMan -ComputerName srv01.corp.example.com -UseSSL -Authentication Negotiat
 Invoke-Command -ComputerName srv01.corp.example.com -UseSSL -Credential (Get-Credential) { whoami /groups | findstr S-1-5-32-544 }
 ```
 
-In Patchwright create a `winrm_password` credential (`CORP\svc-patchwright`
-or `.\pwremote`), or for domain accounts a `winrm_kerberos` credential
-(`svc-patchwright@corp.example.com`, see [Kerberos](../deployment/kerberos.md)),
+In Patchwright create a credential: a **Local Windows account** (`pwremote`, NTLM),
+or a **Directory account** (`svc-patchwright@corp.example.com`, signing in with
+Kerberos or NTLM, see [Kerberos](../deployment/kerberos.md)),
 and the server:
 
 ```sh
@@ -184,7 +184,9 @@ real login works. See [winrm-https.md](winrm-https.md).
 Server 2019 and later include OpenSSH Server (installed but not enabled
 on 2025). Patchwright always sends PowerShell as
 `powershell -NoProfile -EncodedCommand ...`, so the default `cmd.exe`
-shell is fine.
+shell is fine. Patchwright can also install and enable OpenSSH Server (and
+WinRM) for you, and make it trust Patchwright's SSH certificate authority:
+see [windows-remote-access.md](windows-remote-access.md). By hand:
 
 ```powershell
 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0     # not needed on 2025
@@ -201,8 +203,9 @@ Add-Content C:\ProgramData\ssh\administrators_authorized_keys 'ssh-ed25519 AAAA.
 icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
 ```
 
-Then use an `ssh_key` credential with transports `["ssh"]`. A
-`winrm_password` credential also works over SSH (password logon), so a
+Then use a credential whose **SSH signs in with** is a private key or a
+Patchwright certificate, with transports `["ssh"]`. A credential that signs in
+with its password also works over SSH, so a
 server can list `["ssh", "winrm"]` with one credential. The same
 administrator rules as above apply. SSH host keys are pinned on first use
 like on Linux.
@@ -231,7 +234,7 @@ How it works, briefly (details in `internal/transport/winrpc`):
 
 **Account:** the same as for WinRM (local Administrators member; local
 accounts need `LocalAccountTokenFilterPolicy`, above). Use a
-`winrm_password` (NTLM) or `winrm_kerberos` credential: one credential
+local Windows account (NTLM) or directory account credential: one credential
 works for WinRM, RPC and SSH password logon, so a server can list
 `["winrm", "rpc"]` and fall back to RPC where WinRM is not available.
 Kerberos uses the SPN `cifs/<fqdn>`, which every domain computer has
@@ -538,7 +541,7 @@ leftover `PatchwrightRPC-*` services (command above).
 - **Application control / EDR** may block the SYSTEM task's PowerShell.
   Allow `C:\ProgramData\Patchwright\install-*\worker.ps1`.
 - **NTLM restricted** by policy breaks WinRM and RPC auth with
-  `winrm_password`; use a `winrm_kerberos` credential
+  a local-account or NTLM credential; use a directory account that signs in with Kerberos
   ([Kerberos](../deployment/kerberos.md)), OpenSSH with keys, or the agent
   there.
 - **WinRM off or blocked?** Add `rpc` after `winrm` in the server's

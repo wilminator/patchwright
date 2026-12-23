@@ -150,8 +150,8 @@ Components > Windows Remote Management (WinRM) > WinRM Service*:
 | Allow remote server management through WinRM | Enabled, IPv4 filter `*` (or your management ranges), IPv6 filter `*` | starts the service and creates the **HTTP** listener; it never creates one on 5986 |
 | Allow Basic authentication | Disabled | Patchwright uses NTLM or Kerberos |
 | Allow unencrypted traffic | Disabled | |
-| Disallow Kerberos authentication | Not configured / Disabled | needed for `winrm_kerberos` credentials |
-| Disallow Negotiate authentication | Not configured / Disabled | needed for `winrm_password` (NTLM) credentials |
+| Disallow Kerberos authentication | Not configured / Disabled | needed for credentials that sign in with Kerberos |
+| Disallow Negotiate authentication | Not configured / Disabled | needed for NTLM credentials (local accounts) |
 | Specify channel binding token hardening level | Not configured, or *Relaxed* | *Strict* may refuse Patchwright's NTLM over HTTPS; use Kerberos if you need Strict |
 
 *Windows Remote Shell > Allow Remote Shell Access*: Not configured or

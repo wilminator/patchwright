@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/search"
 )
 
 // serverCols is shared by every server read so scanServer always sees the
@@ -69,8 +70,14 @@ func (p *PG) ListServers(ctx context.Context, f ServerFilter) ([]model.Server, e
 		return fmt.Sprintf("$%d", len(args))
 	}
 	if f.Query != "" {
-		ph := arg("%" + escapeLike(f.Query) + "%")
-		where = append(where, fmt.Sprintf("(s.name ILIKE %s OR s.address ILIKE %s)", ph, ph))
+		// The API validates first; a bad expression here matches nothing.
+		n, err := search.Parse(f.Query)
+		if err != nil {
+			return nil, err
+		}
+		if n != nil {
+			where = append(where, search.Compile(n, arg))
+		}
 	}
 	if f.OSFamily != "" {
 		where = append(where, "s.os_family = "+arg(f.OSFamily))
@@ -153,6 +160,9 @@ func (p *PG) CreateServer(ctx context.Context, s model.Server) (model.Server, er
 		if err := setServerGroups(ctx, tx, id, s.GroupIDs); err != nil {
 			return err
 		}
+		if err := refreshDynamicGroups(ctx, tx); err != nil {
+			return err
+		}
 		out, err = p.getServer(ctx, tx, id)
 		return err
 	})
@@ -179,12 +189,17 @@ func (p *PG) UpdateServer(ctx context.Context, s model.Server) (model.Server, er
 			return err
 		}
 		if s.GroupIDs != nil {
-			if _, err := tx.Exec(ctx, `DELETE FROM group_servers WHERE server_id = $1`, s.ID); err != nil {
+			// Dynamic groups follow their rule, so only fixed ones are replaced.
+			if _, err := tx.Exec(ctx, `DELETE FROM group_servers WHERE server_id = $1
+				AND group_id IN (SELECT id FROM groups WHERE rule IS NULL)`, s.ID); err != nil {
 				return err
 			}
 			if err := setServerGroups(ctx, tx, s.ID, s.GroupIDs); err != nil {
 				return err
 			}
+		}
+		if err := refreshDynamicGroups(ctx, tx); err != nil {
+			return err
 		}
 		out, err = p.getServer(ctx, tx, s.ID)
 		return err
@@ -198,7 +213,8 @@ func setServerGroups(ctx context.Context, tx pgx.Tx, serverID int64, groupIDs []
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO group_servers (group_id, server_id)
-		SELECT DISTINCT g, $1::bigint FROM unnest($2::bigint[]) AS g`, serverID, groupIDs)
+		SELECT DISTINCT g, $1::bigint FROM unnest($2::bigint[]) AS g
+		WHERE NOT EXISTS (SELECT 1 FROM groups d WHERE d.id = g AND d.rule IS NOT NULL)`, serverID, groupIDs)
 	if isFKViolation(err) {
 		return fmt.Errorf("%w: unknown group", ErrNotFound)
 	}

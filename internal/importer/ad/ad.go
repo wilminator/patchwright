@@ -33,10 +33,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -60,10 +62,16 @@ var Attributes = []string{"name", "dNSHostName", "operatingSystem", "operatingSy
 
 // Settings is the source's settings JSON.
 type Settings struct {
-	URL            string   `json:"url"`
-	StartTLS       bool     `json:"start_tls,omitempty"`
-	CACertPEM      string   `json:"ca_cert_pem,omitempty"`
-	Insecure       bool     `json:"insecure,omitempty"`
+	URL       string `json:"url"`
+	StartTLS  bool   `json:"start_tls,omitempty"`
+	CACertPEM string `json:"ca_cert_pem,omitempty"`
+	Insecure  bool   `json:"insecure,omitempty"`
+	// DiscoverDCs treats the URL host as a domain name: the domain
+	// controllers are looked up in DNS (_ldap._tcp.dc._msdcs.<domain>, or
+	// the _sites record when Site is set) and tried one by one, each
+	// verified under its own name.
+	DiscoverDCs    bool     `json:"discover_dcs,omitempty"`
+	Site           string   `json:"site,omitempty"`
 	AllowPlaintext bool     `json:"allow_plaintext,omitempty"`
 	BaseDN         string   `json:"base_dn"`
 	OUs            []string `json:"ous,omitempty"`
@@ -148,19 +156,31 @@ func New(s Settings, cred func(context.Context) (string, string, error), dial Di
 	return &Source{settings: s, cred: cred, dial: dial, now: time.Now}
 }
 
+// urlList splits settings.url into its server URLs: one or several,
+// separated by white space or commas (host names contain neither).
+func (s *Settings) urlList() []string {
+	return strings.FieldsFunc(s.URL, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+}
+
 func (s *Settings) validate() error {
-	if s.URL == "" {
+	urls := s.urlList()
+	if len(urls) == 0 {
 		return errors.New("ad: settings.url is required (ldaps://dc.example.com or ldap://dc.example.com)")
 	}
-	u, err := url.Parse(s.URL)
-	if err != nil || (u.Scheme != "ldap" && u.Scheme != "ldaps") || u.Host == "" {
-		return fmt.Errorf("ad: settings.url %q must look like ldaps://host[:port] or ldap://host[:port]", s.URL)
+	if s.DiscoverDCs && len(urls) > 1 {
+		return errors.New("ad: discover_dcs takes one URL, the domain name")
 	}
-	if u.Scheme == "ldaps" && s.StartTLS {
-		return errors.New("ad: start_tls is for ldap:// URLs; ldaps:// is already encrypted")
-	}
-	if u.Scheme == "ldap" && !s.StartTLS && !s.AllowPlaintext {
-		return errors.New("ad: ldap:// without start_tls sends the bind password in clear text; use ldaps://, start_tls, or allow_plaintext (lab only)")
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "ldap" && u.Scheme != "ldaps") || u.Host == "" {
+			return fmt.Errorf("ad: settings.url %q must look like ldaps://host[:port] or ldap://host[:port]", raw)
+		}
+		if u.Scheme == "ldaps" && s.StartTLS {
+			return errors.New("ad: start_tls is for ldap:// URLs; ldaps:// is already encrypted")
+		}
+		if u.Scheme == "ldap" && !s.StartTLS && !s.AllowPlaintext {
+			return errors.New("ad: ldap:// without start_tls sends the bind password in clear text; use ldaps://, start_tls, or allow_plaintext (lab only)")
+		}
 	}
 	if s.AssumeOS != "" && s.AssumeOS != "linux" && s.AssumeOS != "windows" {
 		return fmt.Errorf("ad: assume_os %q must be \"linux\", \"windows\" or empty", s.AssumeOS)
@@ -388,7 +408,75 @@ type ldapSearcher struct {
 
 // dialLDAP connects, upgrades with StartTLS when asked, and binds.
 func dialLDAP(ctx context.Context, s Settings, username, password string) (Searcher, error) {
-	u, _ := url.Parse(s.URL)
+	urls := s.urlList()
+	if s.DiscoverDCs {
+		var err error
+		if urls, err = discoverDCs(ctx, s); err != nil {
+			return nil, err
+		}
+	}
+	var errs []error
+	for _, u := range urls {
+		sr, err := dialOne(ctx, s, u, username, password)
+		if err == nil {
+			return sr, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, errors.Join(errs...)
+}
+
+// maxDCAttempts bounds how many discovered controllers one run tries.
+const maxDCAttempts = 5
+
+// lookupSRV is replaced in tests.
+var lookupSRV = net.DefaultResolver.LookupSRV
+
+// discoverDCs returns ldaps/ldap URLs for the domain's controllers, in
+// DNS priority/weight order. The port is the URL's, or 636 (389 with
+// StartTLS or ldap://).
+func discoverDCs(ctx context.Context, s Settings) ([]string, error) {
+	first := ""
+	if l := s.urlList(); len(l) > 0 {
+		first = l[0]
+	}
+	u, err := url.Parse(first)
+	if err != nil || u.Hostname() == "" {
+		return nil, fmt.Errorf("ad: bad url %q", s.URL)
+	}
+	domain := u.Hostname()
+	name := "dc._msdcs." + domain
+	if s.Site != "" {
+		name = s.Site + "._sites.dc._msdcs." + domain
+	}
+	_, recs, err := lookupSRV(ctx, "ldap", "tcp", name)
+	if err != nil || len(recs) == 0 {
+		return nil, fmt.Errorf("ad: no domain controllers found in DNS (_ldap._tcp.%s): %v", name, err)
+	}
+	port := u.Port()
+	if port == "" {
+		port = "636"
+		if u.Scheme == "ldap" {
+			port = "389"
+		}
+	}
+	var out []string
+	for _, r := range recs {
+		host := strings.TrimSuffix(r.Target, ".")
+		out = append(out, u.Scheme+"://"+net.JoinHostPort(host, port))
+		if len(out) == maxDCAttempts {
+			break
+		}
+	}
+	return out, nil
+}
+
+// dialOne connects to one URL.
+func dialOne(ctx context.Context, s Settings, rawURL, username, password string) (Searcher, error) {
+	u, _ := url.Parse(rawURL)
 	tlsCfg := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
 	if s.Insecure {
 		tlsCfg.InsecureSkipVerify = true //nolint:gosec // admin opted in, lab only
@@ -401,7 +489,7 @@ func dialLDAP(ctx context.Context, s Settings, username, password string) (Searc
 		pool.AppendCertsFromPEM([]byte(s.CACertPEM))
 		tlsCfg.RootCAs = pool
 	}
-	conn, err := ldap.DialURL(s.URL, ldap.DialWithTLSConfig(tlsCfg))
+	conn, err := ldap.DialURL(rawURL, ldap.DialWithTLSConfig(tlsCfg))
 	if err != nil {
 		return nil, fmt.Errorf("ad: connect %s: %w", u.Host, err)
 	}

@@ -127,7 +127,7 @@ security groups allow all outbound).
 
 ### 6. Add it to Patchwright
 
-Create an `ssh_key` credential for `pwremote` with **sudo enabled**, then
+Create a credential for `pwremote` (account type **Local Linux account**, SSH signs in with **Private key**) with **sudo enabled**, then
 the server with transports `["ssh"]`, and scan
 ([how](README.md#adding-a-machine-any-os)).
 

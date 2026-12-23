@@ -56,6 +56,9 @@ type groupInput struct {
 	Name        *string  `json:"name"`
 	Description *string  `json:"description"`
 	ServerIDs   *[]int64 `json:"server_ids"`
+	// Rule makes the group dynamic (a Servers search expression); "" turns
+	// it back into a fixed group that keeps its current members.
+	Rule *string `json:"rule"`
 	// HA cluster settings (docs/deployments.md "HA clusters"). The script
 	// ids use a pointer to a pointer so the client can clear one with null
 	// and leave it alone by omitting it.
@@ -75,7 +78,21 @@ func (in groupInput) apply(g *model.Group) error {
 	if in.Description != nil {
 		g.Description = *in.Description
 	}
-	if in.ServerIDs != nil {
+	if in.Rule != nil {
+		rule := strings.TrimSpace(*in.Rule)
+		if rule == "" {
+			g.Rule = nil
+		} else {
+			if err := store.ValidateRule(rule); err != nil {
+				return BadRequest("%s", err.Error())
+			}
+			g.Rule = &rule
+		}
+	}
+	if g.Rule != nil && in.ServerIDs != nil && len(*in.ServerIDs) > 0 {
+		return BadRequest("a group with a rule has no member list: remove the rule or the server_ids")
+	}
+	if in.ServerIDs != nil && g.Rule == nil {
 		ids := slices.Clone(*in.ServerIDs)
 		for _, id := range ids {
 			if id <= 0 {

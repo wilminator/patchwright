@@ -174,10 +174,25 @@ func (e *Env) openCredential(ctx context.Context, id int64) (model.Credential, m
 	if err != nil {
 		return c, model.Secret{}, fmt.Errorf("decode credential %d: %w", id, err)
 	}
-	details, _ := json.Marshal(map[string]int64{"job_id": e.job.ID, "server_id": e.job.ServerID})
+	details := map[string]any{"job_id": e.job.ID, "server_id": e.job.ServerID}
+	if c.SSHAuth == model.SSHAuthCert {
+		if cfg.CertIssuer == nil {
+			return c, s, fmt.Errorf("credential %q signs in with a certificate, but the SSH certificate authority is not available", c.Name)
+		}
+		key, cert, detail, err := cfg.CertIssuer(ctx, c)
+		if err != nil {
+			return c, s, fmt.Errorf("issue SSH certificate for %q: %w", c.Name, err)
+		}
+		s.PrivateKey, s.Certificate = key, cert
+		for k, v := range detail {
+			details[k] = v
+		}
+		e.Logf("signed in with a Patchwright SSH certificate (serial %v, valid until %v)", detail["serial"], detail["valid_before"])
+	}
+	rawDetails, _ := json.Marshal(details)
 	if err := e.Store.Audit(context.WithoutCancel(ctx), model.AuditEntry{
 		Actor: e.job.RequestedBy, Action: "credential.use",
-		Target: fmt.Sprintf("credential:%d", id), Details: details,
+		Target: fmt.Sprintf("credential:%d", id), Details: rawDetails,
 	}); err != nil {
 		cfg.Logger.Warn("jobs: audit credential use", "err", err)
 	}

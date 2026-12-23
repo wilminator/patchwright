@@ -8,6 +8,8 @@ import { useServers } from "../api/queries";
 import type { Job, List } from "../api/types";
 import { useAuth } from "../auth";
 import { familyChoices, matchesOS, releaseChoices } from "../lib/osFilter";
+import { SavedSearches } from "../components/SavedSearches";
+import { BulkServerEdit } from "../components/BulkServerEdit";
 import { Ago, Badge, ErrorBox, PageHeader, QueryState, SearchBox, TriCheckbox } from "../components/ui";
 
 export default function ServersPage() {
@@ -57,6 +59,7 @@ export default function ServersPage() {
     });
 
   const [notice, setNotice] = useState("");
+  const [tagging, setTagging] = useState(false);
   const scan = useMutation({
     mutationFn: (ids: number[]) => api.post<List<Job>>("/servers/scan", { server_ids: ids }),
     onSuccess: (res) => {
@@ -82,6 +85,11 @@ export default function ServersPage() {
             Scan selected{visibleSelected.length ? ` (${visibleSelected.length})` : ""}
           </button>
         ) : null}
+        {visibleSelected.length > 0 && visibleSelected.every((s) => canOn("admin", s.group_ids)) && (
+          <button className="btn" onClick={() => setTagging(true)}>
+            Edit selected ({visibleSelected.length})
+          </button>
+        )}
         {can("admin") && (
           <Link className="btn btn-primary" to="/servers/new">
             Add server
@@ -91,6 +99,7 @@ export default function ServersPage() {
 
       <div className="toolbar">
         <SearchBox value={q} onChange={(v) => setParam("q", v)} placeholder="Search name, address, tag…" />
+        <SavedSearches query={q} onPick={(v) => setParam("q", v)} />
         <select
           aria-label="OS family"
           value={osFamily}
@@ -205,6 +214,20 @@ export default function ServersPage() {
           </tbody>
         </table>
       </QueryState>
+      {tagging && (
+        <BulkServerEdit
+          servers={visibleSelected}
+          onClose={(changed) => {
+            setTagging(false);
+            if (changed) {
+              setNotice(`Updated ${changed} server(s).`);
+              qc.invalidateQueries({ queryKey: ["servers"] });
+              qc.invalidateQueries({ queryKey: ["groups"] });
+            }
+          }}
+        />
+      )}
     </>
   );
 }
+

@@ -145,9 +145,41 @@ type Dialer func(ctx context.Context, c Conn, username, password string) (Direct
 
 // DialLDAP is the real Dialer.
 func DialLDAP(ctx context.Context, c Conn, username, password string) (Directory, error) {
-	u, err := url.Parse(c.URL)
+	conn, stop, err := DialRaw(ctx, c, username, password)
 	if err != nil {
 		return nil, err
+	}
+	return &ldapDir{conn: conn, stop: stop}, nil
+}
+
+// DialRaw connects and binds, and returns the go-ldap connection for
+// callers that need operations Directory does not offer (credential
+// rotation changes unicodePwd with one delete+add request and then binds
+// again on the same connection). stop must be called before Close; it
+// detaches the context watcher.
+func DialRaw(ctx context.Context, c Conn, username, password string) (*ldap.Conn, func() bool, error) {
+	return dialRaw(ctx, c, username, password, true)
+}
+
+// DialRawAnonymous connects over TLS without binding. Active Directory lets
+// an unbound connection change a password when the old one is supplied,
+// which is the only way in for an account that "must change password at
+// next logon" (its simple bind is refused with data 773).
+func DialRawAnonymous(ctx context.Context, c Conn) (*ldap.Conn, func() bool, error) {
+	return dialRaw(ctx, c, "", "", false)
+}
+
+// InvalidCredentialsError is a refused bind. Detail carries the server's
+// text, which for Active Directory holds a sub-code such as "data 773"
+// (password must change) or "data 775" (locked out).
+type InvalidCredentialsError struct{ Detail string }
+
+func (e *InvalidCredentialsError) Error() string { return "bind failed: invalid credentials" }
+
+func dialRaw(ctx context.Context, c Conn, username, password string, bind bool) (*ldap.Conn, func() bool, error) {
+	u, err := url.Parse(c.URL)
+	if err != nil {
+		return nil, nil, err
 	}
 	tlsCfg := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
 	if c.Insecure {
@@ -163,24 +195,27 @@ func DialLDAP(ctx context.Context, c Conn, username, password string) (Directory
 	}
 	conn, err := ldap.DialURL(c.URL, ldap.DialWithTLSConfig(tlsCfg))
 	if err != nil {
-		return nil, fmt.Errorf("connect %s: %w", u.Host, err)
+		return nil, nil, fmt.Errorf("connect %s: %w", u.Host, err)
 	}
 	conn.SetTimeout(60 * time.Second)
 	// go-ldap has no context support: closing the connection aborts.
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	fail := func(err error) (Directory, error) { stop(); conn.Close(); return nil, err }
+	fail := func(err error) (*ldap.Conn, func() bool, error) { stop(); conn.Close(); return nil, nil, err }
 	if c.StartTLS {
 		if err := conn.StartTLS(tlsCfg); err != nil {
 			return fail(fmt.Errorf("starttls: %w", err))
 		}
 	}
+	if !bind {
+		return conn, stop, nil
+	}
 	if err := conn.Bind(username, password); err != nil {
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
-			return fail(errors.New("bind failed: invalid credentials"))
+			return fail(&InvalidCredentialsError{Detail: err.Error()})
 		}
 		return fail(fmt.Errorf("bind: %w", err))
 	}
-	return &ldapDir{conn: conn, stop: stop}, nil
+	return conn, stop, nil
 }
 
 type ldapDir struct {

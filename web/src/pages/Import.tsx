@@ -98,9 +98,10 @@ const STATUS_TONE: Record<ItemStatus, string> = {
   invalid: "bad",
 };
 
-const isLinuxCred = (c: Credential) => c.kind.startsWith("ssh");
-const isWindowsCred = (c: Credential) => c.kind.startsWith("winrm");
-const isPasswordCred = (c: Credential) => c.kind === "ssh_password" || c.kind === "winrm_password" || c.kind === "winrm_kerberos";
+const isLinuxCred = (c: Credential) => c.account_type !== "windows_local";
+const isWindowsCred = (c: Credential) => c.account_type !== "linux_local";
+/** The directory bind needs a stored password, which a directory account or a password sign-in has. */
+const isPasswordCred = (c: Credential) => c.account_type === "directory" || c.ssh_auth === "password";
 
 export function useImportSources() {
   return useQuery({ queryKey: ["import-sources"], queryFn: () => api.get<SourceList>("/import-sources") });
@@ -310,6 +311,9 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
   const [staleDays, setStaleDays] = useState(String((s.stale_days as number) ?? 0));
   const [startTLS, setStartTLS] = useState(!!s.start_tls);
   const [caPEM, setCaPEM] = useState((s.ca_cert_pem as string) ?? "");
+  const [insecureTLS, setInsecureTLS] = useState(!!s.insecure);
+  const [discover, setDiscover] = useState(!!s.discover_dcs);
+  const [site, setSite] = useState((s.site as string) ?? "");
   // Cloud
   const [providerId, setProviderId] = useState<number | "">(source?.provider_id ?? "");
   const [cloudJSON, setCloudJSON] = useState(source && source.kind !== "ad" ? JSON.stringify(s, null, 2) : "");
@@ -326,11 +330,14 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
     mutationFn: () => {
       let settings: Record<string, unknown>;
       if (kind === "ad") {
-        settings = { url, base_dn: baseDN || undefined, ous: splitList(ous.replace(/\n/g, ",")), ou_groups: ouGroups, stale_days: Number(staleDays) || 0 };
+        settings = { url, base_dn: baseDN || undefined, ous: ous.split("\n").map((x) => x.trim()).filter(Boolean), ou_groups: ouGroups, stale_days: Number(staleDays) || 0 };
         if (assumeOS) settings.assume_os = assumeOS;
         if (filter.trim()) settings.filter = filter.trim();
         if (startTLS) settings.start_tls = true;
         if (caPEM.trim()) settings.ca_cert_pem = caPEM;
+        if (insecureTLS) settings.insecure = true;
+        if (discover) settings.discover_dcs = true;
+        if (discover && site.trim()) settings.site = site.trim();
         if (!settings.ous || (settings.ous as string[]).length === 0) delete settings.ous;
       } else {
         try {
@@ -396,9 +403,27 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
           <fieldset>
             <legend>Active Directory</legend>
             <label>
-              Domain controller URL
-              <input value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="ldaps://dc1.corp.example.com" />
+              Domain controller URLs (one per line; tried in order, each checked against its own name)
+              <textarea
+                rows={2}
+                className="mono"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                required
+                placeholder={"ldaps://dc1.corp.example.com\nldaps://dc2.corp.example.com"}
+              />
             </label>
+            <label className="check">
+              <input type="checkbox" checked={discover} onChange={(e) => setDiscover(e.target.checked)} />
+              The URL is the domain name (ldaps://corp.example.com): find its domain controllers in DNS and use the first
+              one that answers
+            </label>
+            {discover && (
+              <label>
+                AD site (optional, prefers controllers in that site)
+                <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="Default-First-Site-Name" />
+              </label>
+            )}
             <label>
               Search base (DN)
               <input value={baseDN} onChange={(e) => setBaseDN(e.target.value)} placeholder="DC=corp,DC=example,DC=com" />
@@ -454,6 +479,15 @@ function SourceDialog({ source, kinds, onClose }: { source: ImportSource | null;
             <label>
               CA certificate (PEM, only if your internal CA is not already trusted)
               <textarea rows={3} className="mono" value={caPEM} onChange={(e) => setCaPEM(e.target.value)} />
+              <span className="hint">
+                The certificate must also cover the name in the URL. A domain name such as avc.edu is not on a domain
+                controller&rsquo;s certificate: use a controller&rsquo;s own name (ldaps://dc1.avc.edu).
+              </span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={insecureTLS} onChange={(e) => setInsecureTLS(e.target.checked)} />
+              Do not verify the certificate (anyone on the network path could impersonate the domain controller and
+              read the bind password)
             </label>
           </fieldset>
         ) : (

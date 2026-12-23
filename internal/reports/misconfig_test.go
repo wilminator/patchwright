@@ -6,6 +6,7 @@ import (
 
 	"github.com/wilminator/patchwright/internal/baseline"
 	"github.com/wilminator/patchwright/internal/model"
+	"github.com/wilminator/patchwright/internal/sshca"
 	"github.com/wilminator/patchwright/internal/store"
 )
 
@@ -29,7 +30,7 @@ func TestMisconfigurations(t *testing.T) {
 	exec(`UPDATE servers SET os_family='linux', os_id='ubuntu', os_version='24.04', os_name='Ubuntu 24.04 LTS' WHERE id=$1`, f.db)
 	// Both servers have an ssh transport; give db1 no credential at all and web1 one.
 	exec(`UPDATE servers SET transports='{ssh}', credential_id=NULL`)
-	exec(`INSERT INTO credentials (id, name, kind, ciphertext, wrapped_key) VALUES (1, 'c', 'ssh_password', '\x00', '\x00') ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO credentials (id, name, ciphertext, wrapped_key) VALUES (1, 'c', '\x00', '\x00') ON CONFLICT DO NOTHING`)
 	exec(`UPDATE servers SET credential_id=1 WHERE id=$1`, f.web)
 
 	// A baseline scoped to 26.04 assigned to the "db" group, and an unscoped
@@ -101,4 +102,38 @@ func TestMisconfigurations(t *testing.T) {
 		t.Errorf("one-node HA group not reported: %v", got.Items)
 	}
 	_ = model.Group{}
+}
+
+func TestSSHCAMisconfigurations(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	pool := f.pg.Pool()
+	_, _ = pool.Exec(ctx, `DROP TABLE IF EXISTS ssh_ca_settings, ssh_ca_keys CASCADE`)
+	_, _ = pool.Exec(ctx, `DROP TABLE IF EXISTS goose_sshca_reports_test`)
+	if err := store.RunGooseMigrations(ctx, pool, sshca.Migrations, "migrations", "goose_sshca_reports_test"); err != nil {
+		t.Fatal(err)
+	}
+	kinds := func() map[string]bool {
+		out := map[string]bool{}
+		for _, it := range f.json(admin, "/api/v1/reports/misconfigurations").Items {
+			k, _ := it["kind"].(string)
+			out[k] = true
+		}
+		return out
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO ssh_ca_keys (public_key, fingerprint, state, activated_at) VALUES ('k', 'a', 'active', now() - interval '10 days')`)
+	if k := kinds(); k["ssh_ca_overdue"] || k["ssh_ca_rotation_stuck"] {
+		t.Fatalf("a fresh CA was reported: %v", k)
+	}
+	exec(`UPDATE ssh_ca_keys SET activated_at = now() - interval '120 days'`)
+	exec(`INSERT INTO ssh_ca_keys (public_key, fingerprint, state, activate_at) VALUES ('k2', 'b', 'pending', now() - interval '2 days')`)
+	if k := kinds(); !k["ssh_ca_overdue"] || !k["ssh_ca_rotation_stuck"] {
+		t.Fatalf("an overdue CA with a stuck rotation was not reported: %v", k)
+	}
 }

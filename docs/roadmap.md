@@ -11,6 +11,7 @@ names. Why a thing works the way it does is in [decisions.md](decisions.md).
 |---|---|---|
 | Agent | Downgrade protection and signature checks on the first download (the install script) | Updates are signed and verified (decision 138); an older signed agent could still be replayed, and the installer trusts the server it downloads from |
 | Agent | Updating agents on a schedule or by group policy; an update path for Linux restricted sudo mode | Updates are started by an operator and need a way to replace the installed binary (decisions 125, 129) |
+| Authentication | A narrower passwordless sudo rule for SSH certificate sign-in | Jobs run as `sudo -n sh -c`, so the rule allows a root shell (decision 168); a root-owned runner that checks a signature on each script would allow only that runner |
 | Authentication | SAML 2.0 sign-in | OIDC and local accounts exist; the claim-to-role mapping is reusable for SAML |
 | Authentication | TOTP second factor for local accounts | |
 | Deployment | Helm chart for the split-role (server, worker, gateway) setup | Compose files exist ([production.md](deployment/production.md)) |
@@ -41,6 +42,13 @@ real system yet. Reports from a real run, good or bad, are welcome.
   service manager; replacing the binary under a real systemd unit and a real
   Windows service, and the rollback after a new agent that cannot reconnect,
   have not been run on a real host.
+- Credential password rotation ([credential-rotation.md](credential-rotation.md)):
+  the rotation steps, retries and policy checks run against a fake domain
+  controller and a real database; the LDAP calls (the delete-and-add
+  `unicodePwd` change, reading the minimum age and the "cannot change
+  password" permission, and the change from an unauthenticated connection for
+  an account that must change its password) have not been run against a real
+  Active Directory.
 
 The Hyper-V lab scripts in the project's shared files are how the Windows
 parts are meant to be checked end to end.

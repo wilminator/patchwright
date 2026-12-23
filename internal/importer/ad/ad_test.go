@@ -3,6 +3,8 @@ package ad
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -210,5 +212,53 @@ func TestWinbindJoinedComputers(t *testing.T) {
 	bad := Settings{URL: "ldaps://dc", BaseDN: "DC=x", AssumeOS: "macos"}
 	if err := bad.validate(); err == nil {
 		t.Error("assume_os macos accepted")
+	}
+}
+
+func TestDiscoverDCs(t *testing.T) {
+	orig := lookupSRV
+	defer func() { lookupSRV = orig }()
+	var asked string
+	lookupSRV = func(_ context.Context, service, proto, name string) (string, []*net.SRV, error) {
+		asked = service + "/" + proto + "/" + name
+		return "", []*net.SRV{{Target: "dc1.avc.edu.", Port: 389}, {Target: "dc2.avc.edu.", Port: 389}}, nil
+	}
+	got, err := discoverDCs(context.Background(), Settings{URL: "ldaps://avc.edu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked != "ldap/tcp/dc._msdcs.avc.edu" || len(got) != 2 || got[0] != "ldaps://dc1.avc.edu:636" {
+		t.Fatalf("asked %q got %v", asked, got)
+	}
+	if _, err := discoverDCs(context.Background(), Settings{URL: "ldaps://avc.edu", Site: "Lancaster"}); err != nil || asked != "ldap/tcp/Lancaster._sites.dc._msdcs.avc.edu" {
+		t.Fatalf("site lookup: %q %v", asked, err)
+	}
+	lookupSRV = func(context.Context, string, string, string) (string, []*net.SRV, error) {
+		return "", nil, errors.New("nxdomain")
+	}
+	if _, err := discoverDCs(context.Background(), Settings{URL: "ldaps://avc.edu"}); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestSeveralURLs(t *testing.T) {
+	s := Settings{URL: "ldaps://dc1.avc.edu\nldaps://dc2.avc.edu:636, ldaps://dc3.avc.edu", BaseDN: "DC=avc,DC=edu"}
+	if got := s.urlList(); len(got) != 3 || got[1] != "ldaps://dc2.avc.edu:636" {
+		t.Fatalf("urlList = %v", got)
+	}
+	if err := s.validate(); err != nil {
+		t.Fatal(err)
+	}
+	s.URL = "ldaps://dc1.avc.edu ldap://dc2.avc.edu"
+	if err := s.validate(); err == nil {
+		t.Fatal("a plain ldap:// entry must be refused")
+	}
+	s = Settings{URL: "ldaps://a.avc.edu ldaps://b.avc.edu", DiscoverDCs: true, BaseDN: "DC=avc,DC=edu"}
+	if err := s.validate(); err == nil {
+		t.Fatal("discover_dcs with two URLs must be refused")
+	}
+	s = Settings{URL: "ldaps://dc1.avc.edu", BaseDN: "DC=avc,DC=edu", OUs: []string{"OU=Servers,OU=Prod,DC=avc,DC=edu"}}
+	if err := s.validate(); err != nil {
+		t.Fatalf("an OU DN with commas must validate: %v", err)
 	}
 }

@@ -221,7 +221,7 @@ func TestJobsRBAC(t *testing.T) {
 
 func TestCredentials(t *testing.T) {
 	f := newFixture()
-	body := map[string]any{"name": "root", "kind": "ssh_password", "username": "root", "secret": map[string]string{"password": "hunter2"}}
+	body := map[string]any{"name": "root", "account_type": "linux_local", "username": "root", "secret": map[string]string{"password": "hunter2"}}
 	if code := f.do(t, &webAdmin, "POST", "/api/v1/credentials", body, nil); code != 403 {
 		t.Fatalf("group admin: %d", code)
 	}
@@ -241,14 +241,29 @@ func TestCredentials(t *testing.T) {
 			t.Fatal("secret in audit log")
 		}
 	}
-	if code := f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "k", "kind": "ssh_key", "username": "u", "secret": map[string]string{"password": "x"}}, nil); code != 400 {
+	if code := f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "k", "account_type": "linux_local", "ssh_auth": "key", "username": "u", "secret": map[string]string{"password": "x"}}, nil); code != 400 {
 		t.Fatalf("ssh_key without key: %d", code)
 	}
-	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"kind": "ssh_key"}, nil); code != 400 {
-		t.Fatalf("kind change without secret: %d", code)
+	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"ssh_auth": "key"}, nil); code != 400 {
+		t.Fatalf("key sign-in without a stored key: %d", code)
 	}
 	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"secret": map[string]string{"password": "new"}}, nil); code != 200 || !strings.Contains(string(f.st.secrets[id][0]), "new") {
 		t.Fatalf("replace secret: %d", code)
+	}
+	// One account, two sign-ins: adding a key keeps the password, and
+	// replacing the password later keeps the key.
+	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"ssh_auth": "key", "secret": map[string]string{"private_key": "KEYDATA"}}, nil); code != 200 {
+		t.Fatalf("add key: %d", code)
+	}
+	if code := f.do(t, &admin, "PATCH", "/api/v1/credentials/"+itoa(id), map[string]any{"secret": map[string]string{"password": "newer"}}, nil); code != 200 {
+		t.Fatalf("replace password: %d", code)
+	}
+	if ct := string(f.st.secrets[id][0]); !strings.Contains(ct, "KEYDATA") || !strings.Contains(ct, "newer") {
+		t.Fatalf("a secret change dropped the other half: %q", ct)
+	}
+	// A local Linux account is not written user@domain.
+	if code := f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "bad", "account_type": "linux_local", "username": "svc@corp", "secret": map[string]string{"password": "x"}}, nil); code != 400 {
+		t.Fatalf("domain name on a local Linux account: %d", code)
 	}
 	f.st.servers[13] = model.Server{ID: 13, Name: "misc", CredentialID: &id}
 	if code := f.do(t, &admin, "DELETE", "/api/v1/credentials/"+itoa(id), nil, nil); code != 409 {
@@ -444,7 +459,7 @@ func TestHostKeyRotation(t *testing.T) {
 func TestKerberosCredentialNeedsDNSDomain(t *testing.T) {
 	f := newFixture()
 	mk := func(user string) int {
-		return f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "ad-" + user, "kind": "winrm_kerberos", "username": user, "secret": map[string]string{"password": "x"}}, nil)
+		return f.do(t, &admin, "POST", "/api/v1/credentials", map[string]any{"name": "ad-" + user, "account_type": "directory", "username": user, "secret": map[string]string{"password": "x"}}, nil)
 	}
 	if code := mk(`CORP\svc`); code != 400 {
 		t.Errorf("NetBIOS name: %d", code)
@@ -454,5 +469,38 @@ func TestKerberosCredentialNeedsDNSDomain(t *testing.T) {
 	}
 	if code := mk("svc@corp.example.com"); code != 201 {
 		t.Errorf("UPN: %d", code)
+	}
+}
+
+func TestDynamicGroupInput(t *testing.T) {
+	f := newFixture()
+	post := func(body map[string]any) int {
+		return f.do(t, &admin, "POST", "/api/v1/groups", body, nil)
+	}
+	if code := post(map[string]any{"name": "dyn", "rule": "tag:prod", "server_ids": []int64{11}}); code != 400 {
+		t.Fatalf("rule with a member list: %d", code)
+	}
+	if code := post(map[string]any{"name": "dyn", "rule": "tag:(prod"}); code != 400 {
+		t.Fatalf("malformed rule: %d", code)
+	}
+	if code := post(map[string]any{"name": "dyn", "rule": "group:web"}); code != 400 {
+		t.Fatalf("group: in a rule: %d", code)
+	}
+	var g model.Group
+	if code := f.do(t, &admin, "POST", "/api/v1/groups", map[string]any{"name": "dyn", "rule": " tag:prod "}, &g); code != 201 || g.Rule == nil || *g.Rule != "tag:prod" {
+		t.Fatalf("create dynamic: %d %+v", code, g)
+	}
+}
+
+func TestSavedSearchInput(t *testing.T) {
+	f := newFixture()
+	for _, body := range []map[string]any{
+		{"name": "", "query": "web"},
+		{"name": "x", "query": ""},
+		{"name": "x", "query": "(web"},
+	} {
+		if code := f.do(t, &viewer, "POST", "/api/v1/saved-searches", body, nil); code != 400 {
+			t.Fatalf("%v: %d", body, code)
+		}
 	}
 }

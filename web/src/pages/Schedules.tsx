@@ -5,7 +5,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useGroups, useServers } from "../api/queries";
+import { useGroups } from "../api/queries";
+import { ServerChecklist } from "../components/ServerPicker";
 import type { Schedule, TimeWindow } from "../api/types";
 import { useAuth } from "../auth";
 import { MultiSelect } from "../components/MultiSelect";
@@ -126,7 +127,6 @@ function ScheduleDialog({ schedule, onClose }: { schedule: Schedule | null; onCl
   const qc = useQueryClient();
   const plans = usePlans();
   const groups = useGroups();
-  const servers = useServers();
   const [name, setName] = useState(schedule?.name ?? "");
   const [planId, setPlanId] = useState<number>(schedule?.plan_id ?? 0);
   const [groupIds, setGroupIds] = useState<number[]>(schedule?.target_group_ids ?? []);
@@ -188,12 +188,7 @@ function ScheduleDialog({ schedule, onClose }: { schedule: Schedule | null; onCl
             value={groupIds}
             onChange={setGroupIds}
           />
-          <MultiSelect
-            label="Individual servers"
-            options={(servers.data ?? []).map((s) => ({ id: s.id, label: s.name }))}
-            value={serverIds}
-            onChange={setServerIds}
-          />
+          <ServerChecklist label="Individual servers" value={serverIds} onChange={setServerIds} />
         </fieldset>
         <div className="row">
           <label>

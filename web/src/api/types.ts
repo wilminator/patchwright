@@ -65,18 +65,90 @@ export interface ServerInput {
   host_key_fingerprint?: string; // prefer POST /servers/{id}/host-key/accept and DELETE /servers/{id}/host-key
 }
 
-export type CredentialKind = "ssh_key" | "ssh_password" | "winrm_password" | "winrm_kerberos";
-export const CREDENTIAL_KINDS: CredentialKind[] = ["ssh_key", "ssh_password", "winrm_password", "winrm_kerberos"];
+/** Where an account lives: it decides how the one login name is written. */
+export type AccountType = "directory" | "windows_local" | "linux_local";
+export const ACCOUNT_TYPES: AccountType[] = ["directory", "windows_local", "linux_local"];
+/** How SSH signs in: the stored password, a stored private key, or a certificate Patchwright signs per connection. */
+export type SshAuth = "password" | "key" | "cert";
+/** How WinRM and SMB sign in with the password. */
+export type WindowsAuth = "kerberos" | "ntlm";
+
+/** One key of Patchwright's SSH certificate authority (no private half). */
+export interface SshCaKey {
+  id: number;
+  public_key: string;
+  fingerprint: string;
+  state: "pending" | "active" | "previous" | "retired";
+  created_at: string;
+  activate_at: string | null;
+  activated_at: string | null;
+  retire_at: string | null;
+  retired_at: string | null;
+}
+
+export interface SshCaSettings {
+  auto_rotate: boolean;
+  rotate_days: number;
+  overlap_days: number;
+  cert_minutes: number;
+  source_address: string;
+}
+
+export interface SshCaStatus {
+  settings: SshCaSettings;
+  keys: SshCaKey[];
+  setup_command: string;
+}
 
 export interface Credential {
   id: number;
   name: string;
-  kind: CredentialKind;
+  account_type: AccountType;
+  /** The one login name: user@domain for a directory account, the bare name for a local one. */
   username: string;
+  ssh_auth: SshAuth;
+  windows_auth: WindowsAuth;
   sudo: boolean;
+  /** Answer sudo's password prompt with the stored password (sudo -S) instead of needing a NOPASSWD rule. */
+  sudo_password: boolean;
+  /** Login name over SSH when a directory account's Linux hosts want another spelling (DOMAIN\\user). */
+  ssh_username: string;
+  /** The name SSH will sign in with (read-only). */
+  ssh_login: string;
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+/** Rotation settings and state of a domain credential (no password in it). */
+export interface CredentialRotation {
+  credential_id: number;
+  auto_rotate: boolean;
+  interval_days: number;
+  rotate_on_submit: boolean;
+  ldap: { url: string; start_tls?: boolean; ca_cert_pem?: string; insecure?: boolean };
+  user_dn: string;
+  last_rotated_at: string | null;
+  last_attempt_at: string | null;
+  next_attempt_at: string | null;
+  status: "never" | "ok" | "waiting" | "failed" | "needs_attention";
+  message: string;
+  failures: number;
+  pending_since: string | null;
+}
+
+export interface RotationFinding {
+  level: "blocker" | "warning" | "info";
+  code: string;
+  message: string;
+}
+
+/** What one rotation or check did. */
+export interface RotationOutcome {
+  status: string;
+  message: string;
+  findings?: RotationFinding[];
+  next_attempt_at?: string;
 }
 
 /** Write-only secret material. Never returned by the API. */
@@ -84,6 +156,8 @@ export interface Secret {
   password?: string;
   private_key?: string;
   passphrase?: string;
+  /** The password sudo asks for, for a key or certificate login that uses one. */
+  sudo_password?: string;
 }
 
 export interface Package {
@@ -202,6 +276,8 @@ export interface Group {
   name: string;
   description: string;
   server_ids: number[] | null;
+  /** A Servers search expression: members are the servers it matches (read-only list). null = fixed list. */
+  rule: string | null;
   /** Shared setting: members without their own credential connect with it. */
   default_credential_id: number | null;
   /** HA cluster: deployments reboot members rolling while `redundancy` holds. */
@@ -999,4 +1075,66 @@ export interface CliSession {
   expires_at: string;
   /** The latest it can last. */
   ends_at: string;
+}
+
+/** GET /saved-searches item: a named Servers search expression. */
+export interface SavedSearch {
+  id: number;
+  name: string;
+  query: string;
+  created_by: string;
+}
+
+// ---- Windows remote access: WinRM / OpenSSH push install (internal/winaccess) ----
+
+export interface RemoteAccessFinding {
+  id: string;
+  area: "winrm" | "ssh";
+  status: WinRMFindingStatus;
+  message: string;
+  fix: string;
+  fixable: boolean;
+}
+
+export interface RemoteAccessAction {
+  action: string;
+  status: "done" | "whatif" | "unchanged" | "failed";
+  detail: string;
+}
+
+export interface RemoteAccessVerified {
+  tested: boolean;
+  ok: boolean;
+  error: string;
+  port: number;
+}
+
+export interface RemoteAccessResult {
+  server_id: number;
+  address: string;
+  transport_used: string;
+  transports: string[];
+  winrm: RemoteAccessVerified;
+  ssh: RemoteAccessVerified;
+  report: {
+    what_if: boolean;
+    computer: { name: string; os: string; version: string; ps_version: string; capability_install: boolean };
+    findings: RemoteAccessFinding[];
+    actions: RemoteAccessAction[];
+    facts: { ssh: { installed: boolean; ca_keys: number; port: number } };
+    summary: { ok: number; warn: number; fail: number; info: number };
+  };
+}
+
+export interface RemoteAccessInput {
+  winrm?: boolean;
+  openssh?: boolean;
+  open_firewall?: boolean;
+  firewall_remote_address?: string[];
+  trust_ca?: boolean;
+  remove_ca?: boolean;
+  powershell_shell?: boolean;
+  msi_url?: string;
+  msi_sha256?: string;
+  what_if?: boolean;
 }

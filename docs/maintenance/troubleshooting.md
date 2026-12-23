@@ -51,8 +51,8 @@ process, planned rotations and the API are in
 
 ## WinRM authentication and connection failures
 
-Patchwright uses NTLM over HTTPS (5986) unless the credential is
-`winrm_kerberos` ([Kerberos](#kerberos) below). Check in this order:
+Patchwright uses NTLM over HTTPS (5986) unless the credential's **Windows signs in with**
+is Kerberos ([Kerberos](#kerberos) below). Check in this order:
 
 | Error | Likely cause | Fix |
 |---|---|---|
@@ -67,7 +67,7 @@ Patchwright uses NTLM over HTTPS (5986) unless the credential is
 
 ### Kerberos
 
-For `winrm_kerberos` credentials ([setup](../deployment/kerberos.md)).
+For credentials that sign in with Kerberos ([setup](../deployment/kerberos.md)).
 Patchwright appends a `(hint: ...)` to these errors.
 
 | Error contains | Cause | Fix |
@@ -105,6 +105,7 @@ prompt") so a missing rule fails immediately instead of hanging.
 | Message | Cause | Fix |
 |---|---|---|
 | `sudo: a password is required` | No `NOPASSWD` rule matches. Agentless: Patchwright runs `sudo -n sh -c '<script>'`, so the rule must allow `/bin/sh` (see your OS guide). | Fix `/etc/sudoers.d/<file>`; check with `sudo -l -U <user>` |
+| `Permission denied (publickey)` with an *SSH certificate* credential | The server does not trust the CA, the account name is not one of the certificate's principals, the clocks differ, or the source address setting excludes Patchwright | [SSH certificates](../ssh-certificates.md#troubleshooting) |
 | `sudo: sorry, you must have a tty to run sudo` | `Defaults requiretty` (old RHEL/CentOS) | Add `Defaults:<user> !requiretty` |
 | `<user> is not in the sudoers file` | Rule file not included, or wrong user name | `/etc/sudoers` must contain `@includedir /etc/sudoers.d` (or `#includedir`); file names containing `.` or ending in `~` are ignored by sudo |
 | `Permission denied`, `are you root?`, `Could not open lock file` | Command ran **without** sudo: the credential's **Sudo** box is off | Edit the credential, enable `sudo` (or connect as root) |

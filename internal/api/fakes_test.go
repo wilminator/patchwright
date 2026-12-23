@@ -190,6 +190,16 @@ func (m *memStore) UpdateCredentialSecret(_ context.Context, id int64, ct, wk []
 	return nil
 }
 
+func (m *memStore) GetCredentialSecret(_ context.Context, id int64) (ct, wk []byte, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.secrets[id]
+	if !ok {
+		return nil, nil, store.ErrNotFound
+	}
+	return s[0], s[1], nil
+}
+
 func (m *memStore) DeleteCredential(_ context.Context, id int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -343,7 +353,8 @@ func (plainSealer) Seal(_ context.Context, p []byte) ([]byte, []byte, error) {
 }
 
 func (plainSealer) Open(_ context.Context, c, _ []byte) ([]byte, error) {
-	return bytes.TrimPrefix(c, []byte("sealed:")), nil
+	// A copy: callers zero the plaintext they get back.
+	return bytes.Clone(bytes.TrimPrefix(c, []byte("sealed:"))), nil
 }
 
 // fixture: groups 1 (web) and 2 (db); servers 11 (web), 12 (db), 13 (none).

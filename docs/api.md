@@ -141,8 +141,18 @@ expired or revoked key, or a disabled account, gets 401.
 |---|---|---|---|
 | GET | `/credentials` [global admin] | | `{"items": [Credential]}` |
 | POST | `/credentials` [global admin] | `{"name","kind","username","sudo","secret": Secret}` | `Credential` 201 |
-| PATCH | `/credentials/{id}` [global admin] | metadata fields and/or `"secret"` (replaces; required when `kind` changes) | `Credential` |
+| PATCH | `/credentials/{id}` [global admin] | metadata fields and/or `"secret"` (replaces; required when `kind` changes) | `Credential`; when the credential has rotation and a secret was sent, plus `"rotation"` (the outcome) |
 | DELETE | `/credentials/{id}` [global admin] | | 204; 409 if in use |
+| GET | `/credential-rotation` [global admin] | | `{"items": [Rotation]}`: settings and state of every credential with rotation; never a password |
+| GET, PUT, DELETE | `/credentials/{id}/rotation` [global admin] | PUT: `{"auto_rotate","interval_days","rotate_on_submit","ldap":{"url","ca_cert_pem","start_tls","insecure"},"user_dn","rotate_now"}` | `Rotation`; with `rotate_now`, plus `"result"` |
+| POST | `/credentials/{id}/rotation/check` [global admin] | | Outcome (`status`, `message`, `findings`, `next_attempt_at`); changes nothing |
+| POST | `/credentials/{id}/rotation/rotate` [global admin] | | Outcome; rotates now |
+| GET | `/ssh-ca` [global admin] | | SSH certificate authority: public keys with their state, settings, setup command; never a private key |
+| PUT | `/ssh-ca/settings` [global admin] | `{"auto_rotate","rotate_days","overlap_days","cert_minutes","source_address"}` | the same as GET |
+| POST | `/ssh-ca/rotate` [global admin] | `{"immediately": false}` | the same as GET |
+| GET | `/ssh-ca/trusted-keys`, `/ssh-ca/setup.sh` | public | the keys for `TrustedUserCAKeys`; the guided server script (see [SSH certificates](ssh-certificates.md)) |
+
+Rotation: [credential-rotation.md](credential-rotation.md).
 
 ## Users and role mappings
 | Method | Path | Body | Response |
@@ -157,19 +167,27 @@ expired or revoked key, or a disabled account, gets 401.
 OIDC users' roles are recomputed from claims at each login; config-file
 mappings and DB mappings are both applied (union).
 
-`Secret` is `{"password"}` for `ssh_password` / `winrm_password` /
-`winrm_kerberos` and
-`{"private_key","passphrase"}` for `ssh_key`. It is sealed by the vault on
-arrival and never returned.
+A credential is `{"name", "account_type", "username", "ssh_auth", "windows_auth",
+"sudo", "sudo_password", "ssh_username", "secret"}`. `account_type` is
+`directory` (username `user@domain`), `windows_local` or `linux_local` (the bare
+account name). `ssh_auth` is `password` (default), `key` or `cert` (a
+certificate signed per connection; nothing stored). `windows_auth` is
+`kerberos` (default for a directory account, needs a host name) or `ntlm`.
+`ssh_username` (directory accounts only) is the SSH login name when it differs.
+`Secret` is `{"password","private_key","passphrase","sudo_password"}`: set what
+the sign-ins need. On an update only the fields sent are replaced, so a new
+password keeps the stored key. It is sealed by the vault on arrival and never
+returned; the response adds the read-only `ssh_login`.
 
 ## Groups
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/groups` [viewer] | | `{"items": [Group]}` (group-scoped users see only their groups) |
 | GET | `/groups/{id}` [viewer] | | `Group`; 404 if not one of yours |
-| POST | `/groups` [global admin] | `{"name","description","server_ids", "default_credential_id", "ha_cluster", "redundancy", "settle_seconds", "drain_script_id", "validation_script_id", "resume_script_id"}`. `redundancy` is `N+k`, `Majority` or a plain minimum number online (default `N+1`; percent forms like `66%` also parse); `settle_seconds` defaults to 300 | `Group` 201; 409 on duplicate name; 400 on an unparsable redundancy |
-| PATCH | `/groups/{id}` [global admin] | any of the POST fields; `server_ids` replaces membership; a script id or `default_credential_id` set to `null` clears it | `Group` |
+| POST | `/groups` [global admin] | `{"name","description","server_ids","rule", "default_credential_id", "ha_cluster", "redundancy", "settle_seconds", "drain_script_id", "validation_script_id", "resume_script_id"}`. `redundancy` is `N+k`, `Majority` or a plain minimum number online (default `N+1`; percent forms like `66%` also parse); `settle_seconds` defaults to 300 | `Group` 201; 409 on duplicate name; 400 on an unparsable redundancy |
+| PATCH | `/groups/{id}` [global admin] | any of the POST fields; `server_ids` replaces membership; `rule` (a search expression, not using `group:`) makes the group dynamic and cannot be combined with `server_ids`, `""` makes it fixed again; a script id or `default_credential_id` set to `null` clears it | `Group` |
 | DELETE | `/groups/{id}` [global admin] | | 204 |
+| GET / POST / DELETE | `/saved-searches`, `/saved-searches/{id}` [viewer] | POST `{name, query}` (query must parse; duplicate name 409) | `{"items": [{id, name, query, created_by}]}` |
 
 Only global admins change groups: a group admin who could edit membership
 could pull any server into their own scope.

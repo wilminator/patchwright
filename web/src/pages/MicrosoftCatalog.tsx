@@ -5,11 +5,11 @@
 // the suggested name/version/install command, import. The download runs in
 // the background and is verified against the catalog's SHA-256.
 
+import { ServerSelect } from "../components/ServerPicker";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, qs } from "../api/client";
 import type { CatalogFiles, CatalogImport, CatalogUpdate, List } from "../api/types";
-import { useServers } from "../api/queries";
 import { Ago, Badge, ErrorBox, Modal, QueryState, fmtBytes } from "../components/ui";
 
 /** Recent imports, refreshed every 2 s while any is still running. */
@@ -100,7 +100,6 @@ export function CatalogImportDialog({ onClose }: { onClose: () => void }) {
   // Server 2025 ones; naming the server marks the rows that do not apply.
   const [serverId, setServerId] = useState("");
   const [onlyMatching, setOnlyMatching] = useState(true);
-  const servers = useServers({ os_family: "windows" });
 
   const search = useQuery({
     queryKey: ["catalog-search", query, serverId],
@@ -135,14 +134,7 @@ export function CatalogImportDialog({ onClose }: { onClose: () => void }) {
               onChange={(e) => setText(e.target.value)}
               placeholder="KB number or title words, e.g. KB5048661"
             />
-            <select value={serverId} onChange={(e) => setServerId(e.target.value)} title="Mark updates that do not apply to this server">
-              <option value="">For any Windows…</option>
-              {(servers.data ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  For {s.name} ({s.os_name || "not scanned"})
-                </option>
-              ))}
-            </select>
+            <ServerSelect value={serverId} onChange={setServerId} emptyLabel="For any Windows…" ariaLabel="Mark updates that do not apply to this server" extra={{ os_family: "windows" }} optionLabel={(s) => `For ${s.name} (${s.os_name || "not scanned"})`} />
             <button className="btn btn-primary" disabled={!text.trim()}>
               Search
             </button>

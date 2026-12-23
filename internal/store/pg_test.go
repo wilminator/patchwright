@@ -84,7 +84,7 @@ func TestServers(t *testing.T) {
 	p := newTestPG(t)
 	ctx := context.Background()
 
-	cred, err := p.CreateCredential(ctx, model.Credential{Name: "c", Kind: model.CredSSHKey, Username: "root"}, []byte{1}, []byte{2})
+	cred, err := p.CreateCredential(ctx, model.Credential{Name: "c", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey, Username: "root"}, []byte{1}, []byte{2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +174,22 @@ func TestServers(t *testing.T) {
 	check(ServerFilter{}, 2)
 	check(ServerFilter{Query: "web_"}, 1)
 	check(ServerFilter{Query: "EXAMPLE"}, 1)
+	// The search box also matches tags.
+	s.Tags = []string{"prod-dc"}
+	if _, err := p.UpdateServer(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	check(ServerFilter{Query: "PROD-d"}, 1)
+	check(ServerFilter{Query: "no-such-tag"}, 0)
+	// Expressions: AND, OR, NOT, parentheses, fields.
+	check(ServerFilter{Query: "prod-dc | no-such-tag"}, 1)
+	check(ServerFilter{Query: "prod-dc no-such-tag"}, 0)
+	check(ServerFilter{Query: "(prod-dc | zzz) -zzz"}, 1)
+	check(ServerFilter{Query: "tag:prod"}, 1)
+	check(ServerFilter{Query: "-tag:prod"}, 1)
+	if _, err := p.ListServers(ctx, ServerFilter{Query: "(no-such"}); err == nil {
+		t.Fatal("a malformed expression must be an error")
+	}
 	check(ServerFilter{OSFamily: "linux"}, 1)
 	check(ServerFilter{RebootRequired: &yes}, 1)
 	check(ServerFilter{HasUpdates: &no}, 1)
@@ -219,12 +235,12 @@ func TestServers(t *testing.T) {
 func TestCredentials(t *testing.T) {
 	p := newTestPG(t)
 	ctx := context.Background()
-	c, err := p.CreateCredential(ctx, model.Credential{Name: "k", Kind: model.CredSSHPassword, Username: "u", Sudo: true, CreatedBy: "admin"},
+	c, err := p.CreateCredential(ctx, model.Credential{Name: "k", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthPassword, Username: "u", Sudo: true, CreatedBy: "admin"},
 		[]byte("ct"), []byte("wk"))
 	if err != nil || c.ID == 0 || !c.Sudo || c.CreatedBy != "admin" {
 		t.Fatalf("%+v %v", c, err)
 	}
-	_, err = p.CreateCredential(ctx, model.Credential{Name: "k", Kind: model.CredSSHKey}, []byte("x"), []byte("y"))
+	_, err = p.CreateCredential(ctx, model.Credential{Name: "k", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey}, []byte("x"), []byte("y"))
 	wantErr(t, err, ErrConflict)
 
 	c.Username = "v"
@@ -232,7 +248,7 @@ func TestCredentials(t *testing.T) {
 	if err != nil || c.Username != "v" {
 		t.Fatalf("%+v %v", c, err)
 	}
-	_, err = p.UpdateCredential(ctx, model.Credential{ID: 999, Name: "n", Kind: model.CredSSHKey})
+	_, err = p.UpdateCredential(ctx, model.Credential{ID: 999, Name: "n", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey})
 	wantErr(t, err, ErrNotFound)
 
 	if err := p.UpdateCredentialSecret(ctx, c.ID, []byte("ct2"), []byte("wk2")); err != nil {
@@ -477,9 +493,9 @@ func TestGroupRebootDependencies(t *testing.T) {
 func TestGroupDefaultCredential(t *testing.T) {
 	p := newTestPG(t)
 	ctx := context.Background()
-	own, _ := p.CreateCredential(ctx, model.Credential{Name: "own", Kind: model.CredSSHKey, Username: "root"}, []byte{1}, []byte{2})
-	shared, _ := p.CreateCredential(ctx, model.Credential{Name: "shared", Kind: model.CredSSHKey, Username: "svc"}, []byte{1}, []byte{2})
-	other, _ := p.CreateCredential(ctx, model.Credential{Name: "other", Kind: model.CredSSHKey, Username: "x"}, []byte{1}, []byte{2})
+	own, _ := p.CreateCredential(ctx, model.Credential{Name: "own", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey, Username: "root"}, []byte{1}, []byte{2})
+	shared, _ := p.CreateCredential(ctx, model.Credential{Name: "shared", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey, Username: "svc"}, []byte{1}, []byte{2})
+	other, _ := p.CreateCredential(ctx, model.Credential{Name: "other", AccountType: model.AccountLinuxLocal, SSHAuth: model.SSHAuthKey, Username: "x"}, []byte{1}, []byte{2})
 	a, b := mustServer(t, p, "a"), mustServer(t, p, "b")
 	a.CredentialID = &own.ID
 	if _, err := p.UpdateServer(ctx, a); err != nil {

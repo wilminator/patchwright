@@ -5,8 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useCredentials, useGroups } from "../api/queries";
-import { TRANSPORTS, type Server, type ServerInput, type Transport } from "../api/types";
+import type { Server, ServerInput } from "../api/types";
 import { useAuth } from "../auth";
+import { TransportsField } from "../components/TransportsField";
 import { ErrorBox, PageHeader, QueryState, splitList } from "../components/ui";
 
 const EMPTY: ServerInput = {
@@ -61,15 +62,6 @@ export default function ServerFormPage() {
 
   const set = <K extends keyof ServerInput>(k: K, v: ServerInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  // Transport order matters: the first one that works is used.
-  const moveTransport = (i: number, delta: number) => {
-    const t = [...form.transports];
-    const j = i + delta;
-    if (j < 0 || j >= t.length) return;
-    [t[i], t[j]] = [t[j], t[i]];
-    set("transports", t);
-  };
-  const unused = TRANSPORTS.filter((t) => !form.transports.includes(t));
   const usesWinRM = form.transports.includes("winrm");
 
   async function submit(e: FormEvent) {
@@ -141,54 +133,7 @@ export default function ServerFormPage() {
 
       <fieldset>
         <legend>Connection</legend>
-        <div className="field">
-          <span className="field-label">Transports (tried in order)</span>
-          <ol className="ordered-list">
-            {form.transports.map((t, i) => (
-              <li key={t}>
-                <span className="mono">{t}</span>
-                <span className="spacer" />
-                <button type="button" className="btn btn-small" disabled={i === 0} onClick={() => moveTransport(i, -1)} aria-label={`Move ${t} up`}>
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={i === form.transports.length - 1}
-                  onClick={() => moveTransport(i, 1)}
-                  aria-label={`Move ${t} down`}
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  onClick={() => set("transports", form.transports.filter((x) => x !== t))}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ol>
-          <span className="hint">
-            rpc reaches Windows over SMB (TCP 445) when WinRM is off or blocked; it uses the same Windows
-            credential as WinRM.
-          </span>
-          {unused.length > 0 && (
-            <div className="row">
-              {unused.map((t) => (
-                <button
-                  type="button"
-                  key={t}
-                  className="btn btn-small"
-                  onClick={() => set("transports", [...form.transports, t as Transport])}
-                >
-                  + {t}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <TransportsField value={form.transports} onChange={(v) => set("transports", v)} />
 
         <label>
           Credential
@@ -199,7 +144,7 @@ export default function ServerFormPage() {
             <option value="">(none — a group's default, else agent only)</option>
             {(creds.data ?? []).map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} ({c.kind}, {c.username})
+                {c.name} ({c.username})
               </option>
             ))}
           </select>
