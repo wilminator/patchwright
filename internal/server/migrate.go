@@ -18,6 +18,7 @@ import (
 	"github.com/wilminator/patchwright/internal/gmsa"
 	"github.com/wilminator/patchwright/internal/importer"
 	"github.com/wilminator/patchwright/internal/jobs"
+	"github.com/wilminator/patchwright/internal/repoindex"
 	"github.com/wilminator/patchwright/internal/settings"
 	"github.com/wilminator/patchwright/internal/snapshot"
 	"github.com/wilminator/patchwright/internal/store"
@@ -50,6 +51,7 @@ var packageMigrations = []struct {
 	{"discovery", discovery.Migrations, discovery.MigrationsTable},
 	{"baseline", baseline.Migrations, baseline.MigrationsTable},
 	{"callback", callback.Migrations, callback.MigrationsTable},
+	{"repoindex", repoindex.Migrations, repoindex.MigrationsTable},
 }
 
 // Migrate brings the whole database schema up to date: the core store,

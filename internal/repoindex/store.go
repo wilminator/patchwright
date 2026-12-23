@@ -1,0 +1,168 @@
+package repoindex
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/wilminator/patchwright/internal/store"
+)
+
+// Migrations holds this package's goose SQL migrations (01100+).
+//
+//go:embed migrations/*.sql
+var Migrations embed.FS
+
+// MigrationsTable is this package's goose version table.
+const MigrationsTable = "goose_repoindex_version"
+
+// DB is the subset of pgx we use.
+type DB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Store keeps repository sources and their package lists.
+type Store struct{ DB DB }
+
+// NewStore returns a Store over db.
+func NewStore(db DB) *Store { return &Store{DB: db} }
+
+// Source is a configured vendor repository.
+type Source struct {
+	ID         int64
+	Name       string
+	Kind       string // "deb"
+	BaseURL    string
+	Suite      string
+	Components []string
+	Arch       string
+	Enabled    bool
+}
+
+// Deb returns the fetch description of a deb source.
+func (s Source) Deb() DebSource {
+	return DebSource{BaseURL: s.BaseURL, Suite: s.Suite, Components: s.Components, Arch: s.Arch}
+}
+
+// AddSource creates a source. The URL must be http(s).
+func (st *Store) AddSource(ctx context.Context, s Source) (Source, error) {
+	if !strings.HasPrefix(s.BaseURL, "https://") && !strings.HasPrefix(s.BaseURL, "http://") {
+		return s, errors.New("base_url must be an http(s) URL")
+	}
+	if s.Kind == "" {
+		s.Kind = "deb"
+	}
+	if s.Name == "" || s.Suite == "" || s.Arch == "" || len(s.Components) == 0 {
+		return s, errors.New("name, suite, arch and components are required")
+	}
+	err := st.DB.QueryRow(ctx, `INSERT INTO repo_sources (name, kind, base_url, suite, components, arch, enabled)
+		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		s.Name, s.Kind, s.BaseURL, s.Suite, s.Components, s.Arch, s.Enabled).Scan(&s.ID)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return s, fmt.Errorf("%w: a source named %q exists", store.ErrConflict, s.Name)
+	}
+	return s, err
+}
+
+// ListSources returns every source, or only enabled ones.
+func (st *Store) ListSources(ctx context.Context, enabledOnly bool) ([]Source, error) {
+	rows, err := st.DB.Query(ctx, `SELECT id, name, kind, base_url, suite, components, arch, enabled
+		FROM repo_sources WHERE NOT $1 OR enabled ORDER BY name`, enabledOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Source
+	for rows.Next() {
+		var s Source
+		if err := rows.Scan(&s.ID, &s.Name, &s.Kind, &s.BaseURL, &s.Suite, &s.Components, &s.Arch, &s.Enabled); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// ReplacePackages swaps a source's package list for the given indexes
+// ("suite/component" keys, as FetchIndexes returns) in one transaction and
+// records the sync time. An empty err clears the last error.
+func (st *Store) ReplacePackages(ctx context.Context, sourceID int64, indexes map[string][]DebPackage) error {
+	tx, err := st.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM repo_packages WHERE source_id=$1`, sourceID); err != nil {
+		return err
+	}
+	for key, pkgs := range indexes {
+		comp := key[strings.LastIndex(key, "/")+1:]
+		batch := &pgx.Batch{}
+		for _, p := range pkgs {
+			batch.Queue(`INSERT INTO repo_packages (source_id, component, name, version, arch, filename, size_bytes, sha256)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+				sourceID, comp, p.Name, p.Version, p.Arch, p.Filename, p.Size, p.SHA256)
+		}
+		br := tx.SendBatch(ctx, batch)
+		for range pkgs {
+			if _, err := br.Exec(); err != nil {
+				br.Close()
+				return err
+			}
+		}
+		if err := br.Close(); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE repo_sources SET last_sync=now(), last_error='' WHERE id=$1`, sourceID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SetSyncError records a failed sync without touching the package list.
+func (st *Store) SetSyncError(ctx context.Context, sourceID int64, msg string) error {
+	_, err := st.DB.Exec(ctx, `UPDATE repo_sources SET last_error=$2 WHERE id=$1`, sourceID, msg)
+	return err
+}
+
+// Packages returns a source's packages as a repository label -> list map,
+// ready for FindDebUpdates.
+func (st *Store) Packages(ctx context.Context, sourceID int64, suite string) (map[string][]DebPackage, error) {
+	rows, err := st.DB.Query(ctx, `SELECT component, name, version, arch, filename, size_bytes, sha256
+		FROM repo_packages WHERE source_id=$1`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]DebPackage{}
+	for rows.Next() {
+		var comp string
+		var p DebPackage
+		if err := rows.Scan(&comp, &p.Name, &p.Version, &p.Arch, &p.Filename, &p.Size, &p.SHA256); err != nil {
+			return nil, err
+		}
+		out[suite+"/"+comp] = append(out[suite+"/"+comp], p)
+	}
+	return out, rows.Err()
+}
+
+// Sync fetches a source, verifies it, and stores the result. On failure the
+// previous package list stays and the error is recorded on the source.
+func (st *Store) Sync(ctx context.Context, f *Fetcher, s Source) error {
+	idx, err := f.FetchIndexes(ctx, s.Deb())
+	if err != nil {
+		_ = st.SetSyncError(ctx, s.ID, err.Error())
+		return err
+	}
+	return st.ReplacePackages(ctx, s.ID, idx)
+}
