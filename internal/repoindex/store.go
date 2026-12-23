@@ -38,17 +38,17 @@ func NewStore(db DB) *Store { return &Store{DB: db} }
 
 // Source is a configured vendor repository.
 type Source struct {
-	ID         int64
-	Name       string
-	Kind       string // "deb"
-	BaseURL    string
-	Suite      string
-	Components []string
-	Arch       string
-	OSID       string // os-release ID of the servers it serves, e.g. ubuntu
-	OSVersion  string // os-release VERSION_ID, e.g. 24.04
-	Keyring    string // built-in keyring name, e.g. ubuntu
-	Enabled    bool
+	ID         int64    `json:"id"`
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind"` // "deb"
+	BaseURL    string   `json:"base_url"`
+	Suite      string   `json:"suite"`
+	Components []string `json:"components"`
+	Arch       string   `json:"arch"`
+	OSID       string   `json:"os_id"`      // os-release ID of the servers it serves, e.g. ubuntu
+	OSVersion  string   `json:"os_version"` // os-release VERSION_ID, e.g. 24.04
+	Keyring    string   `json:"keyring"`    // built-in keyring name, e.g. ubuntu
+	Enabled    bool     `json:"enabled"`
 }
 
 // Deb returns the fetch description of a deb source.
