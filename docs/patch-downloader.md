@@ -141,8 +141,10 @@ sample data and generated test keys, but have not run against the real thing:
 - **Windows offline scan**: not yet run on a real Windows server. The
   scan script, the copy of the Microsoft scan package (several hundred MB)
   over WinRM, and the scan job are untested there.
-- **AlmaLinux and Rocky Linux repositories**: no live repository has been
-  fetched. Their advisories are read from the real published data.
+- **Installing from AlmaLinux and Rocky Linux repositories**: the live-data
+  check reads the real AlmaLinux 9 and Rocky Linux 9 BaseOS repositories
+  (signature, index and one package verified), but no `.rpm` pushed by
+  Patchwright has been installed on a real server yet.
 
 ## What is checked
 
