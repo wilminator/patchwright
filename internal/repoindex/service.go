@@ -85,6 +85,9 @@ type ServerUpdate struct {
 	Filename   string `json:"filename"`
 	SizeBytes  int64  `json:"size_bytes"`
 	SHA256     string `json:"sha256"`
+	// BaseURL is the mirror the file comes from (not sent to clients).
+	BaseURL string `json:"-"`
+	Version string `json:"-"`
 }
 
 // UpdatesFor compares a server's installed packages with every enabled source
@@ -95,6 +98,7 @@ func (s *Service) UpdatesFor(ctx context.Context, srv model.Server, pkgs []model
 		return nil, err
 	}
 	indexes := map[string][]DebPackage{}
+	bases := map[string]string{}
 	for _, src := range srcs {
 		if src.OSID != srv.OSID || src.OSVersion != srv.OSVersion || src.Kind != "deb" {
 			continue
@@ -105,6 +109,7 @@ func (s *Service) UpdatesFor(ctx context.Context, srv model.Server, pkgs []model
 		}
 		for k, v := range idx {
 			indexes[src.Name+":"+k] = v
+			bases[src.Name+":"+k] = src.BaseURL
 		}
 	}
 	var inst []InstalledPackage
@@ -116,7 +121,8 @@ func (s *Service) UpdatesFor(ctx context.Context, srv model.Server, pkgs []model
 	var out []ServerUpdate
 	for _, u := range FindDebUpdates(inst, indexes) {
 		out = append(out, ServerUpdate{Name: u.Name, Arch: u.Arch, Installed: u.Installed, Available: u.Available.Version,
-			Repository: u.Repository, Filename: u.Available.Filename, SizeBytes: u.Available.Size, SHA256: u.Available.SHA256})
+			Repository: u.Repository, Filename: u.Available.Filename, SizeBytes: u.Available.Size, SHA256: u.Available.SHA256,
+			BaseURL: bases[u.Repository], Version: u.Available.Version})
 	}
 	return out, nil
 }

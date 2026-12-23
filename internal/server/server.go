@@ -496,7 +496,7 @@ func New(ctx context.Context, cfg *config.Config, opts Options) (_ *App, err err
 	(&discovery.API{Store: disc, CVE: &discovery.CVEService{Store: disc,
 		Feed: &discovery.Feed{NVDURL: cfg.NVDURL, KEVURL: cfg.KEVURL, APIKey: cfg.NVDAPIKey, Log: io.Discard}}, ServerLookup: st.GetServer, Enqueue: a.Runner.Enqueue, Audit: st.Audit,
 		ListServers: func(ctx context.Context) ([]model.Server, error) { return st.ListServers(ctx, store.ServerFilter{}) }}).Routes(mux)
-	(&repoindex.API{Svc: repoSvc, ServerLookup: st.GetServer, ListPackages: st.ListPackages, Audit: st.Audit,
+	(&repoindex.API{Svc: repoSvc, ServerLookup: st.GetServer, ListPackages: st.ListPackages, Audit: st.Audit, Cache: patchCacheAdapter{patchCache}, Enqueue: a.Runner.Enqueue,
 		Background: func(f func(context.Context)) {
 			goCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			go func() { defer cancel(); f(goCtx) }()

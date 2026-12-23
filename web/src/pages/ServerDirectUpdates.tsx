@@ -2,11 +2,13 @@
 // repositories and advisories alone (GET /servers/{id}/repo-updates and
 // /servers/{id}/cves). Read-only, viewer.
 
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import type { Server } from "../api/types";
-import { Badge, QueryState } from "../components/ui";
+import type { Job, Server } from "../api/types";
+import { useAuth } from "../auth";
+import { Badge, ErrorBox, QueryState } from "../components/ui";
 
 interface DirectUpdate {
   name: string;
@@ -28,6 +30,23 @@ interface ServerCve {
 }
 
 export default function ServerDirectUpdatesTab({ server }: { server: Server }) {
+  const { canOn } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const install = useMutation({
+    mutationFn: () => api.post<Job>(`/servers/${server.id}/repo-updates/install`, { packages: [...picked] }),
+    onSuccess: (j) => {
+      qc.invalidateQueries({ queryKey: ["servers", server.id] });
+      navigate(`/jobs/${j.id}`);
+    },
+  });
+  const toggle = (name: string) => {
+    const n = new Set(picked);
+    if (n.has(name)) n.delete(name);
+    else n.add(name);
+    setPicked(n);
+  };
   const updates = useQuery({
     queryKey: ["servers", server.id, "repo-updates"],
     queryFn: async () => (await api.get<{ items: DirectUpdate[] }>(`/servers/${server.id}/repo-updates`)).items,
@@ -47,6 +66,7 @@ export default function ServerDirectUpdatesTab({ server }: { server: Server }) {
         <table className="table">
           <thead>
             <tr>
+              <th />
               <th>Package</th>
               <th>Installed</th>
               <th>Available</th>
@@ -56,13 +76,18 @@ export default function ServerDirectUpdatesTab({ server }: { server: Server }) {
           <tbody>
             {(updates.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={4} className="empty">
+                <td colSpan={5} className="empty">
                   Nothing newer found (or no repository source serves this server's OS).
                 </td>
               </tr>
             )}
             {(updates.data ?? []).map((u) => (
               <tr key={`${u.name}:${u.arch}`}>
+                <td>
+                  {canOn("operator", server.group_ids) && (
+                    <input type="checkbox" aria-label={`Select ${u.name}`} checked={picked.has(u.name)} onChange={() => toggle(u.name)} />
+                  )}
+                </td>
                 <td>
                   {u.name} <span className="muted small">{u.arch}</span>
                 </td>
@@ -74,6 +99,17 @@ export default function ServerDirectUpdatesTab({ server }: { server: Server }) {
           </tbody>
         </table>
       </QueryState>
+      {canOn("operator", server.group_ids) && (
+        <p>
+          <button className="btn btn-primary" disabled={picked.size === 0 || install.isPending} onClick={() => install.mutate()}>
+            Install {picked.size || ""} selected from Patchwright
+          </button>{" "}
+          <span className="muted small">
+            Patchwright downloads the files from the vendor, checks them, copies them to the server and installs them with its package manager.
+          </span>
+        </p>
+      )}
+      <ErrorBox error={install.error} />
       <h3>CVEs affecting installed packages</h3>
       <QueryState query={cves}>
         <table className="table">

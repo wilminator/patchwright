@@ -213,7 +213,7 @@ export const SHOTS = [
   { name: "report-discovered-apps", path: "/reports/discovery?managed=none" },
   { name: "server-discovered-apps", path: `/servers/${SERVER["web-01"]}`, step: tab("Discovered apps") },
   { name: "repositories", path: "/repositories", height: 1200 },
-  { name: "server-direct-updates", path: `/servers/${SERVER["web-01"]}`, height: 1000, step: tab("Direct updates and CVEs") },
+  { name: "server-direct-updates", path: `/servers/${SERVER["web-01"]}`, height: 1000, step: then(tab("Direct updates and CVEs"), (p) => p.getByLabel("Select openssl").check(), (p) => p.getByLabel("Select curl").check()) },
   { name: "artifacts", path: "/artifacts" },
   { name: "artifact-upload", path: "/artifacts", step: click(/Upload/) },
   {

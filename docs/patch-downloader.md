@@ -9,8 +9,9 @@ updater is broken, has no internet access, or you want a second opinion.
 1. [Add a repository](#add-a-repository)
 2. [Import security advisories](#import-security-advisories)
 3. [Read a server's results](#read-a-servers-results)
-4. [What is checked](#what-is-checked)
-5. [API](#api)
+4. [Install updates from Patchwright](#install-updates-from-patchwright)
+5. [What is checked](#what-is-checked)
+6. [API](#api)
 
 ## Add a repository
 
@@ -58,6 +59,22 @@ Results come from the server's last scan of installed packages, so scan the
 server first. Servers whose OS has no repository source or advisories get
 empty tables.
 
+## Install updates from Patchwright
+
+Operators on a server can install what the tab lists without the server
+downloading anything itself:
+
+1. Tick the packages under **Updates in the vendor repository**.
+2. Click **Install N selected from Patchwright** (N is the number ticked).
+
+Patchwright downloads the files from the vendor's mirror, checks each against
+the signed index, keeps a copy in the [patch cache](baselines.md#staging-and-the-patch-cache),
+copies them to the server and installs them with the server's package
+manager (`dpkg`/`apt` on the local files). It opens the new install job. The
+server needs no internet access, but its own repositories are still used to
+satisfy dependencies. Delivered files stay in the patch cache until **Clean
+up unused files** removes them.
+
 ## What is checked
 
 - The repository's `InRelease` file must carry a valid signature from the
@@ -77,6 +94,7 @@ empty tables.
 | `DELETE /api/v1/repo-sources/{id}` | admin | Remove a source and its package list |
 | `POST /api/v1/repo-sources/{id}/sync` | admin | Sync now (in the background) |
 | `GET /api/v1/servers/{id}/repo-updates` | viewer | Updates found in the repository sources |
+| `POST /api/v1/servers/{id}/repo-updates/install` | operator | Download, verify, cache and install the named packages: `{"packages": ["openssl"]}` |
 | `GET /api/v1/servers/{id}/cves` | viewer | CVEs affecting installed packages |
 | `GET /api/v1/cve-sync` | viewer | Advisory import status |
 | `POST /api/v1/cve-sync` | admin | Import advisories: `{"ecosystems": ["Ubuntu:24.04:LTS"]}` |
