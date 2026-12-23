@@ -17,7 +17,7 @@ func readTD(t *testing.T, n string) []byte {
 }
 
 func TestVerifyRealInRelease(t *testing.T) {
-	rel, err := VerifyInRelease(readTD(t, "InRelease.noble-security"), readTD(t, "ubuntu-archive-keyring.gpg"))
+	rel, err := VerifyInRelease(readTD(t, "InRelease.noble-security"), ubuntuKeyring)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestVerifyRealInRelease(t *testing.T) {
 
 func TestTamperedInReleaseRejected(t *testing.T) {
 	data := bytes.Replace(readTD(t, "InRelease.noble-security"), []byte("Codename: noble"), []byte("Codename: evil!"), 1)
-	if _, err := VerifyInRelease(data, readTD(t, "ubuntu-archive-keyring.gpg")); err == nil {
+	if _, err := VerifyInRelease(data, ubuntuKeyring); err == nil {
 		t.Fatal("tampered InRelease accepted")
 	}
 }

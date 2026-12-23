@@ -10,6 +10,11 @@ CREATE TABLE repo_sources (
     suite       text        NOT NULL,
     components  text[]      NOT NULL,
     arch        text        NOT NULL,
+    -- Which servers this source serves: os-release ID and VERSION_ID.
+    os_id       text        NOT NULL,
+    os_version  text        NOT NULL,
+    -- Name of the built-in keyring that must have signed the Release file.
+    keyring     text        NOT NULL,
     enabled     boolean     NOT NULL DEFAULT true,
     last_sync   timestamptz,
     last_error  text        NOT NULL DEFAULT '',

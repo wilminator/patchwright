@@ -46,7 +46,7 @@ func TestLiveUbuntuPackages(t *testing.T) {
 // TestLiveFetchVerified runs the whole chain: InRelease signature, index
 // checksum, parse, and one verified package download.
 func TestLiveFetchVerified(t *testing.T) {
-	key, err := os.ReadFile("testdata/ubuntu-archive-keyring.gpg")
+	key, err := os.ReadFile("keyrings/ubuntu-archive-keyring.gpg")
 	if err != nil {
 		t.Fatal(err)
 	}
