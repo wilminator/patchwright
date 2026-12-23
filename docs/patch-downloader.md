@@ -121,6 +121,19 @@ while. It is kept under `PATCHWRIGHT_ARTIFACT_DIR/scan-packages`.
 Installing still goes through one of the [update sources](windows-update-source.md),
 or an update downloaded from the [Microsoft Update Catalog](windows-update-source.md).
 
+## What has not been proven yet
+
+These parts are built from vendors' documented formats and checked with real
+sample data and generated test keys, but have not run against the real thing:
+
+- **Windows offline scan**: not yet run on a real Windows server. The
+  scan script, the copy of the Microsoft scan package (several hundred MB)
+  over WinRM, and the scan job are untested there.
+- **AlmaLinux and Rocky Linux repositories**: no live repository has been
+  fetched. Their advisories are read from the real published data.
+- **Importing advisories, the exploit index and Microsoft CVE data** is
+  manual; there is no nightly refresh.
+
 ## What is checked
 
 - The repository's `InRelease` file must carry a valid signature from the
