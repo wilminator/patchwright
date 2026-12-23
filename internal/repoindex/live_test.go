@@ -7,7 +7,10 @@ package repoindex
 
 import (
 	"compress/gzip"
+	"context"
+	"io"
 	"net/http"
+	"os"
 	"testing"
 )
 
@@ -38,4 +41,34 @@ func TestLiveUbuntuPackages(t *testing.T) {
 		}
 	}
 	t.Logf("parsed %d packages", len(pk))
+}
+
+// TestLiveFetchVerified runs the whole chain: InRelease signature, index
+// checksum, parse, and one verified package download.
+func TestLiveFetchVerified(t *testing.T) {
+	key, err := os.ReadFile("testdata/ubuntu-archive-keyring.gpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &Fetcher{Keyring: key}
+	const base = "https://archive.ubuntu.com/ubuntu"
+	idx, err := f.FetchIndexes(context.Background(), DebSource{BaseURL: base, Suite: "noble-security", Components: []string{"main"}, Arch: "amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := idx["noble-security/main"]
+	if len(pk) < 100 {
+		t.Fatalf("only %d packages", len(pk))
+	}
+	// Download the smallest package to keep the run light.
+	small := pk[0]
+	for _, p := range pk {
+		if p.Size < small.Size {
+			small = p
+		}
+	}
+	if err := f.FetchPackage(context.Background(), base, small, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("verified %d packages; downloaded %s (%d bytes)", len(pk), small.Name, small.Size)
 }
