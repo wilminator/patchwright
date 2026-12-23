@@ -491,3 +491,7 @@ func (d rpmDriver) RebootRequired(ctx context.Context, t transport.Transport) (b
 func (d rpmDriver) Reboot(ctx context.Context, t transport.Transport) error {
 	return linuxReboot(ctx, t)
 }
+
+// CompareRPM compares two "[epoch:]version-release" strings the way rpm
+// does. A missing epoch is 0. It returns -1, 0 or 1.
+func CompareRPM(a, b string) int { return rpmCompareEVR(a, b) }

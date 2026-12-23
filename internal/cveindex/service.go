@@ -28,6 +28,8 @@ type Service struct {
 	Store      *Store
 	HTTP       *http.Client
 	OSVUbuntu  string // bulk zip URL; empty means the default
+	OSVAlma    string
+	OSVRocky   string
 	CVEBaseURL string // empty means the default
 	// ExploitDBURL overrides the Exploit-DB index address.
 	ExploitDBURL string
@@ -43,6 +45,74 @@ func (s *Service) client() *http.Client {
 	return http.DefaultClient
 }
 
+// Vendor export locations (OSV bulk exports, one zip per distribution).
+const (
+	DefaultOSVAlmaURL  = "https://osv-vulnerabilities.storage.googleapis.com/AlmaLinux/all.zip"
+	DefaultOSVRockyURL = "https://osv-vulnerabilities.storage.googleapis.com/Rocky%20Linux/all.zip"
+)
+
+// EcosystemFor names the OSV ecosystem of a server's OS release, and the
+// package format ("deb" or "rpm"). It returns "" for an unsupported OS.
+func EcosystemFor(srv model.Server) (ecosystem, format string) {
+	major, _, _ := strings.Cut(srv.OSVersion, ".")
+	switch srv.OSID {
+	case "ubuntu":
+		return UbuntuEcosystem(srv.OSVersion), "deb"
+	case "almalinux":
+		return "AlmaLinux:" + major, "rpm"
+	case "rocky":
+		return "Rocky Linux:" + major, "rpm"
+	}
+	return "", ""
+}
+
+func (s *Service) osvURL(ecosystem string) string {
+	switch {
+	case strings.HasPrefix(ecosystem, "Ubuntu:"):
+		if s.OSVUbuntu != "" {
+			return s.OSVUbuntu
+		}
+		return DefaultOSVUbuntuURL
+	case strings.HasPrefix(ecosystem, "AlmaLinux:"):
+		if s.OSVAlma != "" {
+			return s.OSVAlma
+		}
+		return DefaultOSVAlmaURL
+	case strings.HasPrefix(ecosystem, "Rocky Linux:"):
+		if s.OSVRocky != "" {
+			return s.OSVRocky
+		}
+		return DefaultOSVRockyURL
+	}
+	return ""
+}
+
+// SyncAdvisories imports advisories for the given OSV ecosystems (for
+// example "Ubuntu:24.04:LTS", "AlmaLinux:9"). Ecosystems of one distribution
+// share a download.
+func (s *Service) SyncAdvisories(ctx context.Context, ecosystems []string) error {
+	by := map[string][]string{}
+	for _, e := range ecosystems {
+		u := s.osvURL(e)
+		if u == "" {
+			return fmt.Errorf("unsupported ecosystem %q", e)
+		}
+		by[u] = append(by[u], e)
+	}
+	var first error
+	for u, list := range by {
+		if err := s.syncZip(ctx, u, list); err != nil {
+			for _, e := range list {
+				_ = s.Store.SetSyncError(ctx, e, err.Error())
+			}
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}
+
 // UbuntuEcosystem names an Ubuntu release the way OSV does: LTS releases
 // (xx.04 of an even year) carry ":LTS".
 func UbuntuEcosystem(versionID string) string {
@@ -54,20 +124,9 @@ func UbuntuEcosystem(versionID string) string {
 	return "Ubuntu:" + versionID
 }
 
-// SyncUbuntu downloads the Ubuntu OSV export and replaces the stored fixes
-// for the given ecosystems (for example Ubuntu:24.04:LTS).
+// SyncUbuntu imports Ubuntu advisories (see SyncAdvisories).
 func (s *Service) SyncUbuntu(ctx context.Context, ecosystems []string) error {
-	url := s.OSVUbuntu
-	if url == "" {
-		url = DefaultOSVUbuntuURL
-	}
-	err := s.syncZip(ctx, url, ecosystems)
-	if err != nil {
-		for _, e := range ecosystems {
-			_ = s.Store.SetSyncError(ctx, e, err.Error())
-		}
-	}
-	return err
+	return s.SyncAdvisories(ctx, ecosystems)
 }
 
 func (s *Service) syncZip(ctx context.Context, url string, ecosystems []string) error {
@@ -103,7 +162,7 @@ func (s *Service) syncZip(ctx context.Context, url string, ecosystems []string) 
 	}
 	// The export holds millions of fixes (most for kernel variants nobody
 	// runs). Keep only packages that are installed on some server.
-	names, err := s.Store.InstalledDebNames(ctx)
+	names, err := s.Store.InstalledNames(ctx, formatOf(ecosystems))
 	if err != nil {
 		return err
 	}
@@ -192,14 +251,18 @@ type ServerCVE struct {
 // version than the one installed, for an Ubuntu server. It adds stored CVE
 // details when present; call Enrich to fetch missing ones.
 func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.Package) ([]ServerCVE, error) {
-	if srv.OSID != "ubuntu" {
+	eco, format := EcosystemFor(srv)
+	if eco == "" {
 		return []ServerCVE{}, nil
 	}
-	eco := UbuntuEcosystem(srv.OSVersion)
+	want := "dpkg"
+	if format == "rpm" {
+		want = "rpm"
+	}
 	var inst []repoindex.InstalledPackage
 	var names []string
 	for _, p := range pkgs {
-		if p.Source == "dpkg" {
+		if p.Source == want {
 			inst = append(inst, repoindex.InstalledPackage{Name: p.Name, Version: p.Version, Arch: p.Arch})
 			names = append(names, p.Name)
 		}
@@ -208,7 +271,12 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 	if err != nil {
 		return nil, err
 	}
-	found := MatchDeb(inst, fixes)
+	var found []Finding
+	if format == "rpm" {
+		found = MatchRPM(inst, fixes)
+	} else {
+		found = MatchDeb(inst, fixes)
+	}
 	ids := make([]string, 0, len(found))
 	for _, f := range found {
 		ids = append(ids, f.CVE)
@@ -228,36 +296,6 @@ func (s *Service) ForServer(ctx context.Context, srv model.Server, pkgs []model.
 			FixedIn: f.FixedIn, CVSS: r.CVSS, Description: r.Description, Exploits: exps[f.CVE]})
 	}
 	return out, nil
-}
-
-// parseZipFixes reads every advisory in an OSV export and returns the fixes
-// of the wanted ecosystems, keyed by ecosystem. Malformed entries are skipped.
-func parseZipFixes(zr *zip.Reader, ecosystems []string, names map[string]bool) map[string][]Fix {
-	want := map[string]bool{}
-	for _, e := range ecosystems {
-		want[e] = true
-	}
-	by := map[string][]Fix{}
-	for _, zf := range zr.File {
-		if !strings.HasSuffix(zf.Name, ".json") {
-			continue
-		}
-		rc, err := zf.Open()
-		if err != nil {
-			continue
-		}
-		fixes, err := ParseOSV(rc, "")
-		rc.Close()
-		if err != nil {
-			continue
-		}
-		for _, f := range fixes {
-			if want[f.Ecosystem] && (names == nil || names[f.Package]) {
-				by[f.Ecosystem] = append(by[f.Ecosystem], f)
-			}
-		}
-	}
-	return by
 }
 
 // SyncExploitDB downloads Exploit-DB's public index and replaces the stored
@@ -345,4 +383,45 @@ func RecentMonths(now time.Time, n int) []string {
 		t = t.AddDate(0, -1, 0)
 	}
 	return out
+}
+
+// formatOf says whether ecosystems hold deb or rpm packages.
+func formatOf(ecosystems []string) string {
+	for _, e := range ecosystems {
+		if strings.HasPrefix(e, "AlmaLinux:") || strings.HasPrefix(e, "Rocky Linux:") {
+			return "rpm"
+		}
+	}
+	return "deb"
+}
+
+// parseZipFixes reads every advisory in an OSV export and returns the fixes
+// of the wanted ecosystems, keyed by ecosystem. names, when not nil, limits
+// the result to those package names. Malformed entries are skipped.
+func parseZipFixes(zr *zip.Reader, ecosystems []string, names map[string]bool) map[string][]Fix {
+	want := map[string]bool{}
+	for _, e := range ecosystems {
+		want[e] = true
+	}
+	by := map[string][]Fix{}
+	for _, zf := range zr.File {
+		if !strings.HasSuffix(zf.Name, ".json") {
+			continue
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			continue
+		}
+		fixes, err := ParseOSV(rc, "")
+		rc.Close()
+		if err != nil {
+			continue
+		}
+		for _, f := range fixes {
+			if want[f.Ecosystem] && (names == nil || names[f.Package]) {
+				by[f.Ecosystem] = append(by[f.Ecosystem], f)
+			}
+		}
+	}
+	return by
 }

@@ -1,9 +1,9 @@
 # Direct updates and CVEs
 
-Patchwright can find updates for Ubuntu and Windows servers, and known
-vulnerabilities for Ubuntu servers, without asking the server's own updater.
-For Ubuntu it reads the public package repository and security advisories
-itself; for Windows it uses Microsoft's offline scan package. The OS updater stays the normal
+Patchwright can find updates for Ubuntu, AlmaLinux, Rocky Linux and Windows
+servers, and known vulnerabilities for the Linux ones, without asking the
+server's own updater. For Linux it reads the public package repository and
+security advisories itself; for Windows it uses Microsoft's offline scan package. The OS updater stays the normal
 way to patch; this is for seeing what is available when the server's
 updater is broken, has no internet access, or you want a second opinion.
 
@@ -35,10 +35,22 @@ Open **Software > Repositories**.
 A source serves the servers whose Ubuntu release matches its **Ubuntu
 release**.
 
+### AlmaLinux and Rocky Linux
+
+Under **Add an AlmaLinux or Rocky Linux repository**, enter the repository's
+directory (the one that contains `repodata`), choose the distribution and its
+major release, and paste the vendor's public signing key (the armored
+`-----BEGIN PGP PUBLIC KEY BLOCK-----` text from the vendor's website).
+Patchwright does not ship these keys: it only trusts a repository index that
+the key you paste has signed. Add one source for each repository you want
+(for example BaseOS and AppStream). The repository must publish
+`repodata/repomd.xml.asc`.
+
 ## Import security advisories
 
 Under **Security advisories (CVEs)**, click **Import advisories for Ubuntu
-24.04** (the release in the form above). Ubuntu's advisories, which say which
+24.04** (the release in the form above); for AlmaLinux or Rocky Linux use
+**Import advisories for AlmaLinux:9** (or the release in the RPM form). Ubuntu's advisories, which say which
 package version fixed which CVE, are downloaded from the public OSV export.
 The table shows how many fixes are known for each release and when they were
 imported. The export is large (hundreds of MB), so the import runs in the
@@ -115,9 +127,14 @@ or an update downloaded from the [Microsoft Update Catalog](windows-update-sourc
   built-in Ubuntu archive signing key. Each package index must match the
   size and SHA-256 in that signed file. A source that fails these checks is
   not stored.
-- Versions are compared with the same rules as `dpkg`.
+- An rpm repository's `repomd.xml` must carry a valid detached signature from
+  the key you supplied, and its package index must match the size and SHA-256
+  in `repomd.xml`. Each downloaded package must match the size and SHA-256 in
+  that index.
+- Versions are compared with the same rules as `dpkg` (Ubuntu) or `rpm`.
 - CVE matching uses Ubuntu's advisories per release and per binary package,
   so it names the packages you have installed, not source packages.
+  AlmaLinux and Rocky Linux advisories name the rpm package directly.
 
 ## API
 

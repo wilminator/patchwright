@@ -13,6 +13,7 @@ import { Ago, Badge, ConfirmButton, ErrorBox, PageHeader, QueryState } from "../
 interface RepoSource {
   id: number;
   name: string;
+  kind: string;
   base_url: string;
   suite: string;
   components: string[];
@@ -41,11 +42,21 @@ const UBUNTU_DEFAULT = {
   os_version: "24.04",
 };
 
+const RPM_DEFAULT = {
+  name: "AlmaLinux 9 BaseOS",
+  base_url: "https://repo.almalinux.org/almalinux/9/BaseOS/x86_64/os",
+  arch: "x86_64",
+  os_id: "almalinux",
+  os_version: "9",
+  keyring_pem: "",
+};
+
 export default function RepositoriesPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const isAdmin = can("admin");
   const [form, setForm] = useState(UBUNTU_DEFAULT);
+  const [rpm, setRpm] = useState(RPM_DEFAULT);
 
   const sources = useQuery({
     queryKey: ["repo-sources"],
@@ -71,6 +82,10 @@ export default function RepositoriesPage() {
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["repo-sources"] }),
   });
+  const addRpm = useMutation({
+    mutationFn: () => api.post("/repo-sources", { kind: "rpm", ...rpm }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["repo-sources"] }),
+  });
   const remove = useMutation({
     mutationFn: (id: number) => api.del(`/repo-sources/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["repo-sources"] }),
@@ -81,6 +96,10 @@ export default function RepositoriesPage() {
   });
   const advisories = useMutation({
     mutationFn: () => api.post("/cve-sync", { ecosystems: [`Ubuntu:${form.os_version}${isLts(form.os_version) ? ":LTS" : ""}`] }),
+    onSuccess: () => setTimeout(() => qc.invalidateQueries({ queryKey: ["cve-sync"] }), 3000),
+  });
+  const rpmAdvisories = useMutation({
+    mutationFn: () => api.post("/cve-sync", { ecosystems: [rpmEcosystem(rpm.os_id, rpm.os_version)] }),
     onSuccess: () => setTimeout(() => qc.invalidateQueries({ queryKey: ["cve-sync"] }), 3000),
   });
   const exploits = useMutation({ mutationFn: () => api.post("/cve-sync", { exploit_db: true }) });
@@ -123,7 +142,7 @@ export default function RepositoriesPage() {
                   {s.os_id} {s.os_version} ({s.arch})
                 </td>
                 <td className="mono small">
-                  {s.suite} / {s.components.join(", ")}
+                  {s.kind === "rpm" ? "yum/dnf repository" : `${s.suite} / ${s.components.join(", ")}`}
                 </td>
                 <td>{s.packages}</td>
                 <td>
@@ -177,6 +196,45 @@ export default function RepositoriesPage() {
         </div>
       )}
 
+      {isAdmin && (
+        <div className="card pad">
+          <h3>Add an AlmaLinux or Rocky Linux repository</h3>
+          <p className="muted small">
+            Give the repository's directory (the one that holds <span className="mono">repodata</span>) and the vendor's public signing key. Patchwright
+            only trusts an index signed by that key.
+          </p>
+          <div className="form-grid">
+            <label>
+              Name <input value={rpm.name} onChange={(e) => setRpm({ ...rpm, name: e.target.value })} />
+            </label>
+            <label>
+              Repository URL <input value={rpm.base_url} onChange={(e) => setRpm({ ...rpm, base_url: e.target.value })} />
+            </label>
+            <label>
+              Architecture <input value={rpm.arch} onChange={(e) => setRpm({ ...rpm, arch: e.target.value })} />
+            </label>
+            <label>
+              Distribution
+              <select value={rpm.os_id} onChange={(e) => setRpm({ ...rpm, os_id: e.target.value })}>
+                <option value="almalinux">AlmaLinux</option>
+                <option value="rocky">Rocky Linux</option>
+              </select>
+            </label>
+            <label>
+              Major release <input value={rpm.os_version} onChange={(e) => setRpm({ ...rpm, os_version: e.target.value })} />
+            </label>
+          </div>
+          <label>
+            Public signing key (armored)
+            <textarea rows={4} className="mono small" value={rpm.keyring_pem} onChange={(e) => setRpm({ ...rpm, keyring_pem: e.target.value })} placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----" />
+          </label>
+          <button className="btn btn-primary" disabled={addRpm.isPending} onClick={() => addRpm.mutate()}>
+            Add source
+          </button>
+          <ErrorBox error={addRpm.error} />
+        </div>
+      )}
+
       <h2>Security advisories (CVEs)</h2>
       <p className="muted">
         Ubuntu's published advisories say which package version fixed which CVE. Importing them lets each server's page list the CVEs that
@@ -215,6 +273,11 @@ export default function RepositoriesPage() {
         </button>
       )}
       {isAdmin && (
+        <button className="btn" disabled={rpmAdvisories.isPending} onClick={() => rpmAdvisories.mutate()}>
+          Import advisories for {rpmEcosystem(rpm.os_id, rpm.os_version)}
+        </button>
+      )}
+      {isAdmin && (
         <>
           {" "}
           <button className="btn" disabled={exploits.isPending} onClick={() => exploits.mutate()}>
@@ -227,7 +290,7 @@ export default function RepositoriesPage() {
           {exploits.isSuccess && <span className="muted small"> Updating in the background.</span>}
         </>
       )}
-      <ErrorBox error={advisories.error ?? exploits.error ?? msrc.error} />
+      <ErrorBox error={advisories.error ?? rpmAdvisories.error ?? exploits.error ?? msrc.error} />
     </>
   );
 }
@@ -235,4 +298,8 @@ export default function RepositoriesPage() {
 function isLts(v: string): boolean {
   const [y, m] = v.split(".");
   return m === "04" && Number(y) % 2 === 0;
+}
+
+function rpmEcosystem(osId: string, version: string): string {
+  return `${osId === "rocky" ? "Rocky Linux" : "AlmaLinux"}:${version.split(".")[0]}`;
 }

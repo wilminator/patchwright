@@ -101,7 +101,7 @@ func (a *API) sync(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 		defer cancel()
 		if len(in.Ecosystems) > 0 {
-			if err := a.Svc.SyncUbuntu(ctx, in.Ecosystems); err != nil {
+			if err := a.Svc.SyncAdvisories(ctx, in.Ecosystems); err != nil {
 				slog.Warn("cve advisory sync failed", "err", err)
 			}
 		}

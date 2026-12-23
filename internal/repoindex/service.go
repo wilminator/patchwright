@@ -19,9 +19,15 @@ type Service struct {
 }
 
 func (s *Service) fetcherFor(src Source) (*Fetcher, error) {
-	kr, ok := Keyring(src.Keyring)
-	if !ok {
-		return nil, fmt.Errorf("source %s: unknown keyring %q", src.Name, src.Keyring)
+	var kr []byte
+	if src.Kind == "rpm" {
+		kr = []byte(src.KeyringPEM)
+	} else {
+		var ok bool
+		kr, ok = Keyring(src.Keyring)
+		if !ok {
+			return nil, fmt.Errorf("source %s: unknown keyring %q", src.Name, src.Keyring)
+		}
 	}
 	f := &Fetcher{Keyring: kr}
 	if s.HTTP != nil {
@@ -88,6 +94,7 @@ type ServerUpdate struct {
 	// BaseURL is the mirror the file comes from (not sent to clients).
 	BaseURL string `json:"-"`
 	Version string `json:"-"`
+	Format  string `json:"-"` // "deb" or "rpm"
 }
 
 // UpdatesFor compares a server's installed packages with every enabled source
@@ -98,9 +105,22 @@ func (s *Service) UpdatesFor(ctx context.Context, srv model.Server, pkgs []model
 		return nil, err
 	}
 	indexes := map[string][]DebPackage{}
+	type rpmSrc struct {
+		Source
+		pk []RPMPackage
+	}
+	var rpmIdx []rpmSrc
 	bases := map[string]string{}
 	for _, src := range srcs {
-		if src.OSID != srv.OSID || src.OSVersion != srv.OSVersion || src.Kind != "deb" {
+		if src.OSID != srv.OSID || src.OSVersion != srv.OSVersion {
+			continue
+		}
+		if src.Kind == "rpm" {
+			pk, err := s.Store.RPMPackages(ctx, src.ID)
+			if err != nil {
+				return nil, err
+			}
+			rpmIdx = append(rpmIdx, rpmSrc{src, pk})
 			continue
 		}
 		idx, err := s.Store.Packages(ctx, src.ID, src.Suite)
@@ -119,6 +139,19 @@ func (s *Service) UpdatesFor(ctx context.Context, srv model.Server, pkgs []model
 		}
 	}
 	var out []ServerUpdate
+	var rinst []InstalledPackage
+	for _, p := range pkgs {
+		if p.Source == "rpm" {
+			rinst = append(rinst, InstalledPackage{Name: p.Name, Version: p.Version, Arch: p.Arch})
+		}
+	}
+	for _, rs := range rpmIdx {
+		for _, u := range FindRPMUpdates(rinst, rs.pk) {
+			out = append(out, ServerUpdate{Name: u.Name, Arch: u.Arch, Installed: u.Installed, Available: u.Available.Version,
+				Repository: rs.Name, Filename: u.Available.Filename, SizeBytes: u.Available.Size, SHA256: u.Available.SHA256,
+				BaseURL: rs.BaseURL, Version: u.Available.Version, Format: "rpm"})
+		}
+	}
 	for _, u := range FindDebUpdates(inst, indexes) {
 		out = append(out, ServerUpdate{Name: u.Name, Arch: u.Arch, Installed: u.Installed, Available: u.Available.Version,
 			Repository: u.Repository, Filename: u.Available.Filename, SizeBytes: u.Available.Size, SHA256: u.Available.SHA256,

@@ -1,6 +1,7 @@
 package cveindex
 
 import (
+	"github.com/wilminator/patchwright/internal/model"
 	"os"
 	"strings"
 	"testing"
@@ -143,5 +144,53 @@ func TestParseMSRC(t *testing.T) {
 	}
 	if got[0].KB != "KB5048654" || got[0].CVSS != 6.5 || !got[0].Exploited || got[1].KB != "KB5048661" || got[2].KB != "KB5049613" || got[2].Exploited {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestRealAlmaAndRockyAdvisories(t *testing.T) {
+	f, _ := os.Open("testdata/OSV-ALSA-2024-0025.json")
+	defer f.Close()
+	fx, err := ParseOSV(f, "AlmaLinux:9")
+	if err != nil || len(fx) == 0 {
+		t.Fatalf("%v %d", err, len(fx))
+	}
+	var ff *Fix
+	for i := range fx {
+		if fx[i].Package == "firefox" && fx[i].CVE == "CVE-2023-6856" {
+			ff = &fx[i]
+		}
+	}
+	if ff == nil || ff.Fixed != "115.6.0-1.el9_3.alma" || ff.Advisory != "ALSA-2024:0025" || ff.Ecosystem != "AlmaLinux:9" {
+		t.Fatalf("%+v", ff)
+	}
+	old := []repoindex.InstalledPackage{{Name: "firefox", Version: "0:115.5.0-1.el9_3.alma", Arch: "x86_64"}}
+	if got := MatchRPM(old, fx); len(got) == 0 || got[0].FixedIn != "115.6.0-1.el9_3.alma" {
+		t.Fatalf("old firefox not flagged: %+v", got)
+	}
+	if got := MatchRPM([]repoindex.InstalledPackage{{Name: "firefox", Version: "115.6.0-1.el9_3.alma", Arch: "x86_64"}}, fx); len(got) != 0 {
+		t.Fatalf("fixed firefox flagged: %+v", got)
+	}
+
+	r, _ := os.Open("testdata/OSV-RLSA-2019-1152.json")
+	defer r.Close()
+	rx, err := ParseOSV(r, "Rocky Linux:8")
+	if err != nil || len(rx) != 1 || rx[0].Package != "python-jinja2" || rx[0].Fixed != "0:2.10.1-2.el8_0" || rx[0].CVE != "CVE-2019-10906" {
+		t.Fatalf("%v %+v", err, rx)
+	}
+	// An epoch on one side only still compares by version.
+	if got := MatchRPM([]repoindex.InstalledPackage{{Name: "python-jinja2", Version: "2.10-1.el8", Arch: "noarch"}}, rx); len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestEcosystemFor(t *testing.T) {
+	for _, c := range []struct{ id, ver, eco, fmt string }{
+		{"ubuntu", "24.04", "Ubuntu:24.04:LTS", "deb"}, {"almalinux", "9.4", "AlmaLinux:9", "rpm"},
+		{"rocky", "8.10", "Rocky Linux:8", "rpm"}, {"debian", "12", "", ""},
+	} {
+		eco, f := EcosystemFor(model.Server{OSID: c.id, OSVersion: c.ver})
+		if eco != c.eco || f != c.fmt {
+			t.Errorf("%s: %q %q", c.id, eco, f)
+		}
 	}
 }

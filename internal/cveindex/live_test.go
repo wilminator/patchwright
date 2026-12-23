@@ -98,3 +98,26 @@ func TestLiveMSRC(t *testing.T) {
 	}
 	t.Logf("%d links, e.g. %+v", len(links), links[0])
 }
+
+// TestLiveAlmaOSVExport reads AlmaLinux's real advisories (a small export)
+// and checks the RPM matcher on one of them.
+func TestLiveAlmaOSVExport(t *testing.T) {
+	resp, err := http.Get(DefaultOSVAlmaURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("%d %v", resp.StatusCode, err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixes := parseZipFixes(zr, []string{"AlmaLinux:9"}, nil)["AlmaLinux:9"]
+	if len(fixes) < 1000 {
+		t.Fatalf("only %d fixes for AlmaLinux 9", len(fixes))
+	}
+	t.Logf("%d fixes for AlmaLinux 9", len(fixes))
+}

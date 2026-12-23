@@ -67,6 +67,8 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		OSID       string   `json:"os_id"`
 		OSVersion  string   `json:"os_version"`
 		Keyring    string   `json:"keyring"`
+		Kind       string   `json:"kind"`
+		KeyringPEM string   `json:"keyring_pem"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -75,7 +77,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	src, err := a.Svc.Store.AddSource(r.Context(), Source{Name: in.Name, BaseURL: in.BaseURL, Suite: in.Suite,
-		Components: in.Components, Arch: in.Arch, OSID: in.OSID, OSVersion: in.OSVersion, Keyring: in.Keyring, Enabled: true})
+		Components: in.Components, Arch: in.Arch, OSID: in.OSID, OSVersion: in.OSVersion, Keyring: in.Keyring, Kind: in.Kind, KeyringPEM: in.KeyringPEM, Enabled: true})
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			fail(w, err)

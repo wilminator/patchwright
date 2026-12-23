@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 
 	"github.com/wilminator/patchwright/internal/jobs"
 	"github.com/wilminator/patchwright/internal/model"
@@ -49,6 +50,10 @@ func (s *Service) Deliver(ctx context.Context, cache jobs.PatchCache, ups []Serv
 			return nil, fmt.Errorf("no update found for %q", n)
 		}
 		file := fmt.Sprintf("%s_%s_%s.deb", u.Name, u.Version, u.Arch)
+		if u.Format == "rpm" {
+			// rpm file names come from the signed index; keep only the base name.
+			file = path.Base(u.Filename)
+		}
 		if !osdriver.ValidStageFile(file) {
 			return nil, fmt.Errorf("%s: package file name %q is not plain", n, file)
 		}
