@@ -1,8 +1,9 @@
 # Direct updates and CVEs
 
-Patchwright can find updates and known vulnerabilities for Ubuntu servers
-without asking the server's own updater. It reads Ubuntu's public package
-repository and security advisories itself. The OS updater stays the normal
+Patchwright can find updates for Ubuntu and Windows servers, and known
+vulnerabilities for Ubuntu servers, without asking the server's own updater.
+For Ubuntu it reads the public package repository and security advisories
+itself; for Windows it uses Microsoft's offline scan package. The OS updater stays the normal
 way to patch; this is for seeing what is available when the server's
 updater is broken, has no internet access, or you want a second opinion.
 
@@ -10,8 +11,9 @@ updater is broken, has no internet access, or you want a second opinion.
 2. [Import security advisories](#import-security-advisories)
 3. [Read a server's results](#read-a-servers-results)
 4. [Install updates from Patchwright](#install-updates-from-patchwright)
-5. [What is checked](#what-is-checked)
-6. [API](#api)
+5. [Windows offline scan](#windows-offline-scan)
+6. [What is checked](#what-is-checked)
+7. [API](#api)
 
 ## Add a repository
 
@@ -75,6 +77,26 @@ server needs no internet access, but its own repositories are still used to
 satisfy dependencies. Delivered files stay in the patch cache until **Clean
 up unused files** removes them.
 
+## Windows offline scan
+
+On a Windows server the tab is called **Offline scan**.
+
+![A Windows server's Offline scan tab](images/server-offline-scan.png)
+
+Click **Scan with the offline package** (an operator on the server can).
+Patchwright downloads Microsoft's `wsusscn2.cab` once (and again when its
+copy is a day old), copies it to the server, and starts a job. On the server
+the Windows Update Agent checks itself against the package, which holds
+Microsoft's update metadata, so no WSUS, Windows Update or Microsoft Update
+service is contacted. The table lists the updates the package says are
+missing, with their KB numbers and severity.
+
+The server refuses the package unless Microsoft's signature on it is valid.
+The package is several hundred MB, so the first scan of a server takes a
+while. It is kept under `PATCHWRIGHT_ARTIFACT_DIR/scan-packages`.
+Installing still goes through one of the [update sources](windows-update-source.md),
+or an update downloaded from the [Microsoft Update Catalog](windows-update-source.md).
+
 ## What is checked
 
 - The repository's `InRelease` file must carry a valid signature from the
@@ -95,6 +117,8 @@ up unused files** removes them.
 | `POST /api/v1/repo-sources/{id}/sync` | admin | Sync now (in the background) |
 | `GET /api/v1/servers/{id}/repo-updates` | viewer | Updates found in the repository sources |
 | `POST /api/v1/servers/{id}/repo-updates/install` | operator | Download, verify, cache and install the named packages: `{"packages": ["openssl"]}` |
+| `GET /api/v1/servers/{id}/direct-scan` | viewer | Newest direct scan result |
+| `POST /api/v1/servers/{id}/direct-scan` | operator | Queue a direct scan job (Windows offline scan, or a refresh of the repository comparison) |
 | `GET /api/v1/servers/{id}/cves` | viewer | CVEs affecting installed packages |
 | `GET /api/v1/cve-sync` | viewer | Advisory import status |
 | `POST /api/v1/cve-sync` | admin | Import advisories: `{"ecosystems": ["Ubuntu:24.04:LTS"]}` |

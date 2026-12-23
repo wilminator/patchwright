@@ -17,6 +17,7 @@ import (
 	"github.com/wilminator/patchwright/internal/bootstrap"
 	"github.com/wilminator/patchwright/internal/catalog"
 	"github.com/wilminator/patchwright/internal/deploy"
+	"github.com/wilminator/patchwright/internal/directscan"
 	"github.com/wilminator/patchwright/internal/discovery"
 	"github.com/wilminator/patchwright/internal/gateway"
 	"github.com/wilminator/patchwright/internal/jobs"
@@ -430,6 +431,27 @@ func discoveryScanHandler(sc *discovery.Scanner) jobs.Handler {
 		}
 		defer t.Close()
 		return sc.Run(ctx, t, srv, job.ID, p, env.Output)
+	}
+}
+
+// directScanHandler runs directscan.JobKind: find a server's updates from
+// vendor data (repository index, or Microsoft's offline scan package).
+func directScanHandler(sc *directscan.Scanner) jobs.Handler {
+	return func(ctx context.Context, job model.Job, env *jobs.Env) (any, error) {
+		srv, err := env.Store.GetServer(ctx, job.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		t, err := env.Connect(ctx, srv)
+		if err != nil {
+			return nil, err
+		}
+		defer t.Close()
+		res, err := sc.Run(ctx, t, srv, job.ID, env.Output)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"source": res.Source, "updates": len(res.Updates)}, nil
 	}
 }
 

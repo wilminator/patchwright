@@ -214,6 +214,7 @@ export const SHOTS = [
   { name: "server-discovered-apps", path: `/servers/${SERVER["web-01"]}`, step: tab("Discovered apps") },
   { name: "repositories", path: "/repositories", height: 1200 },
   { name: "server-direct-updates", path: `/servers/${SERVER["web-01"]}`, height: 1000, step: then(tab("Direct updates and CVEs"), (p) => p.getByLabel("Select openssl").check(), (p) => p.getByLabel("Select curl").check()) },
+  { name: "server-offline-scan", path: `/servers/${SERVER["dc-01"]}`, height: 800, step: tab("Offline scan") },
   { name: "artifacts", path: "/artifacts" },
   { name: "artifact-upload", path: "/artifacts", step: click(/Upload/) },
   {

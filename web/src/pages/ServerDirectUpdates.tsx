@@ -8,7 +8,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Job, Server } from "../api/types";
 import { useAuth } from "../auth";
-import { Badge, ErrorBox, QueryState } from "../components/ui";
+import { Ago, Badge, ErrorBox, QueryState } from "../components/ui";
 
 interface DirectUpdate {
   name: string;
@@ -29,7 +29,90 @@ interface ServerCve {
   description: string;
 }
 
+interface DirectResult {
+  scanned_at: string;
+  source: string;
+  updates: { name: string; kb?: string; severity?: string; security: boolean }[];
+}
+
 export default function ServerDirectUpdatesTab({ server }: { server: Server }) {
+  return server.os_family === "windows" ? <WindowsOfflineScan server={server} /> : <LinuxDirectUpdates server={server} />;
+}
+
+function WindowsOfflineScan({ server }: { server: Server }) {
+  const { canOn } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const result = useQuery({
+    queryKey: ["servers", server.id, "direct-scan"],
+    queryFn: async () => (await api.get<{ result: DirectResult | null }>(`/servers/${server.id}/direct-scan`)).result,
+  });
+  const scan = useMutation({
+    mutationFn: () => api.post<Job>(`/servers/${server.id}/direct-scan`),
+    onSuccess: (j) => {
+      qc.invalidateQueries({ queryKey: ["servers", server.id, "direct-scan"] });
+      navigate(`/jobs/${j.id}`);
+    },
+  });
+  const r = result.data;
+  return (
+    <>
+      <p className="muted">
+        Finds the updates this server needs without asking WSUS, Windows Update or Microsoft Update: Patchwright copies Microsoft's signed
+        offline scan package to the server, and the server's Windows Update Agent checks itself against it. The package is large; Patchwright
+        downloads it once a day at most.
+      </p>
+      {canOn("operator", server.group_ids) && (
+        <p>
+          <button className="btn btn-primary" disabled={scan.isPending} onClick={() => scan.mutate()}>
+            Scan with the offline package
+          </button>
+        </p>
+      )}
+      <ErrorBox error={scan.error} />
+      <QueryState query={result}>
+        {r ? (
+          <>
+            <p className="muted small">
+              Last offline scan <Ago iso={r.scanned_at} />.
+            </p>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Update</th>
+                  <th>KB</th>
+                  <th>Severity</th>
+                  <th>Security</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.updates.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="empty">
+                      No updates are missing according to the package.
+                    </td>
+                  </tr>
+                )}
+                {r.updates.map((u) => (
+                  <tr key={`${u.kb}:${u.name}`}>
+                    <td>{u.name}</td>
+                    <td className="mono small">{u.kb || "—"}</td>
+                    <td>{u.severity || "—"}</td>
+                    <td>{u.security ? <Badge tone="warn">security</Badge> : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <p className="empty">No offline scan has been run on this server yet.</p>
+        )}
+      </QueryState>
+    </>
+  );
+}
+
+function LinuxDirectUpdates({ server }: { server: Server }) {
   const { canOn } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
