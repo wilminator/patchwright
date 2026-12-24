@@ -702,7 +702,7 @@ Invoke-Stage 'winrm-https' 'WinRM HTTPS check / configure tool (decision 41, doc
         $r = $script:res
         Assert-True ((& $finding $r 'listener.https').status -eq 'ok') "listener.https: $((& $finding $r 'listener.https').message)"
         Assert-True ($r.tls.reachable) "TLS probe: $($r.tls.error)"
-        Assert-True (-not $r.login.ok -and $r.login.error -match 'cannot be used for winrm') "login: ok $($r.login.ok), $($r.login.error)"
+        Assert-True (-not $r.login.ok -and $r.login.error -match 'stores no password, which WinRM needs') "login: ok $($r.login.ok), $($r.login.error)"
         Assert-True (-not $r.ready) 'ready with an SSH-key credential'
         "cert $($r.tls.subject), names $(@($r.tls.dns_names) -join ',') $(@($r.tls.ip_addresses) -join ','); name_match $($r.tls.name_match), trusted $($r.tls.trusted) (self-signed: expected false)"
     }
