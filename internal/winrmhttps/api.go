@@ -401,8 +401,8 @@ func advise(res Result) []Advice {
 	case res.Login.Tested:
 		hint := ""
 		switch {
-		case strings.Contains(res.Login.Error, "cannot be used for winrm"):
-			hint = " The server's credential is an SSH key, which cannot log on over WinRM: give the server a WinRM password, Kerberos or gMSA credential, then run the check again."
+		case strings.Contains(res.Login.Error, "stores no password"), strings.Contains(res.Login.Error, "cannot be used for winrm"):
+			hint = " The server's account has no password (an SSH key or certificate login), which cannot log on over WinRM: give the server an account with a WinRM password, Kerberos or gMSA, then run the check again."
 		case strings.Contains(res.Login.Error, "401"):
 			hint = " A 401 means the listener works but the logon was refused: check the account, Negotiate/Kerberos authentication, and channel binding hardening (Strict)."
 		}
