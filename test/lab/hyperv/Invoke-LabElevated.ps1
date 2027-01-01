@@ -16,6 +16,7 @@
     reset  [vm,...]      Reset-PatchwrightLab.ps1 -Name ...
     remove vm,...        Remove-PatchwrightLab.ps1 -Name ...
     inspect [vm,...]     Get-LabVMConsole.ps1 -Name ...
+    grow   kvmhost       make the switched-off pw-kvmhost's virtual disk 260 GB (it never shrinks)
     stop   [vm,...]      shut lab VMs down; without names, end the runner
 
   And about the queue itself:
@@ -32,7 +33,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Position = 0)][ValidateSet('build', 'test', 'reset', 'remove', 'inspect', 'stop', 'list', 'cancel', 'start')][string]$Action,
+    [Parameter(Position = 0)][ValidateSet('build', 'test', 'reset', 'remove', 'inspect', 'stop', 'grow', 'list', 'cancel', 'start')][string]$Action,
     [Parameter(Position = 1)][string[]]$Items = @(),
     [int]$TimeoutMinutes = 240,
     [switch]$NoWait,
@@ -103,7 +104,7 @@ $id = $JobId
 if ($id) {
     if ($id -notmatch $idForm) { throw "not a job id: '$id'" }
 } else {
-    if (-not $Action) { throw 'name an action (build, test, reset, remove, inspect, stop, list, cancel, start)' }
+    if (-not $Action) { throw 'name an action (build, test, reset, remove, inspect, stop, grow, list, cancel, start)' }
     foreach ($i in $items) { if ($i -notmatch '^[a-z0-9-]+$') { throw "not a VM or stage name: '$i'" } }
     New-Item -ItemType Directory -Force -Path $incoming | Out-Null
     $id = '{0:yyyyMMdd-HHmmss-fff}-{1}' -f (Get-Date), [guid]::NewGuid().ToString('N').Substring(0, 4)
