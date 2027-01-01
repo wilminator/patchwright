@@ -12,8 +12,8 @@
   ],
   "config": {},
   "certificates": [
-    {"thumbprint": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "subject": "CN=ws01.corp.example.com", "commonName": "ws01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": "ws01.corp.example.com", "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2027-01-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "Template=Computer", "chainOk": true, "chainStatus": ""},
-    {"thumbprint": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", "subject": "CN=ws01.corp.example.com", "commonName": "ws01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": [], "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2028-01-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "", "chainOk": true, "chainStatus": ""}
+    {"thumbprint": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "subject": "CN=ws01.corp.example.com", "commonName": "ws01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": "ws01.corp.example.com", "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2037-01-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "Template=Computer", "chainOk": true, "chainStatus": ""},
+    {"thumbprint": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", "subject": "CN=ws01.corp.example.com", "commonName": "ws01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": [], "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2038-01-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "", "chainOk": true, "chainStatus": ""}
   ],
   "sslBindings": [],
   "listening": false,

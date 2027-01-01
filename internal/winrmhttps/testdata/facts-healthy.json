@@ -22,7 +22,7 @@
     "trustedHosts": {"value": "", "source": ""}
   },
   "certificates": [
-    {"thumbprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "subject": "CN=srv01.corp.example.com", "commonName": "srv01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": ["srv01.corp.example.com", "srv01"], "notBefore": "2026-06-01T00:00:00Z", "notAfter": "2027-06-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "Template=WinRM HTTPS(1.3.6.1.4.1.311.21.8.1)", "chainOk": true, "chainStatus": ""}
+    {"thumbprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "subject": "CN=srv01.corp.example.com", "commonName": "srv01.corp.example.com", "issuer": "CN=Corp Issuing CA", "dnsNames": ["srv01.corp.example.com", "srv01"], "notBefore": "2026-06-01T00:00:00Z", "notAfter": "2037-06-01T00:00:00Z", "hasPrivateKey": true, "serverAuth": true, "selfSigned": false, "template": "Template=WinRM HTTPS(1.3.6.1.4.1.311.21.8.1)", "chainOk": true, "chainStatus": ""}
   ],
   "sslBindings": [{"ipport": "0.0.0.0:5986", "thumbprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}],
   "listening": true,
