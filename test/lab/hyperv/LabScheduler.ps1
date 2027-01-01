@@ -83,17 +83,19 @@ function Get-LabValidateSet([string]$script, [string]$parameter) {
 function ConvertTo-LabJob([string]$line, [string]$here) {
     $verb, $rest = $line.Trim() -split '\s+', 2
     $verb = "$verb".ToLowerInvariant()
-    if (@('build', 'test', 'reset', 'remove', 'inspect', 'stop') -notcontains $verb) { throw "unknown action '$verb'" }
+    if (@('build', 'test', 'reset', 'remove', 'inspect', 'stop', 'grow') -notcontains $verb) { throw "unknown action '$verb'" }
     $items = @("$rest" -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
     $known = switch ($verb) {
         'build' { Get-LabValidateSet (Join-Path $here 'New-PatchwrightLab.ps1') 'VM' }
         'test' { (Get-LabValidateSet (Join-Path $here 'Invoke-LabTests.ps1') 'Stage') + 'parallel' + 'windows-updates' }
+        'grow' { @('kvmhost') }
     }
     foreach ($i in $items) {
         if ($i -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "not a VM or stage name: '$i'" }
         if ($known -and $known -notcontains $i) { throw "unknown name for ${verb}: '$i'" }
     }
     if ($verb -eq 'remove' -and -not $items) { throw 'remove needs VM names' }
+    if ($verb -eq 'grow' -and -not $items) { throw 'grow needs kvmhost' }
     @{ Verb = $verb; Items = $items }
 }
 
@@ -146,6 +148,7 @@ function Get-LabClaims($job, $lab) {
         'reset' { if (-not $job.Items) { return @('*') }; $claims = $job.Items }
         'remove' { $claims = $job.Items }
         'stop' { $claims = $job.Items }
+        'grow' { $claims = @('pw-kvmhost') }
     }
     @($claims | Select-Object -Unique)
 }

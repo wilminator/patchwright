@@ -6,7 +6,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('build', 'test', 'reset', 'remove', 'inspect', 'stop')][string]$Action,
+    [Parameter(Mandatory = $true)][ValidateSet('build', 'test', 'reset', 'remove', 'inspect', 'stop', 'grow')][string]$Action,
     [string]$Items = '',
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-z0-9_-]+$')][string]$Id,
     [Parameter(Mandatory = $true)][string]$Log,
@@ -58,6 +58,30 @@ try {
         'remove' {
             if (-not $names) { throw 'remove needs VM names' }
             $script = Join-Path $here 'Remove-PatchwrightLab.ps1'; $prm.Name = $names; $prm.Confirm = $false
+        }
+        'grow' {
+            # Make the lab host VM's virtual disk bigger: to the fixed size below, never smaller, and
+            # only for the VM tagged as a lab VM, switched off. The guest grows its partition at boot.
+            $script = {
+                param($Name, $SizeGB)
+                foreach ($n in $Name) {
+                    if ($n -ne 'kvmhost') { throw "grow knows only kvmhost, not '$n'" }
+                    $v = Get-VM -Name 'pw-kvmhost' -ErrorAction Stop
+                    if ($v.Notes -notlike 'patchwright-lab:*') { throw 'pw-kvmhost is not tagged as a lab VM' }
+                    if ($v.State -ne 'Off') { throw "pw-kvmhost is $($v.State): switch it off first (stop kvmhost)" }
+                    $disk = @(Get-VMHardDiskDrive -VM $v)[0]
+                    if (-not $disk) { throw 'pw-kvmhost has no virtual disk' }
+                    $now = (Get-VHD -Path $disk.Path).Size
+                    $target = [int64]$SizeGB * 1GB
+                    if ($now -ge $target) { Write-Host "pw-kvmhost disk is already $([math]::Round($now / 1GB)) GB: nothing to do"; continue }
+                    Write-Host "pw-kvmhost disk $([math]::Round($now / 1GB)) GB -> $SizeGB GB ($($disk.Path))"
+                    Resize-VHD -Path $disk.Path -SizeBytes $target
+                    Write-Host "now $([math]::Round((Get-VHD -Path $disk.Path).Size / 1GB)) GB"
+                }
+            }
+            if (-not $names) { throw 'grow needs kvmhost' }
+            $prm.Name = $names
+            $prm.SizeGB = 260
         }
         'stop' {
             # Shut down lab VMs (only ones tagged as lab VMs) to free memory.
