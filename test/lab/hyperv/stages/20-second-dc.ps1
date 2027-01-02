@@ -319,7 +319,15 @@ Invoke-Stage 'second-dc' 'pw-dc2 as a second DC: replication, Patchwright over K
 
         # ---- HA group of the two DCs: a deployment reboots them one at a time.
         $null = Test-Step 'both DCs scan again after pw-dc is back' {
-            foreach ($id in $dcId, $dc2Id) { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500 }
+            # A DC that has just started can still answer WMI with "Call cancelled" (Get-HotFix) for a few
+            # minutes after its domain answers. The deployment below treats a server whose scan failed as
+            # offline, so scan again (up to 4 tries, a minute apart) before calling it a failure.
+            foreach ($id in $dcId, $dc2Id) {
+                for ($try = 1; $try -le 4; $try++) {
+                    try { $null = Start-PwScan $id | Wait-PwJob -TimeoutSec 1500; break }
+                    catch { if ($try -eq 4) { throw }; Start-Sleep -Seconds 60 }
+                }
+            }
             $true
         }
         $mk = { param($n, $body) Invoke-PwApi POST /validation-scripts @{ name = $n; os_family = 'windows'; shell = 'powershell'; timeout_sec = 900; script = $body } }
