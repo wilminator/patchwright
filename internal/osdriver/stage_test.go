@@ -22,6 +22,17 @@ func TestParseStageList(t *testing.T) {
 	}
 }
 
+// apt keeps the epoch of a version in the file name as %3a; such a file must still be listed and cached.
+func TestParseStageListEpochFileName(t *testing.T) {
+	fs := ParseStageList(sha + " 208134 cryptsetup_2%3a2.7.0-1ubuntu4.4_amd64.deb cryptsetup 2:2.7.0-1ubuntu4.4 amd64\n")
+	if len(fs) != 1 || fs[0].Name != "cryptsetup_2%3a2.7.0-1ubuntu4.4_amd64.deb" || fs[0].Version != "2:2.7.0-1ubuntu4.4" {
+		t.Fatalf("%+v", fs)
+	}
+	if !ValidStageFile("cryptsetup_2%3a2.7.0-1ubuntu4.4_amd64.deb") || ValidStageFile("a%2fb/../x.deb") {
+		t.Fatal("epoch names must be valid and path separators must not be")
+	}
+}
+
 func TestAptStage(t *testing.T) {
 	ft := fake.New(transport.SSH).
 		On("mkdir -p", fake.Response{}).
