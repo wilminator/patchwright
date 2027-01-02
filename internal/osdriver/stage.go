@@ -67,7 +67,9 @@ var stageVersion = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+:~-]*$`)
 // name with it before putting the name into a command.
 func ValidStageFile(name string) bool { return stageFile.MatchString(name) }
 
-var stageFile = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+:~@-]*\.(deb|rpm)$`)
+// apt writes a version's epoch colon as %3a (cryptsetup_2%3a2.7.0-1ubuntu4.4_amd64.deb), so % is allowed;
+// every command that uses a file name single-quotes it.
+var stageFile = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+:~@%-]*\.(deb|rpm)$`)
 
 func validateStage(items []StageItem) error {
 	for _, it := range items {
